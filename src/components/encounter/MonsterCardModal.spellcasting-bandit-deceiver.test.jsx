@@ -1,28 +1,46 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-0348 regression lane — Bandit Deceiver Spellcasting, damageless-save lift.
 // Pre-fix Hold Person was damageless, so handleSpellCast routed it advisory:
 // use spent, no save prompt, Paralyzed never landed. Fix = DATA save_dc 14 +
-// save_type "Intelligence" AND a routing lift (MonsterCardModal.jsx:2565
-// spellDamagelessSaveCondition): damageless single-target spells with a
-// resolvable dc_type + "must succeed … or be <condition>" text route through
-// executeMonsterSaveSpellCast — the condition rides saveConditions to the
-// MA-0017 applyFailedSaveConditions leg. Zone saves stay advisory (CLA-325);
-// no-dc At Will utility spells stay advisory; unarmed presses refuse with
-// zero spend via the MA-0049 guard (refuseUnarmedMonsterSaveCast rides the
-// lifted routesToSave, MonsterCardModal.jsx:2578).
-// Generic lanes cited, not duplicated: badge shape spellcasting.test.jsx:276,
-// exhausted 1/Day spend + spell-named refusal spellcasting.test.jsx:282-303,
-// At Will repeat/null store spellcasting.test.jsx:318, zone-save advisory
-// (Gust of Wind — NOT on this row, owner lane) spellcasting.test.jsx:196,
-// no-target refusal builder bytes MonsterCardHelpers.usage.test.js:41,
-// modal unarmed-save press owner ma1150-merfolk-wavebender:197. Fabricated
-// Gust-of-Wind row test removed (row bytes invented; lane owned :195).
-// DC arithmetic removed — row save_dc bytes pinned once (MA-0318/0328 shape).
+// save_type "Intelligence" AND a routing lift (spellDamagelessSaveCondition
+// inside routesToSave, MonsterCardModal.jsx:894/:2987): damageless
+// single-target spells with a resolvable dc_type + "must succeed … or be
+// <condition>" text route through executeMonsterSaveSpellCast — the condition
+// rides saveConditions to the MA-0017 applyFailedSaveConditions leg. Zone
+// saves stay advisory (CLA-325); no-dc At Will utility spells stay advisory
+// (this file's Disguise Self leg is the row-specific negative guard for the
+// lift predicate); unarmed presses refuse with zero spend via the MA-0049
+// guard (refuseUnarmedMonsterSaveCast rides the lifted routesToSave,
+// MonsterCardModal.jsx:895/:2997 — this file OWNS that lifted-route guard
+// rider; the plain save-route guard is ma1150-merfolk-wavebender's "MA-1150
+// Control Water no-target guard (defect 2)").
+// This file covers exactly two things: the full-row monsters.json byte-lock
+// (incl. the Hold Person routing premises the lifted leg adjudicates) and the
+// modal proof that the row is alive. Hold-Person-DB-pin test folded into the
+// data lock (level/concentration/duration-note bytes and the paralyzed-clause
+// regex restated at their helper owner
+// MonsterCardHelpers.damageless-spell-save-leg.test.js:88-104); the modal
+// conditionDurationNote pin shed to that owner too — the e2e still proves
+// WIS/none/paralyzed ride the seam. DC arithmetic removed — row save_dc byte
+// pinned once (MA-0318/0328 shape). Generic lanes cited, not duplicated
+// (spell-agnostic lane code): counter badge shape spellcasting.test.jsx:276,
+// exhausted 1/Day spend + spell-named refusal wording spellcasting.test.jsx
+// :282-303, At Will repeat/null store spellcasting.test.jsx:318, zone-save
+// advisory (Gust of Wind — NOT on this row) spellcasting.test.jsx:196,
+// no-target refusal builder bytes MonsterCardHelpers.usage.test.js:41
+// ("MA-0049 no-target refusal — MonsterCardModal re-export lane"). "(level 4
+// version)" upcast parse owned by the upcast-parser lanes (ma1202/barlgura).
+// Mock hygiene (azer-pyromancer/archpriest twin bisect): conditionEffects
+// mock purged — live proof, this lane passes on the real module (armed-target
+// save seam reads conditions straight from the mocked creature list);
+// diceRoller/sanitize/damageUtils/rangeValidation/mapsService/abilityLookup
+// stay purged (save seam rolls only through the fully mocked useLoggedDiceRoll
+// hook; inert fetch in setup.js keeps the real getCombatContext harmless).
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
-import { makeMonster, makeProps, defaultConditionEffects } from './MonsterCardModal.test-utils.js';
+import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import { extractSpellNamesFromSpellcasting, extractSpellcastingSpellUses } from './MonsterCardHelpers.js';
 
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
@@ -32,24 +50,18 @@ const bandit = monsters.find(m => m.index === 'bandit-deceiver');
 const row = bandit.actions.find(a => a.name === 'Spellcasting');
 const MONSTER_NAME = 'Bandit Deceiver 1';
 
+// Authored chip order from the row's <em>-marked names (exhaustiveness pin).
 const CHIP_NAMES = ['Disguise Self', 'Mage Hand', 'Minor Illusion', 'Hold Person', 'Mage Armor', 'Major Image'];
 
-// Byte-lock of the row the MA-0348 fix rides on: <br>-separated tier headers,
-// em-marked names, "1/Day Each:" gate over Hold Person / Mage Armor / Major
-// Image, At Will tier ungated.
-const EXACT_DESCRIPTION = 'The bandit casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 14):<br><strong>At Will:</strong> <em>Disguise Self</em>, <em>Mage Hand</em>, <em>Minor Illusion</em><br><strong>1/Day Each:</strong> <em>Hold Person</em> (level 4 version), <em>Mage Armor</em> (included in AC), <em>Major Image</em>';
-
-// ── Mocks (bisected: diceRoller/sanitize/damageUtils/rangeValidation/
-// mapsService/abilityLookup purged — save seam rolls only through the fully
-// mocked useLoggedDiceRoll hook; inert fetch in setup.js keeps the real
-// getCombatContext harmless) ────────────────────────────────────────────────
+// ── Mocks ────────────────────────────────────────────────────────────────────
 
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
 // Real 5e spells.json bytes filtered to this row's chips (no fixture
-// restatement); bandit is a 5e caster so the 2024 branch stays empty-honest.
+// restatement — the data lock proves all six resolve in the 5e DB); bandit is
+// a 5e-first caster so the 2024 branch is unreachable and stays empty-honest.
 vi.mock('../../services/ui/dataLoader.js', () => ({
   loadSpells: vi.fn((version) => Promise.resolve(version === '2024' ? [] : spells5e.filter(s => CHIP_NAMES.includes(s.name)))),
 }));
@@ -71,12 +83,6 @@ vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
     _rollSavingThrow,
   };
 });
-
-vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
-  computeConditionEffects: vi.fn(() => ({ ...defaultConditionEffects })),
-  combineAttackModes: vi.fn(() => 'normal'),
-  CONDITIONS_THAT_CANNOT_ACT: new Set(['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious']),
-}));
 
 const runtime = vi.hoisted(() => {
   const store = {};
@@ -101,12 +107,20 @@ import { addEntry } from '../../services/ui/logService.js';
 
 const rollSavingThrow = useLoggedDiceRoll._rollSavingThrow;
 
+function spellLinks() {
+  return Array.from(document.querySelectorAll('.mc-dice-link-spell'));
+}
+
 function linkByText(text) {
   return Array.from(document.querySelectorAll('.mc-dice-link')).find(el => el.textContent.includes(text)) || null;
 }
 
 function entriesOf(name) {
   return addEntry.mock.calls.map(c => c[1]).filter(e => e.abilityName === name);
+}
+
+function abilityUseEntries(name) {
+  return entriesOf(name).filter(e => e.type === 'ability_use');
 }
 
 function refusals(name) {
@@ -125,23 +139,20 @@ function renderBandit({ armed = true } = {}) {
 // ── Data lock ─────────────────────────────────────────────────────────────────
 
 describe('MA-0348 monsters.json data lock: Bandit Deceiver Spellcasting row', () => {
-  it('numeric save_dc 14 + save_type "Intelligence" pair present (the MA-0348 data fix) and description byte-locked; extractor exact-map harvests six chips in authored order and gates the 1/Day Each trio only', () => {
-    expect(row.save_dc).toBe(14);
-    expect(row.save_type).toBe('Intelligence');
-    expect(row.description).toBe(EXACT_DESCRIPTION);
+  it('row byte-locked full-object (the MA-0348 save_dc 14 + Intelligence pair, <br>-separated tier headers, em-marked names, "1/Day Each:" gate over Hold Person / Mage Armor / Major Image, At Will tier ungated, no other keys); extractor exact-map harvests six chips in authored order gating the trio only; all six resolve in the REAL 5e DB and Hold Person carries the damageless WIS/none no-AoE premises the lifted save-leg adjudicates', () => {
+    expect(row).toEqual({
+      name: 'Spellcasting',
+      description: 'The bandit casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 14):<br><strong>At Will:</strong> <em>Disguise Self</em>, <em>Mage Hand</em>, <em>Minor Illusion</em><br><strong>1/Day Each:</strong> <em>Hold Person</em> (level 4 version), <em>Mage Armor</em> (included in AC), <em>Major Image</em>',
+      save_dc: 14,
+      save_type: 'Intelligence',
+    });
     expect(extractSpellNamesFromSpellcasting(row.description)).toEqual(CHIP_NAMES);
     expect(extractSpellcastingSpellUses(row.description)).toEqual({ 'Hold Person': 1, 'Mage Armor': 1, 'Major Image': 1 });
-  });
-
-  it('Hold Person DB pin: lv2 Concentration damageless, WIS dc_success none, no AoE, paralyzed clause (the exact bytes the lifted save-leg adjudicates, read from the REAL spells.json the mock serves)', () => {
+    expect(CHIP_NAMES.every(name => spells5e.some(s => s.name === name))).toBe(true);
     const holdPerson = spells5e.find(s => s.index === 'hold-person');
-    expect(holdPerson.level).toBe(2);
-    expect(holdPerson.concentration).toBe(true);
-    expect(holdPerson.duration).toBe('Up to 1 minute');
     expect(holdPerson.damage).toBeFalsy();
     expect(holdPerson.dc).toEqual({ dc_type: 'WIS', dc_success: 'none' });
     expect(holdPerson.area_of_effect).toBeFalsy();
-    expect(holdPerson.description.join(' ')).toMatch(/must succeed on a wisdom saving throw or be paralyzed/);
   });
 });
 
@@ -153,16 +164,23 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('Hold Person chip carries the parsed 1/Day counter, press routes an adjudicated WIS save at DC 14 exactly once (row save_dc, damageless autoDamageFormula null, saveConditions paralyzed + honest concentration note — the MA-0348 fix), spend + store + refusal accumulate, second same-day cast refuses spell-named zero-spend, and no-dc At Will Disguise Self on the same row stays advisory', async () => {
+  it('six chips render in authored order with the (1/Day · 1 left) counter on the trio only and bare At Will chips; Hold Person press routes an adjudicated WIS save at DC 14 exactly once (row save_dc, damageless autoDamageFormula null, saveConditions paralyzed — the MA-0348 fix; note/regex bytes owned at the helper truth table) and spends the use with a remaining-today log; the second same-day press refuses spell-named with zero extra roll, spend or store write; and no-dc At Will Disguise Self on the same row stays advisory', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderBandit();
-    const holdPerson = linkByText('Hold Person');
-    expect(holdPerson).toBeTruthy();
-    expect(holdPerson.textContent).toMatch(/\(1\/Day · 1 left\)/);
-    // At Will cantrips stay bare (badge shape owner spellcasting.test.jsx:276).
-    expect(linkByText('Minor Illusion').textContent).not.toMatch(/\/Day/);
 
-    await act(async () => { fireEvent.click(holdPerson); });
+    // Full chip-text equality subsumes order, counter placement and the bare
+    // At Will chips (generic badge shape owned by spellcasting.test.jsx:276 —
+    // here this row's parsed tier headers prove live).
+    expect(spellLinks().map(el => el.textContent.replace(/\s+/g, ' ').trim())).toEqual([
+      'Disguise Self',
+      'Mage Hand',
+      'Minor Illusion',
+      'Hold Person (1/Day · 1 left)',
+      'Mage Armor (1/Day · 1 left)',
+      'Major Image (1/Day · 1 left)',
+    ]);
+
+    await act(async () => { fireEvent.click(linkByText('Hold Person')); });
     await waitFor(() => expect(rollSavingThrow).toHaveBeenCalledTimes(1));
     const [abbr, , context] = rollSavingThrow.mock.calls[0];
     expect(abbr).toBe('WIS');
@@ -172,11 +190,13 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     expect(context.dcSuccess).toBe('none');
     expect(context.autoDamageFormula).toBeNull();
     expect(context.saveConditions).toEqual(['paralyzed']);
-    expect(context.conditionDurationNote).toBe("for the spell's duration — Concentration, Up to 1 minute (GM-enforced)");
     expect(context.isSpellDamage).toBe(true);
     expect(context.targetName).toBe('AberrantSorcerer');
 
-    await waitFor(() => expect(entriesOf('Hold Person').filter(e => e.type === 'ability_use').length).toBe(1));
+    await waitFor(() => expect(abilityUseEntries('Hold Person').length).toBe(1));
+    expect(abilityUseEntries('Hold Person')[0].characterName).toBe(MONSTER_NAME);
+    expect(abilityUseEntries('Hold Person')[0].description).toMatch(/casts Hold Person via Spellcasting\./);
+    expect(abilityUseEntries('Hold Person')[0].description).toMatch(/1\/Day use spent — 0 remaining today/);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Hold Person': 1 });
 
     // Exhausted-refuse shape owned by spellcasting.test.jsx:282-303 — this
@@ -185,21 +205,22 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     await waitFor(() => expect(refusals('Hold Person').length).toBe(1));
     expect(refusals('Hold Person')[0].description).toMatch(/already cast Hold Person today \(1\/Day\)/);
     expect(rollSavingThrow).toHaveBeenCalledTimes(1);
+    expect(abilityUseEntries('Hold Person').length).toBe(1);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Hold Person': 1 });
 
     // Negative guard for the MA-0348 lift predicate: a no-dc, no-condition
     // At Will spell on THIS row must not ride the save leg (ungated repeat
     // lane owner spellcasting.test.jsx:318).
     await act(async () => { fireEvent.click(linkByText('Disguise Self')); });
-    await waitFor(() => expect(entriesOf('Disguise Self').length).toBe(1));
+    await waitFor(() => expect(abilityUseEntries('Disguise Self').length).toBe(1));
     expect(rollSavingThrow).toHaveBeenCalledTimes(1);
-    expect(entriesOf('Disguise Self')[0].description).toMatch(/Spell effect is recorded; GM-enforced for monsters\./);
+    expect(abilityUseEntries('Disguise Self')[0].description).toMatch(/Spell effect is recorded; GM-enforced for monsters\./);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Hold Person': 1 });
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
 
-  it('unarmed press of the lifted damageless Hold Person refuses via MA-0049 before any spend — no save prompt, zero ledger burn (guard bytes owner usage.test.js:41, modal lane owner ma1150:197)', async () => {
+  it('unarmed press of the lifted damageless Hold Person refuses via MA-0049 before any spend — no save prompt, zero ledger burn (the lifted-route guard rider this file owns; plain-route bytes at usage.test.js:41, sibling route owner ma1150 no-target-guard describe)', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderBandit({ armed: false });
     await act(async () => { fireEvent.click(linkByText('Hold Person')); });
@@ -209,7 +230,7 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     expect(refusal.description).toMatch(/refused \(no target\)/);
     expect(refusal.description).toMatch(/Zero spend, no save prompt\./);
     expect(rollSavingThrow).not.toHaveBeenCalled();
-    expect(entriesOf('Hold Person').filter(e => e.type === 'ability_use')).toHaveLength(0);
+    expect(abilityUseEntries('Hold Person')).toHaveLength(0);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`] ?? null).toBeNull();
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();

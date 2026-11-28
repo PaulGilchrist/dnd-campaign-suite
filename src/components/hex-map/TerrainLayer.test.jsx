@@ -1,149 +1,150 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TerrainLayer from './TerrainLayer.jsx';
 import { getAllHexes, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
+import { tintedTerrainFill } from '../../services/maps/hexColors.js';
 import { HEX_SIZE, TERRAIN_TYPES, DEFAULT_TERRAIN } from '../../config/outdoorConfig.js';
 
-// Oracle discipline: ZERO module mocks. Expected geometry is derived verbatim from the
-// real converter (hexToPixel + hexToSVGPath at the HEX_SIZE this layer authors), which
-// catches wrong args and non-verbatim passthrough. Converter internals are owned by
-// hexMapUtils tests, grid geometry by HexGridLayer (#791), terrain paint STATE by the
-// terrain hook (#805), and prop forwarding by the container (#793). This file owns
-// TerrainLayer's rendered output only: one path per grid hex, verbatim `d` bytes,
-// fills = terrain-id→colour-map lookup held within the layer's deterministic ±5%
-// per-position variation band of its base colour (exact golden byte pinned once),
-// and the additive ⚠ drift-badge over unknown-id cells (none on valid/unpainted).
+// Oracle discipline: ZERO module mocks. Expected bytes are DERIVED verbatim from the
+// real helpers this layer authors against: hexToPixel + hexToSVGPath at HEX_SIZE for
+// geometry, and the shared hexColors tint applied to the TERRAIN_TYPES swatch the
+// layer must show. The id→swatch table is built programmatically from the config on
+// disk, so parity with the data source is automatic (swatch SELECT is owned by
+// HexMapToolbar #2222; render parity lives here). Internals owned elsewhere:
+// converter internals → hexMapUtils.test.js, grid geometry → HexGridLayer #791,
+// terrain paint STATE → the terrain hook, prop forwarding → HexMap.test.jsx (which
+// stubs this component, as do all HexMap.* siblings — this file is the only place
+// TerrainLayer's rendered output is proved). Unlike the river/road siblings this
+// layer has no console-error lane: unknown ids fail soft to default fill + a ⚠
+// badge, so there are no spies to restore.
+//
+// Hosted in a real <svg> (as the app does): bare <g>/<path>/<text> in a div makes
+// React log "unrecognized tag" noise.
 
 const TERRAIN_FILLS = Object.fromEntries(TERRAIN_TYPES.map(t => [t.id, t.fill]));
-const DEFAULT_FILL = TERRAIN_FILLS[DEFAULT_TERRAIN];
 
-// The layer scales each base channel by (1 + variation) where |variation| <= 0.05.
-const VARIATION_BAND = 0.05;
+const dAt = (q, r) => {
+    const { x, y } = hexToPixel(q, r, HEX_SIZE);
+    return hexToSVGPath(x, y, HEX_SIZE);
+};
 
-function hexChannels(hex) {
-    return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-}
+// `id` is the id SHOWN: a stored unknown id is represented by the DEFAULT_TERRAIN
+// base in the cell list plus a `warns` entry in the arm below.
+const fillAt = (id, q, r) => tintedTerrainFill(TERRAIN_FILLS[id], q, r);
 
-function expectFillWithinBand(fill, baseHex) {
-    const match = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(fill);
-    expect(match, `expected rgb() fill, got: ${fill}`).not.toBeNull();
-    hexChannels(baseHex).forEach((base, i) => {
-        const actual = Number(match[i + 1]);
-        expect(actual).toBeGreaterThanOrEqual(Math.floor(base * (1 - VARIATION_BAND)));
-        expect(actual).toBeLessThanOrEqual(Math.ceil(base * (1 + VARIATION_BAND)));
+const cellsWith = (cols, rows, shownIds) => {
+    const hexes = getAllHexes(cols, rows); // getAllHexes order is r-major, q-minor
+    expect(shownIds, 'arm must list one shown id per grid hex').toHaveLength(hexes.length);
+    return hexes.map(({ q, r }, i) => ({ q, r, id: shownIds[i] }));
+};
+
+// Exact complete scene: every rendered path and marker must match an expected
+// node, and every expected node must exist — both-direction count closure.
+function expectScene(container, { cells, warns }) {
+    const paths = [...container.querySelectorAll('g.terrain-layer path')];
+    expect(paths).toHaveLength(cells.length);
+    cells.forEach(({ q, r, id }, i) => {
+        expect(paths[i]).toHaveAttribute('d', dAt(q, r));
+        expect(paths[i]).toHaveAttribute('fill', fillAt(id, q, r));
+    });
+
+    const markers = [...container.querySelectorAll('g.terrain-layer text.terrain-unknown-warning')];
+    expect(markers).toHaveLength(warns.length);
+    warns.forEach(([q, r]) => {
+        const { x, y } = hexToPixel(q, r, HEX_SIZE);
+        const marker = markers.find(m =>
+            m.getAttribute('x') === String(x) && m.getAttribute('y') === String(y));
+        expect(marker, `warning marker for hex ${q},${r}`).toBeTruthy();
+        expect(marker.textContent.trim()).toBe('⚠');
+        expect(marker).toHaveAttribute('text-anchor', 'middle');
+        expect(marker).toHaveAttribute('dominant-baseline', 'middle');
     });
 }
 
-function fillsOf(container) {
-    return [...container.querySelectorAll('g.terrain-layer path')].map(p => p.getAttribute('fill'));
-}
+const fillsOf = container =>
+    [...container.querySelectorAll('g.terrain-layer path')].map(p => p.getAttribute('fill'));
+
+const host = props => (
+    <svg>
+        <TerrainLayer {...props} />
+    </svg>
+);
+
+// Sweep arm data: every real terrain id at `${i},0`, one missing cell, one
+// unknown-id cell — driven entirely from the disk table (parity by construction).
+const SWEEP_COLS = TERRAIN_TYPES.length + 2;
+const sweepTerrain = Object.fromEntries(TERRAIN_TYPES.map((t, i) => [`${i},0`, t.id]));
+sweepTerrain[`${SWEEP_COLS - 1},0`] = 'lava'; // stored id outside TERRAIN_TYPES
+const sweepShown = [...TERRAIN_TYPES.map(t => t.id), DEFAULT_TERRAIN, DEFAULT_TERRAIN];
 
 describe('TerrainLayer', () => {
-    const renderLayer = (props) => render(<TerrainLayer {...props} />);
-
-    it('renders one path per grid hex with verbatim converter geometry inside g.terrain-layer', () => {
-        const { container } = renderLayer({ hexCols: 3, hexRows: 2, terrain: {} });
-        const group = container.querySelector('g.terrain-layer');
-        expect(group).toBeInTheDocument();
-
-        const expectedHexes = getAllHexes(3, 2); // 1:1 wiring checked here; geometry owned by #791
-        const paths = group.querySelectorAll('path');
-        expect(paths).toHaveLength(expectedHexes.length);
-        expect(paths).toHaveLength(6);
-        paths.forEach((path, i) => {
-            const { q, r } = expectedHexes[i];
-            const center = hexToPixel(q, r, HEX_SIZE);
-            expect(path.getAttribute('d')).toBe(hexToSVGPath(center.x, center.y, HEX_SIZE));
-        });
+    it('keeps the shared tint helper byte-stable at the origin (oracle tripwire)', () => {
+        // hexColors has no test file of its own yet; if this literal drifts, every
+        // derived fill below moves with it — pin it once to catch silent changes.
+        expect(fillAt(DEFAULT_TERRAIN, 0, 0)).toBe('rgb(186,206,157)');
     });
 
-    it('renders an empty group when the grid has no hexes', () => {
-        const { container } = renderLayer({ hexCols: 0, hexRows: 0, terrain: { '0,0': 'forest' } });
-        expect(container.querySelector('g.terrain-layer')).toBeInTheDocument();
-        expect(container.querySelectorAll('g.terrain-layer path')).toHaveLength(0);
-    });
-
-    it('paints every terrain id within its base colour band, falling back to default for missing and unknown ids', () => {
-        const terrain = {};
-        TERRAIN_TYPES.forEach((t, i) => {
-            terrain[`${i},0`] = t.id;
-        });
-        const cols = TERRAIN_TYPES.length + 2; // last two hexes: missing id, unknown id
-        const { container } = renderLayer({ hexCols: cols, hexRows: 1, terrain });
-
-        const fills = fillsOf(container);
-        expect(fills).toHaveLength(cols);
-        // Golden byte once: hex (0,0) is deterministic — default base pinned exactly.
-        expect(fills[0]).toBe('rgb(186,206,157)');
-        TERRAIN_TYPES.forEach((t, i) => expectFillWithinBand(fills[i], t.fill));
-        expectFillWithinBand(fills[cols - 2], DEFAULT_FILL); // no terrain key → default
-        expectFillWithinBand(fills[cols - 1], DEFAULT_FILL); // 'lava' unknown id → default
-    });
-
-    it('renders no warning markers on unpainted or valid-id hexes', () => {
-        const { container } = renderLayer({
-            hexCols: 3,
-            hexRows: 1,
-            terrain: { '0,0': 'plains', '1,0': 'forest' }, // (2,0) unpainted
-        });
-        expect(container.querySelectorAll('text.terrain-unknown-warning')).toHaveLength(0);
-    });
-
-    it('badges every unknown-id cell with one ⚠ marker and keeps fallback fills untouched', () => {
-        const unknown = ['mountain', 'coast', 'city'];
-        const { container } = renderLayer({
-            hexCols: 6,
-            hexRows: 1,
+    it.each([
+        {
+            name: 'renders an empty non-null group on a zero-hex grid even with terrain painted',
+            cols: 0,
+            rows: 0,
+            terrain: { '0,0': 'forest' },
+            shown: [],
+            warns: [],
+        },
+        {
+            name: 'paints every TERRAIN_TYPES swatch exactly; missing and unknown ids fall back to default fill',
+            cols: SWEEP_COLS,
+            rows: 1,
+            terrain: sweepTerrain,
+            shown: sweepShown,
+            warns: [[SWEEP_COLS - 1, 0]], // only the unknown id badges; the missing cell stays clean
+        },
+        {
+            name: 'badges each unknown id once at its hex centre while valid ids stay clean',
+            cols: 6,
+            rows: 2,
             terrain: {
-                '0,0': 'forest',           // valid → no marker
-                '1,0': unknown[0],
-                '2,0': unknown[1],
-                '3,0': unknown[2],
-                // 4,0 unpainted → no marker; 5,0 stays unpainted
+                '0,0': 'plains',    // valid → no marker
+                '1,0': 'mountain',  // unknown near-miss for 'mountains'
+                '4,0': 'coast',     // unknown ('beach' is the real id)
+                '2,1': 'city',      // a POI id, not a terrain id
+                '5,1': 'water',     // valid → no marker
             },
-        });
-
-        const markers = container.querySelectorAll('text.terrain-unknown-warning');
-        expect(markers).toHaveLength(unknown.length);
-        markers.forEach(marker => {
-            expect(marker.textContent.trim()).toBe('⚠');
-        });
-        // marker keys mirror the unknown cells (one per cell, no duplicates)
-        const markerXs = [...markers].map(m => Number(m.getAttribute('x')));
-        expect(new Set(markerXs).size).toBe(unknown.length);
-
-        // Additive only: path count and unknown-cell fills identical to default band.
-        const paths = container.querySelectorAll('g.terrain-layer path');
-        expect(paths).toHaveLength(6);
-        unknown.forEach((_, i) => expectFillWithinBand(fillsOf(container)[i + 1], DEFAULT_FILL));
+            shown: [
+                'plains', 'plains', 'plains', 'plains', 'plains', 'plains',
+                'plains', 'plains', 'plains', 'plains', 'plains', 'water',
+            ],
+            warns: [[1, 0], [4, 0], [2, 1]],
+        },
+    ])('$name', ({ cols, rows, terrain, shown, warns }) => {
+        const { container } = render(host({ hexCols: cols, hexRows: rows, terrain }));
+        expect(container.querySelector('g.terrain-layer')).toBeInTheDocument();
+        expectScene(container, { cells: cellsWith(cols, rows, shown), warns });
     });
 
-    it('drops warning markers when an unknown id is repainted with a valid one', () => {
-        const { container, rerender } = renderLayer({ hexCols: 3, hexRows: 1, terrain: { '1,0': 'mountain' } });
-        expect(container.querySelectorAll('text.terrain-unknown-warning')).toHaveLength(1);
+    it('recomputes only when the terrain reference changes, dropping badges once ids become known', () => {
+        const stale = { '1,0': 'mountain' }; // unknown singular near-miss for 'mountains'
+        const { container, rerender } = render(host({ hexCols: 3, hexRows: 1, terrain: stale }));
+        expectScene(container, { cells: cellsWith(3, 1, ['plains', 'plains', 'plains']), warns: [[1, 0]] });
 
-        rerender(<TerrainLayer hexCols={3} hexRows={1} terrain={{ '1,0': 'mountains' }} />);
-        expect(container.querySelectorAll('text.terrain-unknown-warning')).toHaveLength(0);
+        const before = fillsOf(container);
+        // Per-position tint: the same default base varies between two unpainted hexes.
+        expect(before[0]).not.toBe(before[2]);
 
-        rerender(<TerrainLayer hexCols={3} hexRows={1} terrain={{}} />);
-        expect(container.querySelectorAll('text.terrain-unknown-warning')).toHaveLength(0);
-    });
+        rerender(host({ hexCols: 3, hexRows: 1, terrain: stale })); // same reference
+        expect(fillsOf(container)).toEqual(before); // same props → byte-identical output
 
-    it('is deterministic per position and repaints when the terrain reference changes', () => {
-        const terrain = { '1,0': 'forest' };
-        const { container, rerender } = renderLayer({ hexCols: 3, hexRows: 1, terrain });
-        const first = fillsOf(container);
-        expect(first).toHaveLength(3);
-        expect(first[0]).not.toBe(first[2]); // same default terrain varies by hex position
+        rerender(host({ hexCols: 3, hexRows: 1, terrain: { '1,0': 'mountains' } }));
+        expectScene(container, { cells: cellsWith(3, 1, ['plains', 'mountains', 'plains']), warns: [] });
+        const painted = fillsOf(container);
+        expect(painted[0]).toBe(before[0]); // untouched cells keep their bytes
+        expect(painted[2]).toBe(before[2]);
+        expect(painted[1]).not.toBe(before[1]);
 
-        rerender(<TerrainLayer hexCols={3} hexRows={1} terrain={terrain} />);
-        expect(fillsOf(container)).toEqual(first); // same props → byte-identical output
-
-        rerender(<TerrainLayer hexCols={3} hexRows={1} terrain={{ '1,0': 'water' }} />);
-        const after = fillsOf(container);
-        expect(after[1]).not.toBe(first[1]);
-        expectFillWithinBand(after[1], TERRAIN_FILLS.water);
-        expect(after[0]).toBe(first[0]); // unpainted hexes keep their bytes
+        rerender(host({ hexCols: 3, hexRows: 1, terrain: {} })); // clearing repaints to default, no badges
+        expectScene(container, { cells: cellsWith(3, 1, ['plains', 'plains', 'plains']), warns: [] });
     });
 });

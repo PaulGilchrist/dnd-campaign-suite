@@ -1,19 +1,31 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // CLA-019/CLA-020 ticket lane: aura-immunity gate on the addCondition GM-add seam
 // (conditionSaveService.js auraSuppressesCondition + optional auraImmunities channel).
+// Seam contract owned here: suppressed return carries immunitySource for the GM inline
+// notice; the suppress path performs ZERO store reads/writes and short-circuits before
+// the stats-dependent auto-immunity lane; exactly one log dispatch reaches addEntry.
 //
 // Family map (behaviors owned elsewhere, not duplicated here):
 // - auras/auraConditionImmunity.test.js — channel delegation, auraCoversCondition
-//   membership engine, log envelope + Aura of Courage/Devotion label mapping.
-// - conditionSaveService.conditionManagement.test.js — generic management: playerIsImmuneToCondition
-//   gate (:110), append/dedup/spread-new (:188), npc/not-found (:239).
+//   membership engine (incl. its inert missing/[] branches, which make an `auraImmunities:
+//   []` arm at this seam mutation-identical to the omitted-channel arm — cut), log
+//   envelope builder, Aura of Courage/Devotion label table, describeAuraImmunity copy.
+// - conditionSaveService.conditionManagement.test.js — generic management:
+//   playerIsImmuneToCondition gate, append/dedup/spread-new, and the meta lane incl.
+//   "no dc/ability → no meta write" (the former prone leg here duplicated it — cut).
 // - saveProcessing.aura-of-{courage,devotion}.test.js + charmSpellUtils.aura-immunity.test.js —
 //   failed-save resolution legs consuming the same channel (distinct seams).
 // Range/self-filter gating is delegated wholesale upstream to computeAuraComboEffects,
-// so there is no range-boundary pair at this seam. Aura has no wall-clock ticks (turn-based).
+// so there is no range-boundary pair at this seam. Aura has no wall-clock ticks
+// (turn-based); the only Date.now() is the benign log timestamp, stripped here.
 //
-// old -> new: t1→test1 | t2+t5→test2 | t4+t6→test3 | t3+t7→test4 | t8 removed
-// (dedup/spread-new owned by conditionManagement.test.js:188 + charmSpellUtils.aura-immunity.test.js:193).
+// Kill matrix: armed legs kill gate inversion, label-table swap, dropped/extra store
+// access, missing/duplicate log dispatch, and wrong immunitySource copy; the
+// omitted-channel leg kills any unconditional aura read perturbing the legacy write
+// lane; the near-miss leg kills case-tolerant overreach in membership matching.
+//
+// old -> new: t1+t2→test1 | t3 (empty-array arm cut)→test2 | t4 (prone leg cut)→test3 |
+// t8 removed earlier (dedup/spread-new owned by conditionManagement lane).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../automation/automationService.js', () => ({
@@ -35,15 +47,45 @@ import { playerIsImmuneToCondition } from '../automation/automationService.js';
 const cs = { creatures: [{ name: 'ElderPaladin', type: 'player' }, { name: 'EvasiveFighter', type: 'player' }, { name: 'Thug 1', type: 'npc' }] };
 const campaignName = 'test-campaign';
 
+const STORE_KEYS = new Set(['activeConditions', 'activeConditionMeta']);
+
 function makeRuntime(initial = {}) {
-  // faithful store: captures campaign pin on every write
-  const store = new Map(Object.entries(initial));
+  // strict argument-keyed store: throws on unknown owner/key and on writes missing
+  // the campaign pin; tolerates the 2-param getRuntimeValue quirk on 'activeConditions'.
+  const owners = new Set(cs.creatures.map(c => c.name));
+  const store = new Map();
+  for (const composite of Object.keys(initial)) {
+    const [owner, key] = composite.split(':');
+    if (!owners.has(owner) || !STORE_KEYS.has(key)) throw new Error(`fixture seed outside domain: ${composite}`);
+    store.set(composite, initial[composite]);
+  }
+  const assertKnown = (name, key, where) => {
+    if (!owners.has(name)) throw new Error(`${where}: unknown creature ${name}`);
+    if (!STORE_KEYS.has(key)) throw new Error(`${where}: unknown key ${key}`);
+  };
   const setCalls = [];
   return {
-    getRuntimeValue: vi.fn((name, key) => store.get(`${name}:${key}`)),
-    setRuntimeValue: vi.fn((name, key, value, campaign) => { setCalls.push({ name, key, value, campaignName: campaign }); }),
+    getRuntimeValue: vi.fn((name, key) => {
+      assertKnown(name, key, 'getRuntimeValue');
+      return store.get(`${name}:${key}`);
+    }),
+    setRuntimeValue: vi.fn((name, key, value, campaign) => {
+      assertKnown(name, key, 'setRuntimeValue');
+      if (typeof campaign !== 'string' || !campaign) throw new Error(`setRuntimeValue: missing campaign pin for ${name}:${key}`);
+      store.set(`${name}:${key}`, value);
+      setCalls.push({ name, key, value, campaignName: campaign });
+    }),
     setCalls,
   };
+}
+
+// Log dispatch through this seam: exactly one addEntry call, campaign-pinned, with the
+// full envelope the CLA-019 "refusal must be visible" contract requires at GM-add time.
+function expectSingleAuraLog(index, entry) {
+  expect(logCalls[index].campaignName).toBe(campaignName);
+  const { timestamp, ...rest } = logCalls[index].entry;
+  expect(typeof timestamp).toBe('number'); // benign wall-clock stamp, not a game clock
+  expect(rest).toEqual(entry);
 }
 
 beforeEach(() => {
@@ -52,7 +94,7 @@ beforeEach(() => {
 });
 
 describe('addCondition — CLA-019/020 aura-immunity gate (GM-add seam)', () => {
-  it('CLA-019 armed: aura-covered frightened suppressed — zero writes, byte-exact Aura of Courage log', () => {
+  it('armed gate: aura-covered adds suppress with zero store access, byte-exact results and one log dispatch each — Aura of Courage (needs no playerStats)', () => {
     const rt = makeRuntime();
     const result = addCondition({
       combatSummary: cs,
@@ -69,14 +111,35 @@ describe('addCondition — CLA-019/020 aura-immunity gate (GM-add seam)', () => 
     });
 
     expect(result).toEqual({ suppressed: true, immunitySource: 'Aura of Courage from ElderPaladin' });
+    // gate order: suppression short-circuits before ANY store read and before the
+    // stats-dependent auto-immunity lane
+    expect(rt.getRuntimeValue).not.toHaveBeenCalled();
     expect(rt.setCalls).toEqual([]);
-    // gate order: the aura channel short-circuits before the stats-dependent auto-immunity lane
     expect(playerIsImmuneToCondition).not.toHaveBeenCalled();
-    expect(logCalls).toHaveLength(1);
-    expect(logCalls[0].campaignName).toBe(campaignName);
-    const { timestamp, ...entry } = logCalls[0].entry;
-    expect(typeof timestamp).toBe('number');
-    expect(entry).toEqual({
+
+    // twin leg: charmed-only channel for an ally with no playerStats — Aura of Devotion
+    const rt2 = makeRuntime();
+    const result2 = addCondition({
+      combatSummary: cs,
+      creatureName: 'EvasiveFighter',
+      conditionDef: { key: 'charmed', label: 'Charmed' },
+      dc: 16,
+      ability: 'WIS',
+      getRuntimeValue: rt2.getRuntimeValue,
+      setRuntimeValue: rt2.setRuntimeValue,
+      campaignName,
+      playerStats: null,
+      auraImmunities: ['charmed'],
+      auraImmunitySources: { charmed: 'ElderPaladin' },
+    });
+
+    expect(result2).toEqual({ suppressed: true, immunitySource: 'Aura of Devotion from ElderPaladin' });
+    expect(rt2.getRuntimeValue).not.toHaveBeenCalled();
+    expect(rt2.setCalls).toEqual([]);
+    expect(playerIsImmuneToCondition).not.toHaveBeenCalled();
+
+    expect(logCalls).toHaveLength(2);
+    expectSingleAuraLog(0, {
       type: 'automation',
       automationType: 'condition_immunity_aura',
       characterName: 'ElderPaladin',
@@ -84,32 +147,7 @@ describe('addCondition — CLA-019/020 aura-immunity gate (GM-add seam)', () => 
       abilityName: 'Aura of Courage',
       description: 'ElderPaladin is immune to Frightened (Aura of Courage from ElderPaladin) — condition not applied.',
     });
-  });
-
-  it('CLA-020 armed twin: charmed suppressed for ally in aura without playerStats — Aura of Devotion log', () => {
-    const rt = makeRuntime();
-    const result = addCondition({
-      combatSummary: cs,
-      creatureName: 'EvasiveFighter',
-      conditionDef: { key: 'charmed', label: 'Charmed' },
-      dc: 16,
-      ability: 'WIS',
-      getRuntimeValue: rt.getRuntimeValue,
-      setRuntimeValue: rt.setRuntimeValue,
-      campaignName,
-      playerStats: null, // aura gate needs no playerStats
-      auraImmunities: ['charmed'],
-      auraImmunitySources: { charmed: 'ElderPaladin' },
-    });
-
-    expect(result).toEqual({ suppressed: true, immunitySource: 'Aura of Devotion from ElderPaladin' });
-    expect(rt.setCalls).toEqual([]);
-    expect(playerIsImmuneToCondition).not.toHaveBeenCalled();
-    expect(logCalls).toHaveLength(1);
-    expect(logCalls[0].campaignName).toBe(campaignName);
-    const { timestamp, ...entry } = logCalls[0].entry;
-    expect(typeof timestamp).toBe('number');
-    expect(entry).toEqual({
+    expectSingleAuraLog(1, {
       type: 'automation',
       automationType: 'condition_immunity_aura',
       characterName: 'EvasiveFighter',
@@ -119,7 +157,7 @@ describe('addCondition — CLA-019/020 aura-immunity gate (GM-add seam)', () => 
     });
   });
 
-  it('unarmed control pair: same adds with channel omitted or empty — byte-identical legacy write lane, no immunity log', () => {
+  it('omitted channel: legacy add keeps the byte-exact write lane — append + dc/ability meta stamp, campaign-pinned, no immunity log', () => {
     const rt = makeRuntime({ 'Thug 1:activeConditions': [] });
     const result = addCondition({
       combatSummary: cs,
@@ -138,31 +176,10 @@ describe('addCondition — CLA-019/020 aura-immunity gate (GM-add seam)', () => 
       { name: 'Thug 1', key: 'activeConditions', value: ['frightened'], campaignName },
       { name: 'Thug 1', key: 'activeConditionMeta', value: { frightened: { dc: 16, ability: 'WIS' } }, campaignName },
     ]);
-
-    const rt2 = makeRuntime({ 'Thug 1:activeConditions': [] });
-    const result2 = addCondition({
-      combatSummary: cs,
-      creatureName: 'Thug 1',
-      conditionDef: { key: 'charmed', label: 'Charmed' },
-      dc: 16,
-      ability: 'WIS',
-      getRuntimeValue: rt2.getRuntimeValue,
-      setRuntimeValue: rt2.setRuntimeValue,
-      campaignName,
-      playerStats: null,
-      auraImmunities: [],
-      auraImmunitySources: {},
-    });
-
-    expect(result2).toEqual({ suppressed: false });
-    expect(rt2.setCalls).toEqual([
-      { name: 'Thug 1', key: 'activeConditions', value: ['charmed'], campaignName },
-      { name: 'Thug 1', key: 'activeConditionMeta', value: { charmed: { dc: 16, ability: 'WIS' } }, campaignName },
-    ]);
     expect(logCalls).toEqual([]);
   });
 
-  it('falsifier: near-miss keys on a covered target still apply — membership is exact, meta stamped only with dc/ability', () => {
+  it('falsifier: near-miss key on an aura-covered target still applies — membership is exact-match, channel never perturbs the write lane', () => {
     const rt = makeRuntime({ 'EvasiveFighter:activeConditions': [] });
     // target inside charmed-only Aura of Devotion: frightened is a near-miss and must apply
     const result = addCondition({
@@ -183,25 +200,6 @@ describe('addCondition — CLA-019/020 aura-immunity gate (GM-add seam)', () => 
     expect(rt.setCalls).toEqual([
       { name: 'EvasiveFighter', key: 'activeConditions', value: ['frightened'], campaignName },
       { name: 'EvasiveFighter', key: 'activeConditionMeta', value: { frightened: { dc: 16, ability: 'WIS' } }, campaignName },
-    ]);
-
-    // prone is in no aura channel; omitting dc/ability writes exactly one entry (no meta stamp)
-    const rt2 = makeRuntime({ 'EvasiveFighter:activeConditions': [] });
-    const result2 = addCondition({
-      combatSummary: cs,
-      creatureName: 'EvasiveFighter',
-      conditionDef: { key: 'prone', label: 'Prone' },
-      getRuntimeValue: rt2.getRuntimeValue,
-      setRuntimeValue: rt2.setRuntimeValue,
-      campaignName,
-      playerStats: null,
-      auraImmunities: ['charmed'],
-      auraImmunitySources: { charmed: 'ElderPaladin' },
-    });
-
-    expect(result2).toEqual({ suppressed: false });
-    expect(rt2.setCalls).toEqual([
-      { name: 'EvasiveFighter', key: 'activeConditions', value: ['prone'], campaignName },
     ]);
     expect(logCalls).toEqual([]); // no suppression log for uncovered legs
   });

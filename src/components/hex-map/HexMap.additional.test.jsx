@@ -1,13 +1,23 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // HexMap container wiring — event/command overflow file. Three-way split of the HexMap container tests:
 //   HexMap.test.jsx        — rendering/loading, toolbar, panel open/close, SVG wheel/context/click cleanup,
 //                            POI layer partyPosition prop, drop-to-add-POI.
 //   HexMap.travel.test.jsx — travel-tool destination selection and advanceOneHex logging.
 //   this file              — EventDialog accept/skip/reroll dispatch + logging, force camp / forced march /
-//                            weather reroll command handlers, POI linked-map validation & enter gating,
-//                            TravelPanel flag forwarding, WeatherOverlay visibility.
+//                            weather reroll dispatch + no-log, POI linked-map probe de-dup & enter gating,
+//                            TravelPanel flag forwarding.
 // EventDialog's own rendering is owned by EventDialog.test.jsx — every accept/skip/reroll click below
 // also proves the dialog is mounted with the wired callbacks, so no separate "dialog appears" tests here.
+// Shed to owners (verified 2026-11-28, no assertions duplicated here):
+//   • weather→WeatherOverlay pass-through + roll/pace/setWeather depth of the panel reroll ⇒
+//     HexMap.weather-mount.test.jsx ('manual re-roll affordance still rolls…' pins generateWeather
+//     from party terrain, setWeather(fresh), changePace(pace, fresh)); this file keeps only the
+//     dispatch-from-noop-sync-harness and the no-travel-log-row arm.
+//   • stale-link enter refusal / SSE chip retirement / slug-match enter ⇒
+//     HexMap.poi-enter-stale-link.test.jsx; this file keeps the mount-probe de-dup + never-validated
+//     and no-link early returns. The empty validLinkedMaps prop on link-free POIs is pinned by
+//     HexMap.test.jsx's POILayer props (validLinkedMaps: new Set()), and the de-dup test's
+//     loadMapData exactly-twice count already proves link-free POIs probe nothing.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -294,10 +304,9 @@ describe('HexMap event & command wiring', () => {
     });
 
     describe('Weather reroll command', () => {
-        it('panel weather reroll regenerates weather from the party terrain and resumes the current pace', () => {
+        it('panel weather reroll rolls from the party terrain and writes no travel log row', () => {
             const addEntry = vi.fn();
-            const tm = makeTravelMgmt({ isTravelActive: true, travelPace: 'fast' });
-            useTravelManagement.mockReturnValue(tm);
+            useTravelManagement.mockReturnValue(makeTravelMgmt({ isTravelActive: true }));
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
             useMapLoader.mockReturnValue(makeMapLoader({
                 partyPosition: { q: 10, r: 5 },
@@ -305,12 +314,12 @@ describe('HexMap event & command wiring', () => {
             }));
             render(<HexMap campaignName="test" mapName="test-map" />);
             fireEvent.click(screen.getByTestId('btn-reroll-weather'));
+            // Dispatch basics (this file, per HexMap.extreme-weather.test.jsx's lane map): the
+            // button routes to the container handler, which rolls keyed on the party's terrain.
             expect(generateWeather).toHaveBeenCalledWith('desert');
-            // Budget must be re-derived from the FRESH roll, not the stale
-            // weather closure (camp-reroll-stale-weather-budget bug).
-            expect(tm.changePace).toHaveBeenCalledWith('fast',
-                expect.objectContaining({ condition: 'clear', label: 'Clear', budgetMod: 1 }));
             // The reroll button is a manual GM weather action — it must not log travel entries.
+            // The fresh-roll pace/budget re-derivation (camp-reroll-stale-weather-budget bug) is
+            // pinned end-to-end by HexMap.weather-mount.test.jsx — not restated here.
             expect(addEntry).not.toHaveBeenCalled();
         });
     });
@@ -345,17 +354,9 @@ describe('HexMap event & command wiring', () => {
             await vi.waitFor(() => expect(onPoiEntered).toHaveBeenCalledTimes(1));
             expect(handleUnlinkMap).not.toHaveBeenCalled();
         });
-
-        it('exposes an empty valid set and performs no loads when no POI links a map', async () => {
-            useMapLoader.mockReturnValue(makeMapLoader({
-                pois: [{ id: 'poi-1', q: 10, r: 5, type: 'city', visible: true }],
-            }));
-            render(<HexMap campaignName="test" mapName="test-map" />);
-            await vi.waitFor(() => {
-                expect(poiLayerProps.current.validLinkedMaps.size).toBe(0);
-            });
-            expect(mapsService.loadMapData).not.toHaveBeenCalled();
-        });
+        // Link-free POIs: the empty-Set prop is pinned by HexMap.test.jsx's POILayer props and the
+        // exactly-two loadMapData calls above already prove poi-4's missing link triggers no probe —
+        // a dedicated "no links, no loads" render restated both and was dropped 2026-11-28.
     });
 
     describe('Event accept', () => {
@@ -539,18 +540,8 @@ describe('HexMap event & command wiring', () => {
         });
     });
 
-    describe('Weather overlay visibility', () => {
-        it.each([
-            { weather: { label: 'Rain', icon: 'cloud-rain' }, visible: true },
-            { weather: null, visible: false },
-        ])('shows the weather overlay when weather is set=%s', ({ weather, visible }) => {
-            useMapLoader.mockReturnValue(makeMapLoader({ weather }));
-            render(<HexMap campaignName="test" mapName="test-map" />);
-            if (visible) {
-                expect(screen.getByTestId('weather-overlay')).toBeInTheDocument();
-            } else {
-                expect(screen.queryByTestId('weather-overlay')).not.toBeInTheDocument();
-            }
-        });
-    });
+    // WeatherOverlay visibility describe dropped 2026-11-28: the weather→overlay pass-through is
+    // pinned with real label content by HexMap.weather-mount.test.jsx ('…leaves the weather
+    // untouched' / '…shows the persisted weather in the panel'), so both arms here only restated
+    // the mock's own ternary. The mock stays to keep the real overlay off this harness.
 });

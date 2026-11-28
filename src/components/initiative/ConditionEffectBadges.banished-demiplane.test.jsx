@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-0104: banished_demiplane te renders its own badge (monster legendary
 // Banish, Adult Gold Dragon) — honest non-concentration tooltip, distinct
 // from the PC spell `banishment` badge. GM removal filters only this te and
-// leaves a same-target banishment te in place.
+// leaves a same-target banishment te in place. Fixture mirrors the real
+// write at saveProcessing.js:1215 (target/effect/source/duration); expiry
+// there is seam-driven (addExpiration rounds:2), never a wall-clock timer.
 //
 // Lane ownership (do not re-pin here):
 // - Badge render mechanics / localhost gating / counts: CreatureBadge +
@@ -10,13 +12,13 @@
 // - Wrong-target exclusion via findDirect: the generic machinery is covered
 //   by ConditionEffectBadges.control-spells.test.jsx:71-77 and
 //   auras.test.jsx:84-87 — banished_demiplane shares the identical
-//   findDirect shape (jsx:457), so no wrong-target pin here.
-// - Generic target_effect remove-click dispatch:
-//   ConditionEffectBadges.target-effect-removal.test.jsx:104-138 (tests
+//   findDirect shape (jsx:462), so no wrong-target pin here.
+// - Generic target_effect remove-click dispatch + audit log:
+//   ConditionEffectBadges.target-effect-removal.test.jsx:106-145 (tests
 //   'banishment' there; the banished_demiplane payload pin lives here).
 // - PC spell banishment permanent/concentration tooltips:
 //   ConditionEffectBadges.control-spells.test.jsx:143-159.
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -42,7 +44,7 @@ const CREATURE_NAME = 'ElderPaladin';
 const CAMPAIGN_NAME = 'test-campaign';
 const DRAGON = 'Adult Gold Dragon 1';
 
-// The te shape saveProcessing writes on a failed dragon Banish save.
+// The te shape saveProcessing.js:1215 writes on a failed dragon Banish save.
 const demiplaneTe = (target = CREATURE_NAME) => ({
     target,
     effect: 'banished_demiplane',
@@ -51,6 +53,7 @@ const demiplaneTe = (target = CREATURE_NAME) => ({
 });
 
 function renderBadges(targetEffects) {
+    // Pinned per render (not just in beforeEach) so each case owns its face.
     getRuntimeValue.mockImplementation((name, key) =>
         name === 'campaign' && key === 'targetEffects' ? targetEffects : null
     );
@@ -69,7 +72,7 @@ function renderBadges(targetEffects) {
 describe('MA-0104 ConditionEffectBadges banished_demiplane badge', () => {
     beforeEach(() => { vi.clearAllMocks(); });
 
-    it('renders the monster Banish badge with exact registry bytes and an honest non-concentration tooltip', () => {
+    it('renders the monster Banish badge with the registry label and icon and an honest non-concentration tooltip', () => {
         const def = getEffectDefinition('banished_demiplane');
         renderBadges([demiplaneTe()]);
 
@@ -77,9 +80,10 @@ describe('MA-0104 ConditionEffectBadges banished_demiplane badge', () => {
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(1);
         expect(screen.getAllByTitle('Remove effect')).toHaveLength(1);
 
+        // Content only (registry-driven label/icon/tooltip); class
+        // serialization is CreatureBadge's own contract, not this lane's.
         const badge = screen.getByText(def.label);
-        expect(badge.className).toBe(`creature-badge ${def.cls}`);
-        expect(badge.querySelector('i').className).toBe(`fa-solid ${def.icon}`);
+        expect(badge.querySelector('i')).toHaveClass(def.icon);
 
         const tooltip = badge.getAttribute('title');
         expect(tooltip).toContain(`Banished by ${DRAGON}`);
@@ -98,16 +102,21 @@ describe('MA-0104 ConditionEffectBadges banished_demiplane badge', () => {
         const bystander = { target: 'SomeoneElse', effect: 'banishment', source: 'Cleric' };
         renderBadges([demiplaneTe(), pcBanishment, bystander]);
 
-        // Two distinct badges, never conflated (exact count).
+        // Two distinct badges sharing one icon and near-identical labels,
+        // never conflated (exact count).
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(2);
         expect(screen.getByText(def.label)).toBeInTheDocument();
         expect(screen.getByText('Banished')).toBeInTheDocument();
 
-        // GM remove on the Demiplane badge posts its own effectType filter:
-        // the same-target PC banishment te and the bystander te survive.
-        const demiplaneRemove = screen.getByText(def.label)
-            .parentElement.querySelector('.creature-badge-remove');
-        fireEvent.click(demiplaneRemove);
+        // Two identical "Remove effect" titles (known gotcha) — scope the
+        // query to the Demiplane badge's wrapper, then click posts its own
+        // effectType filter: the same-target PC banishment te and the
+        // bystander te survive (survivors as fixture literals, not
+        // recomputed filters).
+        const demiplaneWrapper = screen.getByText(def.label).parentElement;
+        fireEvent.click(within(demiplaneWrapper).getByTitle('Remove effect'));
+
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'campaign',
             'targetEffects',

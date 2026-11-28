@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 //
 // Base owner of navigationHandlers' dispatch contract: turn-step persistence, round-wrap vs
 // non-wrap housekeeping, the round-scoped turn-start gate (CLA-198/CLA-170/CLA-307), and the
 // early-return guards for the next/previous handler factories. Enforcement off (getRuntimeValue
-// ⇒ null) ⇒ zero turnState writes (L5-001 legacy parity). Zero-network: every collaborator that
-// would touch the wire is mocked; getCombatSummary is a pure in-memory cache read.
+// ⇒ null) ⇒ zero turnState writes (L5-001 legacy parity — enforcement-ON turnState lanes live
+// in navigationHandlers.pendingOas.test.js / navigationHandlers.second-turn.test.js).
+// Zero-network: every collaborator that would touch the wire is mocked; getCombatSummary is a
+// pure in-memory cache read.
 //
 // Family map — cut with cites, do NOT re-test here:
 //   byte-exact persisted combatSummary stamps  → navigationHandlers.active-creature-stamp.test.jsx (#866)
@@ -13,22 +15,32 @@
 //   initiative-rolled round-flag clears        → initiative-init-rolled-handler.test.jsx (#864)
 //   container DOM Prev/Next clicks             → Initiative container lane (#865)
 //
-// KEYDOWN ruling: the keydown listener attaches to window at Initiative.jsx:564 (container DOM
-// layer). navigationHandlers.js exports pure handler factories with no DOM access, so keydown
-// wiring can never be claimed in this factory-level file; re-homed to
-// initiative-callbacks.test.jsx — EXECUTED fix#362 (window keydown navigation describe).
+// KEYDOWN ruling (2026-11-28 refresh, run2#2225): the keydown listener attaches to `window`
+// inside the Initiative.jsx `handleKeyDown` effect (container DOM layer; the stale numeric
+// cite :564 is retired — Initiative.jsx has drifted since). navigationHandlers.js exports pure
+// handler factories with no DOM access, so keydown wiring can never be claimed in this
+// factory-level file; it lives in the "window keydown navigation" describe of
+// initiative-callbacks.test.jsx (#2225 — EXECUTED fix#362).
 //
-// Cited-face map (canonical assertion bytes preserved byte-intact; old → new line):
-//   :158 → 158  _cunningStrikeCostUsed NOT reset on non-wrap steps
-//   :163 → 163  applyTurnStartEffects invocation seam
-//   :203 → 191  clearPerRoundMajestyTrackers round-wrap seam
-//   :235 → 210  __initiative__ lastAppliedTurnStartCreature gate-key persist (sole home —
-//               2026-11-19 RF sweep deleted the loose top-level key's writer, see applyTurnStartGate)
+// Cited-face map (canonical assertions keyed by TEST NAME — lines are insurance only for the
+// sibling files citing old numeric lines; name-cite in new work):
+//   old :158 → :180 ('BUG CLA-198 … NON-wrap steps')    _cunningStrikeCostUsed NOT reset on
+//                                                        non-wrap steps
+//   old :163 → :187 (same test)                         applyTurnStartEffects invocation seam
+//   old :191 → :220 ('should increment round …')        clearPerRoundMajestyTrackers round-wrap
+//                                                        seam
+//   old :210/:211 → :228/:229 (same test)               __initiative__ lastAppliedTurnStartCreature
+//                                                        gate-key persist + loose-key negative
+//                                                        (sole home — 2026-11-19 RF sweep deleted
+//                                                        the loose top-level key's writer, see
+//                                                        applyTurnStartGate)
 //
-// Trims this pass (14 → 11): prev's separate gate-match test folded into the CLA-198 prev lane
-// as a natural double-step dedupe (mirrors the next lane's re-advance guard); prev's
-// standalone no-turn-end-pass test folded into CLA-198 prev (non-wrap) + round-decrement
-// (wrap) lanes; prev's two early-return guards (disabled / null summary) merged into one test.
+// 2026-11-28 trim (11 → 10): the standalone seeded-gate test is deleted — all three
+// `shouldApply` branches stay pinned (null seed fires @CLA-198 non-wrap; stale-round seed
+// fires @CLA-170; matching seed skips @both dedupe legs). Its two unique values folded:
+// bucket gate-write + single-home no-loose-key negative onto the round-wrap lane; expiry
+// sweep STILL runs when the turn-start gate skips, onto both dedupe legs. CLA-307 ordering
+// now pinned by a fake-captured seam sequence instead of invocationCallOrder ledgers.
 //
 // #868 FLIP (round-1 rewind floor): the pinned "complete no-op" is now the lawful
 // initiative_rewind_refused arm in navigationHandlers.js — refusal log exact-bytes + still
@@ -176,7 +188,9 @@ describe('navigationHandlers.js', () => {
             expect(expirations.applyTurnStartEffects).toHaveBeenCalledWith('Bob', expect.any(Object), campaignName, baseCharacters);
             expect(setRuntimeStateTick).toHaveBeenCalled();
 
-            // Re-advancing onto the same creature in the same round is gated — no double tick
+            // Re-advancing onto the same creature in the same round is gated — the gate
+            // skips ONLY the turn-start pass: the expiry sweep still runs every seam and
+            // neither the bucket gate nor the loose key is re-stamped, no double tick.
             vi.clearAllMocks();
             initiativeService.getNextCreatureName.mockReturnValue({
                 newActiveName: 'Bob',
@@ -186,6 +200,9 @@ describe('navigationHandlers.js', () => {
             await makeNext()();
 
             expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
+            expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Bob', baseCharacters);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('__initiative__', 'lastAppliedTurnStartCreature', '1:Bob', campaignName);
+            expect(lastAppliedTurnStartCreatureRef.current).toBe('1:Bob');
             expect(setRuntimeStateTick).not.toHaveBeenCalled();
         });
 
@@ -207,43 +224,10 @@ describe('navigationHandlers.js', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', '_cunningStrikeCostUsed', 0, campaignName);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'surgeUsedRound', null, campaignName);
             expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Alice', baseCharacters);
-        });
-
-        it('should apply turn start effects and skip when round-scoped lastApplied already matches new active', async () => {
-            // Positive case: gate key differs
-            initiativeService.getNextCreatureName.mockReturnValue({
-                newActiveName: 'Bob',
-                roundIncrement: true,
-            });
-            lastAppliedTurnStartCreatureRef.current = '1:Alice';
-
-            await makeNext({ activeCreatureName: 'Charlie' })();
-
-            expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Bob', baseCharacters);
-            expect(lastAppliedTurnStartCreatureRef.current).toBe('2:Bob');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('__initiative__', 'lastAppliedTurnStartCreature', '2:Bob', campaignName);
-            // Single-home law: the loose-key writer is deleted (2026-11-19 RF sweep) — round-wrap seams never POST a top-level lastAppliedTurnStartCreature.
-            expect(storage.set).not.toHaveBeenCalledWith('lastAppliedTurnStartCreature', '2:Bob', campaignName);
-            expect(expirations.applyTurnStartEffects).toHaveBeenCalledWith('Bob', expect.any(Object), campaignName, baseCharacters);
-            expect(setRuntimeStateTick).toHaveBeenCalled();
-
-            // Negative case: gate key matches round:name of new active
-            vi.clearAllMocks();
-            initiativeService.getNextCreatureName.mockReturnValue({
-                newActiveName: 'Alice',
-                roundIncrement: true,
-            });
-            combatSummaryRef.current = { ...baseCombatSummary };
-            lastAppliedTurnStartCreatureRef.current = '2:Alice';
-            roundRef.current = 1;
-
-            await makeNext({ activeCreatureName: 'Charlie' })();
-
-            expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Alice', baseCharacters);
-            expect(lastAppliedTurnStartCreatureRef.current).toBe('2:Alice');
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('__initiative__', 'lastAppliedTurnStartCreature', '2:Alice', campaignName);
-            expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
-            expect(setRuntimeStateTick).not.toHaveBeenCalled();
+            // Wrap-seam gate persist: the __initiative__ bucket is the ONLY home — the
+            // round-wrap seam never POSTs the deleted loose top-level key (2026-11-19 RF sweep).
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('__initiative__', 'lastAppliedTurnStartCreature', '2:Alice', campaignName);
+            expect(storage.set).not.toHaveBeenCalledWith('lastAppliedTurnStartCreature', '2:Alice', campaignName);
         });
 
         it('BUG CLA-170: should re-apply turn start effects to the same creature in a new round', async () => {
@@ -261,7 +245,8 @@ describe('navigationHandlers.js', () => {
             expect(expirations.applyTurnStartEffects).toHaveBeenCalledTimes(1);
             expect(lastAppliedTurnStartCreatureRef.current).toBe('2:Alice');
 
-            // Round 2 → round 3, same round-boundary creature
+            // Round 2 → round 3, same round-boundary creature (stale-round gate seed must
+            // NOT block: the key is round-scoped).
             combatSummaryRef.current = { ...baseCombatSummary, round: 2 };
             roundRef.current = 2;
             await handler();
@@ -276,15 +261,24 @@ describe('navigationHandlers.js', () => {
                 newActiveName: 'Bob',
                 roundIncrement: false,
             });
+            // Ordering pinned behaviorally: the fakes record their real invocation
+            // sequence (no invocationCallOrder ledger).
+            const seamOrder = [];
+            expirations.applyTurnEndConditionRemoval.mockImplementation(() => {
+                seamOrder.push('turn-end');
+                return Promise.resolve();
+            });
+            expirations.applyTurnStartEffects.mockImplementation(async () => {
+                seamOrder.push('turn-start');
+            });
 
             await makeNext()();
 
             // Pass runs for the OUTGOING creature with its computed stats, sync (skipSync=false)
             expect(expirations.applyTurnEndConditionRemoval).toHaveBeenCalledWith('Alice', baseCharacters[0].computedStats, campaignName);
-            // ...and BEFORE the new active creature's turn-start effects
-            const removalOrder = expirations.applyTurnEndConditionRemoval.mock.invocationCallOrder[0];
-            const startOrder = expirations.applyTurnStartEffects.mock.invocationCallOrder[0];
-            expect(removalOrder).toBeLessThan(startOrder);
+            expect(expirations.applyTurnStartEffects).toHaveBeenCalledWith('Bob', expect.any(Object), campaignName, baseCharacters);
+            // ...and completes BEFORE the new active creature's turn-start effects
+            expect(seamOrder).toEqual(['turn-end', 'turn-start']);
         });
 
         it('should still run turn start effects for a creature absent from the characters roster', async () => {
@@ -346,14 +340,16 @@ describe('navigationHandlers.js', () => {
             expect(expirations.applyTurnStartEffects).toHaveBeenCalledWith('Alice', expect.any(Object), campaignName, baseCharacters);
             expect(setRuntimeStateTick).toHaveBeenCalled();
             // Previous-lane quirk: rewind re-arms majesty trackers on EVERY step,
-            // unlike next where they are round-wrap-only (:191 canonical seam above).
+            // unlike next where they are round-wrap-only (canonical wrap seam pinned above).
             expect(unbreakableMajesty.clearPerRoundMajestyTrackers).toHaveBeenCalledWith('Alice', campaignName, 1);
             // BUG CLA-307: rewinding never runs the turn-END condition removal pass.
             expect(expirations.applyTurnEndConditionRemoval).not.toHaveBeenCalled();
             // Legal within-round back-step (creatures[index-1]) — no refusal feedback leaks.
             expect(addEntry).not.toHaveBeenCalled();
 
-            // Re-stepping onto a creature whose gate key already matches is gated — no double tick
+            // Re-stepping onto a creature whose gate key already matches is gated — only
+            // the turn-start pass is skipped; the expiry sweep still runs, no re-stamp,
+            // no double tick.
             vi.clearAllMocks();
             initiativeService.getPreviousCreatureName.mockReturnValue({
                 newActiveName: 'Alice',
@@ -363,6 +359,7 @@ describe('navigationHandlers.js', () => {
             await handler();
 
             expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
+            expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Alice', baseCharacters);
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('__initiative__', 'lastAppliedTurnStartCreature', '1:Alice', campaignName);
             expect(lastAppliedTurnStartCreatureRef.current).toBe('1:Alice');
             expect(setRuntimeStateTick).not.toHaveBeenCalled();

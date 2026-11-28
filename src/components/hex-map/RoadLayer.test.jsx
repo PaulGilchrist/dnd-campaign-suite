@@ -1,129 +1,158 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import RoadLayer from './RoadLayer.jsx';
 import { HEX_SIZE } from '../../config/outdoorConfig.js';
 import { buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
 
 // Oracle discipline: expected geometry is DERIVED from the real converter, never
-// hand-computed and never mocked. Converter internals are owned by hexMapUtils tests
-// and the A*/repath state that produces roads is owned by the map state hook (#804) —
-// this file owns only that RoadLayer wires converted output through verbatim with the
-// exact args it authors (HEX_SIZE, '#A08060', 2, wind 10), plus exact styling bytes.
-// Oracle inputs are hand-typed { q, r } literals: if parseHexKey ever drifts on the
-// 'q,r' fixture strings, rendered bytes will diverge from oracle bytes and we catch it.
-const windingOracle = (...points) =>
+// hand-computed and never mocked. Converter internals are owned by
+// hexMapUtils.test.js and the A*/repath state that produces roads is owned by the
+// map state hook (#804) — this file owns only that RoadLayer wires converted
+// output through verbatim with the exact args it authors (HEX_SIZE, '#A08060',
+// 2, wind 10), plus its exact styling bytes, row-skipping, and fail-soft logging
+// (backlog 2026-11-02 BD: junk rows skip themselves, never throw and hard-lock
+// the editor). Oracle inputs are hand-typed { q, r } literals: if parseHexKey
+// ever drifts on the 'q,r' fixture strings, rendered bytes diverge from oracle
+// bytes and we catch it.
+const windingOracle = points =>
     buildWindingPathDescriptor(points, HEX_SIZE, '#A08060', 2, 10).path;
 
+const SKIP_LOG_PREFIX = 'parseHexKey: skipping malformed hex key';
+
+// Exact-scene assertion: every rendered group/path must be accounted for and
+// every expected node must exist with its exact bytes, in paint order.
+function expectScene(container, roadPointLists) {
+    expect(container.querySelector('g.road-layer')).toBeInTheDocument();
+    const groups = [...container.querySelectorAll('g.road-layer > g')];
+    expect(groups).toHaveLength(roadPointLists.length);
+    expect(container.querySelectorAll('g.road-layer path')).toHaveLength(roadPointLists.length * 3);
+
+    roadPointLists.forEach((points, i) => {
+        const d = windingOracle(points);
+        const paths = [...groups[i].querySelectorAll('path')];
+        expect(paths).toHaveLength(3);
+        const [shadow, main, centerline] = paths;
+
+        for (const path of paths) {
+            expect(path).toHaveAttribute('d', d);
+            expect(path).toHaveAttribute('fill', 'none');
+            expect(path).toHaveAttribute('stroke-linecap', 'round');
+            expect(path).toHaveAttribute('stroke-linejoin', 'round');
+        }
+
+        expect(shadow).toHaveAttribute('stroke', 'rgba(0,0,0,0.2)');
+        expect(shadow).toHaveAttribute('stroke-width', '4');
+        expect(shadow).toHaveAttribute('transform', 'translate(0, 1)');
+
+        expect(main).toHaveAttribute('stroke', '#A08060');
+        expect(main).toHaveAttribute('stroke-width', '2');
+        expect(main).toHaveAttribute('stroke-dasharray', 'none');
+        expect(main.hasAttribute('transform')).toBe(false);
+
+        expect(centerline).toHaveAttribute('stroke', '#C4A882');
+        expect(centerline).toHaveAttribute('stroke-width', '0.6');
+        expect(centerline).toHaveAttribute('stroke-dasharray', '3 4');
+        expect(centerline).toHaveAttribute('opacity', '0.5');
+        expect(centerline.hasAttribute('transform')).toBe(false);
+    });
+}
+
 describe('RoadLayer', () => {
-    const roads = [
-        { id: 'road-1', hexes: ['0,0', '1,0', '2,0'] },
-        { id: 'road-2', hexes: ['3,0', '4,0', '5,0'] },
-    ];
-    const roadPoints = [
-        [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }],
-        [{ q: 3, r: 0 }, { q: 4, r: 0 }, { q: 5, r: 0 }],
-    ];
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
 
-    const renderLayer = (layerProps = {}) =>
-        render(<RoadLayer roads={roads} {...layerProps} />);
+    const roadA = { id: 'road-a', hexes: ['0,0', '1,0', '2,0'] };
+    const roadAPoints = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+    const roadB = { id: 'road-b', hexes: ['3,0', '4,0', '5,0'] };
+    const roadBPoints = [{ q: 3, r: 0 }, { q: 4, r: 0 }, { q: 5, r: 0 }];
+    const baseProps = { roads: [roadA, roadB] };
+    const baseScene = [roadAPoints, roadBPoints];
 
-    const getRoadGroups = (container) => container.querySelectorAll('g.road-layer > g');
+    // Host the layer inside a real <svg> (like the app does): bare <g>/<path> in
+    // a div makes React log "unrecognized tag" errors that would contaminate the
+    // console.error skip counts asserted below.
+    const renderLayer = layerProps =>
+        render(
+            <svg>
+                <RoadLayer {...baseProps} {...layerProps} />
+            </svg>
+        );
 
     it.each([
         { name: 'an empty array', roads: [] },
         { name: 'null', roads: null },
         { name: 'undefined', roads: undefined },
-    ])('renders nothing when roads is $name', ({ roads: value }) => {
-        const { container } = renderLayer({ roads: value });
+    ])('renders no layer when roads is $name', ({ roads }) => {
+        const { container } = renderLayer({ roads });
         expect(container.querySelector('g.road-layer')).not.toBeInTheDocument();
     });
 
-    it('renders one group per road, each with three paths byte-identical to the real converter', () => {
-        const { container } = renderLayer();
-        const groups = getRoadGroups(container);
-        expect(groups).toHaveLength(2);
-        roadPoints.forEach((points, i) => {
-            const paths = groups[i].querySelectorAll('path');
-            expect(paths).toHaveLength(3);
-            const d = windingOracle(...points);
-            paths.forEach(path => {
-                expect(path.getAttribute('d')).toBe(d);
-            });
-        });
-    });
-
-    it('applies authored shadow, main, and centerline styling in paint order', () => {
-        const { container } = renderLayer();
-        getRoadGroups(container).forEach(group => {
-            const paths = group.querySelectorAll('path');
-            const [shadow, main, centerline] = paths;
-            expect(shadow).toHaveAttribute('stroke', 'rgba(0,0,0,0.2)');
-            expect(shadow).toHaveAttribute('stroke-width', '4');
-            expect(shadow).toHaveAttribute('transform', 'translate(0, 1)');
-            expect(main).toHaveAttribute('stroke', '#A08060');
-            expect(main).toHaveAttribute('stroke-width', '2');
-            expect(main).toHaveAttribute('stroke-dasharray', 'none');
-            expect(main.hasAttribute('transform')).toBe(false);
-            expect(centerline).toHaveAttribute('stroke', '#C4A882');
-            expect(centerline).toHaveAttribute('stroke-width', '0.6');
-            expect(centerline).toHaveAttribute('stroke-dasharray', '3 4');
-            expect(centerline).toHaveAttribute('opacity', '0.5');
-            paths.forEach(path => {
-                expect(path).toHaveAttribute('fill', 'none');
-                expect(path).toHaveAttribute('stroke-linecap', 'round');
-                expect(path).toHaveAttribute('stroke-linejoin', 'round');
-            });
-        });
-    });
-
-    it('skips roads with fewer than two hexes or no hexes and renders valid roads unchanged', () => {
-        const mixed = [
-            { id: 'road-short', hexes: ['0,0'] },
-            { id: 'road-empty', hexes: [] },
-            { id: 'road-no-hexes' },
-            { id: 'road-null', hexes: null },
-            { id: 'road-undef', hexes: undefined },
-            ...roads,
-        ];
-        const { container } = renderLayer({ roads: mixed });
-        const groups = getRoadGroups(container);
-        expect(groups).toHaveLength(2);
-        roadPoints.forEach((points, i) => {
-            expect(groups[i].querySelector('path').getAttribute('d')).toBe(
-                windingOracle(...points)
-            );
-        });
-    });
-
-    // Corrupt-doc lane (backlog 2026-11-02 BD): junk road rows and junk hex
-    // entries skip themselves instead of throwing a TypeError that hard-locks
-    // the whole hex editor. A road keeps rendering when its SURVIVING hexes
-    // still form a chain; bad hexes log fail-soft (never silent).
-    it('skips malformed road rows and hex entries without throwing, valid roads render byte-identical', () => {
+    // One table over the single render path: valid topology arms plus
+    // legacy/corrupt-doc arms. `errors` is the expected number of
+    // console.error skips; every arm's full node list is checked exactly.
+    // Row-level junk (non-objects, missing/short hexes arrays) is skipped
+    // SILENTLY by RoadLayer; only junk hex ENTRIES inside an otherwise-valid
+    // row log — parseHexKey owns that message (pinned verbatim, never a
+    // re-implemented validator regex).
+    it.each([
+        {
+            label: 'renders one group of shadow/main/centerline paths per road',
+            props: {},
+            scene: baseScene,
+        },
+        {
+            label: 'renders the shortest legal road of two hexes',
+            props: { roads: [{ id: 'two-hex', hexes: ['0,0', '1,0'] }] },
+            scene: [[{ q: 0, r: 0 }, { q: 1, r: 0 }]],
+        },
+        {
+            label: 'silently skips short and malformed rows, rendering valid roads unchanged',
+            props: {
+                roads: [
+                    { id: 'one-hex', hexes: ['0,0'] },
+                    { id: 'empty', hexes: [] },
+                    { id: 'no-hexes' },
+                    { id: 'null-hexes', hexes: null },
+                    { id: 'undef-hexes', hexes: undefined },
+                    'not-a-road',
+                    null,
+                    42,
+                    ...baseProps.roads,
+                ],
+            },
+            scene: baseScene,
+        },
+        {
+            label: 'skips malformed hex entries with one log each, keeping the surviving chain',
+            props: {
+                roads: [
+                    { id: 'junk-hexes', hexes: [{ q: 0, r: 0 }, 'junk', 42] },
+                    { id: 'partial', hexes: ['0,0', { q: 1, r: 0 }, '1,0'] },
+                    ...baseProps.roads,
+                ],
+            },
+            errors: 4,
+            scene: [[{ q: 0, r: 0 }, { q: 1, r: 0 }], ...baseScene],
+        },
+        {
+            label: 'leaves an empty layer when no road has a usable chain',
+            props: {
+                roads: [null, 'not-a-road', { id: 'one-hex', hexes: ['0,0'] }, { id: 'bad-hexes', hexes: ['bad', 'worse'] }],
+            },
+            errors: 2,
+            scene: [],
+        },
+    ])('$label', ({ props, scene, errors = 0 }) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const mixed = [
-            'not-a-road',
-            null,
-            { id: 'road-junk-hexes', hexes: [{ q: 0, r: 0 }, 'junk', 42] },
-            { id: 'road-partial', hexes: ['0,0', { q: 1, r: 0 }, '1,0'] },
-            ...roads,
-        ];
-        const { container } = renderLayer({ roads: mixed });
-        const groups = getRoadGroups(container);
-        // road-partial survives as the 0,0→1,0 chain, then both canonical roads.
-        expect(groups).toHaveLength(3);
-        expect(groups[0].querySelector('path').getAttribute('d')).toBe(
-            windingOracle({ q: 0, r: 0 }, { q: 1, r: 0 })
-        );
-        roadPoints.forEach((points, i) => {
-            expect(groups[i + 1].querySelector('path').getAttribute('d')).toBe(
-                windingOracle(...points)
-            );
-        });
-        // three junk hexes in road-junk-hexes + one in road-partial, logged.
-        expect(errSpy).toHaveBeenCalledTimes(4);
-        expect(errSpy.mock.calls[0][0]).toMatch(/malformed hex key/);
-        errSpy.mockRestore();
+        const { container } = renderLayer(props);
+
+        expect(errSpy).toHaveBeenCalledTimes(errors);
+        for (const [i, args] of errSpy.mock.calls.entries()) {
+            expect(args[0], `skip log ${i}`).toContain(SKIP_LOG_PREFIX);
+        }
+
+        expectScene(container, scene);
     });
 });

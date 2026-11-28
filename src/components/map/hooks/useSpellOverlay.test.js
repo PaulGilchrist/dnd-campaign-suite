@@ -1,18 +1,30 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // LANE: useSpellOverlay hook (map) — ownership contract for the hook instance itself:
 // mount-load adoption via spellOverlayService, local mutation immediacy, outbound
-// POST transport exact URL+body, debounce window semantics, and the handleSSEEvent
-// consumer seam (the hook does NOT construct EventSource — the app's ONE shared SSE
-// connection wires parent dispatch into handleSSEEvent; registration is owned there, #841).
+// POST transport exact URL+body, debounce window semantics, destructive-lane
+// descriptor DERIVATION (what the hook arms — the arm/cancel/confirm MECHANICS
+// are useDeleteRequest's), and the handleSSEEvent consumer seam (the hook does
+// NOT construct EventSource — the app's ONE shared SSE connection wires parent
+// dispatch into handleSSEEvent; registration is owned there, #841).
 //
 // Seams (who owns what):
 //   spellOverlayService.test.js     — GET /spell-overlay transport, ok/json/error fallback
+//   useDeleteRequest.test.js        — staging mechanics: cancel never runs the closure,
+//                                     confirm fires it exactly once, re-arm last-wins.
+//                                     Only descriptor CONTENT derivation is re-pinned here.
+//   SpellOverlayConfirmModal.test.jsx — descriptor→copy seam (shape-named/everyone-scope/
+//                                     count-noun wording)
+//   SpellOverlayControls*.test.jsx  — panel internals (picker, params, chips, wiring)
 //   sseHandlers-overlay.test.jsx #873 — initiative createOverlayHandler BODY (different module)
-//   Map*.test.jsx / container #865    — wiring + DOM routing (mocks this hook entirely)
+//   Map*.test.jsx / container #865    — wiring + DOM routing (mock this hook entirely)
+//   useSpellOverlay.null-row.test.js  — null-row fail-soft in the merge lanes
 //   useSpellHandlers.test.js #913     — explicitly defers overlay persistence/SSE to this file
-//   THIS FILE                           — hook state adoption, POST body shapes, debounce, guard,
-//                                         destructive-lane named confirms (remove/Clear All copy +
-//                                         cancel-inert contract, collab-board ruling 2026-10-30)
+//   THIS FILE                         — hook state adoption, POST bytes, debounce, guards,
+//                                       descriptor derivation, error-keep, SSE consumer seam.
+//                                       Transport bytes pinned HERE only: the lane is
+//                                       visitor-writable shared-table authoring BY DESIGN
+//                                       (owner ruling 2026-11-08) — no GM/localhost gate to
+//                                       pin; the gate is CAMPAIGN_LOCK, server-side.
 //
 // Mock hygiene: spellOverlayService boundary-mocked (GET transport proven at owner);
 // global fetch mocked in beforeEach (zero real network, deterministic, #906); fake timers
@@ -20,13 +32,12 @@
 // flush via advanceTimersByTime, no sleeps); state asserted with exact literals, not
 // memo identity (#796).
 //
-// Old→new map (36→9): init-empty→cut (asserted in every T) · fetch-on-mount + merge-by-id
-// →T1(+no-campaign guard) · fetch-error + network-error→cut (service owner, :70/:75) ·
-// CRUD add/update/remove/clear/silent-miss ×7→T2 (one exact-byte sequence) · API add/remove
-// /clear→T3 (URL+body exact once each) · API-error-log→T4(+optimistic keep) ·
-// debounce ×2→T5(not-immediate, window, coalesce-latest) · immediate ×2→T6 (flush+cancel) ·
-// SSE add-unique+dedupe / update+no-match / remove+no-match / clear→T7 (verbatim lifecycle
-// +echo stability) · SSE guards ×9→T8 (zero-write table) · returned-state→T9 (real round-trip).
+// Old→new map (13→10): local-mutations + per-item-remove-descriptor + clear-descriptor +
+// count-1-vs-2 ×4 → T2 (one exact descriptor-derivation test; cancel-inert/accept-once
+// mechanics dropped as useDeleteRequest-owned, count-noun copy dropped as modal-owned,
+// count is just board length so one count-2 arm pins the derivation; accept POST bytes
+// were already T3). Mount-adoption, POST-bytes, error-keep, debounce-window,
+// unmount-cancel, immediate-flush, SSE-lifecycle, SSE-guards, pendingOverlay kept.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useSpellOverlay from './useSpellOverlay.js';
@@ -51,8 +62,8 @@ describe('useSpellOverlay', () => {
     fetchSpellOverlays.mockResolvedValue([]);
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true });
     // Destructive lanes no longer ride a native confirm (backlog 2026-11-01
-    // BA): the spy proves zero native tolls while the pendingDelete dialog
-    // tier owns the decision.
+    // BA): the spy proves zero native tolls while the staged dialog tier
+    // owns the decision.
     confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
@@ -86,51 +97,56 @@ describe('useSpellOverlay', () => {
     expect(fetchSpellOverlays).not.toHaveBeenCalled();
   });
 
-  it('applies local mutations to state immediately; remove/clear fire only via the staged dialog confirm', () => {
+  // The modal renders its copy verbatim from this descriptor (copy proven at
+  // SpellOverlayConfirmModal); the arm/cancel/confirm mechanics are pinned at
+  // useDeleteRequest. Owned here: WHAT the hook stuffs into the descriptor —
+  // shape-derived label with the honest generic fallback, and the count
+  // frozen from the board at arm time — plus that arming writes nothing.
+  it('applies local mutations immediately and derives exact destructive-lane descriptors without writing on arm', () => {
+    const sphere = { id: 'sp1', shape: 'sphere', radiusFt: 20 };
+    const cube = { id: 'cb1', shape: 'cube', sizeFt: 15 };
+    const sphereV2 = { id: 'sp1', shape: 'sphere', radiusFt: 40 };
     const { result } = getHook();
     act(() => {
-      result.current.addOverlay(o1);
-      result.current.addOverlay(o2);
+      result.current.addOverlay(sphere);
+      result.current.addOverlay(cube);
     });
-    expect(result.current.overlays).toEqual([o1, o2]);
+    expect(result.current.overlays).toEqual([sphere, cube]);
 
+    // updateOverlay reflects locally at once (POST debounce is its own test);
+    // unknown ids are silent no-ops.
     act(() => {
-      result.current.updateOverlay({ id: 'o1', name: 'Fireball', radius: 30 });
-    });
-    expect(result.current.overlays).toEqual([
-      { id: 'o1', name: 'Fireball', radius: 30 },
-      o2,
-    ]);
-
-    // Remove/Clear arm a descriptor; nothing is written until confirm.
-    act(() => {
-      result.current.removeOverlay('o2');
-    });
-    expect(result.current.pendingOverlayAction).toMatchObject({ kind: 'remove', label: 'spell' });
-    expect(result.current.overlays).toEqual([{ id: 'o1', name: 'Fireball', radius: 30 }, o2]);
-    act(() => {
-      result.current.confirmOverlayAction();
-    });
-    expect(result.current.pendingOverlayAction).toBeNull();
-    expect(result.current.overlays).toEqual([{ id: 'o1', name: 'Fireball', radius: 30 }]);
-
-    // Unknown ids are silent no-ops on the confirm leg (still arm honestly).
-    act(() => {
-      result.current.removeOverlay('ghost');
-      result.current.confirmOverlayAction();
+      result.current.updateOverlay(sphereV2);
       result.current.updateOverlay({ id: 'ghost', name: 'Phantom' });
     });
-    expect(result.current.overlays).toEqual([{ id: 'o1', name: 'Fireball', radius: 30 }]);
+    expect(result.current.overlays).toEqual([sphereV2, cube]);
+    fetchSpy.mockClear();
 
-    act(() => {
-      result.current.clearOverlays();
-      result.current.clearOverlays(); // re-arms (last wins), never double-fires
+    act(() => { result.current.removeOverlay('sp1'); });
+    expect(result.current.pendingOverlayAction).toEqual({
+      kind: 'remove',
+      label: 'Sphere',
+      confirm: expect.any(Function),
     });
-    expect(result.current.pendingOverlayAction).toMatchObject({ kind: 'clear', count: 1 });
-    act(() => {
-      result.current.confirmOverlayAction();
+    act(() => { result.current.cancelOverlayAction(); });
+
+    act(() => { result.current.clearOverlays(); });
+    expect(result.current.pendingOverlayAction).toEqual({
+      kind: 'clear',
+      count: 2,
+      confirm: expect.any(Function),
     });
-    expect(result.current.overlays).toEqual([]);
+    act(() => { result.current.cancelOverlayAction(); });
+    // Arming and cancelling wrote nothing to the transport.
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Unknown id still arms honestly with the generic fallback (house
+    // pattern: usePlacedItems' 'placed item' label for miss-named tokens) —
+    // and its accept leg removes nothing.
+    act(() => { result.current.removeOverlay('ghost'); });
+    expect(result.current.pendingOverlayAction.label).toBe('spell');
+    act(() => { result.current.confirmOverlayAction(); });
+    expect(result.current.overlays).toEqual([sphereV2, cube]);
   });
 
   it('POSTs add/remove/clear to the exact spell-overlay URL with exact bodies, once each', () => {
@@ -149,107 +165,9 @@ describe('useSpellOverlay', () => {
       [URL, 'POST', { action: 'remove', overlayId: 'o1' }],
       [URL, 'POST', { action: 'clear' }],
     ]);
+    expect(result.current.overlays).toEqual([]);
     // Every leg stayed native-confirm-free.
     expect(confirmSpy).not.toHaveBeenCalled();
-  });
-
-  // Shared-collab board ruling (2026-10-30) on the NEW dialog tier
-  // (backlog 2026-11-01 BA): players keep add/remove/clear, but every
-  // destructive lane arms a shape-named descriptor — cancel is fully inert
-  // (zero POST, board byte-unchanged), accept fires exactly one action POST.
-  it('per-item remove arms a shape-named descriptor; cancel is inert, accept POSTs remove exactly once', () => {
-    const sphere = { id: 'sp1', shape: 'sphere', radiusFt: 20 };
-    const cube = { id: 'cb1', shape: 'cube', sizeFt: 15 };
-    const { result } = getHook();
-    act(() => {
-      result.current.addOverlay(sphere);
-      result.current.addOverlay(cube);
-    });
-    fetchSpy.mockClear();
-
-    act(() => { result.current.removeOverlay('sp1'); });
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(result.current.pendingOverlayAction).toEqual({
-      kind: 'remove',
-      label: 'Sphere',
-      confirm: expect.any(Function),
-    });
-    // Cancel: zero POST, board byte-unchanged, disarmed.
-    act(() => { result.current.cancelOverlayAction(); });
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(result.current.overlays).toEqual([sphere, cube]);
-    expect(result.current.pendingOverlayAction).toBeNull();
-
-    // Unknown id still arms honestly with the generic fallback (house pattern:
-    // usePlacedItems' 'placed item' label for miss-named tokens).
-    act(() => { result.current.removeOverlay('ghost'); });
-    expect(result.current.pendingOverlayAction.label).toBe('spell');
-    act(() => { result.current.cancelOverlayAction(); });
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    // Accept fires exactly one remove POST.
-    act(() => { result.current.removeOverlay('sp1'); });
-    act(() => { result.current.confirmOverlayAction(); });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy).toHaveBeenCalledWith(
-      URL,
-      expect.objectContaining({ body: JSON.stringify({ action: 'remove', overlayId: 'sp1' }) }),
-    );
-    expect(result.current.overlays).toEqual([cube]);
-  });
-
-  it('Clear All arms the count + EVERYONE scope (full-board wipe, not mine-only); cancel is inert, accept POSTs clear exactly once', () => {
-    const sphere = { id: 'sp1', shape: 'sphere', radiusFt: 20 };
-    const cone = { id: 'cn1', shape: 'cone', distanceFt: 60, coneAngle: 53 };
-    const { result } = getHook();
-    act(() => {
-      result.current.addOverlay(sphere);
-      result.current.addOverlay(cone);
-    });
-    fetchSpy.mockClear();
-
-    act(() => { result.current.clearOverlays(); });
-    expect(confirmSpy).not.toHaveBeenCalled();
-    // Count frozen at arm time; the modal copy carries the everyone-scope line.
-    expect(result.current.pendingOverlayAction).toMatchObject({ kind: 'clear', count: 2 });
-    act(() => { result.current.cancelOverlayAction(); });
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(result.current.overlays).toEqual([sphere, cone]);
-    expect(result.current.pendingOverlayAction).toBeNull();
-
-    act(() => { result.current.clearOverlays(); });
-    act(() => { result.current.confirmOverlayAction(); });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy).toHaveBeenCalledWith(
-      URL,
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ action: 'clear' }) }),
-    );
-    expect(result.current.overlays).toEqual([]);
-  });
-
-  // Count gate (cosmetic backlog 2026-10-30, now on the descriptor): the copy
-  // layer SpellOverlayConfirmModal renders singular/plural from this count.
-  it('Clear All arms count 1 with exactly one overlay, count 2 with two', () => {
-    const sphere = { id: 'sp1', shape: 'sphere', radiusFt: 20 };
-    const cone = { id: 'cn1', shape: 'cone', distanceFt: 60, coneAngle: 53 };
-    const { result } = getHook();
-    act(() => { result.current.addOverlay(sphere); });
-    fetchSpy.mockClear();
-
-    act(() => { result.current.clearOverlays(); });
-    expect(result.current.pendingOverlayAction).toMatchObject({ kind: 'clear', count: 1 });
-    act(() => { result.current.cancelOverlayAction(); });
-
-    // Add a second overlay in its OWN act (the hook's overlaysRef mirror only
-    // refreshes on the commit — the §244-style flush split) → plural count face.
-    act(() => {
-        result.current.addOverlay(cone);
-    });
-    act(() => {
-        result.current.clearOverlays();
-    });
-    expect(result.current.pendingOverlayAction).toMatchObject({ kind: 'clear', count: 2 });
-
   });
 
   it('logs and keeps optimistic state when the transport fails', async () => {

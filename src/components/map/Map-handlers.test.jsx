@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // ─── Lane: Map container PLAYER context-menu wiring ──────────────────────────
 // OWNED here (delegated by Map-context-menus.test.jsx #920 header:
 // "player remove flow → Map-handlers.test.jsx"):
@@ -7,26 +7,39 @@
 //     PlayerContextMenu mount; anchor = gridCenter + 10)
 //   - canvas left-click → handleCloseMenu → player menu unmounts
 //     (player half of the close wiring; item half pinned by #920 :302)
-//   - 'Remove from Map' end-to-end: exact remaining players in mapData
-//     and menu closes (dispatch unit → PlayerContextMenu.test.jsx)
+//   - 'Remove from Map' end-to-end: the request closes the menu and arms
+//     the shared named dialog; confirming edits mapData to exactly the
+//     remaining players (menu-entry dispatch unit → PlayerContextMenu.test.jsx)
+//   - whole-editor mount smoke on a players-less map doc (backlog 2026-10-27-M):
+//     the guard arms inside Players.jsx are unit-pinned in Players.test.jsx,
+//     but ItemsPanel's null-players slip-through has no unit arm — this mount
+//     is the only proof the whole container survives the absent key.
 //
 // NOT OWNED — cited to owner lanes (cut from this file):
 //   item menu open/anchor/swap/close, rename, View Stats modal → #920
 //   menu label census incl. View Stats negatives ('npc monster not
 //   found'/'unknown type' rows), per-entry dispatch             → #918
 //   player token render/select dispatch                        → Players.test.jsx
-//   ✕/Remove dispatch args at unit level                     → PlayerContextMenu.test.jsx
-//   SVG pointer routing, toolbar, selection previews         → Map-tool-handlers.test.jsx
-//   tool state machines (drag/drop/ruler/select/spell/SSE)   → hooks #903-#917
+//   ✕/Remove dispatch args at unit level                       → PlayerContextMenu.test.jsx
+//   dialog copy + Cancel/Confirm prop pass-through             → DeleteFromMapModal.test.jsx
+//   cancel-inert through the Map container: BOTH lanes share the ONE
+//     DeleteFromMapModal + cancelDelete, and cancel never invokes a lane's
+//     confirm closure — the container's onCancel={cancelDelete} wiring is
+//     pinned end-to-end by PlacedItems.delete.test.jsx, the inert
+//     cancelDelete unit by hooks/usePlacedItems.test.js
+//   SVG pointer routing, toolbar, selection previews           → Map-tool-handlers.test.jsx
+//   tool state machines (drag/drop/ruler/select/spell/SSE)     → hooks #903-#917
 //
-// Old→new: 4 tests → 2. Cut ':280/:294' View Stats negatives (#918 census
-//   owns menu content, stronger there); ':316' rewrite — vacuous (`.player-group`
-//   selector never matched the real `circle.creature-circle`, so its `if`
-//   guard skipped every assertion); ':346' strengthened — previously clicked a
-//   never-opened menu (#920 lesson: open it before asserting it closes).
+// Old→new (this pass): 4 tests → 3. CUT 'canceling the Remove dialog keeps
+//   every player' — nothing player-specific rides the cancel path (see cite
+//   above). 'Remove' test strengthened: the menu must ALREADY be closed while
+//   the dialog decides (handleRemovePlayer closes at the request, not at the
+//   confirm — the old post-confirm menus===0 assertion could not tell the
+//   two apart); native-confirm spy now restored in afterEach (was inline,
+//   leaking past a mid-test failure).
 
 import { render, fireEvent, act, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Map from './Map.jsx';
 import { clearRuntimeState } from '../../hooks/runtime/useRuntimeState.js';
 
@@ -224,17 +237,6 @@ vi.mock('./hooks/useMapDrops.js', () => ({
     default: vi.fn(() => ({ handleDrop: vi.fn() })),
 }));
 
-vi.mock('../hex-map/HexMap.jsx', () => ({ default: vi.fn(() => <div data-testid="hex-map" />) }));
-
-vi.mock('../encounter/MonsterCardModal.jsx', () => ({
-    default: ({ monster, onClose }) => (
-        <div data-testid="monster-card-modal">
-            <span>{monster?.name}</span>
-            <button className="mc-close" onClick={onClose}>close</button>
-        </div>
-    ),
-}));
-
 const player = (id, name, gridX, gridY) => ({ id, name, gridX, gridY });
 
 const renderMap = (overrides = {}) => {
@@ -274,6 +276,12 @@ describe('Map container - player context menu', () => {
         resetState();
     });
 
+    // Leak-free: the native-confirm spy is undone even when an assertion
+    // throws mid-test (clearAllMocks would not undo mockReturnValue).
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('right-click player token opens ONE menu anchored to that token; canvas left-click closes it', async () => {
         mockState.mapData = {
             players: [player('player1', 'Thorin', 5, 5), player('player2', 'Legolas', 6, 6)],
@@ -296,7 +304,7 @@ describe('Map container - player context menu', () => {
         expect(screen.queryByText('Remove from Map')).not.toBeInTheDocument();
     });
 
-    it('Remove from Map asks the named in-app dialog; confirming removes exactly that player and closes the menu', async () => {
+    it('Remove from Map: request closes the menu and arms the named dialog inertly; confirming removes exactly that player', async () => {
         mockState.mapData = {
             players: [
                 player('player1', 'Thorin', 5, 5),
@@ -315,10 +323,16 @@ describe('Map container - player context menu', () => {
         expect(screen.getByText('Remove from Map')).toBeInTheDocument();
 
         await act(async () => { fireEvent.click(screen.getByText('Remove from Map')); });
+        // The dialog owns the decision now: the menu closes AT THE REQUEST —
+        // assert it here, before confirming, so the byte discriminates
+        // close-on-request from close-on-confirm.
+        expect(menus(container)).toHaveLength(0);
         const dialog = screen.getByRole('dialog', { name: 'Remove from Map' });
         expect(dialog).toHaveTextContent('Remove "Thorin" from the map?');
         expect(confirmSpy).not.toHaveBeenCalled();
         // Arming alone is inert — every player still on the board.
+        // (Cancel-arm inertness lives with the shared modal/cancelDelete:
+        // PlacedItems.delete.test.jsx + hooks/usePlacedItems.test.js.)
         expect(playerCircles(container)).toHaveLength(3);
 
         await act(async () => {
@@ -327,27 +341,8 @@ describe('Map container - player context menu', () => {
 
         // Exact remaining players — only the right-clicked one is gone
         expect(mockState.mapData.players.map(p => p.id)).toEqual(['player2', 'player3']);
-        expect(menus(container)).toHaveLength(0);
         expect(playerCircles(container)).toHaveLength(2);
-        confirmSpy.mockRestore();
-    });
-
-    it('canceling the Remove dialog keeps every player (inert)', async () => {
-        mockState.mapData = {
-            players: [player('player1', 'Thorin', 5, 5), player('player2', 'Legolas', 6, 6)],
-            walls: new Set(),
-        };
-        const { container } = await act(async () => renderMap());
-        await act(async () => { fireEvent.contextMenu(playerCircles(container)[0]); });
-        await act(async () => { fireEvent.click(screen.getByText('Remove from Map')); });
-
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        });
-
         expect(screen.queryByRole('dialog', { name: 'Remove from Map' })).not.toBeInTheDocument();
-        expect(mockState.mapData.players.map(p => p.id)).toEqual(['player1', 'player2']);
-        expect(playerCircles(container)).toHaveLength(2);
     });
 
     it('renders the editor without throwing when the map document has no players (backlog 2026-10-27-M)', async () => {

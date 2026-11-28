@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Live duplicate-name validation lane: the error must appear WHILE TYPING
 // (before Save), disable Save with zero write attempts, clear immediately when
 // the name is fixed, and exempt the faction being edited (case-insensitive,
@@ -6,11 +6,11 @@
 // 2026-10-13): a duplicate error surfaced by the server (stale-list race,
 // same message bytes via server/utils/nameUniqueness.js) must ALSO clear as
 // soon as the name input changes, while unrelated save failures persist.
-// On-click guard semantics (saveItems not called on collision click, rename
-// collisions, self-edit save success, server-error surfacing) live in
-// Factions.test.jsx's "duplicate-name guard" and "save and edit" blocks —
-// this file owns the derived-state behavior while typing plus the
-// clear-on-name-change contract.
+// On-click guard semantics (rename-collision zero writes, self-edit save
+// success, server-error surfacing) live in Factions.test.jsx's "save" block
+// (save-disabled-by-name is in its "modal lifecycle" block) — this file owns
+// the derived-state behavior while typing plus the clear-on-name-change
+// contract.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Factions from './Factions.jsx';
@@ -78,7 +78,7 @@ describe('Factions live duplicate-name validation', () => {
   it('never flags the faction being edited with its own name (case-insensitive self-exempt)', () => {
     render(<Factions {...defaultProps} />);
 
-    fireEvent.click(screen.getByLabelText('Edit faction: QA Dupe Test'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit faction: QA Dupe Test' }));
     expect(screen.queryByText(ERROR_TEXT)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
 

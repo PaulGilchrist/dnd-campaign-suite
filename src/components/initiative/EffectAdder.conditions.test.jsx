@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // EffectAdder conditions-TAB UI lane: registry census by name, field defaults,
-// DC sanitizer bytes, selection → exact dispatch payload, cancel zero-write.
+// selection state machine, DC sanitizer pinned at DISPATCH level, cancel zero-write.
 //
 // condition-badge-saveless-dc-noise (2026-10-29-Y) label-build rule, input side:
 //   saveless condition + untouched (empty) DC → dispatch dc: undefined (badge bare);
 //   save-declaring condition (conditionUtils.conditionDeclaresSave) → default DC
 //   CONDITION_SAVE_DC pre-filled → dispatch dc: 10;
-//   GM types any number on a saveless condition → dispatch that DC (intent wins).
+//   GM types any number on a saveless condition → dispatch that DC (intent wins);
+//   garbage/zero typed → sanitized to no DC (neither the isFinite nor the >0
+//   guard may leak a NaN/0 through to the write).
 // The badge-side half of the rule (stored dc gates the suffix) is pinned in
 // CreatureCard.conditions.test.jsx; the predicate itself in conditionUtils.test.js.
 // NOT owned here (cited, not cloned):
@@ -15,6 +17,7 @@
 //   #855 EffectAdder.concentration.test.jsx — concentration tab face (own DC
 //        sanitizer + disabled-state-machine bytes there). Concentration ALWAYS
 //        keeps its DC — untouched by the saveless-DC rule.
+//   EffectAdder.suppression-notice.test.jsx — CLA-019 immunity notice rendering.
 //   EffectAdder.rendering.test.jsx — tab bar existence, overlay/modal clicks
 //        never cancelling (:40).
 //   EffectAdder.effects-*.test.jsx — effects browse/config tab machinery.
@@ -23,7 +26,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EffectAdder from './EffectAdder.jsx';
 
 // Census BY NAME — pins exactly what the GM sees in the conditions tab.
-// If the registry changes, this list forces a deliberate review here too.
+// Mirrors conditionUtils.CONDITIONS (public/data rules-driven registry). If the
+// registry changes, this list forces a deliberate review here too.
 const CONDITION_NAMES = [
   'Blinded',
   'Charmed',
@@ -46,6 +50,8 @@ describe('EffectAdder - conditions tab', () => {
   let props;
 
   beforeEach(() => {
+    // Fresh vi.fn props per test — no module mocks, no return-value overrides to
+    // leak (onApply resolves undefined → never trips the suppression branch).
     props = {
       targetName: 'Goblin',
       initialTab: 'conditions',
@@ -109,7 +115,8 @@ describe('EffectAdder - conditions tab', () => {
     expect(save).toHaveValue('con');
     expect(dc).toHaveValue(null);
 
-    // paralyzed declares CON and restrains via STR — both pre-fill DC 10.
+    // paralyzed declares CON and restrains via STR — both re-select pre-fills
+    // DC 10, resetting any previous field state.
     fireEvent.click(screen.getByRole('button', { name: 'Paralyzed' }));
     expect(dc).toHaveValue(10);
     fireEvent.click(screen.getByRole('button', { name: 'Restrained' }));
@@ -120,66 +127,23 @@ describe('EffectAdder - conditions tab', () => {
     expect(screen.getByRole('button', { name: 'Restrained' })).toHaveClass('ea-badge--selected');
   });
 
-  it('DC sanitizer: empty/invalid input means no DC; a typed number is kept', () => {
-    render(<EffectAdder {...props} />);
-    const dc = screen.getByLabelText('DC');
-
-    // Blinded is saveless → starts empty; garbage/zero collapses back to
-    // empty (= no DC wired), a valid number is kept verbatim.
-    fireEvent.click(screen.getByRole('button', { name: 'Blinded' }));
-    fireEvent.change(dc, { target: { value: 'abc' } });
-    expect(dc).toHaveValue(null);
-    fireEvent.change(dc, { target: { value: '0' } });
-    expect(dc).toHaveValue(null);
-    fireEvent.change(dc, { target: { value: '15' } });
-    expect(dc).toHaveValue(15);
-
-    // A declared-save chip re-select RESETS the typed DC back to its default.
-    fireEvent.click(screen.getByRole('button', { name: 'Paralyzed' }));
-    expect(dc).toHaveValue(10);
-
-    // Clearing a declared-save DC is honored (GM intent both directions).
-    fireEvent.change(dc, { target: { value: '' } });
-    expect(dc).toHaveValue(null);
-  });
-
-  it('dispatches the exact conditions payload once (untouched DC → undefined for saveless)', () => {
-    render(<EffectAdder {...props} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Poisoned' }));
-    // Poisoned's chip click pre-selects its source-save ability ('con') in the
-    // dropdown — pre-selection alone is unchanged; only the DC lane moved.
-    expect(screen.getByLabelText('Save')).toHaveValue('con');
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(props.onApply).toHaveBeenCalledTimes(1);
-    expect(props.onApply).toHaveBeenCalledWith('conditions', {
-      target: 'Goblin',
-      conditionKey: 'poisoned',
-      dc: undefined,
-      ability: 'con',
-    });
-  });
-
+  // The full DC lane of the saveless-DC rule, pinned where it matters — the
+  // dispatched payload. Pre-fill/clear field display bytes are the previous
+  // test's; here each case kills one sanitizer or pre-fill mutant:
+  //   untouched saveless → dc undefined (badge bare)      [the 2026-10-29-Y fix]
+  //   typed number on saveless → kept verbatim            [GM intent wins]
+  //   typed '0' → no DC                                   [parsed > 0 guard]
+  //   typed garbage → no DC, never NaN                    [Number.isFinite guard]
+  //   declared-save default → dispatched 10               [CONDITION_SAVE_DC]
+  //   declared-save cleared → dispatched undefined        [GM intent, both ways]
   it.each([
-    {
-      name: 'saveless condition typed DC → dispatched (GM intent wins)',
-      chip: 'Blinded',
-      type: '15',
-      expected: { conditionKey: 'blinded', dc: 15, ability: 'con' },
-    },
-    {
-      name: 'declared-save condition default DC → dispatched as 10',
-      chip: 'Paralyzed',
-      type: null,
-      expected: { conditionKey: 'paralyzed', dc: 10, ability: 'con' },
-    },
-    {
-      name: 'declared-save condition cleared DC → dispatched as undefined',
-      chip: 'Restrained',
-      type: '',
-      expected: { conditionKey: 'restrained', dc: undefined, ability: 'str' },
-    },
-  ])('dispatches once — $name', async ({ chip, type, expected }) => {
+    { name: 'saveless untouched DC → dc undefined', chip: 'Poisoned', type: null, expected: { conditionKey: 'poisoned', dc: undefined, ability: 'con' } },
+    { name: 'saveless typed DC → dispatched (GM intent wins)', chip: 'Blinded', type: '15', expected: { conditionKey: 'blinded', dc: 15, ability: 'con' } },
+    { name: 'saveless typed zero → sanitized to no DC', chip: 'Blinded', type: '0', expected: { conditionKey: 'blinded', dc: undefined, ability: 'con' } },
+    { name: 'saveless typed garbage → sanitized to no DC (never NaN)', chip: 'Blinded', type: 'abc', expected: { conditionKey: 'blinded', dc: undefined, ability: 'con' } },
+    { name: 'declared-save default DC → dispatched as 10', chip: 'Paralyzed', type: null, expected: { conditionKey: 'paralyzed', dc: 10, ability: 'con' } },
+    { name: 'declared-save cleared DC → dispatched as undefined', chip: 'Restrained', type: '', expected: { conditionKey: 'restrained', dc: undefined, ability: 'str' } },
+  ])('dispatches the exact conditions payload once — $name', ({ chip, type, expected }) => {
     render(<EffectAdder {...props} />);
     fireEvent.click(screen.getByRole('button', { name: chip }));
     if (type !== null) {

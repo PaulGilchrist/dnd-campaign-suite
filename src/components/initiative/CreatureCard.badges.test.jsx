@@ -1,15 +1,25 @@
-// @maintained-by-ai 2026-10-19
-// CreatureCard's OWN badge render census — which badges appear, by exact label,
-// with exact semantic class bytes, under each distinct card state (jsx:524-578).
-// Owned here (render lane):
-//   full localhost badge census (label → class map, exact set, remove-affordance count)
-//   honest zero-badge state incl. gate decoys (wrong list, wrong spell, missing byte, other-target te)
-//   player-only gating bytes (Majesty, Wrath of the Sea stay hidden on NPC cards)
+// @maintained-by-ai 2026-11-28
+// CreatureCard's OWN badge render census — WHICH badges appear (exact ordered
+// label list), HOW MANY, and the tone-tier assignment law (semantic tier
+// clauses + partition counts, never full-byte className serialization, per
+// the #2131/#2251 registry-fallback precedent).
+// Owned here (card-render census lane):
+//   full localhost census: exact ordered label array via getAllByTestId('creature-badge'),
+//     tier partition (every badge carries exactly one effect-* tier), named
+//     discriminators (invisible→buff exception, summoned own-tier, debuff lanes),
+//     tooltip clauses that carry lane data shown nowhere else, remove-affordance count
+//   gate-decoy zero state with a live canary (wrong sanctuary list, wrong
+//     concentration spell, buffs missing their gate byte, other-target te)
+//   player-only gating (Majesty, Wrath of the Sea stay hidden on NPC cards)
 // NOT owned here (do not duplicate):
-//   removal dispatch payloads + non-localhost zero remove affordances → CreatureCard.badgeRemoval.test.jsx (#848)
-//   condition-break click :121 / concentration-break click :149 dispatch → CreatureCard.conditions.test.jsx
-//   ConditionEffectBadges-hosted te badges → ConditionEffectBadges.* family (#820-#832)
-//   target-select / add-button / NPC-remove / HP / initiative faces → interactions + rendering + conditions siblings
+//   removal dispatch payloads + non-localhost zero remove affordances → CreatureCard.badgeRemoval.test.jsx (#2252)
+//   badge-GATE (showBadge) + card state classes → CreatureCard.rendering.test.jsx (#2212)
+//   condition/concentration break-click dispatch → CreatureCard.conditions.test.jsx
+//   ConditionEffectBadges-hosted te badges + resolveEffectTone tier folding →
+//     ConditionEffectBadges.* family + conditionDisplay.test.js
+//   te keys vs registry census → #2200 family (card-hosted badges are static
+//     components here, not registry rows)
+//   second-turn holder display parity → CreatureCard.secondTurnBadges.test.jsx
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -34,6 +44,8 @@ vi.mock('./CreatureHp.jsx', () => ({
     default: vi.fn(({ creature }) => <div data-testid={`creature-hp-${creature.name}`} className="creature-hp"><span>{creature.currentHp ?? 0}/{creature.maxHp ?? 1}</span></div>),
 }));
 
+// Stub keeps the panel lane out of the card-hosted census; the real host and
+// its tiers are owned by the ConditionEffectBadges.* family.
 vi.mock('./ConditionEffectBadges.jsx', () => ({
     default: vi.fn(({ conditions, targetEffects, creatureName }) => {
         const children = [];
@@ -41,10 +53,6 @@ vi.mock('./ConditionEffectBadges.jsx', () => ({
         (targetEffects || []).forEach(te => children.push(<span key={te.id} data-testid={`effect-target-${te.id}`}>{te.effect}</span>));
         return <div data-testid={`condition-effects-${creatureName}`}>{children}</div>;
     }),
-}));
-
-vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
-    getAbilityLabel: (ability) => ability?.toUpperCase() || '',
 }));
 
 vi.mock('../../services/automation/common/buffToggle.js', () => ({
@@ -69,22 +77,6 @@ vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({
     isUnbreakableMajestyActive: vi.fn(() => false),
     getUnbreakableMajestySaveDc: vi.fn(() => 0),
     clearUnbreakableMajesty: vi.fn(),
-}));
-
-vi.mock('../../services/automation/handlers/class-druid/wildShapeCreatureBuilder.js', () => ({
-    cleanupWildShape: vi.fn(),
-}));
-
-vi.mock('../../services/automation/handlers/spells/polymorphService.js', () => ({
-    revertPolymorph: vi.fn(),
-}));
-
-vi.mock('../../services/automation/handlers/spells/animalShapesService.js', () => ({
-    revertAnimalShapes: vi.fn(),
-}));
-
-vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () => ({
-    revertShapechange: vi.fn(),
 }));
 
 const CAMPAIGN = 'test-campaign';
@@ -131,7 +123,7 @@ beforeEach(() => {
     };
 });
 
-// Single deterministic source for both store lanes the card reads (mirrors
+// Single argument-keyed source for both store lanes the card reads (mirrors
 // badgeRemoval's exemplar): useRuntimeValue feeds rendering, getRuntimeValue
 // feeds lookup helpers, so census counts stay falsifiable against one fixture.
 function setState({ runtime = {}, campaignEffects = [] } = {}) {
@@ -143,15 +135,20 @@ function setState({ runtime = {}, campaignEffects = [] } = {}) {
     });
 }
 
-// label → full class string, exact-set census of the card's own CreatureBadges.
-function badgeCensus() {
-    return Object.fromEntries(
-        [...document.querySelectorAll('.creature-badge')].map(el => [el.textContent.trim(), el.getAttribute('class')])
-    );
+// Card-hosted badge census: real CreatureBadges (data-testid='creature-badge')
+// in DOM order. The mocked panel stub and the gated-off TurnEconomyStrip add
+// none, so this is exactly the card's own feature/condition badges.
+function badgeLabels() {
+    const badges = screen.getAllByTestId('creature-badge');
+    return {
+        badges,
+        labels: badges.map(el => el.textContent.trim()),
+        tiers: badges.map(el => [...el.classList].find(cls => cls.startsWith('effect-'))),
+    };
 }
 
 describe('CreatureCard - badge render census', () => {
-    it('lights every feature badge with exact label and semantic class when every lane is active (localhost player)', () => {
+    it('renders every card-hosted badge lane in DOM order when every gate is live (localhost player)', () => {
         buffToggle.isBuffActive.mockReturnValue(true);
         automationPassives.isResilientSphereActive.mockReturnValue(true);
         automationPassives.getResilientSphereSource.mockReturnValue('Zed');
@@ -161,7 +158,7 @@ describe('CreatureCard - badge render census', () => {
             runtime: {
                 'Alice.wrathOfTheSeaActive': true,
                 'Alice.activeBuffs': [
-                    { name: 'Starry Form', constellation: 'Archer' },
+                    { name: 'Starry Form', effect: 'starry_form', constellation: 'Archer' },
                     { name: 'Death Ward', effect: 'death_ward', sourceCharacter: 'Bob' },
                 ],
                 'Druid.naturesSanctuaryActive': true,
@@ -177,52 +174,76 @@ describe('CreatureCard - badge render census', () => {
                 { id: 'te-summon-void', target: 'Alice', effect: 'summoned', source: null },
             ],
         });
-        render(<CreatureCard {...props} creature={{
+        const carded = {
             ...alice,
             conditions: [
                 { id: 'c1', key: 'prone', label: 'Prone', dc: 10, ability: 'str' },
                 { id: 'c2', key: 'invisible', label: 'Invisible' },
             ],
             concentration: { spell: 'Fly', dc: 12 },
-        }} allCreatures={[
-            { ...alice, conditions: [
-                { id: 'c1', key: 'prone', label: 'Prone', dc: 10, ability: 'str' },
-                { id: 'c2', key: 'invisible', label: 'Invisible' },
-            ], concentration: { spell: 'Fly', dc: 12 } },
+        };
+        render(<CreatureCard {...props} creature={carded} allCreatures={[
+            carded,
             { name: 'Ranger', type: 'player', concentration: { spell: "Hunter's Mark", target: 'Alice' } },
             { name: 'Druid', type: 'player' },
         ]} />);
 
-        expect(badgeCensus()).toEqual({
-            'Prone DC 10': 'creature-badge effect-condition',
-            'Invisible': 'creature-badge effect-buff',
-            'Fly DC 12': 'creature-badge effect-neutral',
-            "Hunter's Mark": 'creature-badge effect-neutral',
-            'Majesty DC 18': 'creature-badge effect-buff',
-            'Wild Shape': 'creature-badge effect-buff',
-            'Polymorph': 'creature-badge effect-buff',
-            'Animal Shapes': 'creature-badge effect-buff',
-            'Shapechange': 'creature-badge effect-buff',
-            'Starry Form - Archer': 'creature-badge effect-buff',
-            'Wrath of the Sea': 'creature-badge effect-buff',
-            'Sanctuary': 'creature-badge effect-buff',
-            'Reckless Attack': 'creature-badge effect-debuff',
-            'Summoned (Alice)': 'creature-badge effect-summoned',
-            'Summoned': 'creature-badge effect-summoned',
-            'Death Ward': 'creature-badge effect-buff',
-            'Resilient Sphere': 'creature-badge effect-debuff',
-        });
-        // Every badge on a localhost card carries exactly one remove affordance
-        // (dispatch payloads owned by badgeRemoval; here only presence is pinned).
-        expect(screen.getAllByTitle('Remove effect')).toHaveLength(17);
-        // Dynamic tooltip bytes carry lane data shown nowhere else on the card.
-        expect(screen.getByText("Hunter's Mark", { selector: '.creature-badge' }).getAttribute('title')).toBe('Marked by Ranger');
+        // Exact render census: which badges, in which order (count pinned by
+        // the same array).
+        const { badges, labels, tiers } = badgeLabels();
+        expect(labels).toEqual([
+            'Prone DC 10',
+            'Invisible',
+            'Fly DC 12',
+            "Hunter's Mark",
+            'Majesty DC 18',
+            'Wild Shape',
+            'Polymorph',
+            'Animal Shapes',
+            'Shapechange',
+            'Starry Form - Archer',
+            'Wrath of the Sea',
+            'Sanctuary',
+            'Reckless Attack',
+            'Summoned (Alice)',
+            'Summoned',
+            'Death Ward',
+            'Resilient Sphere',
+        ]);
+
+        // Tier partition: every badge carries exactly one effect-* tier and
+        // the tier census matches the fixture's buff/debuff/neutral/condition/
+        // summoned lanes — a mis-tiered badge shifts a count.
+        expect(tiers.filter(Boolean)).toHaveLength(17);
+        expect(tiers.filter(t => t === 'effect-condition')).toHaveLength(1);
+        expect(tiers.filter(t => t === 'effect-neutral')).toHaveLength(2);
+        expect(tiers.filter(t => t === 'effect-debuff')).toHaveLength(2);
+        expect(tiers.filter(t => t === 'effect-summoned')).toHaveLength(2);
+        expect(tiers.filter(t => t === 'effect-buff')).toHaveLength(10);
+        // Named discriminators for the branches the counts alone can't place.
+        const tierOf = label => tiers[labels.indexOf(label)];
+        expect(tierOf('Prone DC 10')).toBe('effect-condition');
+        expect(tierOf('Invisible')).toBe('effect-buff'); // invisible exception
+        expect(tierOf('Reckless Attack')).toBe('effect-debuff');
+        expect(tierOf('Resilient Sphere')).toBe('effect-debuff');
+        expect(tierOf('Summoned (Alice)')).toBe('effect-summoned');
+
+        // Every badge on a localhost card carries exactly one remove
+        // affordance (dispatch payloads owned by badgeRemoval #2252; here
+        // only presence is pinned). 'Remove effect' titles exist nowhere else
+        // on this player card.
+        expect(screen.queryAllByTitle('Remove effect')).toHaveLength(17);
+
+        // Dynamic tooltip clauses carry lane data shown nowhere else on the card.
+        expect(screen.getByText("Hunter's Mark", { selector: '.creature-badge' }).getAttribute('title')).toContain('Marked by Ranger');
         const sanctuaryTip = screen.getByText('Sanctuary', { selector: '.creature-badge' }).getAttribute('title');
         expect(sanctuaryTip).toContain('Fire resistance');
         expect(sanctuaryTip).toContain('Protected by Druid');
+        // Non-vacuity: the census lane itself renders real interactive badges.
+        expect(badges[0].tagName).toBe('BUTTON');
     });
 
-    it('renders zero badges for gate decoys — wrong sanctuary list, wrong concentration spell, buffs missing their gate byte, targetEffects owned by another creature', () => {
+    it('renders only the live canary amid gate decoys — wrong sanctuary list, wrong concentration spell, buffs missing their gate bytes, other-target targetEffects', () => {
         setState({
             runtime: {
                 'Druid.naturesSanctuaryActive': true,
@@ -233,6 +254,7 @@ describe('CreatureCard - badge render census', () => {
                 ],
             },
             campaignEffects: [
+                { id: 'te-reckless-live', target: 'Alice', effect: 'reckless_attack' },
                 { id: 'te-summon-bob', target: 'Bob', effect: 'summoned', source: 'Alice' },
                 { id: 'te-reckless-bob', target: 'Bob', effect: 'reckless_attack' },
                 { id: 'te-poly-bob', target: 'Bob', effect: 'polymorph' },
@@ -245,16 +267,26 @@ describe('CreatureCard - badge render census', () => {
             { name: 'Bob', type: 'npc' },
         ]} />);
 
-        expect(document.querySelectorAll('.creature-badge')).toHaveLength(0);
-        expect(screen.queryByTitle('Remove effect')).not.toBeInTheDocument();
+        // Canary (Alice-targeted reckless) proves the store wiring is live, so
+        // the decoy-zero assertion cannot pass on dead plumbing.
+        expect(badgeLabels().labels).toEqual(['Reckless Attack']);
+        expect(screen.queryAllByTitle('Remove effect')).toHaveLength(1);
     });
 
     it('keeps player-gated badges (Majesty, Wrath of the Sea) hidden on NPC cards even when their state is live', () => {
         majesty.isUnbreakableMajestyActive.mockReturnValue(true);
-        setState({ runtime: { 'Goblin.wrathOfTheSeaActive': true } });
-        const goblin = { ...props.creature, name: 'Goblin', type: 'npc' };
+        setState({
+            runtime: { 'Goblin.wrathOfTheSeaActive': true },
+            campaignEffects: [{ id: 'te-reckless-gob', target: 'Goblin', effect: 'reckless_attack' }],
+        });
+        const goblin = { ...alice, name: 'Goblin', type: 'npc' };
         render(<CreatureCard {...props} creature={goblin} allCreatures={[goblin]} />);
 
-        expect(document.querySelectorAll('.creature-badge')).toHaveLength(0);
+        // Canary te badge renders on the NPC card (te lanes are not
+        // type-gated), so the two absences below are the type law, not a
+        // dead render.
+        expect(badgeLabels().labels).toEqual(['Reckless Attack']);
+        expect(screen.queryByText(/Majesty DC/)).not.toBeInTheDocument();
+        expect(screen.queryByText('Wrath of the Sea')).not.toBeInTheDocument();
     });
 });

@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-19
-// CreatureCard's OWN feature badges (jsx:566-578) — removal dispatch per kind.
-// Owned here (de-facto badge-mechanics owner; CreatureBadge leaf has no direct tests):
-//   card-badge × remove → exact dispatch payload per removal lane.
+// @maintained-by-ai 2026-11-28
+// CreatureCard's OWN feature badges (the *Badge components in CreatureCard.jsx) —
+// removal dispatch per kind. Card-tier law only: WHICH creature's store key the
+// card's click routes to, per-card skipSync/echo behavior, and the revert-service
+// lanes that must never touch the store.
 // NOT owned here (do not duplicate):
-//   condition break + concentration break removal → CreatureCard.conditions.test.jsx:121/:149
-//   badge rendering faces → CreatureCard.badges.test.jsx
-//   generic ConditionEffectBadges te removal → ConditionEffectBadges.target-effect-removal.test.jsx
+//   condition break + concentration break removal → CreatureCard.conditions.test.jsx:121/:178
+//   badge rendering faces + remove-affordance census → CreatureCard.badges.test.jsx
+//   second-turn holder-removal dispatch → CreatureCard.secondTurnBadges.test.jsx
+//   generic ConditionEffectBadges te-removal LAW → ConditionEffectBadges.target-effect-removal.test.jsx
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -230,21 +232,35 @@ describe('CreatureCard - badge removal dispatch', () => {
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(4);
     });
 
-    it('clears Starry Form via activeBuffs filter plus targetEffects filter posted with skipSync=true', () => {
+    it('clears Starry Form via activeBuffs filter plus targetEffects filter posted with skipSync=true, and never echoes an unchanged list', () => {
         const bless = { name: 'Bless' };
+        const zara = { ...alice, name: 'Zara' };
         const starryTe = { id: 'te-starry', target: 'Alice', effect: 'starry_form', source: 'Alice' };
         const hexTe = { id: 'te-hex', target: 'Alice', effect: 'hex', source: 'Zed' };
         setState({
-            runtime: { 'Alice.activeBuffs': [{ name: 'Starry Form', constellation: 'Chalice' }, bless] },
+            runtime: {
+                'Alice.activeBuffs': [{ name: 'Starry Form', constellation: 'Chalice' }, bless],
+                'Zara.activeBuffs': [{ name: 'Starry Form', constellation: 'Bow' }],
+            },
             campaignEffects: [starryTe, hexTe],
         });
         render(<CreatureCard {...props} />);
+        render(<CreatureCard {...props} creature={zara} allCreatures={[alice, zara]} />);
 
+        // Alice's lane: her source-matched te is evicted byte-exactly around the
+        // hex bystander, posted skipSync=true (SSE-echo suppression is card-tier).
         fireEvent.click(removeBtnFor('Starry Form - Chalice'));
-
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'activeBuffs', [bless], CAMPAIGN);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [hexTe], CAMPAIGN, true);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
+
+        // Zara's lane: the only starry_form te is sourced to Alice (colliding
+        // bystander) — her buffs still clear, but the unchanged campaign list
+        // must NOT be re-posted.
+        runtimeState.setRuntimeValue.mockClear();
+        fireEvent.click(removeBtnFor('Starry Form - Bow'));
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Zara', 'activeBuffs', [], CAMPAIGN);
     });
 
     it("does not clobber the caster's concentration when Hunter's Mark is no longer on the stack", () => {
@@ -273,10 +289,13 @@ describe('CreatureCard - badge removal dispatch', () => {
             { name: 'Ranger', type: 'player', concentration: { spell: "Hunter's Mark", target: 'Alice' } },
         ]} />);
 
+        // Badges still render (gate is the × affordance, not the badge face)...
         expect(screen.getByText("Hunter's Mark", { selector: '.creature-badge' })).toBeInTheDocument();
         expect(screen.getByText('Wrath of the Sea', { selector: '.creature-badge' })).toBeInTheDocument();
         expect(screen.getByText('Reckless Attack', { selector: '.creature-badge' })).toBeInTheDocument();
         expect(screen.getByText('Death Ward', { selector: '.creature-badge' })).toBeInTheDocument();
-        expect(document.querySelectorAll('.creature-badge-remove')).toHaveLength(0);
+        // ...but zero remove affordances across every card-tier store lane
+        // (title is the CreatureBadge contract, per the AGENTS duplicate-title gotcha).
+        expect(screen.queryAllByTitle('Remove effect')).toHaveLength(0);
     });
 });

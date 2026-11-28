@@ -174,3 +174,56 @@ run2#2223: MarchingOrderPanel -> maintained (13->9) 6->3 flow consolidations w/ 
 run2#2224: TravelPanel -> maintained (33->25 cases) own-hint/max-exhaustion/route-state rerender consolidations; tooltip/class duplicate arms shed to effective-event-chance owner; exact-args-once guards kept. SOURCE BUGS batch: 2 🔴 + 1 🗑 (see bugs ledger).
 COUNTER CHECK: recount 627->613 = -14, so 14 lanes complete of batch #265; slot 15/15 still to dispatch. Batch41/42 anchors were exact-15; anchor for #265 batch-GREEN = next lane. (Earlier 'slot N/15' labels drifted +1 vs disk — disk recount is truth.)
 run2#2225: initiative-callbacks -> maintained (14->8) death-save accept/guard pairs merged into sequential-dispatch mounts w/ stale-vs-fresh fixtures; concentration-result it.each(3)->1 (absent-listener inertness law); keydown fwd/back one mount w/ fresher rewind proof; 10 dead mocks purged live-proof; +NPC confirm/cancel faces retained per #2213 cite. RECS: localhost-gate :225 ArrowRight restatement -> cite as GM-control; navigationHandlers:16 stale :564 cite. BATCH43 COMPLETE: recount 627->612 = exact -15.
+
+## Batch #265 GREEN — RUN4 run2#2211-#2225 (2026-11-28)
+## Batch #265 — PROGRESS: completed 2817 / remaining 612 (total 3429)
+- Suite: lint clean; 3619 files, 36,866 passed, ZERO failures EXIT:0 (178s). Evidence /tmp/batch265.log.
+- Tests 36,941 -> 36,866 (net -75 across 15 lanes). Queue 627 -> 612 = exact -15, strict drop holds. All 15 lanes disk-gated.
+- Headline: initiative + hex-map families fully swept; 14 dead mocks bisected across 6 lanes; final invocationCallOrder ledgers retired; accessible-name canon completed (POIContextMenu 55->34, HexMapToolbar 30->26, TravelPanel 33->25, initiative-callbacks 14->8); 4 unpinned live branches added; 2 NEW 🔴 source defects found (automationPassives legacy branch, "Healed (undefined)" render) + 1 🗑 dead-arm cluster.
+
+## Batch44 (RUN4 batch #266, run2#2226-#2240, 2026-11-28)
+run2#2226: navigationHandlers -> maintained (11->10) gated-seam test folded+retired (wrap-seam/sweep-still-runs values relocated first); CLA-307 order via fake-captured sequence (ledger retired); :564 cite rec APPLIED; cited-face map name-keyed.
+run2#2227: RiverLayer -> maintained (15->12 cases) exact full-node-list scene tables both-direction closure; inline-regex validator replaced by explicit bytes; svg-host fixed jsdom error-dedup count pollution.
+run2#2228: RoadLayer -> maintained (7->8 cases) twin recipe applied; silent-vs-logged junk discrimination; NEW all-invalid-roads empty-g honest pin.
+run2#2229: TerrainLayer -> maintained (7->5) tint band -> oracle exact bytes + golden tripwire; FALSE-POSITIVE arm fixed (unknown-id never injected before); disk parity by construction.
+run2#2230: AiDirectorPanel -> maintained (6->6 verified-lean) strict config fake w/ throwing setter; strict transport; exact request tuples; audit/card-replace/dismiss pins added; copy shed to applyDirectorIntent.
+run2#2231: Map-handlers -> maintained (4->3) cancel-dialog test shed (3-owner coverage proved); menu-close pin reordered to discriminate close-on-request; 2 dead mocks cut. RECS: ItemsPanel null-players unit arm; ItemsPanel.jsx:89 legacy-shape comment no-legacy flag.
+run2#2232: useSpellOverlay -> maintained (13->10) 4 delete-mechanics re-pins -> descriptor-derivation owner w/ exact bytes + ghost-confirm invariance; visitor-writable design note; debounce boundary pins kept.
+run2#2233: Factions.duplicate-name -> maintained (3->3 minimum) stale-cite rec APPLIED; getByRole edit trigger; zero-mock leakfree verified.
+run2#2234: HexMap.additional -> maintained (20->17) empty-Set/weather-overlay re-statements shed to props/weather-mount owners; weaker golden-arg leg trimmed; sole-owner camp/march/EventDialog/POI lanes kept w/ kill matrix.
+run2#2235: hex useMapLoader.createNew -> maintained (5->4) real 1300ms wall-clock -> fake-timer boundary/consumption pins; mis-pinned 5-mount loop removed (mockClear-before-assert), value folded into clean-unmount-silent pin.
+run2#2236: EffectAdder.conditions -> maintained (6->4 blocks) sanitizer DOM-tier -> dispatch-matrix (parsed>0 / Number.isFinite mutant kills); Poisoned fold; fixture census byte-verified vs conditionUtils disk.
+run2#2237: LogEncounter -> maintained (20->14 cases) live-producer bisect: started/completed legs DEAD (honest-pin retirement box); loot_awarded repinned to live shape; 4 emit-site cites corrected. 🗑 LogEncounterEntry.jsx:30/32 + lootItems arm + log-test-utils 'started' default.
+run2#2238: conditionSaveService.aura-immunity -> maintained (4->3) CLA-019/020 twins merged w/ zero-store-read pins; strict keyed fake; 2 arms shed to verified owners. RECS: conditionManagement header inversion + lenient makeRuntime.
+run2#2239: conditionSaveService.conditionManagement -> maintained (8->6) BOTH recs APPLIED (inversion fixed, strict store); invalid fixture seed + real mock leak found+fixed via strictness; dead auraOfPurity mock cut; #2238 cites preserved x2.
+run2#2240: conditionUtils -> maintained (36->39) 15-key golden census + programmatic completeness guard (registry-growth alarm); mutation-inert grappled row cut; abilityLookup-delegated ladder justified as sole pin (no own lane). REC: abilityLookup deserves own test file (would free 6 rows here). SOURCE BUGS batch: none new; 1 🗑 dead-arms cluster (LogEncounterEntry).
+
+## Batch #266 GREEN — RUN4 run2#2226-#2240 (2026-11-28)
+## Batch #266 — PROGRESS: completed 2832 / remaining 597 (total 3429)
+- Suite: lint clean; 3619 files, 36,843 passed, ZERO failures EXIT:0 (173s). Evidence /tmp/batch266.log.
+- Tests 36,866 -> 36,843 (net -23; incl. conditionUtils +3 census-guard growth). Queue 612 -> 597 = exact -15, strict drop holds. All 15 lanes disk-gated.
+- Headline: hex-map layer trio exact-scene-node canon; wall-clock->fake-timer conversion; 1 false-positive arm caught; strict keyed stores surfaced + fixed an invalid fixture seed and 2 live mock leaks; conditionUtils golden census + registry-growth guard; all cross-file sheds verified against owners re-run green.
+
+## Batch45 (RUN4 batch #267, run2#2241-#2255, 2026-11-28)
+run2#2241: sseHandlers-main -> maintained (16->14) overlay/round-seam wires consolidated; 3 echo/gate restatements shed to named owners (lastAttack noop verified sole); mid-test clearAllMocks -> targeted mockClear; stale cites -> fn refs.
+run2#2242: pounce-dracolich -> maintained (4->2) full-row locks self-contained (Rend delegate included); gated-press byte-identical restatement shed; Sickening Ray +spend-log +MA-0073 cooldown pins; 4 stale cites fixed. RECs carried: terrifying-presence subset, pounce twins' stale cites.
+run2#2243: spell-attack (law lane) -> maintained (5->4) one verbatim full-row lock w/ DEX-dc trap + 2024-only tripwires; e2es on REAL spells.json bytes — caught 2 old-fixture weaknesses (null dc, wrong-edition dice); regex->exact logs; helper re-reads shed. 46/46 citing lanes green.
+run2#2244: spellcasting-ancient-red -> maintained (4->2) twin recipe: byte-lock + exhaustiveness + single e2e full chip array + spend ladder; conditionEffects mock dead-purged; 2024 empty-honest.
+run2#2245: spellcasting-archpriest -> maintained (3->2) twin recipe; no-innate-row fact documented; spend-ladder descriptions pinned.
+run2#2246: spellcasting-azer-pyromancer -> maintained (2->2 strengthened) name-confusion resolved (ONE monster, plain azer has no Spellcasting — header-documented); full chip array + NEW spend-log byte pins.
+run2#2247: spellcasting-bandit-deceiver -> maintained (4->3) byte-lock absorbs DB pin (routing premises only); MA-0348 lifted-route rider sole ownership kept; conditionDuration restatements shed to helper truth table; 2 stale cites incl family-wide ma1150:197 EOF rec.
+run2#2248: spellcasting-barlgura -> maintained (6->3) both recs applied (field-lock -> full-row; stale cites -> describes); upcast+Entangle folded; regex->exact log bytes; spell-agnostic guard leg shed.
+run2#2249: ConditionEffectBadges.banished-demiplane -> maintained (2->2 strengthened) class-serialization -> registry-content assertions + MA-0104 clause; parentElement query -> within/getByTitle; registry key + write-site byte-faithful; seam-driven expiry verified.
+run2#2250: ConditionEffectBadges.ma1012-frozen-grip -> maintained (3->2) title-promised remove-key law NEVER asserted — fixed via colliding bystander + byte-exact survivors; tooltip prose->clauses; write-site-traced fixtures.
+run2#2251: ConditionEffectBadges.pass-without-trace -> maintained (1->1 strengthened) impostor-class kill: semantic tone clause + non-vacuity guard vs registry fallback; dedicated-only tooltip clauses.
+run2#2252: CreatureCard.badgeRemoval -> maintained (6->6 verified-lean) no-echo guard BOTH arms pinned (colliding bystander card, no re-post); class query -> accessible titles; 31/31 siblings.
+run2#2253: CreatureCard.badges -> maintained (3->3 rewritten) ordered-label census + tier-partition law (byte className map killed); LIVE-CANARY upgrade on 2 zero-tests (falsifiable via retarget kill-proof); 5 live-proof dead mocks (14->9).
+run2#2254: navigationHandlers.active-creature-stamp -> maintained (5->3) round-wrap restatements shed; lockstep mirror pins; seam-oracle table CAUGHT off-by-one fixture bug; strict fakes probe-verified; 6 mocks all live-proofed.
+run2#2255: navigationHandlers.mn013-parry-latch -> maintained (2->2 strengthened) player-guard fixture made sole-owner discriminating (monster row added); decorative read stub replaced by strict fake that caught unpinned pendingOAs read; #2226 numeric-cite rec APPLIED; twin rewind adjudicated to wm008 w/ rationale. SOURCE BUGS batch: none.
+BATCH45 COUNTER: recount 597->582 = exact -15.
+
+## Batch #267 GREEN — RUN4 run2#2241-#2255 (2026-11-28)
+## Batch #267 — PROGRESS: completed 2847 / remaining 582 (total 3429)
+- Suite: lint clean; 3619 files, 36,826 passed, ZERO failures EXIT:0 (174s). Evidence /tmp/batch267.log.
+- Tests 36,843 -> 36,826 (net -17 across 15 lanes). Queue 597 -> 582 = exact -15, strict drop holds. All 15 lanes disk-gated.
+- Headline: spellcasting-twin family (6 lanes) fully canon'd to byte-lock + single-e2e shape (26->15 tests, real-spells.json fixtures caught 2 stale-fixture weaknesses); badge family fully canon'd (content/tier-clause assertions, duplicate-title discipline, live-canary zero-tests) — one test whose title promised a law it never asserted was found and fixed; navigation trio consolidated w/ seam-oracle fakes that caught an off-by-one fixture bug + 2 unpinned reads. STOP ORDER: batch #268 not started, awaiting owner.

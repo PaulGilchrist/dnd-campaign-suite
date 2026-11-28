@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /*
  * useMapLoader — create-new-map lane (createAndSaveNewMap path).
  *
@@ -6,8 +6,13 @@
  * "no document yet" lane), the hook builds a fresh outdoor map from the REAL
  * config defaults (DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM,
  * DEFAULT_TERRAIN — not fixture-pinned numbers) and saves the exact create
- * payload; exposed state matches that payload byte-for-byte; a rejected
- * initial save logs the exact console bytes and leaves the fresh map intact.
+ * payload; exposed state matches that payload byte-for-byte and an unmount
+ * of the clean fresh document writes nothing; a rejected initial save logs
+ * the exact console bytes, leaves the fresh map intact, and the loading-flip
+ * pass re-PUTs the full envelope — retry riding the 1000ms HEX autosave
+ * debounce, flushed deterministically under fake timers (nothing before the
+ * boundary, exactly the envelope at it, nothing after: the flush consumes
+ * the pending save).
  * A load that THROWS (404/abort/corrupt) no longer creates-and-saves — that
  * render-only fallback lane is owned by useMapLoader.rejected-load.test.js.
  *
@@ -80,7 +85,8 @@ const renderNewMap = (chars = characters) =>
 // fired inside createAndSaveNewMap. #800's second "mount envelope" write is
 // gone — the post-create success seeds the persistence baseline with that
 // envelope shape, so the loading-flip commit sees zero dirt and skips (dirty
-// gate, backlog 2026-10-26). The envelope's extra normalized slots
+// gate, backlog 2026-10-26 — also what keeps repeated mounts and a clean
+// unmount at one write). The envelope's extra normalized slots
 // (displayName/rivers/pan/weather/travelState) ride along with the next edit.
 const expectFreshCreateSave = (chars = characters) => {
     const calls = mapsService.saveMapData.mock.calls;
@@ -111,14 +117,16 @@ describe('useMapLoader - creating new map', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
     it('builds and saves the exact fresh outdoor map from config defaults when no data exists', async () => {
-        const { result } = renderNewMap();
+        const { result, unmount } = renderNewMap();
         await waitForLoad(result);
 
-        // Direct create-save then exact mount envelope — both, once each.
+        // Exactly ONE write: the direct create-save. The loading-flip
+        // envelope re-PUT is gated away (seeded baseline == envelope).
         expectFreshCreateSave();
 
         // Exposed state equals that payload exactly — full plains grid
@@ -134,6 +142,12 @@ describe('useMapLoader - creating new map', () => {
         expect(result.current.needsResetViewRef.current).toBe(true);
         expect(result.current.rivers).toEqual([]);
         expect(result.current.weather).toBeNull();
+
+        // Unmounting the clean fresh document (baseline seeded = envelope, no
+        // pending queue) flushes NOTHING — the create-save stays the only
+        // write across the whole mount/edit-free/unmount census.
+        unmount();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
     });
 
     it('leaves marchingOrder empty and partyPosition null when there are no characters', async () => {
@@ -145,43 +159,38 @@ describe('useMapLoader - creating new map', () => {
         expect(result.current.partyPosition).toBeNull();
     });
 
-    it('logs and keeps the fresh map when the initial save rejects — the flip pass retries the envelope', async () => {
+    it('logs and keeps the fresh map when the initial save rejects; the flip pass re-PUTs the envelope once, on the debounce', async () => {
+        vi.useFakeTimers();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // First (create) save rejects; the retry uses the factory default
+        // (resolves) — clearAllMocks never undoes mockReturnValue chains.
         mapsService.saveMapData.mockRejectedValueOnce(new Error('Save failed'));
 
         const { result } = renderNewMap();
-        await waitForLoad(result);
-        // Envelope retry rides the 1s coalescing autosave window (improve
-        // 2026-10-26-D) — settle past it before counting calls.
-        await act(async () => { await new Promise(resolve => setTimeout(resolve, 1300)); });
+        await act(async () => {}); // load miss + rejected create-save settle, loading flips
 
+        expect(result.current.loading).toBe(false);
         expect(errorSpy).toHaveBeenCalledTimes(1);
         expect(errorSpy).toHaveBeenCalledWith('Failed to save initial hex map data:', expect.any(Error));
-        // Failed create leaves the baseline null, so the loading-flip
-        // persistence pass PUTs the full envelope — no silent data loss.
+        // Failed create leaves the baseline null, so the loading-flip pass
+        // QUEUES the full envelope — but nothing hits disk before the
+        // 1000ms debounce boundary.
         const calls = mapsService.saveMapData.mock.calls;
-        expect(calls).toHaveLength(2);
+        expect(calls).toHaveLength(1);
         expect(calls[0]).toEqual([CAMPAIGN, MAP, freshPayload()]);
-        expect(calls[1]).toEqual([CAMPAIGN, MAP, freshEnvelope()]);
         expect(result.current.mapData).toEqual(freshPayload());
         expect(result.current.marchingOrder).toEqual(['Thorin', 'Gandalf']);
-        expect(result.current.loading).toBe(false);
-    });
 
-    // Dirty-gate determinism (backlog 2026-10-26, supersedes the #800 2-save
-    // pin): repeated fresh mounts write the create payload EXACTLY once — the
-    // old normalization envelope re-PUT is gated away.
-    it('persists exactly one create-save on every one of 5 repeated mounts', async () => {
-        for (let i = 0; i < 5; i++) {
-            mapsService.saveMapData.mockClear();
-            const { result, unmount } = renderNewMap();
-            await waitForLoad(result);
+        // At the boundary the retry PUTs the full envelope — no silent data
+        // loss.
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(calls).toHaveLength(2);
+        expect(calls[1]).toEqual([CAMPAIGN, MAP, freshEnvelope()]);
 
-            const calls = mapsService.saveMapData.mock.calls;
-            expect(calls, `mount ${i} save count`).toHaveLength(1);
-            expect(calls[0], `mount ${i} create payload`).toEqual([CAMPAIGN, MAP, freshPayload()]);
-            unmount();
-        }
+        // The flush consumed the pending save: dwelling past the window adds
+        // nothing.
+        await act(async () => { vi.advanceTimersByTime(3000); });
+        expect(calls).toHaveLength(2);
     });
 
     // #800 deferred arm, re-pinned for the dirty gate: hold the create-save

@@ -1,17 +1,25 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // §9.3 — AI director panel: hidden unless live+localhost+living-NPC turn; exact
 // director request bytes; suggest confirm gate; autopilot auto-stamps safe intents
 // at the turn seam (deduped per creature+round, no timers); advisory/needs_human
-// never stamp. Apply-lane bytes are owned by applyDirectorIntent.test.js.
+// never stamp. Apply-lane bytes are owned by applyDirectorIntent.test.js — this
+// file pins only stable fragments crossing the panel's notice surface.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const CN = 'test-campaign';
+const DIRECTOR_URL = `/api/campaigns/${CN}/ai/director`;
+
+// Strict synced-state fake: this lane may only READ campaign.aiConfig (default
+// null, current campaign). Any other owner/key or any write is a defect — throw.
 const synced = {};
 vi.mock('../../hooks/runtime/useSyncedState.js', () => ({
-    useSyncedState: (key, prop, defaultValue) => {
-        if (!(prop in synced)) synced[prop] = defaultValue;
-        return [synced[prop], (v) => { synced[prop] = v; }];
+    useSyncedState: (owner, key, defaultValue, campaign) => {
+        if (owner !== 'campaign' || key !== 'aiConfig' || defaultValue !== null || campaign !== 'test-campaign')
+            throw new Error(`unexpected synced read: ${owner}.${key} (default=${defaultValue}, campaign=${campaign})`);
+        if (!(key in synced)) synced[key] = defaultValue;
+        return [synced[key], () => { throw new Error('the director panel must never write aiConfig'); }];
     },
 }));
 // consumed transitively by the REAL applyDirectorIntent audit (kept unmocked)
@@ -20,7 +28,6 @@ vi.mock('../../services/ui/logService.js', () => ({ addEntry: vi.fn(async () => 
 import AiDirectorPanel from './AiDirectorPanel.jsx';
 import { addEntry } from '../../services/ui/logService.js';
 
-const CN = 'test-campaign';
 const NPC = { name: 'Goblin 1', type: 'npc', currentHp: 7 };
 const DEAD_NPC = { name: 'Goblin 1', type: 'npc', currentHp: 0 };
 const PLAYER = { name: 'Rakan', type: 'player', currentHp: 20 };
@@ -29,24 +36,33 @@ const CONFIGURED = { endpoint: 'http://localhost:11434', model: 'stub-llm', mode
 const AUTO = { ...CONFIGURED, mode: 'autopilot' };
 const ATTACK = { ok: true, mode: 'suggest', intent: { intent: 'attack', creatureName: 'Goblin 1', actionName: 'Scimitar', targetName: 'Rakan', explanation: 'melee', confidence: 0.9 } };
 
-function stubFetch(response) {
-    const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => response }));
+// Strict transport: only the director POST is legal here — any other URL/verb/
+// header throws, so stray traffic can never silently pass as a green test.
+// HTTP-level failure is shaped via { ok:false, status }.
+function stubFetch(response, { ok = true, status = 200 } = {}) {
+    const fetchFn = vi.fn(async (url, opts) => {
+        if (url !== DIRECTOR_URL || opts?.method !== 'POST' || opts?.headers?.['Content-Type'] !== 'application/json')
+            throw new Error(`unexpected director transport: ${url} ${JSON.stringify(opts)}`);
+        return { ok, status, json: async () => response };
+    });
     vi.stubGlobal('fetch', fetchFn);
     return fetchFn;
 }
 
-const askButton = (name) => screen.getByText(new RegExp(`AI director: decide ${name}'s turn`));
+const askButton = (name) => screen.getByRole('button', { name: new RegExp(`AI director: decide ${name}'s turn`) });
 
 beforeEach(() => {
     for (const k of Object.keys(synced)) delete synced[k];
     vi.clearAllMocks();
+    // NOTE: the component's module-level auto-ask dedupe Set survives tests in
+    // this file (it is exactly what remount-dedup pins). Autopilot tests below
+    // therefore use disjoint creature+round keys.
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AiDirectorPanel', () => {
     it('hidden unless localhost + live config + living NPC turn (zero DOM, zero traffic)', () => {
-        const fetchFn = vi.fn();
-        vi.stubGlobal('fetch', fetchFn);
+        const fetchFn = stubFetch(ATTACK);
 
         // unset config, off-localhost, player turn, dead NPC — each renders nothing
         const hidden = [
@@ -71,26 +87,31 @@ describe('AiDirectorPanel', () => {
         expect(fetchFn).not.toHaveBeenCalled();
     });
 
-    it('suggest: exact request bytes, card shows proposal bytes, nothing stamps until Confirm stamps once', async () => {
+    it('suggest: exact request bytes, card replaces the button with proposal fields, nothing stamps until Confirm stamps once', async () => {
         synced.aiConfig = CONFIGURED;
         const fetchFn = stubFetch(ATTACK);
         const stamp = vi.fn();
         render(<AiDirectorPanel campaignName={CN} activeCreature={NPC} isLocalhost onStampTarget={stamp} />);
 
         fireEvent.click(askButton('Goblin 1'));
-        expect(fetchFn).toHaveBeenCalledWith('/api/campaigns/test-campaign/ai/director', expect.objectContaining({
+        // full call tuple = exact transport bytes for this lane
+        expect(fetchFn.mock.calls).toEqual([[DIRECTOR_URL, {
             method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ creatureName: 'Goblin 1' }),
-        }));
+        }]]);
         await waitFor(() => expect(screen.getByText(/Scimitar → Rakan/)).toBeInTheDocument());
         expect(screen.getByText('attack')).toBeInTheDocument();
         expect(screen.getByText('melee')).toBeInTheDocument();
+        expect(screen.queryByText(/AI director: decide Goblin 1's turn/)).toBeNull(); // card owns the surface
         expect(stamp).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
         await waitFor(() => expect(stamp).toHaveBeenCalledWith('Goblin 1', 'Rakan'));
         expect(stamp).toHaveBeenCalledTimes(1);
-        expect(screen.getByText("Confirmed: Scimitar → Rakan: target set. Run it on Goblin 1's card — the engine rolls, not the AI.")).toBeInTheDocument();
+        // "Confirmed: " prefix is panel logic; the detail sentence is apply-lane copy
+        expect(screen.getByText(/Confirmed: Scimitar → Rakan/)).toBeInTheDocument();
+        expect(addEntry).toHaveBeenCalledWith(CN, expect.objectContaining({ type: 'ai_director_applied' }));
         expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
         expect(askButton('Goblin 1')).toBeInTheDocument();
     });
@@ -106,6 +127,7 @@ describe('AiDirectorPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         await waitFor(() => expect(screen.queryByText(/Scimitar → Rakan/)).toBeNull());
         expect(stamp).not.toHaveBeenCalled();
+        expect(askButton('Goblin 1')).toBeInTheDocument();
 
         // manual asks are never deduped — the referee clicking twice means it twice
         fireEvent.click(askButton('Goblin 1'));
@@ -113,7 +135,7 @@ describe('AiDirectorPanel', () => {
         await waitFor(() => expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument());
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
-        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error: 'model timeout' }) })));
+        stubFetch({ ok: false, error: 'model timeout' }, { ok: false, status: 500 });
         fireEvent.click(askButton('Goblin 1'));
         await waitFor(() => expect(screen.getByText('model timeout')).toBeInTheDocument());
         expect(stamp).not.toHaveBeenCalled();
@@ -146,24 +168,23 @@ describe('AiDirectorPanel', () => {
         const stamp = vi.fn();
         const view = render(<AiDirectorPanel campaignName={CN} activeCreature={OTHER_NPC} isLocalhost onStampTarget={stamp} round={9} />);
         await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(screen.getByText('Orc 2 intends to move 30 ft. (toward Rakan) — drag the token on the map (movement budget enforces the cap).')).toBeInTheDocument());
-        expect(screen.getByText('Orc 2 intends to move 30 ft. (toward Rakan) — drag the token on the map (movement budget enforces the cap).')).toHaveClass('advisory');
-        expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+        await waitFor(() => expect(screen.getByText(/intends to move 30 ft\. \(toward Rakan\)/)).toBeInTheDocument());
         expect(stamp).not.toHaveBeenCalled();
 
-        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: false, code: 'AI_NEEDS_HUMAN', intent: { intent: 'needs_human', creatureName: 'Orc 2', text: 'AI director: no living targets' } }) })));
+        // needs_human under autopilot: surfaces the prompt and waits indefinitely
+        // for a person — no auto-apply, no stamp (its dismiss-only card gate is
+        // pinned by the suggest-mode test below)
+        stubFetch({ ok: false, code: 'AI_NEEDS_HUMAN', intent: { intent: 'needs_human', creatureName: 'Orc 2', text: 'AI director: no living targets' } });
         view.rerender(<AiDirectorPanel campaignName={CN} activeCreature={OTHER_NPC} isLocalhost onStampTarget={stamp} round={10} />);
         await waitFor(() => expect(screen.getByText('AI director: no living targets')).toBeInTheDocument());
-        // the card waits indefinitely for a person — dismiss-only, no auto-apply, no stamp
-        expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
         expect(stamp).not.toHaveBeenCalled();
     });
 
     // Backlog 2026-11-01 — needs_human card is dismiss-only: applyDirectorIntent
     // early-returns for it (nothing applies, no audit row), so rendering Confirm
     // was a dead-end affordance. Gate mirrors the referee (069a7099a) and
-    // world-console lanes.
-    it('needs_human card renders its content with NO Confirm; sibling intents keep both buttons; dismiss writes nothing', async () => {
+    // world-console lanes. (Sibling-intent buttons are pinned by the suggest tests.)
+    it('needs_human card renders its content with NO Confirm; dismiss writes nothing', async () => {
         synced.aiConfig = CONFIGURED;
         stubFetch({ ok: false, code: 'AI_NEEDS_HUMAN', intent: { intent: 'needs_human', creatureName: 'Goblin 1', text: 'QA stub: GM decides', explanation: 'unclear intent' } });
         const stamp = vi.fn();
@@ -174,19 +195,11 @@ describe('AiDirectorPanel', () => {
         expect(screen.getByText('needs_human')).toBeInTheDocument(); // label stays visible
         expect(screen.getByText('unclear intent')).toBeInTheDocument(); // explanation stays visible
         expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull(); // the gate
-        expect(screen.queryByText(/AI director: decide Goblin 1's turn/)).toBeNull(); // card replaced the ask button
 
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         await waitFor(() => expect(screen.queryByText('QA stub: GM decides')).toBeNull());
         expect(stamp).not.toHaveBeenCalled(); // zero game-state writes
         expect(addEntry).not.toHaveBeenCalled(); // no ai_director_applied audit row
         expect(askButton('Goblin 1')).toBeInTheDocument();
-
-        // sibling intent: Confirm + Dismiss both render, byte-unchanged
-        stubFetch(ATTACK);
-        fireEvent.click(askButton('Goblin 1'));
-        await waitFor(() => expect(screen.getByText(/Scimitar → Rakan/)).toBeInTheDocument());
-        expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     });
 });

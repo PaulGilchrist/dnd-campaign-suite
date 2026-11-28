@@ -2482,3 +2482,16 @@ files/166.**
 - 📌 Standing carry-ins un-retired: ma1853:112 stale cite (#2197 rec); cla048 header lane-split note (#2208 rec); multiTarget :186-188 trim (#2204 rec); hexViewMath hexGridPixelBounds describe (#2184 rec).
 - 📌 initiative.localhost-gate.test.jsx:225 — ArrowRight routing row restates initiative-callbacks GM-side bytes; cite owner instead of owning. Pass run2#2225.
 - 📌 navigationHandlers.test.jsx:16 — keydown listener cite stale (Initiative.jsx:564 -> :991). Pass run2#2225.
+
+## Batch #266 flush (2026-11-28, run2#2226-#2240)
+- 🗑 LogEncounterEntry.jsx:30/32 started/completed arms + loot_awarded lootItems arm — zero live producers (bisect run2#2237); retire with 🗑 honest-pins in LogEncounter.test.jsx; log-test-utils.jsx:66 default action:'started' dead lexicon -> 'joined'.
+- 📌 ItemsPanel.jsx:89 players=null degrade arm has no unit test (mount smoke is sole proof) + comment references "legacy map document" slip-through — no-legacy sweep candidate. Pass run2#2231.
+- 📌 src/services/shared/abilityLookup.js — no test file; ladder/normalize pinned only via conditionUtils. Create lane, then shed 6 delegated rows. Pass run2#2240.
+- 📌 navigationHandlers.mn013-parry-latch / wm008-vex-latch headers cite old numeric lines — cite test names from updated cited-face map. Pass run2#2226.
+- 📌 navigationHandlers.js:408-409 source comment cites Initiative.jsx:705/:563 (drifted) — awareness only. Pass run2#2226.
+
+## Batch #267 flush (2026-11-28, run2#2241-#2255)
+- 📌 MonsterCardModal.terrifying-presence-dracolich.test.jsx "legendary header authors numeric uses:1 (MA-0620)" — strict subset of pounce-dracolich full-row header lock; removable. Pass run2#2242.
+- 📌 pounce-shadow-dragon / pounce-ancient-gold / damageless-spell-save-leg:20 (barlgura:191 drift) — numeric cites stale; retarget to describe refs on next touch. Passes run2#2242/#2248.
+- 📌 CreatureCard.conditions.test.jsx + older badge-family siblings: pre-canon full-byte pins (getByText without tier clauses, stale dates) — same census/canary recipe applies when queued. Pass run2#2253.
+- 📌 STANDING (unchanged): 🔴 automationPassives.js:162 legacy branch; 🔴 LogHpHealingEntry.jsx:155 "Healed (undefined)"; 🗑 LogEncounterEntry dead arms; #799 useMapLoader.js:124; WizardStepSpells.jsx:364 ordinals.
