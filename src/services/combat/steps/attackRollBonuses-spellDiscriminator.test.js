@@ -1,58 +1,76 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // SP-112 lane: owns ONLY the spell/weapon DISCRIMINATOR of buildWeaponHitBonusesStep —
-// isSpellAttackContext (attackRollBonuses.js:313-319). Consulted bytes census (#967):
+// isSpellAttackContext (attackRollBonuses.js:343-349, early-return :401):
 // ctx.autoDamageSchool || attack.weaponType==='spell' || attack.attackType==='spell' ||
-// attack.school || attack.isWeaponAttack===false; true ⇒ early-return { data: pass-through }
-// BEFORE collectWeaponHitBonuses / getCurrentCombatRound / rollExpression / any stamp.
+// attack.school || attack.isWeaponAttack===false; true ⇒ { data: pass-through } BEFORE
+// collectWeaponHitBonuses / getCurrentCombatRound / any store read / roll / stamp / log.
 // The bug: a Spiritual Weapon SPELL attack collected the weapon-only Divine Strike rider
 // (stray "+2d8 [radiant]" on force damage) and opened the damage-type modal.
 //
-// Rider-family split (#1022/#1023/#1024 cites):
-//   #1022 brutalStrike        — exact-byte te application + guard-fold cites
-//   #1023 cla048-celestial    — resolve-first falsifier, disk-lock, negative-pinned absences
-//   #1024 lunarForm           — round-re-arm falsifier (the ONLY family lane with
-//                                storedRound !== round); its distinct face PRESERVED — this
-//                                file never pins round bytes, only spell/weapon routing
-//   #936  automationBonuses/natural20 fold — CANON for this same step (steps[11],
-//         attackRollDamageSteps.js:21): oncePerTurn same-round skip, uses-depleted,
-//         option-skip, upgraded-suppress, ' or ' modal-on-weapon fire, usedRound stamp
-//         call, both-trigger acceptance, condition — never re-driven here.
+// Rider-family split (#1022/#1023/#1024/#936 census):
+//   attackRollDamageSteps-automationBonuses.test.js :467-540 — CANON for this same step
+//     (steps[11]): both-trigger acceptance, oncePerTurn same-round skip, uses-depleted,
+//     option-skip, upgraded-suppress, ' or ' modal-on-weapon fire, usedRound stamp CALL
+//     bytes, condition — never re-driven here (modal CANON :527, stamp CANON :530).
+//   attackRollDamageSteps-weaponHitBonuses.test.js — positive-option legs.
+//   attackRollBonuses-lunarForm.test.js — round-re-arm falsifier (only lane with
+//     storedRound !== round); this file never pins round bytes, only spell/weapon routing.
+//   brutalStrike #1022 / celestial #1023 — their own rider lanes.
+// Spell gate legs here are this file's UNIQUE ownership (cited by the siblings).
 //
-// This lane: discrimination pairs with byte-distinct legs (#842) — armed/unarmed weapon
-// legs fire with hand-derived exact bytes (#815, #903/#932), each of the five
-// single-flag spell disjuncts routes to exact pass-through bytes in isolation, and a
-// co-located spell-flavoured near-miss trigger rider must not discriminate-through on a
-// WEAPON leg (#948). RNG stubbed exact (#872); no wall-clock (#app); full-object pins
-// (#1007); collaborator call-bytes pinned once (#786); honest titles (#910).
+// Fixture note: the Divine Strike rider is a synthetic loader-shaped stand-in — the disk
+// classes.json 'Divine Strike' rows are prose-only (no automation array to weld bytes to)
+// and the real options/' or ' modal shape is CANON in the fold; single damage type here
+// keeps the append lane modal-free. oncePerTurn stays so the usedRound gate read and the
+// spell-leg "no _Divine_Strike_usedRound stamp possible" pins are live behavior.
 //
-// old->new map: old t1 (weapon control, modal toBeTruthy) → folded — modal-fire on a
-// weapon ' or ' rider is CANON at attackRollDamageSteps-automationBonuses.test.js:278;
-// the weapon leg here strengthened to exact appended bytes with a single-damage-type
-// rider. Old t2 (autoDamageSchool) + old t3 (4-variant loop, two flags co-flagged) →
-// consolidated into t2 as five SINGLE-flag isolated legs, strengthened to full-object
-// pass-through pins + zero-call pins. Added: t1 unarmed leg (#903/#932), t3 near-miss
-// falsifier (#948).
+// CANON strict fakes (#2205, mirroring lunarForm/cla048): getRuntimeValue/setRuntimeValue/
+// getCurrentCombatRound/rollExpression are argument-keyed STATEFUL fakes that THROW on
+// unknown owner/key/campaign/expression — a stray stamp, decoy roll (near-miss 4d6 or
+// passives-scope 1d12), or clock write detonates the handler itself, replacing filter-style
+// negatives. Arity verified against the real signatures: setRuntimeValue is (owner,key,
+// value,campaign) (useRuntimeState.js:78) so writes are campaign-policed; getRuntimeValue
+// is (owner,key) only (:63) — the step's 3rd campaignName arg (:304/:311) is ignored by
+// production, so reads police owner/key and the call bytes pin all three observed args as
+// documentation of that quirk. Never-called collaborators (evaluateAutoExpression,
+// getActiveBuffs, resolveDiceExpression) are throw-on-call fakes. No wall-clock (#app);
+// full-object pins (#1007); RNG stubbed exact (#872); kill-matrix decoys co-located at
+// actions[0] + passives so find()/[0]/passives-scope mutants die (#948); honest titles.
+//
+// old->new map: old t1 (armed+unarmed fire legs) + old t3 (#948 near-miss falsifier) →
+// consolidated into t1 — the near-miss 'spell_attack_hit' rider now sits BEFORE the live
+// rider in the shared fixture (positional decoy) and a passives-scope decoy joined; t1
+// gained exact gate-read call bytes (old t1 left the option/usedRound reads unpoliced).
+// Old t2 (five isolated spell-flag legs) kept as t2, strengthened with zero-READ pins
+// (possible only under the strict keyed store). Stamp/modal/round-bytes shed to fold +
+// lunar cites above. 3 tests → 2.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildWeaponHitBonusesStep } from './attackRollBonuses.js';
 
 vi.mock('../../dice/diceRoller.js', () => ({
-    rollExpression: vi.fn(() => ({ total: 8, rolls: [5, 3], modifier: 0 })),
+    rollExpression: vi.fn(),
 }));
 vi.mock('../../encounters/combatData.js', () => ({
-    getCurrentCombatRound: vi.fn(() => 1),
+    getCurrentCombatRound: vi.fn(),
 }));
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    getRuntimeValue: vi.fn(() => null),
+    getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
 vi.mock('../../combat/automation/automationService.js', () => ({
-    evaluateAutoExpression: vi.fn(() => null),
+    evaluateAutoExpression: vi.fn(() => {
+        throw new Error('spellDiscriminator lane must not evaluate auto-expressions — dice-only rider');
+    }),
 }));
 vi.mock('../../automation/common/buffToggle.js', () => ({
-    getActiveBuffs: vi.fn(() => []),
+    getActiveBuffs: vi.fn(() => {
+        throw new Error('spellDiscriminator lane must not read buffs — buff riders are sibling-owned');
+    }),
 }));
 vi.mock('../automation/automationExpressions.js', () => ({
-    resolveDiceExpression: vi.fn((expr) => expr),
+    resolveDiceExpression: vi.fn(() => {
+        throw new Error('spellDiscriminator lane passes raw damageExpression to rollExpression — no token resolution');
+    }),
 }));
 vi.mock('../../ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve({})),
@@ -63,10 +81,10 @@ import { getCurrentCombatRound } from '../../encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 
-// The weapon-only rider under discrimination. Single damage type on purpose: the
-// ' or ' modal-on-weapon leg is CANON in the automationBonuses fold (#936); this
-// lane pins the appended BYTES, so oncePerTurn stays only to keep the
-// '_Divine_Strike_usedRound' absence pins meaningful.
+const OWNER = 'Divine_Cleric';
+const CAMPAIGN = 'test-campaign';
+
+// The weapon-only rider under discrimination (synthetic; see header fixture note).
 const divineStrike = {
     name: 'Divine Strike',
     type: 'damage_bonus',
@@ -76,12 +94,41 @@ const divineStrike = {
     oncePerTurn: true,
 };
 
+// Positional decoy (#948): 'spell_attack_hit' near-misses the collected
+// 'weapon_attack_hit' by shape and carries a spell flavour + distinguishable
+// 4d6 [force]. Sits at actions[0] so find()/[0] selection mutants either roll
+// '4d6' (strict dice fake detonates) or append wrong bytes.
+const spellFlavoured = {
+    name: 'Spiritual Blessing',
+    type: 'damage_bonus',
+    trigger: 'spell_attack_hit',
+    damageExpression: '4d6',
+    damageType: 'Force',
+};
+
+// Passives-scope decoy: collectWeaponHitBonuses (:351) scans ACTIONS only. A mutant
+// unioning passives detonates on this rider's unlisted option-key read or '1d12' roll.
+const passiveDecoy = {
+    name: 'Passive-Only Rider',
+    type: 'damage_bonus',
+    trigger: 'weapon_attack_hit',
+    damageExpression: '1d12',
+    damageType: 'Thunder',
+};
+
+// The ONLY store keys this step's whb path may touch: the option read
+// (weaponHitChoiceSkips :304, fires even option-free) and the oncePerTurn latch
+// read (:311). Anything else — stamps on spell legs, other riders' keys — throws.
+const STORE_KEYS = ['_Divine_Strike_option', '_Divine_Strike_usedRound'];
+
+let store; // key → value; re-initialized every leg (leak-free)
+
 function makeCtx(overrides = {}) {
     return {
-        campaignName: 'test-campaign',
+        campaignName: CAMPAIGN,
         playerStats: {
-            name: 'Divine_Cleric',
-            automation: { actions: [divineStrike], passives: [] },
+            name: OWNER,
+            automation: { actions: [spellFlavoured, divineStrike], passives: [passiveDecoy] },
         },
         attack: { name: 'Mace', weaponType: 'weapon', damageType: 'Bludgeoning' },
         formula: '1d8 + 3',
@@ -91,48 +138,81 @@ function makeCtx(overrides = {}) {
     };
 }
 
-function weaponOnlyActions(extra = []) {
-    return {
-        playerStats: {
-            name: 'Divine_Cleric',
-            automation: { actions: [divineStrike, ...extra], passives: [] },
-        },
-    };
+function resetSeam() {
+    vi.clearAllMocks();
+    store = Object.create(null);
+
+    // Strict dice: only the live rider's '2d8' is rollable; a decoy expression
+    // reaching the dice means a selection/scope mutant.
+    rollExpression.mockImplementation((expr) => {
+        if (expr !== '2d8') {
+            throw new Error(`spellDiscriminator lane may roll only '2d8', got "${expr}" — decoy riders must never collect`);
+        }
+        return { total: 8, rolls: [5, 3], modifier: 0 };
+    });
+    // Real arity is (owner, key) — the step's 3rd campaignName arg is ignored by
+    // production, so reads police owner/key only (quirk documented in call bytes).
+    getRuntimeValue.mockImplementation((owner, key) => {
+        if (owner !== OWNER) throw new Error(`spellDiscriminator read unknown owner "${owner}"`);
+        if (!STORE_KEYS.includes(key)) throw new Error(`spellDiscriminator read unknown key "${key}"`);
+        return key in store ? store[key] : null;
+    });
+    // Real arity is (owner, key, value, campaign) — writes are campaign-policed.
+    setRuntimeValue.mockImplementation((owner, key, value, campaign) => {
+        if (owner !== OWNER) throw new Error(`spellDiscriminator stamped unknown owner "${owner}"`);
+        if (!STORE_KEYS.includes(key)) throw new Error(`spellDiscriminator stamped unknown key "${key}" — spell legs must stamp no '_Divine_Strike_usedRound'`);
+        if (campaign !== CAMPAIGN) throw new Error(`spellDiscriminator stamped campaign "${campaign}" — expected "${CAMPAIGN}"`);
+        store[key] = value;
+    });
+    getCurrentCombatRound.mockImplementation((campaign) => {
+        if (campaign !== CAMPAIGN) throw new Error(`spellDiscriminator read round for campaign "${campaign}"`);
+        return 1;
+    });
 }
 
 describe('SP-112: weaponHitBonuses spell/weapon discriminator (isSpellAttackContext)', () => {
     let step;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         step = buildWeaponHitBonusesStep();
-        // Faithful keyed store: nothing chosen, nothing spent, round 1.
-        getRuntimeValue.mockImplementation(() => null);
-        getCurrentCombatRound.mockReturnValue(1);
+        resetSeam();
     });
 
-    it('fires the rider with exact appended bytes on WEAPON legs — armed mace and unarmed strike (#903/#932)', async () => {
+    it('fires the rider with exact appended bytes on WEAPON legs — armed mace and unarmed strike — with near-miss and passives decoys co-located (#903/#932/#948)', async () => {
         // Hand-derived once (#815): mock roll = {total:8, rolls:[5,3]};
-        // append = ' + 2d8 [radiant]' (damageType lowercased).
+        // append = ' + 2d8 [radiant]' (damageType lowercased). The unarmed leg
+        // falsifies a positive-weaponType gate (only spell FLAGS gate).
         const legs = [
-            { ctx: makeCtx(), expected: { formula: '1d8 + 3 + 2d8 [radiant]', total: 15, rolls: [4, 5, 3] } },
-            { ctx: makeCtx({ attack: { name: 'Unarmed Strike', weaponType: 'unarmed', damageType: 'Bludgeoning' }, formula: '1d4 + 5', total: 8, rolls: [3] }), expected: { formula: '1d4 + 5 + 2d8 [radiant]', total: 16, rolls: [3, 5, 3] } },
+            { label: 'mace', ctx: makeCtx(), expected: { formula: '1d8 + 3 + 2d8 [radiant]', total: 15, rolls: [4, 5, 3] } },
+            { label: 'unarmed', ctx: makeCtx({ attack: { name: 'Unarmed Strike', weaponType: 'unarmed', damageType: 'Bludgeoning' }, formula: '1d4 + 5', total: 8, rolls: [3] }), expected: { formula: '1d4 + 5 + 2d8 [radiant]', total: 16, rolls: [3, 5, 3] } },
         ];
-        for (const { ctx, expected } of legs) {
-            vi.clearAllMocks();
-            getRuntimeValue.mockImplementation(() => null);
+        for (const { label, ctx, expected } of legs) {
+            resetSeam();
             const result = await step.handler(ctx);
-            // Full-object pin (#1007): no modal key, exact acc bytes.
-            expect(result, ctx.attack.name).toEqual({ data: expected });
-            // The rider rolls exactly once, on its own expression (#786).
-            expect(rollExpression, ctx.attack.name).toHaveBeenCalledTimes(1);
-            expect(rollExpression, ctx.attack.name).toHaveBeenCalledWith('2d8');
+            // Full-object pin (#1007): no modal key; the near-miss 4d6 [force] and the
+            // passives 1d12 bytes never rode into the output.
+            expect(result, label).toEqual({ data: expected });
+
+            // Both gate reads, in order, exact bytes. The 3rd arg is passed by the step
+            // but ignored by the real 2-param getRuntimeValue (quirk pinned as observed
+            // bytes, not as campaign isolation).
+            expect(getRuntimeValue, label).toHaveBeenCalledTimes(2);
+            expect(getRuntimeValue, label).toHaveBeenNthCalledWith(1, OWNER, '_Divine_Strike_option', CAMPAIGN);
+            expect(getRuntimeValue, label).toHaveBeenNthCalledWith(2, OWNER, '_Divine_Strike_usedRound', CAMPAIGN);
+
+            // The rider rolls exactly once, on its own expression (#786). usedRound
+            // stamp-call bytes are fold CANON (automationBonuses.test.js:530) — the
+            // strict stateful store proves here the ONLY write that happened is it.
+            expect(rollExpression, label).toHaveBeenCalledTimes(1);
+            expect(rollExpression, label).toHaveBeenCalledWith('2d8');
+            expect(store, label).toEqual({ _Divine_Strike_usedRound: 1 });
+
+            // This step never logs — weapon riders' log lane lives elsewhere.
+            expect(addEntry, label).not.toHaveBeenCalled();
         }
-        // This step never logs — weapon riders' log lane lives elsewhere.
-        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('routes a SPELL attack to exact pass-through bytes via each of its five flags, in isolation', async () => {
+    it('routes a SPELL attack to exact pass-through bytes via each of its five flags, in isolation — zero dice, zero store, zero round, zero log', async () => {
         const spellAttack = { name: 'Spiritual Weapon', damageType: 'Force' };
         const base = { formula: '1d8 + 3', total: 7, rolls: [4] };
         const variants = [
@@ -143,38 +223,20 @@ describe('SP-112: weaponHitBonuses spell/weapon discriminator (isSpellAttackCont
             { label: 'attack.isWeaponAttack false', ctx: { attack: { ...spellAttack, isWeaponAttack: false } } },
         ];
         for (const { label, ctx } of variants) {
-            vi.clearAllMocks();
-            getRuntimeValue.mockImplementation(() => null);
+            resetSeam();
             const result = await step.handler(makeCtx(ctx));
-            // No rider appended, no modal opened — byte-exact pass-through.
+            // No rider appended, no modal opened — byte-exact pass-through even though
+            // the armed Divine Strike rider sits right there in actions.
             expect(result, label).toEqual({ data: base });
-            // Discriminated BEFORE any collection/round/stamp work: zero dice,
-            // zero store writes (no '_Divine_Strike_usedRound' stamp possible),
-            // zero round fetches, zero logs.
+            // Discriminated BEFORE any collection/round/store work: the gate short-
+            // circuits at attackRollBonuses.js:401, so not even the option READ fires —
+            // zero dice, zero reads, zero stamps (no '_Divine_Strike_usedRound'
+            // possible), zero round fetches, zero logs.
             expect(rollExpression, label).not.toHaveBeenCalled();
+            expect(getRuntimeValue, label).not.toHaveBeenCalled();
             expect(setRuntimeValue, label).not.toHaveBeenCalled();
             expect(getCurrentCombatRound, label).not.toHaveBeenCalled();
             expect(addEntry, label).not.toHaveBeenCalled();
         }
-    });
-
-    it('does not let a spell-flavoured near-miss trigger rider discriminate through on a WEAPON leg (#948)', async () => {
-        // 'spell_attack_hit' near-misses the collected 'weapon_attack_hit' by shape
-        // and carries a spell flavour + distinguishable 4d6 [force] — its bytes must
-        // never ride into the output, even when the attack is genuinely armed.
-        const spellFlavoured = {
-            name: 'Spiritual Blessing',
-            type: 'damage_bonus',
-            trigger: 'spell_attack_hit',
-            damageExpression: '4d6',
-            damageType: 'Force',
-        };
-        const ctx = makeCtx(weaponOnlyActions([spellFlavoured]));
-
-        const result = await step.handler(ctx);
-
-        expect(result).toEqual({ data: { formula: '1d8 + 3 + 2d8 [radiant]', total: 15, rolls: [4, 5, 3] } });
-        expect(rollExpression).toHaveBeenCalledTimes(1);
-        expect(rollExpression).toHaveBeenCalledWith('2d8');
     });
 });

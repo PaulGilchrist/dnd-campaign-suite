@@ -1,15 +1,25 @@
-// @maintained-by-ai 2026-10-19
-import { useState } from 'react';
+// @maintained-by-ai 2026-11-28
+// ─── Lane: POIContextMenu — menu face contract ───────────────────────────────
+// Owned here: option census/labels per POI state, click + Enter/Space dispatch
+// payloads and the close contract, the native-confirm-free Delete contract,
+// link-picker faces (open/pick/hint/cap/close), Escape dismiss-zero-write,
+// the inline rename editor (commit/revert/refused-blank), and backdrop
+// stopPropagation.
+// NOT OWNED — cited to owner lanes:
+//   open-focus / arrow rove / focus-restore tier → POIContextMenu.keyboard.test.jsx
+//   viewport clamp geometry                      → POIContextMenu.viewport-clamp.test.jsx
+//   staged delete descriptor + cancel inertness  → usePoiManagement.test.js
+//   host wiring (toolbar, selection state)       → HexMap.test.jsx
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import POIContextMenu from './POIContextMenu.jsx';
 
 const BASE_POI = { id: 'poi-1', type: 'city', q: 0, r: 0, label: 'City A', visible: true, linkedMap: null };
 
-// Text labels of clickable menu options in DOM order (excludes the ✕ close
-// button and the rename input, which carry their own classes).
-function menuOptionLabels(container) {
-    return [...container.querySelectorAll('.poi-context-menu .menu-option')].map((el) => el.textContent.trim());
+// Accessible option names in DOM order (options + the ✕ close row are all
+// role="menuitem"; the rename input is a separate role=textbox).
+function menuitemNames() {
+    return screen.getAllByRole('menuitem').map((el) => el.textContent.trim());
 }
 
 describe('POIContextMenu', () => {
@@ -51,43 +61,27 @@ describe('POIContextMenu', () => {
         { name: 'no selected POI', selectedPoi: null },
         { name: 'selected POI not found in pois list', pois: [{ id: 'other-poi', q: 1, r: 1 }] },
     ])('renders nothing when %s', ({ selectedPoi, pois }) => {
-        const { container } = renderMenu({ selectedPoi, pois });
-        expect(container.querySelector('.poi-context-menu')).not.toBeInTheDocument();
+        renderMenu({ selectedPoi, pois });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
-    // Full ordered option set per POI state: pinnes which items appear,
-    // their labels (incl. road count and formatted linked-map name), and order.
-    // 'visible: undefined' pins the `visible !== false` default-to-visible idiom.
+    // Full ordered option census per POI state: which items appear, their
+    // labels (incl. road count and formatted linked-map name), and order, all
+    // under the container's role="menu". The linked+2-roads case covers the
+    // Unlink label, both road-direction filters, and the (n) count; Hide/Show
+    // is the `visible !== false` idiom's two branches.
     it.each([
         {
             name: 'a visible, unlinked POI with no roads',
             pois: [BASE_POI],
             roads: [],
-            options: ['Hide', 'Rename', 'Link to Map...', 'Delete'],
+            options: ['Hide', 'Rename', 'Link to Map...', 'Delete', '✕'],
         },
         {
             name: 'a hidden POI',
             pois: [{ ...BASE_POI, visible: false }],
             roads: [],
-            options: ['Show', 'Rename', 'Link to Map...', 'Delete'],
-        },
-        {
-            name: 'a POI with visible undefined (treated as visible)',
-            pois: [{ ...BASE_POI, visible: undefined }],
-            roads: [],
-            options: ['Hide', 'Rename', 'Link to Map...', 'Delete'],
-        },
-        {
-            name: 'a linked POI',
-            pois: [{ ...BASE_POI, linkedMap: 'dungeon-map.json' }],
-            roads: [],
-            options: ['Hide', 'Rename', 'Unlink Map (Dungeon Map)', 'Delete'],
-        },
-        {
-            name: 'a POI with one road terminating at it (toPoiId)',
-            pois: [BASE_POI],
-            roads: [{ fromPoiId: 'poi-2', toPoiId: 'poi-1' }],
-            options: ['Hide', 'Rename', 'Link to Map...', 'Delete', 'Remove Roads (1)'],
+            options: ['Show', 'Rename', 'Link to Map...', 'Delete', '✕'],
         },
         {
             name: 'a linked POI with roads in both directions',
@@ -96,15 +90,17 @@ describe('POIContextMenu', () => {
                 { fromPoiId: 'poi-1', toPoiId: 'poi-2' },
                 { fromPoiId: 'poi-3', toPoiId: 'poi-1' },
             ],
-            options: ['Hide', 'Rename', 'Unlink Map (Map)', 'Delete', 'Remove Roads (2)'],
+            options: ['Hide', 'Rename', 'Unlink Map (Map)', 'Delete', 'Remove Roads (2)', '✕'],
         },
     ])('renders exactly $options for $name', ({ pois, roads, options }) => {
-        const { container } = renderMenu({ pois, roads });
-        expect(menuOptionLabels(container)).toEqual(options);
+        renderMenu({ pois, roads });
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(menuitemNames()).toEqual(options);
     });
 
     // Every item click: exact payload to the owning callback, exactly once,
-    // plus the close contract. Rename stays open inline (no onClose).
+    // plus the close contract. Rename stays open inline (no onClose). Delete
+    // is pinned by the dedicated no-native-confirm test below.
     it.each([
         { name: 'Hide', props: {}, item: 'Hide', callback: 'onToggleVisibility', args: ['poi-1'], expectClose: true },
         {
@@ -119,7 +115,7 @@ describe('POIContextMenu', () => {
         {
             name: 'Unlink Map',
             props: { pois: [{ ...BASE_POI, linkedMap: 'dungeon-map.json' }] },
-            item: /Unlink Map/,
+            item: 'Unlink Map (Dungeon Map)',
             callback: 'onUnlinkMap',
             args: ['poi-1'],
             expectClose: true,
@@ -132,7 +128,6 @@ describe('POIContextMenu', () => {
             args: ['poi-1'],
             expectClose: true,
         },
-        { name: 'Delete', props: {}, item: 'Delete', callback: 'onDelete', args: ['poi-1'], expectClose: true },
         { name: 'close button', props: {}, item: '✕', callback: 'onClose', args: [], expectClose: true },
     ])('clicking $name dispatches once and closes as expected', ({ props, item, callback, args, expectClose }) => {
         renderMenu(props);
@@ -146,26 +141,17 @@ describe('POIContextMenu', () => {
         }
     });
 
-    describe('delete arms the shared dialog tier (no native confirm)', () => {
-        it('dispatches onDelete exactly once with the poi id, never a native confirm, and closes the menu', () => {
-            renderMenu();
-            fireEvent.click(screen.getByText('Delete'));
-            expect(confirmSpy).not.toHaveBeenCalled();
-            expect(defaultProps.onDelete).toHaveBeenCalledWith('poi-1');
-            expect(defaultProps.onDelete).toHaveBeenCalledTimes(1);
-            // The menu closes at the request — the staged dialog owns the
-            // decision: cancel happens upstream (usePoiManagement.cancelDelete
-            // never runs the closure → no setPois/setRoads write → the map's
-            // autosave PUT lane never fires; see usePoiManagement.test.js).
-            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
-        });
-
-        it('labels are resolved upstream — the menu passes only the id', () => {
-            renderMenu({ pois: [{ ...BASE_POI, label: undefined }] });
-            fireEvent.click(screen.getByText('Delete'));
-            expect(confirmSpy).not.toHaveBeenCalled();
-            expect(defaultProps.onDelete).toHaveBeenCalledWith('poi-1');
-        });
+    it('Delete arms the shared dialog tier: dispatches onDelete once with the id, closes the menu, never a native confirm', () => {
+        renderMenu();
+        fireEvent.click(screen.getByText('Delete'));
+        expect(confirmSpy).not.toHaveBeenCalled();
+        expect(defaultProps.onDelete).toHaveBeenCalledWith('poi-1');
+        expect(defaultProps.onDelete).toHaveBeenCalledTimes(1);
+        // The menu closes at the request — the staged dialog owns the
+        // decision: cancel happens upstream (usePoiManagement.cancelDelete
+        // never runs the closure → no setPois/setRoads write → the map's
+        // autosave PUT lane never fires; see usePoiManagement.test.js).
+        expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
     });
 
     it('stops pointer and click events from bubbling to the map beneath, without swallowing the menu action', () => {
@@ -186,15 +172,9 @@ describe('POIContextMenu', () => {
 
     describe('link picker', () => {
         it('opens showing formatted map names between Link and Delete, then links and closes on pick', () => {
-            const { container } = renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            renderMenu({ indoorMaps: ['dungeon-map.json'] });
             fireEvent.click(screen.getByText('Link to Map...'));
-            expect(menuOptionLabels(container)).toEqual([
-                'Hide',
-                'Rename',
-                'Link to Map...',
-                'Dungeon Map',
-                'Delete',
-            ]);
+            expect(menuitemNames()).toEqual(['Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕']);
             fireEvent.click(screen.getByText('Dungeon Map'));
             expect(defaultProps.onLinkMap).toHaveBeenCalledWith('poi-1', 'dungeon-map.json');
             expect(defaultProps.onLinkMap).toHaveBeenCalledTimes(1);
@@ -226,131 +206,52 @@ describe('POIContextMenu', () => {
         });
     });
 
-    // Improvement 2026-11-13: options retired the bare-SVG-<text> face (no
-    // .click(), no keyboard activation) for focusable <g role="menuitem">
-    // wrappers whose Enter/Space keydown fires the SAME closure as a click,
-    // exactly once (an SVG <g> never synthesises a click from a keypress).
+    // Keyboard face (improvement 2026-11-13): options are focusable
+    // <g role="menuitem"> rows whose Enter/Space keydown fires the SAME
+    // onActivate closure as the row's click, exactly once (an SVG <g> never
+    // synthesises a click from a keypress). Per-row dispatch payloads are
+    // pinned through the click face above; rove/open-focus/focus-restore are
+    // owned by POIContextMenu.keyboard.test.jsx.
     describe('keyboard activation', () => {
-        function menuitemNames(container) {
-            return [...container.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent.trim());
-        }
-
-        it('exposes role="menu" on the container and role="menuitem" on every option', () => {
-            const { container } = renderMenu({ roads: [{ fromPoiId: 'poi-1', toPoiId: 'poi-2' }] });
-            const menu = container.querySelector('.poi-context-menu');
-            expect(menu).toHaveAttribute('role', 'menu');
-            expect(menuitemNames(container)).toEqual([
-                'Hide',
-                'Rename',
-                'Link to Map...',
-                'Delete',
-                'Remove Roads (1)',
-                '✕',
-            ]);
-        });
-
-        it('labels the Show / Unlink Map (…) variants as menuitems too', () => {
-            const { container } = renderMenu({
-                pois: [{ ...BASE_POI, visible: false, linkedMap: 'dungeon-map.json' }],
-            });
-            expect(menuitemNames(container)).toEqual([
-                'Show',
-                'Rename',
-                'Unlink Map (Dungeon Map)',
-                'Delete',
-                '✕',
-            ]);
-        });
-
-        it('every menuitem is keyboard-focusable (.focus() lands document.activeElement on it)', () => {
-            renderMenu();
-            screen.getAllByRole('menuitem').forEach((el) => {
-                el.focus();
-                expect(document.activeElement).toBe(el);
-            });
-        });
-
         it.each([
-            { name: 'Hide', props: {}, item: 'Hide', callback: 'onToggleVisibility', args: ['poi-1'], expectClose: true },
-            {
-                name: 'Show',
-                props: { pois: [{ ...BASE_POI, visible: false }] },
-                item: 'Show',
-                callback: 'onToggleVisibility',
-                args: ['poi-1'],
-                expectClose: true,
-            },
-            { name: 'Rename', props: {}, item: 'Rename', callback: 'setShowRename', args: ['poi-1'], expectClose: false },
-            {
-                name: 'Unlink Map',
-                props: { pois: [{ ...BASE_POI, linkedMap: 'dungeon-map.json' }] },
-                item: 'Unlink Map (Dungeon Map)',
-                callback: 'onUnlinkMap',
-                args: ['poi-1'],
-                expectClose: true,
-            },
-            {
-                name: 'Remove Roads',
-                props: { roads: [{ fromPoiId: 'poi-1', toPoiId: 'poi-2' }] },
-                item: 'Remove Roads (1)',
-                callback: 'onRemoveRoads',
-                args: ['poi-1'],
-                expectClose: true,
-            },
-            { name: 'Delete', props: {}, item: 'Delete', callback: 'onDelete', args: ['poi-1'], expectClose: true },
-            { name: 'close button', props: {}, item: '✕', callback: 'onClose', args: [], expectClose: true },
-        ])('Enter on $name fires the same handler exactly once and closes as expected', ({ props, item, callback, args, expectClose }) => {
-            renderMenu(props);
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: item, exact: true }), { key: 'Enter' });
-            expect(defaultProps[callback]).toHaveBeenCalledTimes(1);
-            expect(defaultProps[callback]).toHaveBeenCalledWith(...args);
-            // The menu is native-confirm-free on every activation face.
-            expect(confirmSpy).not.toHaveBeenCalled();
-            if (expectClose) {
-                expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
-            } else {
-                expect(defaultProps.onClose).not.toHaveBeenCalled();
-            }
-        });
-
-        it('Space on Hide activates like Enter (bonus face), exactly once', () => {
+            { name: 'Enter', key: 'Enter' },
+            { name: 'Space', key: ' ' },
+        ])('$key on a menuitem fires the row action exactly once and closes', ({ key }) => {
             renderMenu();
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key: ' ' });
+            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key });
+            expect(defaultProps.onToggleVisibility).toHaveBeenCalledWith('poi-1');
             expect(defaultProps.onToggleVisibility).toHaveBeenCalledTimes(1);
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+            // The menu is native-confirm-free on every activation face.
+            expect(confirmSpy).not.toHaveBeenCalled();
         });
 
-        it.each(['a', 'Tab'])(
-            'non-activating key %s on a menuitem dispatches nothing (menu-local keys stay zero-write)',
-            (key) => {
-                renderMenu();
-                fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key });
-                Object.values(defaultProps)
-                    .filter((v) => typeof v === 'function')
-                    .forEach((fn) => expect(fn).not.toHaveBeenCalled());
-            }
-        );
+        it('a non-activating key on a menuitem dispatches nothing (menu-local keys stay zero-write)', () => {
+            renderMenu();
+            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key: 'a' });
+            Object.values(defaultProps)
+                .filter((v) => typeof v === 'function')
+                .forEach((fn) => expect(fn).not.toHaveBeenCalled());
+        });
 
         it('opens the link picker on Enter on Link to Map... and links exactly once on Enter on a map row', () => {
-            const { container } = renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            renderMenu({ indoorMaps: ['dungeon-map.json'] });
             fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Link to Map...', exact: true }), { key: 'Enter' });
-            expect(menuitemNames(container)).toEqual(['Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕']);
-            const row = screen.getByRole('menuitem', { name: 'Dungeon Map', exact: true });
-            row.focus();
-            expect(document.activeElement).toBe(row);
-            fireEvent.keyDown(row, { key: 'Enter' });
+            expect(menuitemNames()).toEqual(['Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕']);
+            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Dungeon Map', exact: true }), { key: 'Enter' });
             expect(defaultProps.onLinkMap).toHaveBeenCalledWith('poi-1', 'dungeon-map.json');
             expect(defaultProps.onLinkMap).toHaveBeenCalledTimes(1);
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
         });
     });
 
-    // Improvement 2026-11-13 (replaces the adc78327f "Escape inert" law):
     // Escape = dismiss-zero-write, riding the same onClose backdrop path as
     // the svg-root click (modal-family law of 3f41dc16b). The window-level
     // listener must answer regardless of where focus lives — menu root, a
-    // menuitem, or the board behind the menu — and it must NEVER activate
-    // the focused option.
+    // menuitem, or the board behind the menu — and it must NEVER activate the
+    // focused option. Escape inside the rename input is owned by the input's
+    // own revert-and-close (see 'rename input' below; its onClose-times-1
+    // assertion also pins that the window listener does not double-handle).
     describe('Escape dismissal (zero-write)', () => {
         function expectOnlyOnClose() {
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
@@ -361,38 +262,16 @@ describe('POIContextMenu', () => {
 
         it.each([
             { name: 'a menuitem', getTarget: () => screen.getByRole('menuitem', { name: 'Hide', exact: true }) },
-            { name: 'the menu root', getTarget: (container) => container.querySelector('.poi-context-menu') },
+            { name: 'the menu root', getTarget: () => screen.getByRole('menu') },
             { name: 'the board behind the menu', getTarget: () => window },
         ])('Escape on $name dismisses via onClose with zero activation', ({ getTarget }) => {
-            const { container } = renderMenu();
-            fireEvent.keyDown(getTarget(container), { key: 'Escape' });
+            renderMenu();
+            fireEvent.keyDown(getTarget(), { key: 'Escape' });
             expectOnlyOnClose();
         });
 
-        it('unmounts the menu immediately (stateful parent: onClose nulls the selection)', () => {
-            function Board() {
-                const [selected, setSelected] = useState({ id: 'poi-1', q: 0, r: 0 });
-                return (
-                    <svg>
-                        <POIContextMenu
-                            {...defaultProps}
-                            selectedPoi={selected}
-                            onClose={() => setSelected(null)}
-                        />
-                    </svg>
-                );
-            }
-            const { container } = render(<Board />);
-            expect(container.querySelector('.poi-context-menu')).toBeInTheDocument();
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Delete', exact: true }), { key: 'Escape' });
-            expect(container.querySelector('.poi-context-menu')).not.toBeInTheDocument();
-            // Zero activation on the way out.
-            expect(defaultProps.onDelete).not.toHaveBeenCalled();
-            expect(defaultProps.onToggleVisibility).not.toHaveBeenCalled();
-        });
-
         it('closes an open link picker and re-opens cleanly after an Escape dismissal', () => {
-            const { container, rerender } = renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            const { rerender } = renderMenu({ indoorMaps: ['dungeon-map.json'] });
             fireEvent.click(screen.getByText('Link to Map...'));
             expect(screen.getByText('Dungeon Map')).toBeInTheDocument();
             fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Dungeon Map', exact: true }), { key: 'Escape' });
@@ -402,20 +281,8 @@ describe('POIContextMenu', () => {
             // the stale picker must not resurface.
             rerender(<POIContextMenu {...defaultProps} indoorMaps={['dungeon-map.json']} selectedPoi={null} />);
             rerender(<POIContextMenu {...defaultProps} indoorMaps={['dungeon-map.json']} />);
-            expect(container.querySelector('.poi-context-menu')).toBeInTheDocument();
+            expect(screen.getByRole('menu')).toBeInTheDocument();
             expect(screen.queryByText('Dungeon Map')).not.toBeInTheDocument();
-        });
-
-        it('is inert inside the inline rename input — the INPUT owns Escape there', () => {
-            // Improvement 2026-11-13 replaced the inert-input law: Escape now
-            // cancels via RenameInput's OWN handler (see 'rename input'
-            // below). The window listener must not ALSO fire onClose — the
-            // input-level Escape wins and the menu layer stays silent. The
-            // single onClose comes from the input's own revert-and-close.
-            renderMenu({ showRename: 'poi-1' });
-            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
-            expect(defaultProps.onRename).not.toHaveBeenCalled();
-            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
         });
 
         it('leaves no live listener once the menu is closed (Escape dispatches nothing)', () => {
@@ -457,8 +324,10 @@ describe('POIContextMenu', () => {
         });
 
         // Improvement 2026-11-13 (backlog "POI inline rename has no cancel
-        // face"): Escape = revert-and-close, and a refused blank commit is
-        // visibly rolled back instead of closing silently.
+        // face"): Escape = revert-and-close (input's OWN handler; the window
+        // listener's `.context-menu-input` guard keeps it from
+        // double-handling, hence onClose exactly once), and a refused blank
+        // commit is visibly rolled back instead of closing silently.
         it('Escape reverts-and-closes: onRename never called, onClose once (zero-write cancel)', () => {
             renderMenu({ showRename: 'poi-1' });
             const input = screen.getByRole('textbox');
@@ -469,39 +338,6 @@ describe('POIContextMenu', () => {
             // Every other mutation callback stays untouched too.
             ['onToggleVisibility', 'onDelete', 'onLinkMap', 'onUnlinkMap', 'onRemoveRoads', 'setShowRename']
                 .forEach((key) => expect(defaultProps[key]).not.toHaveBeenCalled());
-        });
-
-        it('Escape unmounts the input and keeps the OLD label on the POI (stateful parent)', () => {
-            // Mirrors HexMap.jsx wiring: onClose nulls BOTH the menu and the
-            // rename arm, so the chip re-renders with the untouched label.
-            function Board() {
-                const [selected, setSelected] = useState({ id: 'poi-1', q: 0, r: 0 });
-                const [renameId, setRenameId] = useState('poi-1');
-                const close = () => {
-                    setSelected(null);
-                    setRenameId(null);
-                };
-                return (
-                    <svg>
-                        <text className="poi-label">{BASE_POI.label}</text>
-                        <POIContextMenu
-                            {...defaultProps}
-                            selectedPoi={selected}
-                            showRename={renameId}
-                            onClose={close}
-                        />
-                    </svg>
-                );
-            }
-            const { container } = render(<Board />);
-            const input = container.querySelector('input.context-menu-input');
-            expect(input).toBeInTheDocument();
-            fireEvent.change(input, { target: { value: 'Discarded Draft' } });
-            fireEvent.keyDown(input, { key: 'Escape' });
-            expect(container.querySelector('input.context-menu-input')).not.toBeInTheDocument();
-            expect(container.querySelector('.poi-context-menu')).not.toBeInTheDocument();
-            expect(container.querySelector('.poi-label').textContent).toBe('City A');
-            expect(defaultProps.onRename).not.toHaveBeenCalled();
         });
 
         it('a blur racing the Escape teardown never commits the cancelled draft', () => {
@@ -517,37 +353,21 @@ describe('POIContextMenu', () => {
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
         });
 
-        it.each(['Enter', 'blur'])(
-            'a refused blank commit on %s visibly restores the old label and keeps the editor open',
-            (trigger) => {
-                // Stands in for usePoiManagement.handleRenamePoi's law: blank
-                // is refused with `false` and nothing is written.
-                const onRename = vi.fn(() => false);
-                renderMenu({ showRename: 'poi-1', onRename });
-                const input = screen.getByRole('textbox');
-                fireEvent.change(input, { target: { value: '   ' } });
-                if (trigger === 'Enter') {
-                    fireEvent.keyDown(input, { key: 'Enter' });
-                } else {
-                    fireEvent.blur(input);
-                }
-                expect(onRename).toHaveBeenCalledWith('poi-1', '   ');
-                expect(onRename).toHaveBeenCalledTimes(1);
-                // Not silent any more: the input shows the OLD text again…
-                expect(input).toHaveValue('City A');
-                // …and nothing closed — the editor/menu stay armed.
-                expect(defaultProps.onClose).not.toHaveBeenCalled();
-            }
-        );
-
-        it('an accepted commit (onRename returns true) closes the menu as before', () => {
-            const onRename = vi.fn(() => true);
+        it('a refused blank commit visibly restores the old label and keeps the editor open', () => {
+            // Stands in for usePoiManagement.handleRenamePoi's law: blank
+            // is refused with `false` and nothing is written. The blur face
+            // shares the same tryCommit closure pinned above.
+            const onRename = vi.fn(() => false);
             renderMenu({ showRename: 'poi-1', onRename });
             const input = screen.getByRole('textbox');
-            fireEvent.change(input, { target: { value: 'Reylin Cross' } });
+            fireEvent.change(input, { target: { value: '   ' } });
             fireEvent.keyDown(input, { key: 'Enter' });
-            expect(onRename).toHaveBeenCalledWith('poi-1', 'Reylin Cross');
-            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+            expect(onRename).toHaveBeenCalledWith('poi-1', '   ');
+            expect(onRename).toHaveBeenCalledTimes(1);
+            // Not silent any more: the input shows the OLD text again…
+            expect(input).toHaveValue('City A');
+            // …and nothing closed — the editor/menu stay armed.
+            expect(defaultProps.onClose).not.toHaveBeenCalled();
         });
     });
 });

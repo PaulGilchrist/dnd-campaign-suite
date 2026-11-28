@@ -1,13 +1,18 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Base CRUD / modal / search lane for Factions: header + mount-load, loading
-// and empty states, modal open/close lifecycle, save-disabled-by-name guard
-// (the disabled byte IS the guard — clicking a disabled button is a no-op,
-// so we assert the byte, never a post-guard click), create/edit save payload
-// bytes, server-error surfacing, delete confirm/cancel/pending/error, search,
-// and influence badges.
-// The live duplicate-name arc (error WHILE typing, case-insensitive dup,
-// self-exempt retype) is owned by Factions.duplicate-name.test.jsx —
-// do not duplicate it here.
+// and empty states, list influence-badge presence conditional (tier-color canon
+// is owned by InfluenceBadge.test.jsx — only the row-level render gate lives
+// here), modal open/close lifecycle with the dirty-draft toll (the X-close
+// face of the same handleRequestClose handler is pinned by
+// Factions.sse-sync.test.jsx), save-disabled-by-name guard (the disabled byte
+// IS the guard — clicking a disabled button is a no-op, so we assert the byte,
+// never a post-guard click), create/edit save payload bytes, rename-collision
+// block (id-exclusion face), server-error surfacing, delete confirm/cancel/
+// pending/error from the form footer (row-chip delete is owned by
+// Factions.row-delete.test.jsx), and search.
+// The live duplicate-name arc (error WHILE typing a NEW faction, case-insensitive
+// dup, self-exempt retype, clear-on-name-change) is owned by
+// Factions.duplicate-name.test.jsx — do not duplicate it here.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Factions from './Factions.jsx';
@@ -63,11 +68,14 @@ describe('Factions', () => {
       saveFactionsList: vi.fn(),
       deleteFactionAction: vi.fn(),
     };
-    window.confirm = vi.fn(() => true);
+    // No blanket window.confirm stub: the native-confirm tier is retired, and
+    // an inert auto-accepting stub would HIDE a regression that reintroduces
+    // it. The delete test spies to prove zero native dialogs are fired.
   });
 
   const nameInput = () => screen.getByRole('textbox', { name: 'Faction Name *' });
   const saveButton = () => screen.getByRole('button', { name: 'Save' });
+  const editButton = (name) => screen.getByRole('button', { name: `Edit faction: ${name}` });
 
   describe('list states', () => {
     it('loads on mount and renders header and empty state', () => {
@@ -86,29 +94,24 @@ describe('Factions', () => {
       expect(screen.queryByText(/No factions/)).not.toBeInTheDocument();
     });
 
-    it('renders influence badges with level-dependent tiers and omits the badge when unset', () => {
+    it('renders an influence badge per row that has one and omits it when unset', () => {
+      // Row-level render gate only (Factions.jsx `influence != null` branch);
+      // the tier-class/color canon is pinned by InfluenceBadge.test.jsx.
       factionsState.factions = [
         faction({ id: 'f1', name: 'Weak', influence: 2 }),
         faction({ id: 'f2', name: 'Strong', influence: 10 }),
         faction({ id: 'f3', name: 'Mysterious', influence: undefined }),
       ];
       render(<Factions {...defaultProps} />);
-      const weak = screen.getByTitle('Influence: 2');
-      const strong = screen.getByTitle('Influence: 10');
-      expect(weak).toHaveTextContent('2');
-      expect(strong).toHaveTextContent('10');
-      // Tier-driven colors (shared influenceTierDisplay canon — colors moved
-      // out of inline styles into InfluenceBadge.css, so the contract is now
-      // the tier class, without pinning exact hex values).
-      expect(weak).toHaveClass('influence-tier--low');
-      expect(strong).toHaveClass('influence-tier--extreme');
+      expect(screen.getByTitle('Influence: 2')).toHaveTextContent('2');
+      expect(screen.getByTitle('Influence: 10')).toHaveTextContent('10');
       // exactly two badges in the list; f3 has no influence, so no badge
-      expect(screen.queryAllByTitle(/Influence:/)).toHaveLength(2);
+      expect(screen.getAllByTitle(/Influence:/)).toHaveLength(2);
     });
   });
 
   describe('modal lifecycle', () => {
-    it('opens on New Faction with Save disabled until a real name is typed, no Delete button, closes via X and Cancel (dirty toll)', async () => {
+    it('opens on New Faction: Save disabled until a real name is typed, no Delete button, and closing a dirty draft pays the named discard toll', async () => {
       render(<Factions {...defaultProps} />);
       fireEvent.click(screen.getByRole('button', { name: /New Faction/ }));
       expect(screen.getByRole('heading', { name: 'New Faction' })).toBeInTheDocument();
@@ -118,23 +121,17 @@ describe('Factions', () => {
       fireEvent.change(nameInput(), { target: { value: '   ' } });
       expect(saveButton()).toBeDisabled();
       expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
-      // Whitespace-only draft is DIRTY vs the '' seed → the close pays the
-      // shared in-app keep/discard toll (QA backlog 2026-11-24: no native
-      // confirm); Discard closes via handleRequestClose's await seam.
-      fireEvent.click(screen.getByLabelText('Close'));
-      const tollX = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-      fireEvent.click(within(tollX).getByRole('button', { name: 'Yes, Discard' }));
-      await waitFor(() =>
-        expect(screen.queryByRole('heading', { name: 'New Faction' })).not.toBeInTheDocument()
-      );
 
-      fireEvent.click(screen.getByRole('button', { name: /New Faction/ }));
       fireEvent.change(nameInput(), { target: { value: 'Test' } });
       expect(saveButton()).not.toBeDisabled();
-      fireEvent.click(screen.getByText('Cancel'));
-      const tollCancel = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-      expect(tollCancel).toHaveTextContent('Discard changes to "Test"?');
-      fireEvent.click(within(tollCancel).getByRole('button', { name: 'Yes, Discard' }));
+
+      // Dirty draft is DIRTY vs the '' seed → the close pays the shared in-app
+      // keep/discard toll (QA backlog 2026-11-24: no native confirm) naming
+      // the typed faction; Discard closes via handleRequestClose's await seam.
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
+      expect(toll).toHaveTextContent('Discard changes to "Test"?');
+      fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
       await waitFor(() =>
         expect(screen.queryByRole('heading', { name: 'New Faction' })).not.toBeInTheDocument()
       );
@@ -145,7 +142,7 @@ describe('Factions', () => {
         faction({ id: 'f1', name: 'Test Faction', description: 'Some desc', goals: 'Goals here', influence: 7, notes: 'Extra notes' }),
       ];
       render(<Factions {...defaultProps} />);
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Edit faction: Test Faction' }), { key: 'Enter' });
+      fireEvent.keyDown(editButton('Test Faction'), { key: 'Enter' });
       expect(screen.getByRole('heading', { name: 'Edit Faction' })).toBeInTheDocument();
       expect(nameInput()).toHaveValue('Test Faction');
       expect(screen.getByTestId('faction-field-faction-description')).toHaveValue('Some desc');
@@ -169,16 +166,15 @@ describe('Factions', () => {
       expect(screen.queryByRole('heading', { name: 'New Faction' })).not.toBeInTheDocument();
     });
 
-    it('saves an edited faction in place (self-name exempt from the duplicate guard) with exact payload bytes', async () => {
+    it('saves an edited faction in place, preserving the untouched rows, with exact payload bytes', async () => {
+      // Self-name duplicate-guard exemption is pinned by
+      // Factions.duplicate-name.test.jsx; this owns the in-place update shape.
       factionsState.factions = [
         faction({ id: 'f1', name: 'The Iron Consortium', description: 'old' }),
         faction({ id: 'f2', name: 'Other Faction' }),
       ];
       render(<Factions {...defaultProps} />);
-      fireEvent.click(screen.getByLabelText('Edit faction: The Iron Consortium'));
-      // Enabled-arm contract: own name must not trip the duplicate guard.
-      expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
-      expect(saveButton()).not.toBeDisabled();
+      fireEvent.click(editButton('The Iron Consortium'));
       fireEvent.change(screen.getByTestId('faction-field-faction-description'), { target: { value: 'updated' } });
       fireEvent.click(saveButton());
       await waitFor(() => expect(factionsState.saveFactionsList).toHaveBeenCalledTimes(1));
@@ -197,7 +193,7 @@ describe('Factions', () => {
         faction({ id: 'f2', name: 'QA Parity Faction' }),
       ];
       render(<Factions {...defaultProps} />);
-      fireEvent.click(screen.getByLabelText('Edit faction: QA Parity Faction'));
+      fireEvent.click(editButton('QA Parity Faction'));
       expect(saveButton()).not.toBeDisabled();
       fireEvent.change(nameInput(), { target: { value: 'THE IRON CONSORTIUM' } });
       expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
@@ -232,7 +228,7 @@ describe('Factions', () => {
       factionsState.deleteFactionAction = vi.fn(() => new Promise((resolve) => { resolveDelete = resolve; }));
       const nativeConfirm = vi.spyOn(window, 'confirm');
       render(<Factions {...defaultProps} />);
-      fireEvent.click(screen.getByLabelText('Edit faction: ToDelete'));
+      fireEvent.click(editButton('ToDelete'));
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete' })); // form footer → dialog tier
       expect(nativeConfirm).not.toHaveBeenCalled(); // native `Delete Faction "X"?` retired
@@ -262,7 +258,7 @@ describe('Factions', () => {
       factionsState.factions = [faction({ id: 'f1', name: 'ToDelete' })];
       factionsState.deleteFactionAction = vi.fn().mockRejectedValue(new Error('Delete failed'));
       render(<Factions {...defaultProps} />);
-      fireEvent.click(screen.getByLabelText('Edit faction: ToDelete'));
+      fireEvent.click(editButton('ToDelete'));
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       fireEvent.click(dialogConfirm());
       await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('Failed to delete faction:', expect.any(Error)));

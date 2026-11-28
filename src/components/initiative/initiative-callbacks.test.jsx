@@ -1,23 +1,30 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Owned contract: Initiative.jsx's INLINE window-event listeners —
-//   concentration-result (Initiative.jsx — regression-pinned as ABSENT per
-//   bug-concentration-broken-double-log-rows: the page-singleton consumer in
-//   useLoggedDiceRollEventHandlers is the ONE adjudicator), death-save-result
-//   (Initiative.jsx:476-494), and the keydown navigation block
-//   (Initiative.jsx:557-575, fix#362 — re-homed here per the
+//   concentration-result (Initiative.jsx:867-873 NOTE: regression-pinned as
+//   ABSENT per bug-concentration-broken-double-log-rows — the page-singleton
+//   consumer in useLoggedDiceRollEventHandlers is the ONE adjudicator),
+//   death-save-result (Initiative.jsx:875-905), and the keydown navigation
+//   block (Initiative.jsx:973-993, fix#362 — re-homed here per the
 //   navigationHandlers.test.jsx:16-20 ruling; factory lanes have no DOM).
-//   These listeners are not factory-owned: no lane
-//   in createConcentrationHandlers (#833-#835), createCreatureHandlers
-//   (#836-#837), createEffectAdderHandlers (#838-#839), createNpcClickHandler
-//   (#840-#846) or createRollConditionSaveHandler (#847) dispatches or handles
-//   these events, and initiative.test.jsx / initiative.overlays.test.jsx never
-//   fire them (verified by grep, 2026-10-19). Dispatch-side contracts live in
-//   ConcentrationPromptModal/DeathSavePromptModal tests; this file pins only
-//   what the listeners DO with a dispatched event: name matching (exact and
-//   "Name " prefix), runtime-store vs combatSummary persistence split,
-//   concentration teardown, and no-op honesty on every guard branch.
+//   These listeners are not factory-owned: no lane in createConcentrationHandlers,
+//   createCreatureHandlers, createEffectAdderHandlers, createNpcClickHandler or
+//   createRollConditionSaveHandler dispatches or handles these events. Dispatch-side
+//   contracts live in ConcentrationPromptModal/DeathSavePromptModal tests; this file
+//   pins only what the listeners DO with a dispatched event: name matching (exact
+//   and "Name " prefix), runtime-store vs combatSummary-mirror persistence split,
+//   the single-writer hpWritten law, and no-op honesty on every guard branch.
+// Family map (initiative sweep, 2026-11-28) — cut with cites, do NOT re-test here:
+//   mount census/adoption/clear-flow + ONE-shared-Subscriber → initiative.test.jsx (#2199)
+//   initiative-rolled seam (per-creature clears, Hunter's Mark, dominated) → #2202
+//   +NPC factory write-asserts / guarded-spawn contract → createCreatureHandlers.test.jsx
+//     (#2213 — cites THIS file's "+"-keydown and +NPC-click-cancel legs as owned here)
+//   visitor keydown gate (isLocalhost false ⇒ inert) → initiative.localhost-gate.test.jsx
+//   flesh-to-stone / prismatic-spray listeners → saveResultHandlers.test.jsx
+// Determinism: vi.clearAllMocks() does NOT undo mid-test mockReturnValue — the
+// three navigation mocks are cold re-pinned in beforeEach; renderWithSummary
+// re-pins loadCombatSummary per mount.
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -28,67 +35,35 @@ import { cleanupConcentrationEffects } from '../../services/combat/concentration
 
 vi.mock('../../hooks/runtime/useSSEEqualityGuard.js', () => ({ default: (setter) => setter }));
 vi.mock('../../services/ui/utils.js', () => ({ default: { getName: (name) => name } }));
-vi.mock('../../hooks/runtime/useRuntimeState.js', () => {
-    const syncStateStore = new Map();
-    return {
-        deleteRuntimeKey: vi.fn(),
-        getStore: vi.fn(() => syncStateStore),
-        // L5-001: TurnEconomyStrip subscribes via useRuntimeValue; null ⇒ enforcement off.
-        useRuntimeValue: vi.fn(() => null),
-        // useLootHandlers subscribes to cross-tab loot-draft echoes via addStorageChangeListener.
-        addStorageChangeListener: vi.fn(() => () => {}),
-        useSyncedState: vi.fn((key, prop, defaultValue) => {
-            const storeKey = `${key}-${prop}`;
-            if (!syncStateStore.has(storeKey)) {
-                syncStateStore.set(storeKey, { value: defaultValue, setter: null });
-            }
-            const entry = syncStateStore.get(storeKey);
-            if (!entry.setter) {
-                entry.setter = vi.fn((newValue) => {
-                    entry.value = newValue;
-                });
-            }
-            return [entry.value, entry.setter];
-        }),
-        listeners: new Map(),
-        getRuntimeValue: vi.fn((_key, _prop, _campaign) => {
-            if (_prop === 'currentHitPoints') return 10;
-            if (_prop === 'hitPoints') return 10;
-            if (_prop === 'activeConditions') return [];
-            if (_prop === 'activeBuffs') return [];
-            if (_prop === 'inspiringMovementNoOA') return false;
-            if (_prop === 'deathSaves') return [false, false, false];
-            if (_prop === 'deathFailures') return [false, false, false];
-            if (_prop === 'targetEffects') return [];
-            if (_prop === 'allFeatures') return [];
-            return null;
-        }),
-        setRuntimeValue: vi.fn((_key, _prop, _value, _campaign) => {}),
-        setRuntimeObject: vi.fn(),
-    };
-});
+vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
+    getStore: vi.fn(() => new Map()),
+    // L5-001: TurnEconomyStrip + navigation turn-state read via useRuntimeValue/
+    // getRuntimeValue; null ⇒ enforcement off ⇒ zero turnState writes (legacy parity).
+    useRuntimeValue: vi.fn(() => null),
+    // useLootHandlers subscribes to cross-tab loot-draft echoes via addStorageChangeListener.
+    addStorageChangeListener: vi.fn(() => () => {}),
+    useSyncedState: vi.fn(() => [null, vi.fn()]),
+    listeners: new Map(),
+    getRuntimeValue: vi.fn(() => null),
+    setRuntimeValue: vi.fn(),
+    setRuntimeObject: vi.fn(),
+}));
 vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
-vi.mock('../../services/combat/conditions/savePromptService.js', () => ({ clearDeathSavePrompt: vi.fn() }));
-vi.mock('../../services/npcs/monsterUtils.js', () => ({ getMonsterImageUrl: vi.fn(() => Promise.resolve(null)), getMonsterData: vi.fn(() => Promise.resolve(null)) }));
-vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
-    getAbilityLabel: (ability) => ability?.toUpperCase() || '',
-    CONDITIONS: [],
-}));
-vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
-vi.mock('../../services/encounters/npcStatBlockUtils.js', () => ({ npcToMonsterFormat: vi.fn(() => null), npcHasStatBlock: vi.fn(() => true) }));
-vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()) }));
-vi.mock('../../services/encounters/combatData.js', () => {
-    const mock = {
-        loadCombatSummary: vi.fn(() => Promise.resolve(null)),
-        getCombatSummary: vi.fn(() => null),
-        getActiveCreatureName: vi.fn(() => null),
-        setCombatSummaryCache: vi.fn(),
-    };
-    return mock;
-});
+// Prev lane reaches clearPerRoundMajestyTrackers, whose real body reads
+// getRuntimeKeysByPrefix — absent from the store mock (live-proved).
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
+vi.mock('../../services/npcs/monsterUtils.js', () => ({ getMonsterImageUrl: vi.fn(() => Promise.resolve(null)), getMonsterData: vi.fn(() => Promise.resolve(null)) }));
+vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
+vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()) }));
+vi.mock('../../services/encounters/combatData.js', () => ({
+    loadCombatSummary: vi.fn(() => Promise.resolve(null)),
+    getCombatSummary: vi.fn(() => null),
+    getActiveCreatureName: vi.fn(() => null),
+    setCombatSummaryCache: vi.fn(),
+}));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
     addNpc: vi.fn((cs) => { cs.creatures.push({ name: 'NPC 1', type: 'npc', initiative: '', targetName: null, ac: 10, resistances: [], immunities: [], conditions: [], concentration: null, maxHp: 10, currentHp: 10, saveBonuses: {} }); return 1; }),
@@ -107,42 +82,32 @@ vi.mock('../../services/encounters/initiativeService.js', () => ({
         return { round: initialSummary?.round ?? 1, creatures: [...(initialSummary?.creatures ?? []), ...newCreatures] };
     }),
 }));
-vi.mock('../../services/combat/conditions/conditionSaveService.js', () => ({
-    rollConditionSave: vi.fn(async () => ({ roll: 15, success: true, bonus: 2, bonusDetail: '' })),
-    removeCondition: vi.fn(), addCondition: vi.fn(),
-    buildConditionPopup: vi.fn(() => ({ name: 'Test Creature', condition: 'Blinded', type: 'save', rolls: [15], bonus: 2, targetName: 'Test Creature', targetAc: 10, hit: false, success: true, dc: 10 })),
-}));
+// concentrationService stays mocked so the concentration-result inertness pin can
+// count cleanupConcentrationEffects; the full export shape mirrors Initiative's imports.
 vi.mock('../../services/combat/concentration/concentrationService.js', () => ({
-    rollConcentrationSave: vi.fn(async () => ({ roll: 15, success: true, bonus: 2, bonusDetail: '' })),
-    breakConcentration: vi.fn(() => 'Shield'), addConcentration: vi.fn(),
-    buildConcentrationPopup: vi.fn(() => ({ name: 'Test Creature', condition: null, spell: 'Shield', type: 'save', rolls: [15], bonus: 2, targetName: 'Test Creature', targetAc: 10, hit: false, success: true, dc: 10 })),
-    cleanupConcentrationEffects: vi.fn(),
+    rollConcentrationSave: vi.fn(), breakConcentration: vi.fn(), addConcentration: vi.fn(),
+    buildConcentrationPopup: vi.fn(), cleanupConcentrationEffects: vi.fn(),
 }));
-vi.mock('../../services/encounters/combatLoggingService.js', () => ({
-    logInitiativeRoll: vi.fn(), logConditionEvent: vi.fn(), logConcentrationSave: vi.fn(),
-    logConditionSave: vi.fn(), logHpChange: vi.fn(), logNpcThreshold: vi.fn(),
-}));
-vi.mock('../../services/ui/logService.js', () => ({
-    getLog: vi.fn(async () => []),
-    addEntry: vi.fn(async () => ({})),
-}));
-vi.mock('../encounter/MonsterCardModal.jsx', () => ({ default: () => <div data-testid="monster-card-modal" /> }));
 vi.mock('../common/Subscriber.jsx', () => ({ default: () => <div data-testid="subscriber" /> }));
-vi.mock('../common/Popup.jsx', () => ({ default: ({ children, onClickOrKeyDown }) => (<div data-testid="popup-overlay" onClick={onClickOrKeyDown}><div data-testid="popup-modal">{children}</div></div>) }));
-vi.mock('../char-sheet/DiceRollResult.jsx', () => ({ default: ({ name }) => <div data-testid="dice-roll-result">{name}</div> }));
 vi.mock('./CreatureCard.jsx', () => ({ default: ({ creature }) => (
     <div data-testid={`creature-card-${creature.name}`} className={`creature-card ${creature.type}`}>
         <span>{creature.name}</span>
     </div>
 ) }));
-vi.mock('./EffectAdder.jsx', () => ({ default: ({ targetName }) => (<div data-testid="effect-adder"><span>{targetName}</span></div>) }));
 
 describe('Initiative window-event listeners', () => {
     let props;
+    const nativeConfirm = window.confirm;
 
     beforeEach(() => {
         vi.clearAllMocks();
-        // +NPC lane now confirms its placeholder AC/HP defaults (owner decision 2026-10-24).
+        // clearAllMocks does NOT undo mid-test mockReturnValue — cold re-pin.
+        vi.mocked(getNextCreatureName).mockReset();
+        vi.mocked(getPreviousCreatureName).mockReset();
+        vi.mocked(isPreviousDisabled).mockReturnValue(false);
+        // The +NPC placeholder-confirm is the contract UNDER TEST here (owner
+        // decision 2026-10-24), not an incidental dialog: accept is the default
+        // face, the decline leg overrides once per test.
         window.confirm = vi.fn(() => true);
         props = {
             characters: [
@@ -154,6 +119,10 @@ describe('Initiative window-event listeners', () => {
             isLocalhost: true,
             mapName: 'test-map',
         };
+    });
+
+    afterEach(() => {
+        window.confirm = nativeConfirm;
     });
 
     // Mount the container with a loaded combat summary and wait until the
@@ -186,66 +155,62 @@ describe('Initiative window-event listeners', () => {
     });
 
     describe('death-save-result', () => {
-        it('restores a player via the runtime store without stamping HP into combatSummary', async () => {
+        // Single-writer law (fix bug-death-save-prompt-modal-roll-lane-
+        // sequential-bucket-posts): when the acting producer declares detail
+        // .hpWritten (DeathSavePromptModal merged the NAT-20 restore into its
+        // ONE char-bucket batch) this lane must NOT POST a second whole-bucket
+        // currentHitPoints snapshot. The combatSummary mirror stamp is a
+        // SEPARATE lane (board row, not char bucket): NPC-only, keeps running.
+        it('player restore POSTs the char bucket once and never stamps currentHp; an hpWritten restore POSTs nothing more', async () => {
             await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
+            const before = writeCounts().runtime;
 
             await dispatchEvent('death-save-result', { targetName: 'Alice', restoredToHp: 5 });
 
             expect(setRuntimeValue).toHaveBeenCalledWith('Alice', 'currentHitPoints', 5, 'test-campaign');
             expect(latestStoredSummary().creatures.find(c => c.name === 'Alice').currentHp).toBeUndefined();
+
+            // hpWritten: the modal owns HP — zero additional char-bucket POSTs,
+            // and the player row still gains no currentHp mirror.
+            const afterFirst = writeCounts().runtime;
+            await dispatchEvent('death-save-result', { targetName: 'Alice', restoredToHp: 6, hpWritten: true });
+
+            expect(setRuntimeValue).toHaveBeenCalledTimes(afterFirst);
+            expect(afterFirst).toBeGreaterThan(before);
+            expect(latestStoredSummary().creatures.find(c => c.name === 'Alice').currentHp).toBeUndefined();
         });
 
-        it('restores an NPC by prefix-matched full name and persists currentHp in combatSummary', async () => {
+        it('NPC restore prefix-matches the full name, POSTs the char bucket and mirrors currentHp; hpWritten still mirrors but POSTs nothing more', async () => {
             await renderWithSummary(
                 { round: 1, creatures: [{ name: 'Goblin 1', type: 'npc', currentHp: 10 }] },
                 'Goblin 1'
             );
+            const before = writeCounts().runtime;
 
             await dispatchEvent('death-save-result', { targetName: 'Goblin', restoredToHp: 3 });
 
             expect(setRuntimeValue).toHaveBeenCalledWith('Goblin 1', 'currentHitPoints', 3, 'test-campaign');
             expect(latestStoredSummary().creatures.find(c => c.name === 'Goblin 1').currentHp).toBe(3);
+            expect(writeCounts().runtime).toBeGreaterThan(before);
+
+            // hpWritten (stale-vs-fresh fixture: 4 ≠ 3) — no char-bucket POST,
+            // but the board-row mirror keeps writing.
+            const afterFirst = writeCounts().runtime;
+            await dispatchEvent('death-save-result', { targetName: 'Goblin', restoredToHp: 4, hpWritten: true });
+
+            expect(setRuntimeValue).toHaveBeenCalledTimes(afterFirst);
+            expect(latestStoredSummary().creatures.find(c => c.name === 'Goblin 1').currentHp).toBe(4);
         });
 
-        // Single-writer law (fix bug-death-save-prompt-modal-roll-lane-
-        // sequential-bucket-posts): DeathSavePromptModal merges the NAT 20
-        // restore into its ONE char-bucket setRuntimeBatch and declares it on
-        // the event detail via hpWritten. This lane must then NOT POST a
-        // second whole-bucket currentHitPoints snapshot (pre-fix it shipped
-        // HP-restored beside pre-roll tracks and interleaved with the modal's
-        // own writes) — but the combatSummary mirror stamp is a SEPARATE lane
-        // (board row, not char bucket) and keeps running for monsters.
-        it('skips the char-bucket POST for an hpWritten player restore — the modal batch owns HP', async () => {
-            await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
-
-            await dispatchEvent('death-save-result', { targetName: 'Alice', restoredToHp: 5, hpWritten: true });
-
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it('skips the char-bucket POST for an hpWritten NPC restore yet still stamps currentHp in combatSummary', async () => {
+        it('is ignored with no restoredToHp or when no creature matches the target — zero writes', async () => {
             await renderWithSummary(
                 { round: 1, creatures: [{ name: 'Goblin 1', type: 'npc', currentHp: 10 }] },
                 'Goblin 1'
             );
-
-            await dispatchEvent('death-save-result', { targetName: 'Goblin', restoredToHp: 3, hpWritten: true });
-
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(latestStoredSummary().creatures.find(c => c.name === 'Goblin 1').currentHp).toBe(3);
-        });
-
-        it.each([
-            ['no restoredToHp (save succeeded)', { targetName: 'Goblin 1' }],
-            ['no creature matches the target', { targetName: 'Goblin Slayer', restoredToHp: 5 }],
-        ])('is ignored when %s', async (_label, detail) => {
-            await renderWithSummary(
-                { round: 1, creatures: [{ name: 'Goblin 1', type: 'npc', currentHp: 10 }] },
-                'Goblin 1'
-            );
-
             const before = writeCounts();
-            await dispatchEvent('death-save-result', detail);
+
+            await dispatchEvent('death-save-result', { targetName: 'Goblin 1' });
+            await dispatchEvent('death-save-result', { targetName: 'Goblin Slayer', restoredToHp: 5 });
 
             expect(setRuntimeValue).toHaveBeenCalledTimes(before.runtime);
             expect(storage.set).toHaveBeenCalledTimes(before.storage);
@@ -258,23 +223,21 @@ describe('Initiative window-event listeners', () => {
     // failure branch is pinned in useLoggedDiceRollEventHandlers.test.js). A second
     // view-mounted consumer here previously ran cleanupConcentrationEffects per
     // failure — doubling every SP-011 "Concentration broken; X ends." log row plus
-    // the cs persist chatter. Mounting this view and dispatching a resolved save
-    // must stay fully inert from this component (adoption rides combat-summary-updated).
+    // the cs persist chatter. The listener is ABSENT, so no detail shape can move
+    // the view: one mount exercises every branch a hypothetical copy would have
+    // taken (fail / success / no-match) and measures total inertness. Adoption
+    // rides combat-summary-updated, owned by initiative.test.jsx (#2199).
     describe('concentration-result (single-consumer regression pin)', () => {
-        const withConcentration = () => ({
-            round: 1,
-            creatures: [{ name: 'Alice', type: 'player', concentration: { spell: 'Shield', dc: 10 } }],
-        });
-
-        it.each([
-            ['the save fails', { targetName: 'Alice', success: false }],
-            ['the save succeeds', { targetName: 'Alice', success: true }],
-            ['no creature matches the target', { targetName: 'Nobody', success: false }],
-        ])('is fully inert on the mounted view when %s', async (_label, detail) => {
-            await renderWithSummary(withConcentration(), 'Alice');
-
+        it('is fully inert on the mounted view for every detail shape', async () => {
+            await renderWithSummary({
+                round: 1,
+                creatures: [{ name: 'Alice', type: 'player', concentration: { spell: 'Shield', dc: 10 } }],
+            }, 'Alice');
             const before = writeCounts();
-            await dispatchEvent('concentration-result', detail);
+
+            await dispatchEvent('concentration-result', { targetName: 'Alice', success: false });
+            await dispatchEvent('concentration-result', { targetName: 'Alice', success: true });
+            await dispatchEvent('concentration-result', { targetName: 'Nobody', success: false });
 
             expect(storage.set).toHaveBeenCalledTimes(before.storage);
             expect(setRuntimeValue).toHaveBeenCalledTimes(before.runtime);
@@ -282,11 +245,12 @@ describe('Initiative window-event listeners', () => {
         });
     });
 
-    // fix#362 (ledger :860 rec #868): keydown→Prev/Next wiring, re-homed here
-    // per the navigationHandlers.test.jsx:16-20 ruling — the listener lives on
-    // window inside the container (Initiative.jsx:572), unreachable from the
-    // factory-level lanes. Pins each of the three branches at :560-569.
-    describe('window keydown navigation (Initiative.jsx:557-575)', () => {
+    // fix#362: keydown→Prev/Next/+ wiring, re-homed here per the
+    // navigationHandlers.test.jsx:16-20 ruling — the listener lives on window
+    // inside the container (Initiative.jsx:991), unreachable from the
+    // factory-level lanes. The visitor-side gate (isLocalhost false ⇒ every
+    // keydown inert) is owned by initiative.localhost-gate.test.jsx.
+    describe('window keydown navigation (Initiative.jsx:973-993)', () => {
         const pressKey = async (key) => {
             await act(async () => {
                 fireEvent.keyDown(window, { key });
@@ -302,8 +266,9 @@ describe('Initiative window-event listeners', () => {
             ],
         });
 
-        it('ArrowRight routes to handleNextCreature: persists the new active creature stamp', async () => {
+        it('arrow keys walk the tracker: ArrowRight advances (with the expiry sweep seam), ArrowLeft rewinds from the NEW active', async () => {
             vi.mocked(getNextCreatureName).mockReturnValue({ newActiveName: 'Bob', roundIncrement: false });
+            vi.mocked(getPreviousCreatureName).mockReturnValue({ newActiveName: 'Alice', roundDecrement: false });
             await renderWithSummary(twoCreatures(), 'Alice', 'Bob');
             const before = activeNameWrites().length;
 
@@ -313,23 +278,20 @@ describe('Initiative window-event listeners', () => {
             expect(expireStaleEffects).toHaveBeenCalledWith('test-campaign', 'Bob', expect.arrayContaining([
                 expect.objectContaining({ name: 'Bob' }),
             ]));
-            expect(activeNameWrites().slice(before)).toEqual([['activeCreatureName', 'Bob', 'test-campaign']]);
             expect(latestStoredSummary().activeCreatureName).toBe('Bob');
-        });
-
-        it('ArrowLeft while enabled routes to handlePreviousCreature and stamps the rewind target', async () => {
-            vi.mocked(isPreviousDisabled).mockReturnValue(false);
-            vi.mocked(getPreviousCreatureName).mockReturnValue({ newActiveName: 'Alice', roundDecrement: false });
-            await renderWithSummary(twoCreatures(), 'Alice', 'Bob');
-            const before = activeNameWrites().length;
 
             await pressKey('ArrowLeft');
 
-            expect(getPreviousCreatureName).toHaveBeenCalledWith(expect.objectContaining({ round: 1 }), 'Alice');
-            expect(activeNameWrites().slice(before)).toEqual([['activeCreatureName', 'Alice', 'test-campaign']]);
+            // Stale-vs-fresh: Prev rewinds from the just-stamped 'Bob', not the
+            // mount-time 'Alice' — pins a fresh listener closure per seam.
+            expect(getPreviousCreatureName).toHaveBeenCalledWith(expect.objectContaining({ round: 1 }), 'Bob');
+            expect(activeNameWrites().slice(before)).toEqual([
+                ['activeCreatureName', 'Bob', 'test-campaign'],
+                ['activeCreatureName', 'Alice', 'test-campaign'],
+            ]);
         });
 
-        it('ArrowLeft at the :563 disabled gate stays silent — getPreviousCreatureName never runs, zero activeCreature writes', async () => {
+        it('ArrowLeft at the :980 disabled gate stays silent — getPreviousCreatureName never runs, zero activeCreature writes', async () => {
             vi.mocked(isPreviousDisabled).mockReturnValue(true);
             await renderWithSummary(twoCreatures(), 'Alice', 'Bob');
             const before = activeNameWrites().length;
@@ -340,20 +302,21 @@ describe('Initiative window-event listeners', () => {
             expect(activeNameWrites()).toHaveLength(before);
         });
 
-        it('"+" routes to handleAddNpc: the mutated summary persists verbatim with NPC 1', async () => {
+        it('"+" routes to handleAddNpc: the accepted spawn persists with NPC 1 as the appended row', async () => {
             await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
 
             await pressKey('+');
 
+            // Adoption census ('Bob' adoption) is owned by initiative.test.jsx
+            // (#2199); the spawned row's write shape by createCreatureHandlers
+            // (#2213). This lane pins only keydown→handleAddNpc→persist.
             expect(addNpc).toHaveBeenCalledTimes(1);
-            // Bob rides in via mergeCombatSummaryWithCharacters on adopt; the
-            // '+' press then appends NPC 1 and the mutated summary persists verbatim.
-            expect(latestStoredSummary().creatures.map(c => c.name)).toEqual(['Alice', 'Bob', 'NPC 1']);
+            expect(latestStoredSummary().creatures.at(-1).name).toBe('NPC 1');
         });
 
         // Owner decision 2026-10-24: +NPC must state its placeholder defaults in a
-        // native confirm; Cancel spawns nothing (accept leg covered in
-        // createCreatureHandlers.test.jsx — factory lane owns the write asserts).
+        // native confirm; Cancel spawns nothing (accept-leg write asserts are owned
+        // by createCreatureHandlers.test.jsx — factory lane; it cites this DOM leg).
         it('clicking + NPC opens the explicit-defaults confirm; declined spawns nothing', async () => {
             await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
             window.confirm.mockReturnValueOnce(false);

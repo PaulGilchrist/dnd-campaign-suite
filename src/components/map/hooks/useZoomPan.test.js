@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // useZoomPan — square-map transform lane. Distinct from hex-map zoom lane (#807):
 // this hook mirrors zoomValueRef/panValueRefs via effects, so sequential wheel events
 // compound with no hex zoomRef staleness quirk — feed inputs, pin output bytes.
-// Old(30) -> new(13): vacuous NaN pan mock (matrixTransform closed over args never
-// passed) replaced with an honest affine fake; weak not.toBe(0) anchor checks -> exact
-// pan bytes; duplicate accumulate/compound, split preventDefault, and reset-again tests
-// consolidated. Consumer files (Map*.test.jsx) mock this hook wholesale — no overlap.
-// #917: releasePointerCapture was a bare vi.fn() that never threw, hiding the defect
-// (handlePanEnd released a capture handlePanStart never acquired -> real browsers throw
-// NotFoundError). Upgraded to a faithful capture-tracking element (house faithful-mock
-// canon, fix#10r spirit): release throws NotFoundError unless that pointerId is captured.
+// Sole owner: Map*.test.jsx consumers mock this hook wholesale; sibling hooks only
+// borrow the makeSvg capture-ledger canon, they never exercise this hook.
+// 2026-11-28 pass (21 -> 15): the four pan-gesture tests (button gate, move bytes,
+// #917 capture ledger, #917 failed starts) replayed one gesture from different angles —
+// consolidated into one full-gesture test (start commit + capture + move bytes +
+// release + inert-after-end + re-pair) and one zero-capture failed-start table.
+// Sub-threshold and accumulate-then-reset wheel tests merged (both pin the same
+// accumulator contract). clientToSVG + getGridFromEvent merged (same delegation, same
+// fake). zoomIn/zoomOut mirrors merged. Keyboard arm-state and no-svg-inert merged.
+// #917 release-pairing regression pins retained verbatim: release throws NotFoundError
+// unless that pointerId is captured (faithful capture-tracking element).
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import useZoomPan from './useZoomPan.js';
@@ -72,24 +75,22 @@ describe('useZoomPan', () => {
     expect(result.current.panning).toBeNull();
   });
 
-  it('zoomIn multiplies by 1.25 per click and clamps at MAX_ZOOM (4)', () => {
+  it('toolbar zoom buttons step and clamp at both ends', () => {
     const { result } = renderHook(() => useZoomPan({ current: null }));
     act(() => { result.current.zoomIn(); });
     expect(result.current.zoom).toBe(1.25);
     act(() => {
-      for (let i = 0; i < 10; i++) result.current.zoomIn();
+      for (let i = 0; i < 10; i++) result.current.zoomIn(); // ~7 needed to saturate
     });
     expect(result.current.zoom).toBe(MAX_ZOOM);
     act(() => { result.current.zoomIn(); });
     expect(result.current.zoom).toBe(MAX_ZOOM);
-  });
 
-  it('zoomOut multiplies by 0.8 per click and clamps at MIN_ZOOM (0.25)', () => {
-    const { result } = renderHook(() => useZoomPan({ current: null }));
+    act(() => { result.current.resetView(); });
     act(() => { result.current.zoomOut(); });
     expect(result.current.zoom).toBe(0.8);
     act(() => {
-      for (let i = 0; i < 10; i++) result.current.zoomOut();
+      for (let i = 0; i < 10; i++) result.current.zoomOut(); // ~7 needed to saturate
     });
     expect(result.current.zoom).toBe(MIN_ZOOM);
     act(() => { result.current.zoomOut(); });
@@ -126,99 +127,56 @@ describe('useZoomPan', () => {
     expect(result.current.gridCenterY(5)).toBe(220);
   });
 
-  it('clientToSVG converts client coords through the inverse screen CTM, and returns null without a point or CTM', () => {
+  it('clientToSVG inverts the screen CTM and getGridFromEvent divides by cell size without flooring; both null-guard on missing point/CTM', () => {
     const svgRef = { current: makeSvg() };
     const { result } = renderHook(() => useZoomPan(svgRef));
     expect(result.current.clientToSVG(100, 200)).toEqual({ x: 200, y: 400 });
-
-    const nullRef = renderHook(() => useZoomPan({ current: null }));
-    expect(nullRef.result.current.clientToSVG(100, 200)).toBeNull();
-
-    const noCtmRef = { current: makeSvg({ ctm: null }) };
-    const noCtm = renderHook(() => useZoomPan(noCtmRef));
-    expect(noCtm.result.current.clientToSVG(100, 200)).toBeNull();
-  });
-
-  it('getGridFromEvent divides SVG coords by cell size without flooring, and returns null without an SVG', () => {
-    const svgRef = { current: makeSvg() };
-    const { result } = renderHook(() => useZoomPan(svgRef));
     // client(55, 70) -> scale(2) -> SVG(110, 140) -> grid(2.75, 3.5): fractional stays fractional
     expect(result.current.getGridFromEvent({ clientX: 55, clientY: 70 })).toEqual({ gridX: 2.75, gridY: 3.5 });
 
     const nullRef = renderHook(() => useZoomPan({ current: null }));
+    expect(nullRef.result.current.clientToSVG(100, 200)).toBeNull();
     expect(nullRef.result.current.getGridFromEvent({ clientX: 55, clientY: 70 })).toBeNull();
+
+    const noCtm = renderHook(() => useZoomPan({ current: makeSvg({ ctm: null }) }));
+    expect(noCtm.result.current.clientToSVG(100, 200)).toBeNull();
   });
 
-  it('pan starts only for a left button on a live SVG; other buttons and a null SVG stay inert', () => {
-    const svg = makeSvg();
-    const svgRef = { current: svg };
-    const { result } = renderHook(() => useZoomPan(svgRef));
-    const left = { button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault: vi.fn() };
-    act(() => { result.current.handlePanStart(left, 5, 7); });
-    expect(left.preventDefault).toHaveBeenCalledTimes(1);
-    expect(result.current.panning).toEqual({ startX: 200, startY: 200, startPanX: 5, startPanY: 7 });
-
-    const right = { button: 2, pointerId: 2, clientX: 100, clientY: 100, preventDefault: vi.fn() };
-    act(() => { result.current.handlePanStart(right, 5, 7); });
-    expect(right.preventDefault).not.toHaveBeenCalled();
-    expect(result.current.panning).toEqual({ startX: 200, startY: 200, startPanX: 5, startPanY: 7 });
-
-    const nullRef = renderHook(() => useZoomPan({ current: null }));
-    const onNullSvg = { button: 0, pointerId: 3, clientX: 100, clientY: 100, preventDefault: vi.fn() };
-    act(() => { nullRef.result.current.handlePanStart(onNullSvg, 0, 0); });
-    // Button gate passes before the SVG guard, so default is still prevented...
-    expect(onNullSvg.preventDefault).toHaveBeenCalledTimes(1);
-    // ...but no pan session begins without an SVG to measure against.
-    expect(nullRef.result.current.panning).toBeNull();
-  });
-
-  it('pan move offsets pan by the SVG-space drag delta exactly; pan end clears state and releases capture; later moves are inert', () => {
-    const svg = makeSvg();
-    const svgRef = { current: svg };
-    const { result } = renderHook(() => useZoomPan(svgRef));
-    act(() => { result.current.handlePanStart({ button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault: vi.fn() }, 5, 7); });
-    const move = { clientX: 120, clientY: 140, preventDefault: vi.fn() };
-    act(() => { result.current.handlePanMove(move); });
-    // client(120,140) -> scale(2) -> SVG(240,280); start SVG(200,200) => d=(40,80)
-    expect(result.current.panX).toBe(-35);
-    expect(result.current.panY).toBe(-73);
-    expect(move.preventDefault).toHaveBeenCalledTimes(1);
-
-    act(() => { result.current.handlePanEnd({ pointerId: 1 }); });
-    expect(result.current.panning).toBeNull();
-    expect(svg.releasePointerCapture).toHaveBeenCalledWith(1);
-    expect(svg.captured.has(1)).toBe(false);
-
-    const afterEnd = { clientX: 999, clientY: 999, preventDefault: vi.fn() };
-    act(() => { result.current.handlePanMove(afterEnd); });
-    expect(afterEnd.preventDefault).not.toHaveBeenCalled();
-    expect(result.current.panX).toBe(-35);
-    expect(result.current.panY).toBe(-73);
-  });
-
-  // #917(a) capture pairing ledger (house canon: useRuler.js :22-27 validates then
-  // captures; useItemDragging fix#53 / usePlayerDragging fix#54 same invariant).
-  // Pre-fix RED: no capture armed mid-drag and handlePanEnd's orphan release threw
-  // NotFoundError on the faithful mock. panning !== null now strictly implies captured.
-  it('#917 pan end releases exactly the capture pan start armed — full gesture never throws', () => {
+  // Full pan gesture: commit + #917 capture pairing + move bytes + release + inert-after-end.
+  // #917(a) regression (house canon: useRuler.js validates then captures; useItemDragging
+  // fix#53 / usePlayerDragging fix#54 same invariant): pre-fix, handlePanEnd released a
+  // capture handlePanStart never acquired — real browsers (and this faithful mock) throw
+  // NotFoundError. panning !== null strictly implies captured.
+  it('full pan gesture: start commits session and arms capture, move offsets pan exactly, end releases the same capture; later moves inert; gesture re-pairs', () => {
     const svg = makeSvg();
     const { result } = renderHook(() => useZoomPan({ current: svg }));
     const down = { button: 0, pointerId: 7, clientX: 100, clientY: 100, preventDefault: vi.fn() };
-    expect(() => { act(() => { result.current.handlePanStart(down, 0, 0); }); }).not.toThrow();
+    expect(() => { act(() => { result.current.handlePanStart(down, 5, 7); }); }).not.toThrow();
+    expect(down.preventDefault).toHaveBeenCalledTimes(1);
+    expect(result.current.panning).toEqual({ startX: 200, startY: 200, startPanX: 5, startPanY: 7 });
     expect(svg.setPointerCapture).toHaveBeenCalledTimes(1);
     expect(svg.setPointerCapture).toHaveBeenCalledWith(7);
     expect(svg.hasPointerCapture(7)).toBe(true); // panning armed => captured armed
 
-    act(() => { result.current.handlePanMove({ clientX: 110, clientY: 110, preventDefault: vi.fn() }); });
+    const move = { clientX: 110, clientY: 110, preventDefault: vi.fn() };
+    act(() => { result.current.handlePanMove(move); });
+    // client(110,110) -> scale(2) -> SVG(220,220); start SVG(200,200) => d=(20,20)
+    expect(result.current.panX).toBe(-15);
+    expect(result.current.panY).toBe(-13);
+    expect(move.preventDefault).toHaveBeenCalledTimes(1);
     expect(svg.hasPointerCapture(7)).toBe(true); // held across the whole drag, incl. out-of-svg
-    expect(result.current.panX).toBe(-20);
-    expect(result.current.panY).toBe(-20);
 
     expect(() => { act(() => { result.current.handlePanEnd({ pointerId: 7 }); }); }).not.toThrow();
     expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
     expect(svg.releasePointerCapture).toHaveBeenCalledWith(7);
     expect(svg.hasPointerCapture(7)).toBe(false);
     expect(result.current.panning).toBeNull();
+
+    const afterEnd = { clientX: 999, clientY: 999, preventDefault: vi.fn() };
+    act(() => { result.current.handlePanMove(afterEnd); });
+    expect(afterEnd.preventDefault).not.toHaveBeenCalled();
+    expect(result.current.panX).toBe(-15);
+    expect(result.current.panY).toBe(-13);
 
     // Second gesture after a clean release: paired again, no orphan, no throw.
     expect(() => { act(() => { result.current.handlePanStart(down, 0, 0); }); }).not.toThrow();
@@ -231,12 +189,13 @@ describe('useZoomPan', () => {
   // #917(a) failed-start table (mirrors fix#53's zero-capture pins): every bail in
   // handlePanStart happens before the capture, so a failed down arms nothing and the
   // matching up must not touch releasePointerCapture (pre-fix: orphan NotFoundError).
-  it('#917 failed pan starts arm zero capture; matching pan ends release nothing', () => {
+  it('#917 failed pan starts (right button, no CTM, null svg) arm zero capture; matching pan ends release nothing', () => {
+    // Right button: gated before preventDefault and capture.
     const svg = makeSvg();
     const { result } = renderHook(() => useZoomPan({ current: svg }));
-
     const right = { button: 2, pointerId: 3, clientX: 100, clientY: 100, preventDefault: vi.fn() };
     expect(() => { act(() => { result.current.handlePanStart(right, 0, 0); }); }).not.toThrow();
+    expect(right.preventDefault).not.toHaveBeenCalled();
     expect(svg.setPointerCapture).not.toHaveBeenCalled();
     expect(result.current.panning).toBeNull();
     expect(() => { act(() => { result.current.handlePanEnd({ pointerId: 3 }); }); }).not.toThrow();
@@ -252,6 +211,15 @@ describe('useZoomPan', () => {
     expect(() => { act(() => { noCtm.result.current.handlePanEnd({ pointerId: 4 }); }); }).not.toThrow();
     expect(noCtmSvg.releasePointerCapture).not.toHaveBeenCalled();
 
+    // Null SVG: button gate passes before the SVG guard, so default is still
+    // prevented, but no pan session begins without an SVG to measure against.
+    const nullRef = renderHook(() => useZoomPan({ current: null }));
+    const onNullSvg = { button: 0, pointerId: 5, clientX: 100, clientY: 100, preventDefault: vi.fn() };
+    expect(() => { act(() => { nullRef.result.current.handlePanStart(onNullSvg, 0, 0); }); }).not.toThrow();
+    expect(onNullSvg.preventDefault).toHaveBeenCalledTimes(1);
+    expect(nullRef.result.current.panning).toBeNull();
+    expect(() => { act(() => { nullRef.result.current.handlePanEnd({ pointerId: 5 }); }); }).not.toThrow();
+
     // End with no preceding start at all: bails on null panning, zero release calls.
     const freshSvg = makeSvg();
     const fresh = renderHook(() => useZoomPan({ current: freshSvg }));
@@ -260,11 +228,29 @@ describe('useZoomPan', () => {
     expect(fresh.result.current.panning).toBeNull();
   });
 
+  it('wheel without metaKey is fully inert; wheel with metaKey but no SVG prevents default but does not zoom', () => {
+    const svgRef = { current: makeSvg() };
+    const { result } = renderHook(() => useZoomPan(svgRef));
+    const plain = wheelEvent(-30, { metaKey: false });
+    act(() => { result.current.handleWheel(plain); });
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+    expect(result.current.zoom).toBe(1);
+    expect(result.current.panX).toBe(0);
+    expect(result.current.panY).toBe(0);
+
+    const nullRef = renderHook(() => useZoomPan({ current: null }));
+    const noSvg = wheelEvent(-30);
+    act(() => { nullRef.result.current.handleWheel(noSvg); });
+    expect(noSvg.preventDefault).toHaveBeenCalledTimes(1);
+    expect(nullRef.result.current.zoom).toBe(1);
+  });
+
   // #917(b) a sub-threshold wheel tick keeps factor === 1 — there is nothing to zoom.
   // Pre-fix RED: the fall-through wrote setZoom/setPanX/setPanY every tick, and the
   // lossy x-(x-pan) round trip churned the held pan bytes (-19.9 -> ...006) plus an
-  // extra re-render even though the zoom factor was 1.
-  it('#917 sub-threshold wheel ticks perform zero zoom/pan writes; crossing fires byte-exact', () => {
+  // extra re-render even though the zoom factor was 1. Also owns the accumulator
+  // contract: crossing fires once, then accumulation restarts from zero.
+  it('#917 sub-threshold wheel ticks perform zero zoom/pan writes; crossing fires byte-exact once, then accumulation restarts', () => {
     let renders = 0;
     const svgRef = { current: makeSvg() };
     const { result } = renderHook(() => { renders += 1; return useZoomPan(svgRef); });
@@ -287,29 +273,17 @@ describe('useZoomPan', () => {
     expect(result.current.panY).toBe(-19.9);
     expect(renders).toBe(rendersBefore); // zero writes => zero re-renders (SSE/POST churn)
 
-    // Accumulation still works across the guard: crossing fires once, byte-exact.
-    expect(() => { act(() => { result.current.handleWheel(wheelEvent(-10)); }); }).not.toThrow(); // accumulated -25
+    // Accumulation across the guard: -15 + -10 = -25 crosses, fires once, byte-exact.
+    expect(() => { act(() => { result.current.handleWheel(wheelEvent(-10)); }); }).not.toThrow();
     expect(result.current.zoom).toBe(1.05);
     expect(result.current.panX).toBe(-9.428571428571416);
     expect(result.current.panY).toBe(-9.428571428571416);
     expect(renders).toBe(rendersBefore + 1); // the real zoom renders exactly once
-  });
 
-  it('wheel without metaKey is fully inert; wheel with metaKey but no SVG prevents default but does not zoom', () => {
-    const svgRef = { current: makeSvg() };
-    const { result } = renderHook(() => useZoomPan(svgRef));
-    const plain = wheelEvent(-30, { metaKey: false });
-    act(() => { result.current.handleWheel(plain); });
-    expect(plain.preventDefault).not.toHaveBeenCalled();
-    expect(result.current.zoom).toBe(1);
-    expect(result.current.panX).toBe(0);
-    expect(result.current.panY).toBe(0);
-
-    const nullRef = renderHook(() => useZoomPan({ current: null }));
-    const noSvg = wheelEvent(-30);
-    act(() => { nullRef.result.current.handleWheel(noSvg); });
-    expect(noSvg.preventDefault).toHaveBeenCalledTimes(1);
-    expect(nullRef.result.current.zoom).toBe(1);
+    // Accumulator reset after firing: -15 alone must not fire again.
+    act(() => { result.current.handleWheel(wheelEvent(-15)); });
+    expect(result.current.zoom).toBe(1.05);
+    expect(renders).toBe(rendersBefore + 1);
   });
 
   it('trackpad wheel zooms to the cursor with exact zoom and pan bytes in each direction', () => {
@@ -330,27 +304,6 @@ describe('useZoomPan', () => {
     expect(outCase.result.current.zoom).toBe(0.95);
     expect(outCase.result.current.panX).toBe(-10.52631578947367);
     expect(outCase.result.current.panY).toBe(-10.52631578947367);
-  });
-
-  it('wheel accumulates deltaY until it crosses the 20 threshold, fires once, then restarts accumulation', () => {
-    const { result } = renderHook(() => useZoomPan({ current: makeSvg() }));
-    const small = () => wheelEvent(-15);
-
-    const e1 = small();
-    act(() => { result.current.handleWheel(e1); });
-    expect(result.current.zoom).toBe(1);
-    expect(result.current.panX).toBe(0);
-    expect(result.current.panY).toBe(0);
-
-    const e2 = small();
-    act(() => { result.current.handleWheel(e2); });
-    expect(result.current.zoom).toBe(1.05);
-    expect(result.current.panX).toBe(9.523809523809547);
-
-    // Accumulator reset after firing: this alone (-15) must not fire again.
-    const e3 = small();
-    act(() => { result.current.handleWheel(e3); });
-    expect(result.current.zoom).toBe(1.05);
   });
 
   it('consecutive wheel gestures compound multiplicatively and clamp at MIN/MAX_ZOOM', () => {
@@ -398,8 +351,8 @@ const keyboardSvg = () => ({
 const frame = (input) => act(() => { keyLane.opts.onFrame(input); });
 
 describe('useZoomPan keyboard lane', () => {
-  it('reports the arm state down to useHeldKeys (silent hook by default)', () => {
-    const { rerender } = renderHook(
+  it('reports the arm state down to useHeldKeys (silent hook by default); frames without a live svg are inert', () => {
+    const { rerender, result } = renderHook(
       ({ enabled }) => useZoomPan({ current: null }, { keyboardEnabled: enabled }),
       { initialProps: { enabled: false } },
     );
@@ -408,6 +361,10 @@ describe('useZoomPan keyboard lane', () => {
     rerender({ enabled: true });
     expect(keyLane.opts.enabled).toBe(true);
     expect(keyLane.opts.onAction).toBeTypeOf('function');
+    // Armed but no svg on the ref: the frame guard bails before any write.
+    expect(() => frame({ forward: 1, strafe: 1, zoom: 1, shift: false, dt: 0.05 })).not.toThrow();
+    expect(result.current.zoom).toBe(1);
+    expect(result.current.panX).toBe(0);
   });
 
   it('pan keeps constant SCREEN speed: 900 css px/s → viewBox-side through the live rect (W = panY -90/tick)', () => {
@@ -429,9 +386,10 @@ describe('useZoomPan keyboard lane', () => {
     // Centre was (600, 600); after narrowing, pan = 600 - viewW'/2 each side.
     expect(result.current.panX).toBeCloseTo(600 - 600 / result.current.zoom, 6);
     expect(result.current.panY).toBeCloseTo(600 - 600 / result.current.zoom, 6);
-    for (let i = 0; i < 200; i++) frame({ forward: 0, strafe: 0, zoom: 1, shift: false, dt: 0.05 });
+    // ~31 frames saturate each direction (ln4 / (0.9*0.05)); 100 is ~3x need.
+    for (let i = 0; i < 100; i++) frame({ forward: 0, strafe: 0, zoom: 1, shift: false, dt: 0.05 });
     expect(result.current.zoom).toBe(MAX_ZOOM);
-    for (let i = 0; i < 400; i++) frame({ forward: 0, strafe: 0, zoom: -1, shift: false, dt: 0.05 });
+    for (let i = 0; i < 100; i++) frame({ forward: 0, strafe: 0, zoom: -1, shift: false, dt: 0.05 });
     expect(result.current.zoom).toBe(MIN_ZOOM);
   });
 
@@ -443,10 +401,5 @@ describe('useZoomPan keyboard lane', () => {
     expect(result.current.zoom).toBe(1);
     expect(result.current.panX).toBe(0);
     expect(result.current.panY).toBe(0);
-  });
-
-  it('a frame with no live svg is inert (no throw, no churn)', () => {
-    renderHook(() => useZoomPan({ current: null }, { keyboardEnabled: true }));
-    expect(() => frame({ forward: 1, strafe: 1, zoom: 1, shift: false, dt: 0.05 })).not.toThrow();
   });
 });

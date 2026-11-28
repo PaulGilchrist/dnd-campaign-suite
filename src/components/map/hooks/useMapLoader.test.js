@@ -1,30 +1,37 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /**
- * Lane: map loader — owns (campaign, map) → fetch exact-once (#786 transport bytes),
- * loaded-state adoption, save-post payload exactness, 1s autosave debounce flush
- * semantics (authored debounce timers = permitted save-debounce category; no
- * wall-clock GAME advancement; vi.useFakeTimers flushed deterministically),
- * error honesty (#819), and unmount/map-switch flush.
+ * Lane: map loader — owns (campaign, map) exact-once mount load + loadInProgressRef
+ * gating, loaded-document adoption/defaults, the dirty-gate write census (zero-delta
+ * churn, reverted strokes, and own-write SSE echoes write NOTHING; real mutations
+ * PUT through the 1s debounce with flushSave consumption — authored debounce timers
+ * = permitted save-debounce category; vi.useFakeTimers flushed deterministically),
+ * the #799 mapName-only reload guard pin, and map-switch/unmount flushes.
  *
- * Open source-bug pins (reported only, never fixed here — line refs are current
- * useMapLoader.js; prior-pass refs :161/:188-210/:178/:210 map to these seams):
- *   :37    loadedMapNameRef guard keyed on mapName only — campaignName/characters
- *          changes never reload → stale outdoor map (#799) ... pinned below
- *   :50-57 reconciliation only ever runs at load time (stale-ref) ... pinned below
+ * Sibling lanes (NOT re-pinned here):
+ *   useMapLoader.rejected-load.test.js  — rejected load (blank fallthrough, notice,
+ *     console.error honesty #819, zero writes) and the falsy-resolve create lane's
+ *     exact empty payload;
+ *   useMapLoader.token-eviction.test.js — players-reconcile eviction, toast,
+ *     reconciled-array autosave, empty-characters skip;
+ *   useMapLoader.read-only.test.js      — isLocalhost write gate;
+ *   useMapLoader.pagehide-flush.test.js — pagehide keepalive lane.
+ *
+ * Open source-bug pin (reported only, never fixed here):
+ *   useMapLoader.js:124 loadedMapNameRef guard keyed on mapName only —
+ *   campaignName/characters changes never reload → stale map (#799) ... pinned below.
  *
  * FIXED here (backlog 2026-10-26): the #800 mount re-save — a zero-edit open
  * now dirties nothing (loaded document seeds the last-saved baseline; the
  * autosave effect deep-compares each candidate payload and skips clean ones,
  * also absorbing the own-write SSE echo re-post), so open+back ⇒ zero PUTs.
- * FIXED here (bug-hex-poi-enter-deleted-map-phantom-resurrect): the old
- * :60-62 failed-GET fallthrough auto-PUT an empty document over a REJECTED
- * load (resurrecting deleted map files as nameless ghosts) — a rejected load
- * now renders the blank grid but writes nothing until a real edit; the
- * falsy-resolve create lane stays direct (pinned below).
  *
- * Old→new: initialization(4)+empty-create→1; existing-data(6)→2+3;
- * reconciliation(6)→4+5+7; error-handling(2)→6; re-render(4)→7+8;
- * batched autosave(5)→2(pin)+8+9+10+11.
+ * Old→new (2026-11-28 trim, 16→10): mount-load+create(1)→1; adopt(2)+defaults(8)→2;
+ * wall-filter(3)→3; echo-churn(4)+revert-cancel(5)→4; own-write-echo(6)→5;
+ * real-mutation(7)→6; no-reconcile(10)part2+guard-pin(12)→7; switch(13)→8;
+ * manual-flush(14)+debounce-coalesce(15)→9; unmount(16)→10. Removed as
+ * cross-file duplicates: reconcile-survivors(9)→token-eviction test 1;
+ * rejected-load(11)→rejected-load test 1; no-reconcile empty/absent
+ * characters(10)part1→token-eviction test 5.
  */
 import { useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
@@ -43,13 +50,11 @@ const CHARACTERS = [
 describe('useMapLoader', () => {
   let loadMapDataSpy;
   let saveMapDataSpy;
-  let consoleErrorSpy;
 
   beforeEach(() => {
     vi.useFakeTimers();
     loadMapDataSpy = vi.spyOn(mapsService, 'loadMapData').mockResolvedValue(null);
     saveMapDataSpy = vi.spyOn(mapsService, 'saveMapData').mockResolvedValue({});
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -84,7 +89,14 @@ describe('useMapLoader', () => {
     saveMapDataSpy.mockClear();
   };
 
-  it('loads (campaign, map) exactly once on mount, gating loadInProgressRef, and saves an exact empty-map payload when none exists', async () => {
+  const withWalls = (result, transform) =>
+    act(() => result.current.setMapData((prev) => {
+      const walls = new Set(prev.walls);
+      transform(walls);
+      return { ...prev, walls };
+    }));
+
+  it('loads (campaign, map) exactly once on mount, gating loadInProgressRef, and direct-creates the empty document when none exists', async () => {
     let resolveLoad;
     loadMapDataSpy.mockImplementation(() => new Promise((r) => { resolveLoad = r; }));
 
@@ -99,15 +111,17 @@ describe('useMapLoader', () => {
     expect(loadMapDataSpy).toHaveBeenCalledTimes(1);
     expect(result.current.loadInProgressRef.current).toBe(false);
     expect(result.current.mapData).toEqual({ players: [], walls: new Set() });
-    expect(saveMapDataSpy).toHaveBeenCalledWith(CAMPAIGN, MAP, {
-      players: [],
-      walls: [],
-      gridSize: DEFAULT_GRID_SIZE,
-      placedItems: [],
-    });
+    // Create-target census only — the exact empty payload is pinned by
+    // useMapLoader.rejected-load.test.js (falsy-resolve create lane).
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+    expect(saveMapDataSpy).toHaveBeenCalledWith(
+      CAMPAIGN,
+      MAP,
+      expect.objectContaining({ players: [], walls: [] }),
+    );
   });
 
-  it('adopts an existing map exactly and — dirty gate (#800 fix, backlog 2026-10-26) — writes NOTHING when zero edits elapse the debounce', async () => {
+  it('adopts an existing map exactly (walls→Set, placedItems, gridSize, revealed) and defaults a sparse document — writing NOTHING on a zero-edit open', async () => {
     const existing = {
       players: [{ name: 'Thorin' }],
       walls: ['1,1', '2,2'],
@@ -124,21 +138,35 @@ describe('useMapLoader', () => {
     expect(Array.from(result.current.mapData.walls)).toEqual(['1,1', '2,2']);
     expect(result.current.placedItems).toEqual(existing.placedItems);
     expect(result.current.gridSize).toBe(50);
-    expect(saveMapDataSpy).not.toHaveBeenCalled();
+    expect(result.current.mapData.revealed).toEqual(['3,3']);
 
     // A fresh load with ZERO edits dirties nothing: the loaded document seeds
-    // the last-saved baseline, so the debounced autosave skips the PUT.
+    // the last-saved baseline, so the debounced autosave skips the PUT (#800).
     await act(async () => { vi.advanceTimersByTime(3000); });
     expect(saveMapDataSpy).not.toHaveBeenCalled();
+
+    // Missing fields default: empty walls Set, revealed [], placedItems [],
+    // gridSize falls back to DEFAULT_GRID_SIZE.
+    loadMapDataSpy.mockResolvedValue({});
+    const sparse = renderLoader();
+    await act(async () => {});
+
+    expect(sparse.result.current.mapData.walls).toEqual(new Set());
+    expect(sparse.result.current.mapData.revealed).toEqual([]);
+    expect(sparse.result.current.mapData.players).toBeUndefined();
+    expect(sparse.result.current.placedItems).toEqual([]);
+    expect(sparse.result.current.gridSize).toBe(DEFAULT_GRID_SIZE);
   });
 
   // bug-map-walls-unvalidated-nonstring-row-bricks-map-view: docs poisoned
   // before the server walls guard can still carry foreign rows on disk (a
   // numeric 5 crashed GridAndWalls' key.split on EVERY mount — persisted
-  // ErrorBoundary). The load seam drops non-string rows, so client state is
+  // ErrorBoundary). The LOAD seam drops non-string rows so client state is
   // clean for every consumer (2D/3D/fog/save payload) and the baseline seeds
   // from the FILTERED document — a zero-edit open still writes nothing, and
   // the next real edit's save PUT removes the poison from disk.
+  // (Render-seam filtering: GridAndWalls.test.jsx; SSE-snapshot seam:
+  // useSSESync.test.js.)
   it('drops foreign non-string wall rows at load without dirtying the document', async () => {
     loadMapDataSpy.mockResolvedValue({
       players: [{ name: 'Thorin' }],
@@ -156,15 +184,14 @@ describe('useMapLoader', () => {
     expect(saveMapDataSpy).not.toHaveBeenCalled();
   });
 
-  it('does not re-PUT when a byte-identical state churn (SSE echo shape) lands after load', async () => {
-    const existing = {
+  it('writes nothing for zero-delta state: byte-identical churn (SSE echo shape) and a stroke reverted before the debounce fires', async () => {
+    loadMapDataSpy.mockResolvedValue({
       players: [{ name: 'Thorin' }],
       walls: ['1,1'],
       placedItems: [{ id: 'a', gridX: 1, gridY: 2 }],
       gridSize: 40,
       revealed: ['3,3'],
-    };
-    loadMapDataSpy.mockResolvedValue(existing);
+    });
 
     const { result } = renderLoader();
     await act(async () => {});
@@ -178,27 +205,15 @@ describe('useMapLoader', () => {
     })));
     act(() => result.current.setPlacedItems(prev => prev.map(({ ...rest }) => rest)));
     await act(async () => { vi.advanceTimersByTime(3000); });
-
     expect(saveMapDataSpy).not.toHaveBeenCalled();
-  });
 
-  it('cancels a queued write when an edit reverts to the loaded baseline before the debounce fires', async () => {
-    loadMapDataSpy.mockResolvedValue({ players: [], walls: ['1,1'], placedItems: [], gridSize: 40, revealed: [] });
-
-    const { result } = renderLoader();
-    await act(async () => {});
-
-    act(() => result.current.setMapData((prev) => ({ ...prev, walls: new Set([...prev.walls, '9,9']) })));
+    // An edit queued mid-debounce, then reverted to the baseline, is dropped:
+    // the undo (or an equal-bytes round trip) writes nothing at all.
+    withWalls(result, (walls) => walls.add('9,9'));
     await act(async () => { vi.advanceTimersByTime(300); });
-    act(() => result.current.setMapData((prev) => {
-      const walls = new Set(prev.walls);
-      walls.delete('9,9');
-      return { ...prev, walls };
-    }));
+    withWalls(result, (walls) => walls.delete('9,9'));
     await act(async () => { vi.advanceTimersByTime(3000); });
     act(() => result.current.flushSave());
-
-    // The undo (or an equal-bytes round trip) writes nothing at all.
     expect(saveMapDataSpy).not.toHaveBeenCalled();
   });
 
@@ -234,7 +249,7 @@ describe('useMapLoader', () => {
     await act(async () => { vi.advanceTimersByTime(3000); });
     expect(saveMapDataSpy).not.toHaveBeenCalled();
 
-    act(() => result.current.setMapData((prev) => ({ ...prev, walls: new Set([...prev.walls, '7,7']) })));
+    withWalls(result, (walls) => walls.add('7,7'));
     await act(async () => { vi.advanceTimersByTime(1000); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
     expect(saveMapDataSpy.mock.calls[0][2].walls).toEqual(['1,1', '7,7']);
@@ -244,94 +259,14 @@ describe('useMapLoader', () => {
     expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
 
     // …and the reversal of the edit is itself a real mutation: it must persist.
-    act(() => result.current.setMapData((prev) => {
-      const walls = new Set(prev.walls);
-      walls.delete('7,7');
-      return { ...prev, walls };
-    }));
+    withWalls(result, (walls) => walls.delete('7,7'));
     await act(async () => { vi.advanceTimersByTime(1000); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
     expect(saveMapDataSpy.mock.calls[1][2].walls).toEqual(['1,1']);
   });
 
-  it('defaults missing fields of an existing map (empty walls Set, revealed [], placedItems [], gridSize fallback)', async () => {
-    loadMapDataSpy.mockResolvedValue({});
-
-    const { result } = renderLoader();
-    await act(async () => {});
-
-    expect(result.current.mapData.walls).toEqual(new Set());
-    expect(result.current.mapData.revealed).toEqual([]);
-    expect(result.current.mapData.players).toBeUndefined();
-    expect(result.current.placedItems).toEqual([]);
-    expect(result.current.gridSize).toBe(DEFAULT_GRID_SIZE);
-  });
-
-  it('reconciles loaded players against the characters list, keeping survivors in order', async () => {
-    loadMapDataSpy.mockResolvedValue({
-      players: [{ name: 'Thorin' }, { name: 'Grimjaw' }, { name: 'Elaria' }],
-      walls: [],
-      placedItems: [],
-      gridSize: 40,
-    });
-
-    const { result } = renderLoader();
-    await act(async () => {});
-
-    expect(result.current.mapData.players.map((p) => p.name)).toEqual(['Thorin', 'Elaria']);
-  });
-
-  it('does not reconcile players when characters is empty or absent, or after characters later change', async () => {
-    const existing = {
-      players: [{ name: 'Thorin' }, { name: 'Elaria' }],
-      walls: [],
-      placedItems: [],
-      gridSize: 40,
-    };
-    loadMapDataSpy.mockResolvedValue(existing);
-
-    // falsy-shortcut ([] / null) and truthy-empty are the guard's two shapes
-    for (const characters of [CHARACTERS.slice(0, 0), null]) {
-      const { result } = renderLoader({ characters });
-      await act(async () => {});
-      expect(result.current.mapData.players).toEqual(existing.players);
-    }
-
-    // FIXME(#799, useMapLoader.js:37): a later characters/campaign change
-    // can never re-reconcile — the mapName-only guard returns before load.
-    const { result, rerender } = renderLoader();
-    await act(async () => {});
-    const loadsBefore = loadMapDataSpy.mock.calls.length;
-    rerender({ campaignName: 'other-campaign', characters: [{ name: 'Newbie' }], mapName: MAP });
-    await act(async () => {});
-
-    expect(loadMapDataSpy).toHaveBeenCalledTimes(loadsBefore);
-    expect(loadMapDataSpy).toHaveBeenLastCalledWith(CAMPAIGN, MAP);
-    expect(result.current.mapData.players).toEqual(existing.players);
-  });
-
-  it('falls through to a blank editor WITHOUT persisting when load REJECTS (bug-hex-poi-enter-deleted-map-phantom-resurrect)', async () => {
-    loadMapDataSpy.mockRejectedValue(new Error('Map not found'));
-
-    const { result } = renderLoader();
-    await act(async () => {});
-
-    expect(result.current.loadInProgressRef.current).toBe(false);
-    expect(result.current.mapData.players).toEqual([]);
-    expect(result.current.mapData.walls).toEqual(new Set());
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'Failed to load map data (falling through to fresh map):',
-      expect.any(Error),
-    );
-    // The deleted document must NOT come back: zero saves through the whole
-    // debounce window and on manual flush (a rejected load is not a create).
-    await act(async () => { vi.advanceTimersByTime(3000); });
-    act(() => result.current.flushSave());
-    expect(saveMapDataSpy).not.toHaveBeenCalled();
-  });
-
-  it('ignores campaignName and characters changes while mapName is unchanged — FIXME(#799, useMapLoader.js:37): guard never resets, outdoor map stays stale', async () => {
-    loadMapDataSpy.mockResolvedValue({ players: [], walls: ['1,1'], placedItems: [], gridSize: 40 });
+  it('ignores campaignName and characters changes while mapName is unchanged — FIXME(#799, useMapLoader.js:124): guard never resets, map stays stale', async () => {
+    loadMapDataSpy.mockResolvedValue({ players: [{ name: 'Thorin' }], walls: ['1,1'], placedItems: [], gridSize: 40 });
 
     const { result, rerender } = renderLoader();
     await act(async () => {});
@@ -342,9 +277,7 @@ describe('useMapLoader', () => {
 
     expect(loadMapDataSpy).not.toHaveBeenCalled();
     expect(result.current.mapData.walls).toEqual(new Set(['1,1']));
-    // dirty gate (backlog 2026-10-26): zero edits ⇒ zero writes, under the old
-    // campaign or any other. (An edit made before the switch would still be
-    // flushed under its original campaign/map target by the switch branch.)
+    // The stale document must not leak writes under the NEW campaign target.
     expect(saveMapDataSpy).not.toHaveBeenCalled();
   });
 
@@ -364,49 +297,41 @@ describe('useMapLoader', () => {
     expect(result.current.mapData.walls).toEqual(new Set(['2,2']));
   });
 
-  it('coalesces painted and erased cells through a stroke into one exact save on manual flush', async () => {
-    loadMapDataSpy.mockResolvedValue({ players: [], walls: ['5,0', '5,1', '5,2'], placedItems: [], gridSize: 40 });
+  it('coalesces every edit since the last flush into exactly one save — at the 1s debounce seam and on manual flush (which consumes the pending write)', async () => {
+    loadMapDataSpy.mockResolvedValue({ players: [], walls: ['5,0', '5,1', '5,2'], placedItems: [], gridSize: 40, revealed: [] });
 
     const { result } = renderLoader();
     await loadAndClearSaves({ result });
 
-    act(() => result.current.setMapData((prev) => ({ ...prev, walls: new Set([...prev.walls, '7,0']) })));
-    act(() => result.current.setMapData((prev) => {
-      const walls = new Set(prev.walls);
-      walls.delete('5,1');
-      return { ...prev, walls };
-    }));
-    expect(saveMapDataSpy).not.toHaveBeenCalled();
-
-    act(() => result.current.flushSave());
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    expect(saveMapDataSpy.mock.calls[0][2].walls).toEqual(['5,0', '5,2', '7,0']);
-
-    await act(async () => { vi.advanceTimersByTime(1500); });
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1); // flush consumed the pending save
-  });
-
-  it('autosaves exactly once when the 1s debounce elapses, containing every edit since the last flush', async () => {
-    const { result } = renderLoader();
-    await loadAndClearSaves({ result });
-
-    act(() => result.current.setMapData((prev) => ({ ...prev, walls: new Set([...prev.walls, '5,0']) })));
+    // Two strokes inside one debounce window: nothing early, then a single
+    // coalesced PUT the moment the 1s timer elapses (999 → silent, +1 → fires).
+    withWalls(result, (walls) => walls.add('5,3'));
     await act(async () => { vi.advanceTimersByTime(500); });
-    act(() => result.current.setMapData((prev) => ({ ...prev, walls: new Set([...prev.walls, '5,1']) })));
+    withWalls(result, (walls) => walls.add('5,4'));
     expect(saveMapDataSpy).not.toHaveBeenCalled();
-
     await act(async () => { vi.advanceTimersByTime(999); });
     expect(saveMapDataSpy).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    expect(saveMapDataSpy.mock.calls[0][2].walls).toEqual(['5,0', '5,1']);
+    expect(saveMapDataSpy.mock.calls[0][2].walls).toEqual(['5,0', '5,1', '5,2', '5,3', '5,4']);
+
+    // A painted-and-erased stroke coalesced through the manual (pointer-up)
+    // flush: one exact save, and the flush consumes the pending write so the
+    // elapsed debounce window replays nothing.
+    withWalls(result, (walls) => walls.delete('5,1'));
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+    act(() => result.current.flushSave());
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+    expect(saveMapDataSpy.mock.calls[1][2].walls).toEqual(['5,0', '5,2', '5,3', '5,4']);
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
   });
 
   it('flushes pending edits on unmount so no stroke data is lost', async () => {
     const { result, unmount } = renderLoader();
     await loadAndClearSaves({ result });
 
-    act(() => result.current.setMapData((prev) => ({ ...prev, walls: new Set([...prev.walls, '7,3']) })));
+    withWalls(result, (walls) => walls.add('7,3'));
     expect(saveMapDataSpy).not.toHaveBeenCalled();
 
     unmount();

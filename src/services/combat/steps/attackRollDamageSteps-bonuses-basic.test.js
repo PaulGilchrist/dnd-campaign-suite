@@ -1,22 +1,28 @@
-// @maintained-by-ai 2026-10-19
-// attackRollDamageSteps-bonuses-basic lane: owns steps[8..10] built by attackRollDamageCalc.js
-// (buildTwoWeaponFightingStep / buildTargetEffectsStep / buildSuperiorityDieBonusesStep).
-// Names, index order, and the subscribe/emit chain are pinned by attackRollDamageSteps.test.js;
-// generic modal/oncePerTurn/uses/stamp guards are CANON in attackRollDamageSteps-automationBonuses.test.js
-// (#1029) — not duplicated here. Exact bytes hand-derived once (#815/#710); deterministic dice
-// stub follows the #1026 convention (NdM → each die floor(M/2)+1: 1d4→3, 1d6→4, 1d8→5);
-// exact full-acc toEqual never range-only or toContain (#829/#953/#973); store bytes are
-// campaign-keyed (#1021); every guard is a latch-falsifier with zero-writes pins (#934/#1029);
-// labels distinguishable-bytes (#1022); honest titles (#910); falsifiable (#842); no wall-clock (#app).
+// @maintained-by-ai 2026-11-28
+// attackRollDamageSteps basic-bonus lane: owns the three calc steps composed by
+// attackRollDamageSteps.js — twoWeaponFighting, targetEffects, superiorityDieBonuses.
+// Names, index order, and the subscribe/emit chain are pinned by attackRollDamageSteps.test.js
+// (golden census); generic modal/oncePerTurn/uses/stamp guards are CANON in
+// attackRollDamageSteps-automationBonuses.test.js (#1029/#2208) — not duplicated here.
+// Steps are looked up by NAME (decoy: a builder-swap positional mutant still runs the
+// named contract here and dies in the sibling census). Family CANON (#2205-#2208):
+// argument-keyed stateful strict store fake that THROWS on unknown owner/key/campaign
+// bytes — getRuntimeValue is 2-param in prod; superiority's ignored 3rd campaignName arg
+// is a documented quirk, so the fake pins its observed bytes but never isolates on it.
+// Exact bytes hand-derived once (#815/#710); deterministic dice stub follows #1026
+// (NdM → each die floor(M/2)+1: 1d4→3, 1d6→4); exact full-acc toEqual never range-only
+// (#829/#953/#973); every guard is a latch-falsifier with zero-writes pins (#934/#1029);
+// labels distinguishable-bytes (#1022); honest titles (#910); falsifiable (#842);
+// no wall-clock (#app). No disk fixtures: these steps read no public/data rules files.
 //
-// old->new map: TWF condition×4 → t1; TWF guard handlers×6 → t2 (table, each exact {} +
-// zero-writes); TWF gain → t3 exact full-acc. targetEffects condition → t4 (shared with
-// superiority); TE guard handlers×3 → t5 (table + zero-writes); TE add/damageType-fallback/
-// multiple(teak toContain) → t6 one-call label ladder exact full-acc + cleanup pin;
-// TE same_as_weapon → t7; TE null-roll → t8 (skip but still clear). Superiority consume×6 +
-// commanderStrike → t9 one-call consume-all exact full-acc + exact 8-writes pin (#786);
-// lunging melee/unarmed/ranged×3 → t10 (gate pair); zero/null + no-values + isMeleeFlag → t11;
-// cs default-label → t12 (source-stamp-vs-fallback discriminator, mega-test uses a custom stamp).
+// test map (12→11: old t1 condition truth-table + old t4 always-run pins merged into t1):
+// t1 all three conditions in one table; t2 TWF guard-arm table ×6 + zero-writes;
+// t3 TWF gain exact full-acc; t4 targetEffects guard table ×3 + zero-writes;
+// t5 targetEffects label-ladder incl. expressionless damage_bonus drop leg, exact full-acc
+// + exact consumed-clear write; t6 same_as_weapon fallback + full-clear;
+// t7 null-roll skip but still clear; t8 superiority consume-all exact acc + exact 7-writes
+// (#786); t9 lunging melee/unarmed-vs-ranged gate pair; t10 zero-store falsifier;
+// t11 commanderStrike default-label fallback vs t8's verbatim source stamp.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ────────────────────────────────────────────────────────
@@ -59,6 +65,8 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+  // Strict argument-keyed store installed in beforeEach (#2205 CANON); these
+  // defaults only keep OTHER lane files' module graphs assembling inertly.
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
@@ -141,25 +149,85 @@ function makeCtx(overrides = {}) {
   };
 }
 
+// Strict argument-keyed store (#2205 CANON): every read/write must target a known
+// (owner, key) or the fake THROWS — an owner-swap or key-typo mutant dies instead of
+// silently reading another lane's value. Campaign bytes are pinned on writes; on reads
+// the ignored 3rd campaignName arg (superiority passes it, prod getRuntimeValue is
+// 2-param) must be absent or carry the observed 'test-campaign' bytes — never used to
+// isolate rows (documented quirk). Unseeded known keys read null.
+const STORE_KEYS = new Set([
+  'campaign/targetEffects',
+  'TestChar/feintingAttackDieValue',
+  'TestChar/pendingRiposteDieValue',
+  'TestChar/attackRiderDieValue',
+  'TestChar/lungingAttackDieValue',
+  'TestChar/commanderStrikeBonus',
+  'TestChar/commanderStrikeActive',
+  'TestChar/commanderStrikeSource',
+]);
+
+let values;
+function seed(owner, key, value) {
+  const addr = `${owner}/${key}`;
+  if (!STORE_KEYS.has(addr)) throw new Error(`seed target not in store schema: ${addr}`);
+  values.set(addr, value);
+}
+function seedPending(pending) {
+  for (const [key, value] of Object.entries(pending)) seed('TestChar', key, value);
+}
+
 // ── Tests ────────────────────────────────────────────────────────
 
-describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting, steps[8] targetEffects, steps[9] superiorityDieBonuses', () => {
+describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEffects, superiorityDieBonuses', () => {
   let steps;
+  let twf;
+  let targetEffects;
+  let superiority;
 
   beforeEach(() => {
     vi.resetAllMocks();
+    values = new Map();
+    getRuntimeValue.mockImplementation(function (owner, key, campaignName) {
+      const addr = `${owner}/${key}`;
+      if (!STORE_KEYS.has(addr)) throw new Error(`unexpected getRuntimeValue read: ${addr}`);
+      if (campaignName !== undefined && campaignName !== 'test-campaign') {
+        throw new Error(`getRuntimeValue ignored 3rd arg carried unexpected campaign bytes: ${campaignName}`);
+      }
+      return values.has(addr) ? values.get(addr) : null;
+    });
+    setRuntimeValue.mockImplementation((owner, key, value, campaignName) => {
+      const addr = `${owner}/${key}`;
+      if (!STORE_KEYS.has(addr)) throw new Error(`unexpected setRuntimeValue write: ${addr}`);
+      if (campaignName !== 'test-campaign') {
+        throw new Error(`setRuntimeValue campaign bytes ${campaignName} != 'test-campaign'`);
+      }
+      values.set(addr, value);
+      return Promise.resolve({});
+    });
     steps = buildAttackRollDamageSteps();
+    // Name-keyed lookup: positional builder-swap decoy (order itself is the golden census's job).
+    const byName = (name) => {
+      const step = steps.find(s => s.name === name);
+      if (!step) throw new Error(`step ${name} missing from composition`);
+      return step;
+    };
+    twf = byName('twoWeaponFighting');
+    targetEffects = byName('targetEffects');
+    superiority = byName('superiorityDieBonuses');
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('t1: twoWeaponFighting condition — true only for bonus-action attacks with playerStats', () => {
-    expect(steps[7].condition(makeCtx({ isBonusActionAttack: true }))).toBe(true);
-    expect(steps[7].condition(makeCtx({ isBonusActionAttack: false }))).toBe(false);
-    expect(steps[7].condition(makeCtx())).toBeFalsy();
-    expect(steps[7].condition(makeCtx({ isBonusActionAttack: true, playerStats: null }))).toBe(false);
+  it('t1: conditions — twoWeaponFighting gates on bonus-action attack with playerStats; targetEffects and superiority always run', () => {
+    expect(twf.condition(makeCtx({ isBonusActionAttack: true }))).toBe(true);
+    expect(twf.condition(makeCtx({ isBonusActionAttack: false }))).toBe(false);
+    expect(twf.condition(makeCtx())).toBeFalsy();
+    expect(twf.condition(makeCtx({ isBonusActionAttack: true, playerStats: null }))).toBe(false);
+    expect(targetEffects.condition({})).toBe(true);
+    expect(targetEffects.condition({ attack: null })).toBe(true);
+    expect(superiority.condition({})).toBe(true);
   });
 
   // t2: every early-return arm in one falsifiable table; the step authors NO runtime
@@ -178,7 +246,7 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
 
     for (const [label, hasFeature, overrides] of cases) {
       hasTwoWeaponFighting.mockReturnValue(hasFeature);
-      const result = await steps[7].handler(makeCtx({ isBonusActionAttack: true, ...overrides }));
+      const result = await twf.handler(makeCtx({ isBonusActionAttack: true, ...overrides }));
       expect(result.data, label).toEqual({});
     }
     expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -194,21 +262,15 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
       total: 4,
       rolls: [1],
     });
-    const result = await steps[7].handler(ctx);
+    const result = await twf.handler(ctx);
 
     expect(result.data).toEqual({ formula: '1d6 + 3 [Dexterity]', total: 7, rolls: [1, 3] });
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('t4: targetEffects and superiorityDieBonuses conditions always run', () => {
-    expect(steps[8].condition({})).toBe(true);
-    expect(steps[8].condition({ attack: null })).toBe(true);
-    expect(steps[9].condition({})).toBe(true);
-  });
-
-  // t5: guards return exact {} and short-circuit BEFORE the cleanup write —
+  // t4: guards return exact {} and short-circuit BEFORE the cleanup write —
   // zero-writes pin is the latch falsifier of the riders.length===0 early return.
-  it('t5: targetEffects writes nothing when empty store, non-array store, or no damage_bonus entries', async () => {
+  it('t4: targetEffects writes nothing when empty store, non-array store, or no damage_bonus entries', async () => {
     const cases = [
       ['empty store', null],
       ['non-array store', 'not-an-array'],
@@ -216,25 +278,27 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
     ];
 
     for (const [label, raw] of cases) {
-      getRuntimeValue.mockReturnValue(raw);
+      seed('campaign', 'targetEffects', raw);
       const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-      const result = await steps[8].handler(ctx);
+      const result = await targetEffects.handler(ctx);
       expect(result.data, label).toEqual({});
     }
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('t6: targetEffects appends every damage_bonus roll with exact labels and clears only consumed entries', async () => {
+  it('t5: targetEffects appends every rollable damage_bonus with exact labels and clears only damage_bonus entries', async () => {
     const push = { effect: 'push', value: 5 };
-    getRuntimeValue.mockReturnValue([
+    seed('campaign', 'targetEffects', [
       { effect: 'damage_bonus', damageExpression: '1d4', label: 'Radiant Hex' },
       { effect: 'damage_bonus', damageExpression: '1d4', damageType: 'Cold' },
       { effect: 'damage_bonus', damageExpression: '1d4' },
+      // damage_bonus WITHOUT an expression must never roll AND never survive the clear.
+      { effect: 'damage_bonus' },
       push,
     ]);
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3], attack: { damageType: 'Slashing' } });
-    const result = await steps[8].handler(ctx);
+    const result = await targetEffects.handler(ctx);
 
     // Label ladder: te.label verbatim > te.damageType lowered > attack damageType lowered.
     // Each 1d4 stubs to 3 (#1026): total 11+3+3+3 = 20.
@@ -246,26 +310,26 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
     expect(setRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects', [push], 'test-campaign']]);
   });
 
-  it('t7: targetEffects labels same_as_weapon when neither effect nor attack names a damage type', async () => {
-    getRuntimeValue.mockReturnValue([{ effect: 'damage_bonus', damageExpression: '1d6' }]);
+  it('t6: targetEffects labels same_as_weapon when neither effect nor attack names a damage type', async () => {
+    seed('campaign', 'targetEffects', [{ effect: 'damage_bonus', damageExpression: '1d6' }]);
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    const result = await steps[8].handler(ctx);
+    const result = await targetEffects.handler(ctx);
 
     // 1d6 stubs to 4 (#1026): total 11+4 = 15.
     expect(result.data).toEqual({ formula: '1d8+3 + 1d6 [same_as_weapon]', total: 15, rolls: [8, 3, 4] });
     expect(setRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects', [], 'test-campaign']]);
   });
 
-  it('t8: targetEffects skips a bonus whose roll returns null but still clears damage_bonus entries', async () => {
-    getRuntimeValue.mockReturnValue([
+  it('t7: targetEffects skips a bonus whose roll returns null but still clears damage_bonus entries', async () => {
+    seed('campaign', 'targetEffects', [
       { effect: 'damage_bonus', damageExpression: '1d4' },
       { effect: 'push', value: 5 },
     ]);
     rollExpression.mockReturnValue(null);
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    const result = await steps[8].handler(ctx);
+    const result = await targetEffects.handler(ctx);
 
     expect(result.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
     expect(setRuntimeValue.mock.calls).toEqual([[
@@ -273,20 +337,20 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
     ]]);
   });
 
-  // t9: one call consumes ALL pending die stores in pipeline order with
+  // t8: one call consumes ALL pending die stores in pipeline order with
   // distinguishable bytes (2,4,5,6,7) — labels lowered, plus the verbatim
-  // Commander's Strike source stamp (#1022/#786 collaborators-once).
+  // Commander's Strike source stamp read BEFORE its clear (#1022/#786).
   // (The 'Bardic Inspiration' fold rode the deleted modal-rider's
   // bardicInspirationOffenseValue stash — offense now folds on the popup face.)
-  it('t9: superiorityDieBonuses consumes every pending die in order, exact damage acc, then clears all seven store keys', async () => {
-    getRuntimeValue.mockImplementation((_key, prop) => ({
+  it('t8: superiorityDieBonuses consumes every pending die in order, exact damage acc, then clears all seven store keys', async () => {
+    seedPending({
       feintingAttackDieValue: 2,
       pendingRiposteDieValue: 4,
       attackRiderDieValue: 5,
       lungingAttackDieValue: 6,
       commanderStrikeBonus: 7,
       commanderStrikeSource: "Commander's Fury",
-    })[prop] ?? null);
+    });
 
     const ctx = makeCtx({
       formula: '1d8+3',
@@ -294,7 +358,7 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
       rolls: [8, 3],
       attack: { weaponType: 'melee', damageType: 'Slashing' },
     });
-    const result = await steps[9].handler(ctx);
+    const result = await superiority.handler(ctx);
 
     expect(result.data).toEqual({
       formula: "1d8+3 + 2 [slashing] + 4 [slashing] + 5 [slashing] + 6 [slashing] + 7 [Commander's Fury]",
@@ -313,42 +377,48 @@ describe('attackRollDamageSteps basic-bonus lane — steps[7] twoWeaponFighting,
     ]);
   });
 
-  // t10: weaponType gate — ranged must NOT consume lunge (zero-writes falsifier);
+  // t9: weaponType gate — ranged must NOT consume lunge (zero-writes falsifier);
   // unarmed must consume, carrying its own bludgeoning label.
-  it('t10: lungingAttackDieValue is consumed only for melee/unarmed, never ranged', async () => {
-    getRuntimeValue.mockImplementation((_key, prop) => (prop === 'lungingAttackDieValue' ? 6 : null));
+  it('t9: lungingAttackDieValue is consumed only for melee/unarmed, never ranged', async () => {
+    seed('TestChar', 'lungingAttackDieValue', 6);
 
-    const ranged = await steps[9].handler(makeCtx({
+    const ranged = await superiority.handler(makeCtx({
       formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'ranged' },
     }));
     expect(ranged.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3], isMeleeOrUnarmed: false });
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
     setRuntimeValue.mockClear();
-    const unarmed = await steps[9].handler(makeCtx({
+    const unarmed = await superiority.handler(makeCtx({
       formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'unarmed', damageType: 'bludgeoning' },
     }));
     expect(unarmed.data).toEqual({ formula: '1d8+3 + 6 [bludgeoning]', total: 17, rolls: [8, 3, 6], isMeleeOrUnarmed: true });
     expect(setRuntimeValue.mock.calls).toEqual([['TestChar', 'lungingAttackDieValue', null, 'test-campaign']]);
   });
 
-  it('t11: superiorityDieBonuses consumes nothing and writes nothing when every pending value is zero or null', async () => {
-    getRuntimeValue.mockReturnValue(0);
+  it('t10: superiorityDieBonuses consumes nothing and writes nothing when every pending value is zero', async () => {
+    seedPending({
+      feintingAttackDieValue: 0,
+      pendingRiposteDieValue: 0,
+      attackRiderDieValue: 0,
+      lungingAttackDieValue: 0,
+      commanderStrikeBonus: 0,
+    });
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'melee' } });
-    const result = await steps[9].handler(ctx);
+    const result = await superiority.handler(ctx);
 
     expect(result.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3], isMeleeOrUnarmed: true });
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  // t12: discriminator vs t9 — there the source stamp was read; here it is absent,
-  // so the fallback label must appear with identical clear-writes.
-  it('t12: commanderStrike folds with the default label when the source stamp is absent', async () => {
-    getRuntimeValue.mockImplementation((_key, prop) => (prop === 'commanderStrikeBonus' ? 7 : null));
+  // t11: discriminator vs t8 — there the source stamp was read; here it is absent,
+  // so the fallback label must appear while only the CS trio is cleared.
+  it('t11: commanderStrike folds with the default label when the source stamp is absent', async () => {
+    seed('TestChar', 'commanderStrikeBonus', 7);
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    const result = await steps[9].handler(ctx);
+    const result = await superiority.handler(ctx);
 
     expect(result.data).toEqual({
       formula: "1d8+3 + 7 [Commander's Strike]",

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -15,7 +15,11 @@ const TOOL_TITLES = {
     [TOOL_TRAVEL]: 'Travel mode — plan and execute overland travel',
 };
 
-// The toolbar's full button contract: exact set and DOM order (byte-for-byte).
+// Accessible name per tool button: all mirror their title except erase,
+// which keeps the short name "Erase terrain" (split pinned by the aria census).
+const TOOL_NAMES = { ...TOOL_TITLES, [TOOL_ERASE]: 'Erase terrain' };
+
+// The GM toolbar's full button contract: exact set and DOM order (byte-for-byte).
 const BUTTON_TITLE_ORDER = [
     'Back to maps',
     TOOL_TITLES[TOOL_PAINT],
@@ -25,6 +29,21 @@ const BUTTON_TITLE_ORDER = [
     TOOL_TITLES[TOOL_TRAVEL],
     'Open POI panel',
     'Manage marching order',
+    'Print map',
+    'Zoom in',
+    'Zoom out',
+    'Reset view',
+];
+
+// bug-lan-player-terrain-paint-persists: the GM-only editor cluster (paint/
+// erase/rivers/roads + grid input) never renders for a network client; the
+// shared lanes (travel, POI, marching, 3D, print, zoom) stay, in order.
+const VISITOR_TITLE_ORDER = [
+    'Back to maps',
+    TOOL_TITLES[TOOL_TRAVEL],
+    'Open POI panel',
+    'Manage marching order',
+    'View map in 3D',
     'Print map',
     'Zoom in',
     'Zoom out',
@@ -63,8 +82,8 @@ describe('HexMapToolbar', () => {
             marchingOrderOpen: false,
             setMarchingOrderOpen: vi.fn(),
             marchingOrder: [],
-            // GM (localhost) view is the byte-order contract below; the LAN
-            // differential lives in the 'host gating' describe.
+            // GM (localhost) view is the byte-order census below; the LAN
+            // differential is the visitor arm of the same test (rerender).
             isLocalhost: true,
         };
     });
@@ -77,38 +96,56 @@ describe('HexMapToolbar', () => {
         return render(<HexMapToolbar {...props} {...overrideProps} />, { container });
     }
 
-    it('renders the toolbar buttons in the exact set and order', () => {
+    const titleBytes = () =>
+        [...container.querySelectorAll('.hex-map-toolbar button[title]')].map(b => b.getAttribute('title'));
+
+    // One two-arm census (MapToolbar #2192 canon): GM full editor set, then a
+    // no-remount rerender into the read-only visitor set. The visitor arm
+    // feeds tool: TOOL_PAINT so the test proves hiding even when props imply
+    // an armed editor state (the cluster must not render, let alone show its
+    // active face or the terrain-selector swatches).
+    it('renders the exact button set and order for GM, read-only set for a visitor', () => {
         renderToolbar();
-        const titles = [...container.querySelectorAll('button[title]')].map(b => b.getAttribute('title'));
-        expect(titles).toEqual(BUTTON_TITLE_ORDER);
+        expect(titleBytes()).toEqual(BUTTON_TITLE_ORDER);
+
+        renderToolbar({ isLocalhost: false, tool: TOOL_PAINT, onEnter3D: vi.fn() });
+        expect(titleBytes()).toEqual(VISITOR_TITLE_ORDER);
+        expect(container.querySelector('.hex-map-grid-size')).toBeNull();
+        expect(container.querySelector('.terrain-selector')).toBeNull();
     });
 
-    // a0211afcb precedent: icon-only tool buttons mirror their title into an
+    // a0211afcb precedent: icon-only buttons mirror their title into an
     // aria-label so harnesses can reach them by accessible name. One
     // intentional split: the erase button keeps its short accessible name
     // ("Erase terrain") while the title carries the terrain-vs-rivers
     // contract clarification (2026-10-27 QA run I — tooltip only, no rename).
-    it('gives every toolbar button an aria-label mirroring its title', () => {
-        renderToolbar();
-        const buttons = [...container.querySelectorAll('.hex-map-toolbar button')];
-        expect(buttons.length).toBe(BUTTON_TITLE_ORDER.length);
-        for (const button of buttons) {
-            if (button === screen.getByRole('button', { name: 'Erase terrain' })) {
-                expect(button.getAttribute('title')).toBe(TOOL_TITLES[TOOL_ERASE]);
-            } else {
-                expect(button.getAttribute('aria-label')).toBe(button.getAttribute('title'));
+    // Two arms with a rerender: closed panel faces, then open-state faces —
+    // the toggle-open copies must mirror too (Run I erase split included).
+    it('mirrors every button title into its aria-label, closed and open panel arms', () => {
+        const checkMirror = () => {
+            const buttons = [...container.querySelectorAll('.hex-map-toolbar button')];
+            expect(buttons.length).toBe(BUTTON_TITLE_ORDER.length);
+            for (const button of buttons) {
+                const title = button.getAttribute('title');
+                if (title === TOOL_TITLES[TOOL_ERASE]) {
+                    expect(button.getAttribute('aria-label')).toBe('Erase terrain');
+                } else {
+                    expect(button.getAttribute('aria-label')).toBe(title);
+                }
             }
-        }
-        // Zero unlabelled buttons; a role+name click still dispatches.
-        expect(container.querySelectorAll('.hex-map-toolbar button:not([aria-label])')).toHaveLength(0);
-        fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
-        expect(props.zoomIn).toHaveBeenCalledTimes(1);
-    });
+            // The split branch actually fired (non-vacuous).
+            expect(buttons.some(b => b.getAttribute('aria-label') === 'Erase terrain')).toBe(true);
+            expect(container.querySelectorAll('.hex-map-toolbar button:not([aria-label])')).toHaveLength(0);
+        };
 
-    it('mirrors open-state titles into aria-labels on the panel toggles', () => {
+        renderToolbar();
+        checkMirror();
+
         renderToolbar({ poiPanelOpen: true, marchingOrderOpen: true });
-        expect(screen.getByRole('button', { name: 'Close POI panel' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Close marching order' })).toBeInTheDocument();
+        // Role+name queries prove the OPEN copies reached the accessible name.
+        expect(screen.getByRole('button', { name: 'Close POI panel' })).toHaveAttribute('title', 'Close POI panel');
+        expect(screen.getByRole('button', { name: 'Close marching order' })).toHaveAttribute('title', 'Close marching order');
+        checkMirror();
     });
 
     it('renders displayName in preference to mapName', () => {
@@ -121,57 +158,56 @@ describe('HexMapToolbar', () => {
     });
 
     // Dynamic back label (backlog 2026-11-11 JV): with the map-history stack
-    // armed, the button names the map its press pops — title AND aria-label.
-    // The static face is pinned byte-for-byte by the BUTTON_TITLE_ORDER census
-    // above (no backMapTarget passed → 'Back to maps').
-    it('names the popped map in title + aria-label when backMapTarget is armed', () => {
+    // armed, the button names the map its press pops — title AND aria-label —
+    // and the press stays a bare onBack click. Slug title-casing itself is
+    // owned by backToMapLabel.test.js:26; here we own the toolbar wiring:
+    // prop → both faces, and the no-remount revert to the byte-identical
+    // static "Back to maps" (already census-pinned above) on null.
+    it('names the popped map while armed and reverts to the static label on null', () => {
         renderToolbar({ backMapTarget: { mapName: 'jv-travel', mapDisplayName: 'JV Travel' } });
         const button = screen.getByRole('button', { name: 'Back to JV Travel' });
         expect(button).toHaveAttribute('title', 'Back to JV Travel');
         expect(screen.queryByTitle('Back to maps')).not.toBeInTheDocument();
-        // Press routing unchanged — still a bare onBack click.
         fireEvent.click(button);
         expect(props.onBack).toHaveBeenCalledTimes(1);
-    });
 
-    it('title-cases a slug-only entry and reverts to the static label on null', () => {
-        renderToolbar({ backMapTarget: { mapName: 'jv-travel' } });
-        expect(screen.getByTitle('Back to Jv Travel'))
-            .toHaveAttribute('aria-label', 'Back to Jv Travel');
-        // Final pop empties the stack → the SAME mounted toolbar reverts to the
-        // byte-identical "Back to maps" (no remount).
         renderToolbar({ backMapTarget: null });
-        expect(screen.getByTitle('Back to maps'))
-            .toHaveAttribute('aria-label', 'Back to maps');
+        expect(screen.getByRole('button', { name: 'Back to maps' }))
+            .toHaveAttribute('title', 'Back to maps');
     });
 
-    // Simple fire-and-forget buttons: click routes to exactly the right prop, once.
-    // (Container seam proves the handlers do something — HexMap.test.jsx #793; here we own the button wiring.)
+    // Simple fire-and-forget buttons: click routes to exactly the right prop,
+    // once. HexMap.test.jsx mocks the toolbar, so the REAL button→prop wiring
+    // is owned here (its container seams prove the props do something).
     it.each([
         ['Back to maps', 'onBack'],
         ['Zoom in', 'zoomIn'],
         ['Zoom out', 'zoomOut'],
         ['Reset view', 'resetView'],
-    ])('%s calls %s once', (title, propKey) => {
+    ])('%s calls %s once', (name, propKey) => {
         renderToolbar();
-        fireEvent.click(screen.getByTitle(title));
+        fireEvent.click(screen.getByRole('button', { name }));
         expect(props[propKey]).toHaveBeenCalledTimes(1);
     });
 
     it('prints the map when the print button is clicked', () => {
         const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
         renderToolbar();
-        fireEvent.click(screen.getByTitle('Print map'));
+        fireEvent.click(screen.getByRole('button', { name: 'Print map' }));
         expect(printSpy).toHaveBeenCalledTimes(1);
         printSpy.mockRestore();
     });
 
-    // Arm → payload, active byte, terrain-selector visibility, disarm → payload.
-    it.each(Object.entries(TOOL_TITLES))(
+    // Tool family (paint/erase/river/road/travel): arm → exact payload once,
+    // only-armed .active face, disarm → TOOL_NONE once; terrain selector
+    // belongs to paint/erase only. This also owns the erase button's
+    // behavior (tooltip-only change, Run I 2026-10-27) and the travel
+    // button's arm/disarm payload bytes.
+    it.each(Object.entries(TOOL_NAMES))(
         'tool %s: arms with payload, is the only active tool, disarms to NONE',
-        (tool, title) => {
+        (tool, name) => {
             renderToolbar({ tool: TOOL_NONE });
-            const button = screen.getByTitle(title);
+            const button = screen.getByRole('button', { name });
             expect(button).not.toHaveClass('active');
 
             fireEvent.click(button);
@@ -183,10 +219,10 @@ describe('HexMapToolbar', () => {
             // boolean (travelActive), not the tool byte — feed it for the
             // armed re-render (improve JT 2026-11-11 parity law).
             renderToolbar({ tool, travelActive: tool === TOOL_TRAVEL });
-            expect(screen.getByTitle(title)).toHaveClass('active');
-            for (const [otherTool, otherTitle] of Object.entries(TOOL_TITLES)) {
+            expect(screen.getByRole('button', { name })).toHaveClass('active');
+            for (const [otherTool, otherName] of Object.entries(TOOL_NAMES)) {
                 if (otherTool !== tool) {
-                    expect(screen.getByTitle(otherTitle)).not.toHaveClass('active');
+                    expect(screen.getByRole('button', { name: otherName })).not.toHaveClass('active');
                 }
             }
 
@@ -198,76 +234,35 @@ describe('HexMapToolbar', () => {
                 expect(screen.queryByTitle('Grassland')).not.toBeInTheDocument();
             }
 
-            fireEvent.click(screen.getByTitle(title));
+            fireEvent.click(screen.getByRole('button', { name }));
             expect(props.setTool).toHaveBeenCalledTimes(1);
             expect(props.setTool).toHaveBeenCalledWith(TOOL_NONE);
         }
     );
 
-    // Run F (2026-10-27): binary view toggle must announce on/off to screen
-    // readers. IMPROVE JT 2026-11-11 (tool/panel parity): the pressed face is
-    // no longer the `tool` byte — .active AND aria-pressed both mirror the
-    // `travelActive` prop, the ONE committed boolean the host mounts the
-    // TravelPanel on (useTravelToolSync's travelPanelOpen). Panel open ⇔
-    // aria-pressed=true holds by construction; `tool` stays the click-intent
-    // channel (arm/disarm payloads unchanged).
-    it('travel button mirrors the COMMITTED travelActive face, never the raw tool byte', () => {
-        const travelName = TOOL_TITLES[TOOL_TRAVEL];
+    // Travel committed-face parity (improve JT 2026-11-11): .active AND
+    // aria-pressed both mirror the ONE `travelActive` boolean the host mounts
+    // TravelPanel on — never the raw tool byte. End-to-end sync is pinned at
+    // the host layer by HexMap.travel-toggle-adoption.test.jsx; click payloads
+    // are owned by the tool-family it.each above. Here: the prop-level contract
+    // only — an uncommitted press never paints a ghost face.
+    it('travel button faces mirror the committed travelActive boolean, never the raw tool byte', () => {
+        const face = () => screen.getByRole('button', { name: TOOL_TITLES[TOOL_TRAVEL] });
 
-        // Inactive: attribute present and false.
         renderToolbar({ tool: TOOL_NONE, travelActive: false });
-        const idle = screen.getByRole('button', { name: travelName });
-        expect(idle).toHaveAttribute('aria-pressed', 'false');
-        expect(idle).not.toHaveClass('active');
+        expect(face()).toHaveAttribute('aria-pressed', 'false');
+        expect(face()).not.toHaveClass('active');
 
-        // Press intent: click requests TOOL_TRAVEL — but the face lags the
-        // COMMIT, not the click. While travel has not landed (travelActive
-        // false, e.g. the fresh-mount absorbed press) the button stays
-        // honestly unpressed: no ghost .active without a panel.
-        fireEvent.click(idle);
-        expect(props.setTool).toHaveBeenCalledWith(TOOL_TRAVEL);
+        // Intent without commit (e.g. fresh-mount absorbed press): honest
+        // unpressed face, attribute present and false.
         renderToolbar({ tool: TOOL_TRAVEL, travelActive: false });
-        expect(screen.getByRole('button', { name: travelName })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: travelName })).not.toHaveClass('active');
+        expect(face()).toHaveAttribute('aria-pressed', 'false');
+        expect(face()).not.toHaveClass('active');
 
-        // Activation landed: BOTH faces flip on the same committed boolean.
+        // Commit landed: BOTH faces flip on the same boolean.
         renderToolbar({ tool: TOOL_TRAVEL, travelActive: true });
-        const armed = screen.getByRole('button', { name: travelName });
-        expect(armed).toHaveAttribute('aria-pressed', 'true');
-        expect(armed).toHaveClass('active');
-
-        // Arrival/cancel settle: face clears even mid-churn of the tool byte.
-        fireEvent.click(armed);
-        expect(props.setTool).toHaveBeenLastCalledWith(TOOL_NONE);
-        renderToolbar({ tool: TOOL_NONE, travelActive: false });
-        expect(screen.getByRole('button', { name: travelName })).toHaveAttribute('aria-pressed', 'false');
-    });
-
-    // Run I (2026-10-27) backlog: tooltip-only clarification of the erase
-    // contract — clears terrain paint overrides only; river hexes toggle off
-    // by re-clicking the Paint rivers tool. Behavior must be untouched:
-    // short aria-label, .active toggle, arm/disarm payloads unchanged.
-    it('erase button documents terrain-only scope in its tooltip without changing behavior', () => {
-        renderToolbar({ tool: TOOL_NONE });
-        const erase = screen.getByRole('button', { name: 'Erase terrain' });
-        expect(erase).toHaveAttribute(
-            'title',
-            'Erase terrain paint (re-click Paint rivers tool to remove river hexes)'
-        );
-        expect(erase).toHaveAttribute('aria-label', 'Erase terrain');
-        expect(erase).not.toHaveAttribute('aria-pressed');
-
-        fireEvent.click(erase);
-        expect(props.setTool).toHaveBeenCalledTimes(1);
-        expect(props.setTool).toHaveBeenCalledWith(TOOL_ERASE);
-
-        props.setTool.mockClear();
-        renderToolbar({ tool: TOOL_ERASE });
-        const armed = screen.getByRole('button', { name: 'Erase terrain' });
-        expect(armed).toHaveClass('active');
-        fireEvent.click(armed);
-        expect(props.setTool).toHaveBeenCalledTimes(1);
-        expect(props.setTool).toHaveBeenCalledWith(TOOL_NONE);
+        expect(face()).toHaveAttribute('aria-pressed', 'true');
+        expect(face()).toHaveClass('active');
     });
 
     it('clicking a swatch selects that terrain and arms the paint tool', () => {
@@ -315,32 +310,25 @@ describe('HexMapToolbar', () => {
         expect(props.setGridSize).toHaveBeenCalledWith(50); // number, not string
     });
 
-    it('toggles the POI panel and reflects open state in title and active class', () => {
-        renderToolbar({ poiPanelOpen: false });
-        fireEvent.click(screen.getByTitle('Open POI panel'));
-        expect(props.setPoiPanelOpen).toHaveBeenCalledTimes(1);
-        expect(props.setPoiPanelOpen).toHaveBeenCalledWith(true);
+    // Panel toggles: closed face → setter(true) once; open face byte + .active
+    // → setter(false) once. No aria-pressed on these (the open copy IS the
+    // face; mirrored by the aria census above).
+    it.each([
+        ['poiPanelOpen', 'setPoiPanelOpen', 'Open POI panel', 'Close POI panel'],
+        ['marchingOrderOpen', 'setMarchingOrderOpen', 'Manage marching order', 'Close marching order'],
+    ])('%s toggle: opens once, open face is active, closes once', (openKey, setterKey, closedName, openName) => {
+        renderToolbar({ [openKey]: false });
+        fireEvent.click(screen.getByRole('button', { name: closedName }));
+        expect(props[setterKey]).toHaveBeenCalledTimes(1);
+        expect(props[setterKey]).toHaveBeenCalledWith(true);
 
-        renderToolbar({ poiPanelOpen: true });
-        const button = screen.getByTitle('Close POI panel');
-        expect(button).toHaveClass('active');
-        fireEvent.click(button);
-        expect(props.setPoiPanelOpen).toHaveBeenCalledTimes(2);
-        expect(props.setPoiPanelOpen).toHaveBeenLastCalledWith(false);
-    });
-
-    it('toggles the marching order panel and reflects open state in title and active class', () => {
-        renderToolbar({ marchingOrderOpen: false });
-        fireEvent.click(screen.getByTitle('Manage marching order'));
-        expect(props.setMarchingOrderOpen).toHaveBeenCalledTimes(1);
-        expect(props.setMarchingOrderOpen).toHaveBeenCalledWith(true);
-
-        renderToolbar({ marchingOrderOpen: true });
-        const button = screen.getByTitle('Close marching order');
-        expect(button).toHaveClass('active');
-        fireEvent.click(button);
-        expect(props.setMarchingOrderOpen).toHaveBeenCalledTimes(2);
-        expect(props.setMarchingOrderOpen).toHaveBeenLastCalledWith(false);
+        props[setterKey].mockClear();
+        renderToolbar({ [openKey]: true });
+        const open = screen.getByRole('button', { name: openName });
+        expect(open).toHaveClass('active');
+        fireEvent.click(open);
+        expect(props[setterKey]).toHaveBeenCalledTimes(1);
+        expect(props[setterKey]).toHaveBeenCalledWith(false);
     });
 
     it('shows the marching order count only when non-empty', () => {
@@ -354,7 +342,8 @@ describe('HexMapToolbar', () => {
     // 3D diorama entry (indoor MapToolbar.jsx twin): renders ONLY when the
     // host supplies the handler, fires once, and mirrors title into the
     // accessible name. With it supplied, it slots between the dress mount
-    // and Print in the byte-order census.
+    // and Print in the byte-order census (visitor order above proves the
+    // slot for the LAN arm; this proves it on the GM arm).
     it('renders the 3D button only when onEnter3D is provided and invokes it once', () => {
         renderToolbar();
         expect(screen.queryByTitle('View map in 3D')).not.toBeInTheDocument();
@@ -363,62 +352,19 @@ describe('HexMapToolbar', () => {
         renderToolbar({ onEnter3D });
         const button = screen.getByRole('button', { name: 'View map in 3D' });
         expect(button).toHaveAttribute('title', 'View map in 3D');
-        expect(button).toHaveAttribute('aria-label', 'View map in 3D');
         fireEvent.click(button);
         expect(onEnter3D).toHaveBeenCalledTimes(1);
 
-        const titles = [...container.querySelectorAll('button[title]')].map(b => b.getAttribute('title'));
         // Slot: after the marching toggle (and dress mount), before Print.
-        expect(titles).toEqual([...BUTTON_TITLE_ORDER.slice(0, -4), 'View map in 3D', ...BUTTON_TITLE_ORDER.slice(-4)]);
+        expect(titleBytes()).toEqual([...BUTTON_TITLE_ORDER.slice(0, -4), 'View map in 3D', ...BUTTON_TITLE_ORDER.slice(-4)]);
     });
 
-    // bug-lan-player-terrain-paint-persists: the Paint terrain / Erase /
-    // Paint rivers / Roads buttons and the Grid-size editor are GM-authored
-    // map content — a network client (isLocalhost=false, the HexMap.jsx
-    // default) must not even see them, mirroring the dressButton host gate.
-    // The shared lanes (travel, POI panel, marching order, zoom, print) and
-    // the read-only 3D entry stay available.
-    describe('host gating (non-localhost read-only view)', () => {
-        const GM_ONLY_TITLES = [
-            TOOL_TITLES[TOOL_PAINT],
-            'Erase terrain',
-            TOOL_TITLES[TOOL_RIVER],
-            TOOL_TITLES[TOOL_ROAD],
-        ];
-
-        it('hides the editor tools and the grid input but keeps the shared lanes', () => {
-            renderToolbar({ isLocalhost: false, onEnter3D: vi.fn() });
-            for (const title of GM_ONLY_TITLES) {
-                expect(screen.queryByTitle(title)).not.toBeInTheDocument();
-            }
-            expect(container.querySelector('.hex-map-grid-size')).toBeNull();
-            expect(container.querySelector('.terrain-selector')).toBeNull();
-            // Shared lanes present, in order.
-            const titles = [...container.querySelectorAll('button[title]')].map(b => b.getAttribute('title'));
-            expect(titles).toEqual([
-                'Back to maps',
-                TOOL_TITLES[TOOL_TRAVEL],
-                'Open POI panel',
-                'Manage marching order',
-                'View map in 3D',
-                'Print map',
-                'Zoom in',
-                'Zoom out',
-                'Reset view',
-            ]);
-        });
-
-        it('still arms travel for a LAN client (shared party lane)', () => {
-            renderToolbar({ isLocalhost: false, tool: TOOL_NONE });
-            fireEvent.click(screen.getByTitle(TOOL_TITLES[TOOL_TRAVEL]));
-            expect(props.setTool).toHaveBeenCalledWith(TOOL_TRAVEL);
-        });
-
-        it('defaults a host-less render to the hidden (read-only) state', () => {
-            const noHost = { ...props };
-            delete noHost.isLocalhost;
-            render(<HexMapToolbar {...noHost} />, { container });
-            expect(screen.queryByTitle(TOOL_TITLES[TOOL_PAINT])).not.toBeInTheDocument();
-        });
+    // The isLocalhost prop defaults to false (safe read-only state): a host
+    // that forgets to pass it must get the hidden editor cluster.
+    it('defaults a host-less render to the hidden (read-only) state', () => {
+        const noHost = { ...props };
+        delete noHost.isLocalhost;
+        render(<HexMapToolbar {...noHost} />, { container });
+        expect(screen.queryByTitle(TOOL_TITLES[TOOL_PAINT])).not.toBeInTheDocument();
     });
 });

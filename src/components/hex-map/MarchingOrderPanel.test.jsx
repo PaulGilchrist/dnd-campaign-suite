@@ -1,13 +1,23 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
+// Lanes owned here: the panel's prop-driven ordering surface only — exact
+// dispatch payloads, ranks, leader promotion, add/remove, and the insert-
+// before picker. Token-face cosmetics live in MarchingOrderPanel.cosmetics
+// .test.jsx; the server-first party-travel marchingOrder lane (visitor-
+// writable all-tab) is pinned end-to-end by HexMap.travel-toggle-adoption
+// .test.jsx and hooks/useMapLoader.travelState.test.js — nothing here
+// restates it. No clocks; rows/pickers are plain divs (no roles), so only
+// structure-only queries use classes; controls go by accessible name.
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import MarchingOrderPanel from './MarchingOrderPanel.jsx';
+import { getStore } from '../../hooks/runtime/useRuntimeState.js';
 
 const characters = [
     { name: 'Alice', imagePath: '/alice.png' },
     { name: 'Bob', imagePath: null },
     { name: 'Charlie', imagePath: '/charlie.png' },
 ];
+const fullRoster = [...characters, { name: 'Dana', imagePath: null }];
 
 // Controlled harness: captures every exact resolved setMarchingOrder payload
 // and keeps the rendered roster in sync (the panel is fully prop-driven).
@@ -35,24 +45,34 @@ function renderPanel({ initialOrder = ['Alice', 'Bob'], roster = characters, cam
     return { ...utils, writes, onClose, setMarchingOrder, lastWrite: () => writes[writes.length - 1] };
 }
 
-const namesIn = container => [...container.querySelectorAll('.marching-order-name')].map(el => el.textContent);
-const ranksIn = container => [...container.querySelectorAll('.marching-order-rank')].map(el => el.textContent);
-const leaderName = container => container.querySelector('.marching-order-leader .marching-order-name')?.textContent ?? null;
-const addButtons = container => [...container.querySelectorAll('.marching-order-add-btn')].map(el => el.textContent);
-
-function rowControl(container, name, title) {
-    const row = [...container.querySelectorAll('.marching-order-row')]
-        .find(r => r.querySelector('.marching-order-name').textContent === name);
-    return within(row).getByTitle(title);
-}
-
-const insertToggles = container => [...container.querySelectorAll('.marching-order-controls button[title="Insert before"]')];
-const pickerLists = container => [...container.querySelectorAll('.marching-order-insert-list')];
-const pickerButtons = container => pickerLists(container).flatMap(l => [...l.querySelectorAll('.marching-order-insert-btn')].map(el => el.textContent));
-const listFaces = container => [...container.querySelector('.marching-order-list').children]
-    .map(el => el.className.includes('insert-list') ? 'picker' : el.querySelector('.marching-order-name')?.textContent);
-
 describe('MarchingOrderPanel', () => {
+    // Leak-free: the identity row reads the shared runtime store; clear every
+    // owner this file can ever render so no test can inherit a stored row.
+    beforeEach(() => {
+        for (const owner of ['Alice', 'Bob', 'Charlie', 'Dana', 'Ghost', 'campaign']) {
+            getStore(owner).clear();
+        }
+    });
+
+    const namesIn = container => [...container.querySelectorAll('.marching-order-name')].map(el => el.textContent);
+    const ranksIn = container => [...container.querySelectorAll('.marching-order-rank')].map(el => el.textContent);
+    const leaderName = container => container.querySelector('.marching-order-leader .marching-order-name')?.textContent ?? null;
+    const addButtons = container => [...container.querySelectorAll('.marching-order-add-btn')].map(el => el.textContent);
+    // Rows are plain divs with no role; controls inside are buttons named by
+    // their title attribute, so locate the row by its name text and query by
+    // accessible role/name.
+    const rowControl = (container, name, controlName) => {
+        const row = [...container.querySelectorAll('.marching-order-row')]
+            .find(r => within(r).queryByText(name));
+        return within(row).getByRole('button', { name: controlName });
+    };
+    // queryAllBy (not getAllBy): the exhausted-roster arm asserts zero toggles.
+    const insertToggles = container => within(container).queryAllByRole('button', { name: 'Insert before' });
+    const pickerLists = container => [...container.querySelectorAll('.marching-order-insert-list')];
+    const pickerButtons = container => pickerLists(container).flatMap(l => [...l.querySelectorAll('.marching-order-insert-btn')].map(el => el.textContent));
+    const listFaces = container => [...container.querySelector('.marching-order-list').children]
+        .map(el => el.className.includes('insert-list') ? 'picker' : el.querySelector('.marching-order-name')?.textContent);
+
     it('renders the titled panel and fires onClose exactly once without touching the order', () => {
         const { onClose, setMarchingOrder } = renderPanel();
         expect(screen.getByText('Marching Order')).toBeInTheDocument();
@@ -61,66 +81,69 @@ describe('MarchingOrderPanel', () => {
         expect(setMarchingOrder).not.toHaveBeenCalled();
     });
 
-    it('renders rows in exact order with ranks, leader mark, images and initials — tolerating stale names', () => {
+    it('renders rows in exact order with contiguous ranks, exactly one leader mark, images and initials — tolerating stale names', () => {
         const { container } = renderPanel({ initialOrder: ['Alice', 'Bob', 'Ghost'] });
         expect(namesIn(container)).toEqual(['Alice', 'Bob', 'Ghost']);
         expect(ranksIn(container)).toEqual(['1', '2', '3']);
+        expect(container.querySelectorAll('.marching-order-leader')).toHaveLength(1);
         expect(leaderName(container)).toBe('Alice');
         const img = container.querySelector('.marching-order-img');
         expect(img).toHaveAttribute('src', '/alice.png');
         expect(img).toHaveAttribute('alt', 'Alice');
+        // Bob (no image) and the stale 'Ghost' (no roster entry at all) both
+        // fall back to initials — the panel never drops or crashes on stale names.
         expect([...container.querySelectorAll('.marching-order-initial')].map(el => el.textContent)).toEqual(['B', 'G']);
     });
 
-    it('shows an honest empty message and offers the full roster when nobody is in the order', () => {
-        const { container } = renderPanel({ initialOrder: [] });
+    it('empty order shows the honest message and full roster; tail adds append to the end, offer only missing characters, and the section hides once everyone is placed', () => {
+        const { container, lastWrite, setMarchingOrder } = renderPanel({ initialOrder: [] });
         expect(screen.getByText('No characters assigned to march order.')).toBeInTheDocument();
         expect(namesIn(container)).toEqual([]);
         expect(addButtons(container)).toEqual(['+ Alice', '+ Bob', '+ Charlie']);
+
+        fireEvent.click(screen.getByText('+ Alice'));
+        expect(setMarchingOrder).toHaveBeenCalledTimes(1);
+        expect(lastWrite()).toEqual(['Alice']);
+        expect(screen.queryByText('No characters assigned to march order.')).not.toBeInTheDocument();
+        expect(addButtons(container)).toEqual(['+ Bob', '+ Charlie']);
+
+        fireEvent.click(screen.getByText('+ Bob'));
+        fireEvent.click(screen.getByText('+ Charlie'));
+        expect(lastWrite()).toEqual(['Alice', 'Bob', 'Charlie']);
+        expect(namesIn(container)).toEqual(['Alice', 'Bob', 'Charlie']);
+        expect(container.querySelector('.marching-order-add-section')).not.toBeInTheDocument();
     });
 
-    it('move up and move down emit exact swapped payloads and re-rank; ends are disabled', () => {
-        const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob', 'Charlie'] });
+    it('move up and move down emit exact swapped payloads once each and re-rank; ends are disabled', () => {
+        const { container, lastWrite, setMarchingOrder } = renderPanel({ initialOrder: ['Alice', 'Bob', 'Charlie'] });
         expect(rowControl(container, 'Alice', 'Move up')).toBeDisabled();
         expect(rowControl(container, 'Charlie', 'Move down')).toBeDisabled();
 
         fireEvent.click(rowControl(container, 'Bob', 'Move up'));
+        expect(setMarchingOrder).toHaveBeenCalledTimes(1);
         expect(lastWrite()).toEqual(['Bob', 'Alice', 'Charlie']);
         expect(namesIn(container)).toEqual(['Bob', 'Alice', 'Charlie']);
         expect(leaderName(container)).toBe('Bob');
 
         fireEvent.click(rowControl(container, 'Alice', 'Move down'));
+        expect(setMarchingOrder).toHaveBeenCalledTimes(2);
         expect(lastWrite()).toEqual(['Bob', 'Charlie', 'Alice']);
         expect(namesIn(container)).toEqual(['Bob', 'Charlie', 'Alice']);
         expect(ranksIn(container)).toEqual(['1', '2', '3']);
         expect(leaderName(container)).toBe('Bob');
     });
 
-    it('remove emits exact payload, promotes the next leader, and re-offers the character', () => {
-        const { container, lastWrite } = renderPanel();
+    it('remove emits the exact filtered payload, promotes the next leader, and re-offers the character', () => {
+        const { container, lastWrite, setMarchingOrder } = renderPanel();
         fireEvent.click(rowControl(container, 'Alice', 'Remove from order'));
+        // Remove dispatches a functional updater — the harness resolves it, so
+        // this pins both the exact filter result and the updater contract.
+        expect(setMarchingOrder).toHaveBeenCalledTimes(1);
         expect(lastWrite()).toEqual(['Bob']);
         expect(namesIn(container)).toEqual(['Bob']);
         expect(ranksIn(container)).toEqual(['1']);
         expect(leaderName(container)).toBe('Bob');
         expect(screen.getByText('+ Alice')).toBeInTheDocument();
-    });
-
-    it('add section offers only missing characters and appends clicks to the end', () => {
-        const { container, lastWrite } = renderPanel();
-        expect(addButtons(container)).toEqual(['+ Charlie']);
-
-        fireEvent.click(screen.getByText('+ Charlie'));
-        expect(lastWrite()).toEqual(['Alice', 'Bob', 'Charlie']);
-        expect(namesIn(container)).toEqual(['Alice', 'Bob', 'Charlie']);
-        expect(ranksIn(container)).toEqual(['1', '2', '3']);
-        expect(container.querySelector('.marching-order-add-section')).not.toBeInTheDocument();
-
-        fireEvent.click(rowControl(container, 'Bob', 'Remove from order'));
-        expect(addButtons(container)).toEqual(['+ Bob']);
-        fireEvent.click(screen.getByText('+ Bob'));
-        expect(lastWrite()).toEqual(['Alice', 'Charlie', 'Bob']);
-        expect(namesIn(container)).toEqual(['Alice', 'Charlie', 'Bob']);
     });
 
     it('resolves image paths: campaign-relative gets prefixed, absolute URLs stay untouched', () => {
@@ -135,88 +158,69 @@ describe('MarchingOrderPanel', () => {
         expect(srcs).toEqual(['campaigns/SummerCampaign/alice.png', 'https://example.com/bob.png']);
     });
 
-    describe('insert-into-slot', () => {
-        it('every row exposes an insert-before toggle while characters are available; none when the roster is exhausted', () => {
-            const { container } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
-            expect(insertToggles(container)).toHaveLength(2);
+    it('insert-before toggles arm every row while characters are available, keep exactly one picker open, and vanish when the roster is exhausted', () => {
+        const { container } = renderPanel({ initialOrder: ['Alice', 'Bob'], roster: fullRoster });
+        expect(insertToggles(container)).toHaveLength(2);
 
-            const full = renderPanel({ initialOrder: ['Alice', 'Bob', 'Charlie'] });
-            expect(insertToggles(full.container)).toHaveLength(0);
-            expect(full.container.querySelector('.marching-order-insert-list')).not.toBeInTheDocument();
-        });
+        fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
+        expect(listFaces(container)).toEqual(['picker', 'Alice', 'Bob']);
 
-        it('inserting at slot k splices the pick before row k: exact payload, contiguous ranks, leader kept', () => {
-            const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
-            expect(listFaces(container)).toEqual(['Alice', 'picker', 'Bob']);
-            expect(pickerButtons(container)).toEqual(['+ Charlie']);
+        fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        expect(listFaces(container)).toEqual(['Alice', 'picker', 'Bob']);
 
-            fireEvent.click(within(pickerLists(container)[0]).getByText('+ Charlie'));
-            expect(lastWrite()).toEqual(['Alice', 'Charlie', 'Bob']);
-            expect(namesIn(container)).toEqual(['Alice', 'Charlie', 'Bob']);
-            expect(ranksIn(container)).toEqual(['1', '2', '3']);
-            expect(leaderName(container)).toBe('Alice');
-            expect(pickerLists(container)).toHaveLength(0);
-        });
+        fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        expect(pickerLists(container)).toHaveLength(0);
 
-        it('inserting at slot 1 promotes the pick to leader', () => {
-            const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
-            fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
-            fireEvent.click(within(pickerLists(container)[0]).getByText('+ Charlie'));
-            expect(lastWrite()).toEqual(['Charlie', 'Alice', 'Bob']);
-            expect(namesIn(container)).toEqual(['Charlie', 'Alice', 'Bob']);
-            expect(leaderName(container)).toBe('Charlie');
-        });
+        // Non-vacuity for the exhausted arm: an armed render above showed two
+        // toggles, so zero below is the gate closing, not a control missing.
+        const full = renderPanel({ initialOrder: ['Alice', 'Bob', 'Charlie'] });
+        expect(insertToggles(full.container)).toHaveLength(0);
+        expect(full.container.querySelector('.marching-order-insert-list')).not.toBeInTheDocument();
+    });
 
-        it('the inserted character disappears from every available list and cannot be duplicated', () => {
-            const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
-            fireEvent.click(within(pickerLists(container)[0]).getByText('+ Charlie'));
-            expect(addButtons(container)).toEqual([]);
-            expect(screen.queryByText('+ Charlie')).not.toBeInTheDocument();
-            // Roster exhausted: every insert toggle disappears too, so the pick
-            // can never be offered (and never re-enters the order) again.
-            expect(insertToggles(container)).toHaveLength(0);
-            expect(lastWrite()).toEqual(['Alice', 'Charlie', 'Bob']);
-        });
+    it('insert-before splices the pick into the exact slot: keeps the leader at row > 0, promotes at row 0, closes the picker, and drains every offer', () => {
+        const { container, lastWrite, setMarchingOrder } = renderPanel({ initialOrder: ['Alice', 'Bob'], roster: fullRoster });
 
-        it('only one picker is open at a time and toggling the same row closes it', () => {
-            const { container } = renderPanel({ initialOrder: ['Alice', 'Bob'], roster: [...characters, { name: 'Dana', imagePath: null }] });
-            fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
-            expect(listFaces(container)).toEqual(['picker', 'Alice', 'Bob']);
+        fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        expect(listFaces(container)).toEqual(['Alice', 'picker', 'Bob']);
+        expect(pickerButtons(container)).toEqual(['+ Charlie', '+ Dana']);
 
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
-            expect(listFaces(container)).toEqual(['Alice', 'picker', 'Bob']);
+        fireEvent.click(within(pickerLists(container)[0]).getByText('+ Charlie'));
+        expect(setMarchingOrder).toHaveBeenCalledTimes(1);
+        expect(lastWrite()).toEqual(['Alice', 'Charlie', 'Bob']);
+        expect(namesIn(container)).toEqual(['Alice', 'Charlie', 'Bob']);
+        expect(ranksIn(container)).toEqual(['1', '2', '3']);
+        expect(leaderName(container)).toBe('Alice');
+        expect(pickerLists(container)).toHaveLength(0);
+        expect(addButtons(container)).toEqual(['+ Dana']);
 
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
-            expect(pickerLists(container)).toHaveLength(0);
-        });
+        fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
+        expect(listFaces(container)).toEqual(['picker', 'Alice', 'Charlie', 'Bob']);
+        fireEvent.click(within(pickerLists(container)[0]).getByText('+ Dana'));
+        expect(setMarchingOrder).toHaveBeenCalledTimes(2);
+        expect(lastWrite()).toEqual(['Dana', 'Alice', 'Charlie', 'Bob']);
+        expect(leaderName(container)).toBe('Dana');
+        // Exhausted roster: the picks can never be offered again anywhere.
+        expect(container.querySelector('.marching-order-add-section')).not.toBeInTheDocument();
+        expect(insertToggles(container)).toHaveLength(0);
+    });
 
-        it('move up/down and remove close the open picker and keep existing swap/remove payloads exact', () => {
-            const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+    it('every mutator (move up, move down, remove) closes the open picker and keeps its payload exact', () => {
+        const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
 
-            fireEvent.click(rowControl(container, 'Bob', 'Move up'));
-            expect(lastWrite()).toEqual(['Bob', 'Alice']);
-            expect(pickerLists(container)).toHaveLength(0);
+        fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        fireEvent.click(rowControl(container, 'Bob', 'Move up'));
+        expect(lastWrite()).toEqual(['Bob', 'Alice']);
+        expect(pickerLists(container)).toHaveLength(0);
 
-            fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
-            fireEvent.click(rowControl(container, 'Bob', 'Move down'));
-            expect(lastWrite()).toEqual(['Alice', 'Bob']);
-            expect(pickerLists(container)).toHaveLength(0);
+        fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
+        fireEvent.click(rowControl(container, 'Bob', 'Move down'));
+        expect(lastWrite()).toEqual(['Alice', 'Bob']);
+        expect(pickerLists(container)).toHaveLength(0);
 
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
-            fireEvent.click(rowControl(container, 'Alice', 'Remove from order'));
-            expect(lastWrite()).toEqual(['Bob']);
-            expect(pickerLists(container)).toHaveLength(0);
-        });
-
-        it('the tail add section still appends to the end and stays independent of the picker', () => {
-            const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
-            fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
-            fireEvent.click(container.querySelector('.marching-order-add-section .marching-order-add-btn'));
-            expect(lastWrite()).toEqual(['Alice', 'Bob', 'Charlie']);
-            expect(container.querySelector('.marching-order-add-section')).not.toBeInTheDocument();
-        });
+        fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        fireEvent.click(rowControl(container, 'Alice', 'Remove from order'));
+        expect(lastWrite()).toEqual(['Bob']);
+        expect(pickerLists(container)).toHaveLength(0);
     });
 });

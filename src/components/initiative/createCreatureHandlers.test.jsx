@@ -1,19 +1,30 @@
-// @maintained-by-ai 2026-10-19
-// Base lane for createCreatureHandlers.js: HP store writes, death-save resets, initiative/name/
-// target/remove/add/clear contracts, plus the one component-level smoke that proves real Initiative
-// wires GM inputs to these handlers (only face in this suite that does — CreatureCard.*.test.jsx
-// render the card directly; initiative.test.jsx covers Clear/render/+NPC titles only).
-// Lane split vs createCreatureHandlers.sp069.test.js (#836): hypno-break wiring is THEIRS
+// @maintained-by-ai 2026-11-28
+// Base lane for createCreatureHandlers.js: per-lane HP store writes (the hp-clamp and
+// sp069 lanes cite this file as their owner), death-save revival resets, initiative/name/
+// target/remove/add/clear contracts, plus the one component-level smoke that proves real
+// Initiative wires GM inputs to these handlers (only face in this suite that does —
+// CreatureCard.*.test.jsx render the card directly; initiative.test.jsx covers Clear/
+// render/+NPC titles; initiative-callbacks.test.jsx owns the keydown "+" and +NPC-confirm
+// DOM faces).
+// Lane split vs createCreatureHandlers.sp069.test.js: hypno-break wiring is THEIRS
 // exclusively — no hypno asserts here (breakHypnoticPatternOnDamage is a bare stub).
 // The sp069 header complements this file: base HP store writes / death-save resets / NPC
 // remove-name-target stay here ("complemented, not duplicated — keep as-is").
-// Filtered remove payload literal is pinned in #825's lane — cited, not recomputed here.
+// Adjacent lanes (cited, never recomputed): monster clamps + hp_change audit shape →
+// hp-clamp.test.js; player 0-floor + alive→down death-save prompt →
+// gm-hp-death-floor.test.js; visitor PC-row arming own/foreign + Target Selection audit →
+// target-ownership.test.js; 409 re-apply + toasts → npc-spawn-race.test.js; placeholder
+// bank math with the real clearCombat → placeholder-victory.test.js; latch-eviction seam →
+// clearCombatLatches.test.js. mergeCombatSummaryWithCharacters is LIVE here (the guarded
+// +NPC test pins the roster-PC re-merge), not the (s)=>s inert carried by the sp069-family
+// factory lanes. Filtered remove payload literal is pinned in the initiativeService
+// remove lane — cited, not recomputed here.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, getStore } from '../../hooks/runtime/useRuntimeState.js';
 import { clearDeathSavePrompt } from '../../services/combat/conditions/savePromptService.js';
 import storage from '../../services/ui/storage.js';
 import { removeNpc, renameNpc, setTarget, setInitiative, addNpc, clearCombat } from '../../services/encounters/initiativeService.js';
@@ -180,6 +191,8 @@ function makeHandlers(creatures, overrides = {}) {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // Leak-free: the useSyncedState mirror persists at module scope across tests.
+    getStore().clear();
     window.confirm = vi.fn(() => true);
     Element.prototype.scrollIntoView = vi.fn();
     // Deterministic runtime reads: player oldHp lane default 10 (mirrors real store warm state).
@@ -192,9 +205,8 @@ beforeEach(() => {
 
 describe('handleCreatureHpChange — store writes per lane', () => {
     it.each([
-        { desc: 'player reduction writes runtime HP, card untouched', name: 'Alice', type: 'player', oldHp: 20, newHp: 15, mode: 'runtime' },
+        { desc: 'player reduction writes runtime HP only, card untouched', name: 'Alice', type: 'player', oldHp: 20, newHp: 15, mode: 'runtime' },
         { desc: 'player revived from 0 resets all death-save state', name: 'Alice', type: 'player', oldHp: 0, newHp: 5, mode: 'revive' },
-        { desc: 'player dropped to 0 keeps death-save state', name: 'Alice', type: 'player', oldHp: -5, newHp: 0, mode: 'no-revive' },
         { desc: 'unchanged value hits the delta guard — zero writes', name: 'Alice', type: 'player', oldHp: 10, newHp: 10, mode: 'noop' },
         { desc: 'NPC reduction mutates the card, not the runtime store', name: 'Goblin', type: 'npc', oldHp: 10, newHp: 5, mode: 'card' },
         { desc: 'non-summon NPC dropped to 0 just mutates the card', name: 'Goblin', type: 'npc', oldHp: 3, newHp: 0, mode: 'card' },
@@ -231,7 +243,10 @@ describe('handleCreatureHpChange — store writes per lane', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(name, 'isDead', 0, campaignName);
             expect(clearDeathSavePrompt).toHaveBeenCalledWith(campaignName, name);
         }
-        if (mode === 'no-revive') {
+        if (mode === 'runtime') {
+            // Plain reduction: the ONLY write is currentHitPoints — death-save
+            // state untouched, no prompt (the alive→down prompt lane is
+            // gm-hp-death-floor.test.js).
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
             expect(clearDeathSavePrompt).not.toHaveBeenCalled();
         }
@@ -317,52 +332,27 @@ describe('handleNameChange', () => {
         await vi.waitFor(() => expect(storage.set).toHaveBeenCalledTimes(2));
         expect(setCombatSummary).toHaveBeenCalledTimes(2);
     });
+});
 
-    // bug-player-clients-can-hijack-initiative: tracker authorship is GM-only.
-    // isLocalhost:false (the LAN player lane) keeps the card target-select product
-    // lane open but must never stamp initiative or rename combatants.
-    describe('LAN client (isLocalhost:false)', () => {
-        it('initiative stamp and rename stay inert — zero persistence', () => {
-            const { handlers, setCombatSummary } = makeHandlers(
-                [{ name: 'Goblin', type: 'npc', currentHp: 10 }],
-                { isLocalhost: false },
-            );
+// bug-player-clients-can-hijack-initiative: tracker authorship is GM-only.
+// isLocalhost:false (the LAN player lane) keeps the card's target-select product
+// lane open (own-row and foreign-row arms are pinned by
+// createCreatureHandlers.target-ownership.test.js) but must never stamp
+// initiative or rename combatants.
+describe('LAN client (isLocalhost:false) — tracker authorship refused', () => {
+    it('initiative stamp and rename stay inert — zero persistence', () => {
+        const { handlers, setCombatSummary } = makeHandlers(
+            [{ name: 'Goblin', type: 'npc', currentHp: 10 }],
+            { isLocalhost: false },
+        );
 
-            handlers.handleInitiativeChange('Goblin', '18');
-            handlers.handleNameChange('Goblin', 'Kobold');
+        handlers.handleInitiativeChange('Goblin', '18');
+        handlers.handleNameChange('Goblin', 'Kobold');
 
-            expect(setInitiative).not.toHaveBeenCalled();
-            expect(renameNpc).not.toHaveBeenCalled();
-            expect(storage.set).not.toHaveBeenCalled();
-            expect(setCombatSummary).not.toHaveBeenCalled();
-        });
-
-        it('target select — the player interaction lane — still persists for the device playing the character', () => {
-            const { handlers, combatSummary } = makeHandlers(
-                [{ name: 'Alice', type: 'player', currentHp: 20 }],
-                { isLocalhost: false, localCharacterName: 'Alice' },
-            );
-
-            handlers.handleTargetChange('Alice', 'Goblin');
-
-            expect(setTarget).toHaveBeenCalledWith(combatSummary, 'Alice', 'Goblin');
-            // Scoped arming write (backlog 2026-11-04 CR): only the armed
-            // creature's targetName rides the wire.
-            expect(storage.patch).toHaveBeenCalledWith('combatSummary', { creatures: [{ name: 'Alice', targetName: 'Goblin' }] }, campaignName);
-            expect(storage.set).not.toHaveBeenCalled();
-        });
-
-        it('target select — a LAN client arming a row it does not play is refused (bug-visitor-arms-any-pc-target-cross-player-write)', () => {
-            const { handlers } = makeHandlers(
-                [{ name: 'Alice', type: 'player', currentHp: 20 }, { name: 'Bob', type: 'player', currentHp: 15 }],
-                { isLocalhost: false, localCharacterName: 'Bob' },
-            );
-
-            handlers.handleTargetChange('Alice', 'Bob');
-
-            expect(setTarget).not.toHaveBeenCalled();
-            expect(storage.patch).not.toHaveBeenCalled();
-        });
+        expect(setInitiative).not.toHaveBeenCalled();
+        expect(renameNpc).not.toHaveBeenCalled();
+        expect(storage.set).not.toHaveBeenCalled();
+        expect(setCombatSummary).not.toHaveBeenCalled();
     });
 });
 
@@ -431,7 +421,9 @@ describe('handleRemoveNpc', () => {
 describe('handleAddNpc', () => {
     // Guarded spawn lane (bug-initiative-concurrent-npc-spawn-lost-update): fresh
     // read → clone → merge → append → POST with baseVersion → ack-publish. The prop
-    // mirror must stay pristine until the write is accepted.
+    // mirror must stay pristine until the write is accepted. The 409 re-apply/toast
+    // faces are npc-spawn-race.test.js; the DOM +NPC confirm/cancel faces are
+    // initiative-callbacks.test.jsx.
     it('spawns the auto-named NPC onto the fresh-board clone and persists it with a baseVersion stamp', async () => {
         const { handlers, combatSummary, setCombatSummary } = makeHandlers([
             { name: 'Alice', type: 'player', currentHp: 20 },
@@ -439,34 +431,27 @@ describe('handleAddNpc', () => {
 
         await handlers.handleAddNpc();
 
+        // Owner decision 2026-10-24: the +NPC lane stamps placeholder AC 10 / HP 10 —
+        // the confirm names BOTH defaults and the card-edit remedy before any write runs.
         expect(window.confirm).toHaveBeenCalledWith('Add NPC with placeholder AC 10 / HP 10? Edit on the card.');
+        expect(addNpc).toHaveBeenCalledTimes(1);
         // Mutated a CLONE — the shared mirror keeps its pristine single-creature bytes.
         expect(combatSummary.creatures.map(c => c.name)).toEqual(['Alice']);
-        expect(addNpc).toHaveBeenCalledTimes(1);
         const base = addNpc.mock.calls[0][0];
         expect(base).not.toBe(combatSummary);
+        // Roster PCs re-merge into the fresh board (mergeCombatSummaryWithCharacters
+        // is the LIVE mock here — Bob exists only in `characters`, not the mirror).
         expect(base.creatures.map(c => c.name)).toEqual(['Alice', 'Bob', 'NPC 1']);
         expect(base.boardVersion).toBe(1); // fresh read (null mock ⇒ mirror, unversioned → base 0)
-        expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.objectContaining({
-            creatures: expect.arrayContaining([expect.objectContaining({ name: 'NPC 1', type: 'npc' })]),
-        }), campaignName, { baseVersion: 0 });
-        expect(setCombatSummary).toHaveBeenCalledWith(expect.objectContaining({
-            creatures: expect.arrayContaining([expect.objectContaining({ name: 'NPC 1', type: 'npc' })]),
-        }));
-    });
-
-    // Owner decision 2026-10-24: the +NPC lane stamps placeholder AC 10 / HP 10 — the
-    // confirm must name BOTH defaults and the card-edit remedy before any write runs.
-    it('confirm copy names AC 10, HP 10 as placeholders and points at the card', () => {
-        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }]);
-
-        handlers.handleAddNpc();
-
-        const msg = window.confirm.mock.calls[0][0];
-        expect(msg).toMatch(/AC 10/);
-        expect(msg).toMatch(/HP 10/);
-        expect(msg).toMatch(/placeholder/i);
-        expect(msg).toMatch(/edit on the card/i);
+        // The placeholder contract (ac:10/maxHp:10/currentHp:10) rides the guarded
+        // write AND the ack-publish.
+        const spawned = expect.objectContaining({
+            creatures: expect.arrayContaining([
+                expect.objectContaining({ name: 'NPC 1', type: 'npc', ac: 10, maxHp: 10, currentHp: 10 }),
+            ]),
+        });
+        expect(storage.set).toHaveBeenCalledWith('combatSummary', spawned, campaignName, { baseVersion: 0 });
+        expect(setCombatSummary).toHaveBeenCalledWith(spawned);
     });
 
     it('declined confirm spawns nothing — zero writes', async () => {
@@ -482,22 +467,6 @@ describe('handleAddNpc', () => {
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummary).not.toHaveBeenCalled();
         expect(combatSummary.creatures.map(c => c.name)).toEqual(['Alice']);
-    });
-
-    it('accepted confirm runs addNpc with the ac:10/maxHp:10/currentHp:10 contract intact', async () => {
-        const { handlers, setCombatSummary } = makeHandlers([
-            { name: 'Alice', type: 'player', currentHp: 20 },
-        ]);
-
-        await handlers.handleAddNpc();
-
-        expect(window.confirm).toHaveBeenCalledTimes(1);
-        expect(addNpc).toHaveBeenCalledTimes(1);
-        expect(setCombatSummary).toHaveBeenCalledWith(expect.objectContaining({
-            creatures: expect.arrayContaining([
-                expect.objectContaining({ name: 'NPC 1', ac: 10, maxHp: 10, currentHp: 10 }),
-            ]),
-        }));
     });
 });
 
@@ -596,22 +565,6 @@ describe('handleClear / confirmClear', () => {
         }));
     });
 
-    it('declined face: a pending prompt the host never confirms writes nothing (cancel = confirmClear never runs)', () => {
-        const { handlers, setCombatSummary, setActiveCreatureName } = makeHandlers(
-            [{ name: 'Alice', type: 'player', currentHp: 20 }],
-            { requestClearConfirm: vi.fn() }
-        );
-
-        // handleClear only arms the modal; the Cancel face simply never calls
-        // confirmClear — the board stays byte-intact.
-        handlers.handleClear();
-
-        expect(clearCombat).not.toHaveBeenCalled();
-        expect(storage.set).not.toHaveBeenCalled();
-        expect(setCombatSummary).not.toHaveBeenCalled();
-        expect(setActiveCreatureName).not.toHaveBeenCalled();
-    });
-
     // IMP-1 victory law (backlog 2026-11-13): the banner celebrates only a clear
     // whose board-generation actually rolled attacks. Evidence = campaign
     // `lastAttack` (written by every attack lane) differing from the fingerprint
@@ -668,7 +621,7 @@ describe('handleClear / confirmClear', () => {
 
 describe('no-combat guards', () => {
     it('every guarded handler writes nothing without a combat summary', () => {
-        const { setCombatSummary } = makeHandlers([]);
+        const setCombatSummary = vi.fn();
         const handlers = createCreatureHandlers({
             combatSummary: null,
             campaignName,

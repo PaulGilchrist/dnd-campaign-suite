@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import GridAndWalls from './GridAndWalls.jsx';
@@ -10,9 +10,13 @@ import GridAndWalls from './GridAndWalls.jsx';
 //   - mounted SVG, zoom/pan, wall click-editing .... Map.test.jsx / Map-tool-handlers.test.jsx
 //   - fog shape rectangles ........................... FogOverlay.test.jsx
 //   - placed items hidden under fog .................. PlacedItems-fog.test.jsx
-// Old -> new map: bg fill custom/default + dims -> tests 1-2; line count +
-// vertical/horizontal positions -> tests 2-3; wall count/positions/dims ->
-// tests 4-5; fog localhost/filter -> test 6; new verbatim + re-render oracles.
+//   - isWallRow unit branches ......................... services/maps/effectiveWalls.test.js
+// Coverage map: theme bgFill rule -> test 1; size/line-count scaling -> test 2;
+// verbatim geometry at gridSize=2 -> test 3; wall verbatim + non-string survival
+// -> tests 4-5; fog filter -> test 6; data-cell affordances (bg cells incl.
+// 20x20 scaling and empty-walls negative, wall ids) -> tests 7-8. The component
+// is a pure props->DOM function with no state or memo, so re-render freshness is
+// implied by the verbatim oracles and no longer pinned separately.
 
 const gridElement = (props) => (
     <svg>
@@ -47,29 +51,25 @@ const wallFacts = (container) => Array.from(container.querySelectorAll('rect.wal
 }));
 
 describe('GridAndWalls', () => {
-    // Item 7 F4 theme law: an authored bgFill is content and always paints;
-    // WITHOUT one the rect carries no inline fill, so the theme-owned CSS
-    // faces in Map.css (.grid-bg: dark board / light parchment) take over.
-    // The old `bgFill || '#1a1a1a'` inline hardcode is what made the indoor
-    // board ignore the light theme.
-    it('paints an authored bgFill verbatim', () => {
+    // Item 7 F4 theme law, both sides of one rule: an authored bgFill is content
+    // and always paints; WITHOUT one the rect carries no inline fill, so the
+    // theme-owned CSS faces in Map.css (.grid-bg: dark board / light parchment)
+    // take over. The old `bgFill || '#1a1a1a'` inline hardcode is what made the
+    // indoor board ignore the light theme.
+    it('paints an authored bgFill verbatim and leaves the face theme-owned when there is none', () => {
         const { container } = renderComponent({ gridSize: 2, bgFill: '#ff0000' });
         expect(container.querySelector('rect.grid-bg')).toHaveStyle({ fill: '#ff0000' });
-    });
 
-    it.each([
-        { name: 'undefined', bgFill: undefined },
-        { name: 'empty string', bgFill: '' },
-    ])('leaves the background theme-owned (no inline fill) when bgFill is $name', ({ bgFill }) => {
-        const { container } = renderComponent({ gridSize: 2, bgFill });
-        const bg = container.querySelector('rect.grid-bg');
-        expect(bg).toHaveClass('grid-bg');
-        expect(bg.getAttribute('style') || '').not.toContain('fill');
+        for (const bgFill of [undefined, '']) {
+            const bare = renderComponent({ gridSize: 2, bgFill });
+            const bg = bare.container.querySelector('rect.grid-bg');
+            expect(bg).toHaveClass('grid-bg');
+            expect(bg.getAttribute('style') || '').not.toContain('fill');
+        }
     });
 
     it.each([
         { gridSize: 1, size: 40, lines: 4 },
-        { gridSize: 2, size: 80, lines: 6 },
         { gridSize: 20, size: 800, lines: 42 },
     ])('renders a $size px background and exactly $lines grid lines at gridSize=$gridSize', ({ gridSize, size, lines }) => {
         const { container } = renderComponent({ gridSize });
@@ -104,20 +104,13 @@ describe('GridAndWalls', () => {
         ]);
     });
 
-    it('renders an honest empty grid when walls is empty', () => {
-        const { container } = renderComponent({ gridSize: 2, walls: new Set() });
-
-        expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(0);
-        expect(container.querySelectorAll('line.grid-line')).toHaveLength(6);
-        expect(container.querySelector('rect.grid-bg')).toBeInTheDocument();
-    });
-
     // bug-map-walls-unvalidated-nonstring-row-bricks-map-view: a document
     // poisoned before the server walls guard can carry foreign rows (the
     // repro persisted a numeric 5; the split below threw
     // `key.split is not a function` and the ErrorBoundary bricked the view on
     // EVERY mount). The render seam skips non-strings — survival, not
-    // validation (authoring shape is enforced server-side).
+    // validation (authoring shape is enforced server-side). This is also the
+    // ONLY isWallRow coverage: effectiveWalls.test.js does not unit it.
     it('skips foreign non-string wall rows and renders the rest', () => {
         const walls = new Set(['1,1', 5, null, { a: 1 }]);
         const { container } = renderComponent({ gridSize: 4, walls });
@@ -141,28 +134,8 @@ describe('GridAndWalls', () => {
         expect(wallFacts(container).map((r) => `${r.x},${r.y}`)).toEqual(expected);
     });
 
-    it('re-renders grid and walls exactly when props change (no stale cells)', () => {
-        const { container, rerender } = renderComponent({
-            gridSize: 2,
-            walls: new Set(['0,0']),
-            isLocalhost: false,
-            fog: new Set(['2,2']),
-        });
-        expect(container.querySelectorAll('line.grid-line')).toHaveLength(6);
-        expect(wallFacts(container).map((r) => `${r.x},${r.y}`)).toEqual(['0,0']);
-
-        rerender(gridElement({
-            gridSize: 1,
-            walls: new Set(['0,0', '1,1']),
-            isLocalhost: true,
-            fog: new Set(['0,0']),
-        }));
-        expect(container.querySelectorAll('line.grid-line')).toHaveLength(4);
-        expect(wallFacts(container).map((r) => `${r.x},${r.y}`)).toEqual(['0,0', '40,40']);
-    });
-
     describe('data-cell identifiers (automation affordance)', () => {
-        it('stamps data-cell="gx,gy" on every invisible background cell', () => {
+        it('stamps data-cell="gx,gy" on every background cell, scaling to 400 at 20x20', () => {
             const { container } = renderComponent({ gridSize: 3 });
             const cells = Array.from(container.querySelectorAll('rect.grid-cell[data-cell]'));
 
@@ -178,14 +151,12 @@ describe('GridAndWalls', () => {
             expect(cell).toHaveAttribute('y', '40');
             expect(cell).toHaveAttribute('width', '40');
             expect(cell).toHaveAttribute('height', '40');
-        });
+            // An empty walls set (the helper default) paints no wall rects.
+            expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(0);
 
-        it('keeps grid-bg and adds one cell id per column on a 20x20 map', () => {
-            const { container } = renderComponent({ gridSize: 20 });
-
-            expect(container.querySelector('rect.grid-bg')).toBeInTheDocument();
-            expect(container.querySelectorAll('rect.grid-cell[data-cell]')).toHaveLength(400);
-            expect(container.querySelector('rect.grid-cell[data-cell="19,19"]')).toHaveAttribute('x', '760');
+            const wide = renderComponent({ gridSize: 20 });
+            expect(wide.container.querySelectorAll('rect.grid-cell[data-cell]')).toHaveLength(400);
+            expect(wide.container.querySelector('rect.grid-cell[data-cell="19,19"]')).toHaveAttribute('x', '760');
         });
 
         it('stamps data-cell on wall rects so rect.wall-cell[data-cell="x,y"] locates them', () => {

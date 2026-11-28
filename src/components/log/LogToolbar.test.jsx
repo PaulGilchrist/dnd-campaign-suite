@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // TOOLBAR lane — Log.jsx toolbar + note-add chrome presence contracts only.
 // Not owned here: add-note submit/keyboard/short-circuit dispatch (#885 LogNotes),
 // note/roll/etc entry content and container loading/empty states (#876-#887,
@@ -19,7 +19,7 @@
 
 import { screen, within } from '@testing-library/react';
 import { beforeEach } from 'vitest';
-import { q, setup, beforeEachSetup, mockState } from './log-test-utils.jsx';
+import { setup, beforeEachSetup, mockState } from './log-test-utils.jsx';
 
 import Log from './Log.jsx';
 
@@ -28,18 +28,19 @@ const typeSelect = () => screen.getByLabelText('As:');
 const groupCensus = () =>
   [...authorSelect().querySelectorAll('optgroup')].map(g => [g.label, [...g.querySelectorAll('option')].map(o => o.textContent)]);
 const flatOptions = () => within(authorSelect()).getAllByRole('option').map(o => o.textContent);
+const postBtn = () => screen.getByRole('button', { name: 'Post note' });
 
 describe('Log toolbar', () => {
   beforeEach(() => {
     beforeEachSetup();
   });
 
-  it('GM tab: renders heading, note-add controls, and grouped census defaulting to GM', () => {
+  it('GM tab: renders heading, note composer, and grouped census defaulting to GM', () => {
     setup(Log, []);
-    expect(q('.log-toolbar')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Log' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Add a note to the log...')).toBeInTheDocument();
-    expect(q('.log-add-btn')).toBeInTheDocument();
+    // Disabled until text is typed (source: `!noteText.trim()` guard).
+    expect(postBtn()).toBeInTheDocument();
     expect(authorSelect()).toHaveValue('GM');
     expect(flatOptions()).toEqual(['GM', 'Frodo', 'Aragorn']);
     expect(groupCensus()).toEqual([
@@ -69,19 +70,15 @@ describe('Log toolbar', () => {
       .toEqual(['Note', 'Narrative']);
   });
 
-  it('visitor: flat census — zero optgroups, players only, no GM and no type select', () => {
+  it('visitor: flat census even with initiative creatures — players only, no GM, no type select', () => {
+    // A live combatSummary must NOT leak monster options or optgroup chrome
+    // onto the visitor tab (the creature lane is GM-only).
+    mockState.combatSummary = { creatures: [{ name: 'Goblin' }] };
     setup(Log, [], true, undefined, false);
     expect(authorSelect()).toHaveValue('Frodo');
     expect(flatOptions()).toEqual(['Frodo', 'Aragorn']);
     expect(authorSelect().querySelectorAll('optgroup')).toHaveLength(0);
     expect(screen.queryByLabelText('As:')).toBeNull();
-  });
-
-  it('visitor with characters but none in initiative: creature lane never runs', () => {
-    mockState.combatSummary = { creatures: [{ name: 'Goblin' }] };
-    setup(Log, [], true, undefined, false);
-    expect(flatOptions()).toEqual(['Frodo', 'Aragorn']);
-    expect(authorSelect().querySelectorAll('optgroup')).toHaveLength(0);
   });
 
   it('GM tab with no characters: only the GM group (no empty Characters optgroup)', () => {
@@ -94,7 +91,7 @@ describe('Log toolbar', () => {
     setup(Log, [], true, [], false);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Add a note to the log...')).toBeDisabled();
-    expect(q('.log-add-btn')).toBeDisabled();
-    expect(q('.log-post-disabled-hint')).toBeInTheDocument();
+    expect(postBtn()).toBeDisabled();
+    expect(screen.getByText(/must exist in this campaign before you can post/)).toBeInTheDocument();
   });
 });

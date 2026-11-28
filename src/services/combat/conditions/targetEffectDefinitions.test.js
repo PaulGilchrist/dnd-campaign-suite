@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Registry canon owner (#820 golden-once): TARGET_EFFECT_DEFINITIONS is imported by the
 // entire conditions family (#995-#1011, all maintained: base #998 dispatch, compute #1000
 // fold bytes, combine #999, internal #1001, tickets, saveService quad, utils #1006,
 // rules #1007-#1008, restoreBalance #1009, savePrompt #1010, slow #1011), the engine
-// 134-key dispatch census (#998), and the GM manual-add UI (EffectAdder reads SOLELY
+// dispatch census (#998), and the GM manual-add UI (EffectAdder reads SOLELY
 // from this registry — #app mandate: label/description/icon/group on every entry).
 // A data typo here propagates app-wide, so the full golden census IS the test:
 // every key's label/icon/cls/group/fields/defaults bytes pinned once (#815/#985 pattern,
@@ -12,9 +12,11 @@
 // Fold bytes → #1000 · dispatch → #998 · UI render → EffectAdder lanes · Defensive
 // label sort → healingBlock.test.js:28. Consumers (registerTargetEffect writers,
 // badge renderers) pin their own usage in their own lanes.
-// Old→new map: 40 loose blocks → goldenCensus(134) + roster + goldenSelfConsistency +
+// Old→new map: 40 loose blocks → goldenCensus + roster + goldenSelfConsistency +
 // getEffectDefinition-honesty + register-table + getActive-pin + matcher-truth-table +
 // description-copy-guards.
+// Census re-verified 2026-11-28 programmatically against the live module: 136 defs,
+// zero shape drift, castArmedSaves set and group set match.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TARGET_EFFECT_DEFINITIONS, getEffectDefinition, registerTargetEffect, getActiveTargetEffect, abilitySaveDisadvantageActive } from './targetEffectDefinitions.js';
 
@@ -336,12 +338,11 @@ describe('abilitySaveDisadvantageActive', () => {
     ['other target stays unaffected', [abilityTe()], 'Other 1', 'Intelligence', false],
     ['te without an ability never matches', [{ target: 'Bandit 1', effect: 'ability_save_disadvantage', source: 'X' }], 'Bandit 1', 'Intelligence', false],
     ['te with the wrong ability never matches', [abilityTe({ ability: 'dex' })], 'Bandit 1', 'Intelligence', false],
+    // CLA-107: hex_save_disadvantage shares the matcher lane and stores the
+    // chooser's UPPERCASE ability — one positive pins the key-list + case-fold;
+    // saveType normalization and negatives are the equivalence classes pinned
+    // by the abilityTe rows above (identical code path).
     ['CLA-107 hex folds its chosen ability (uppercase stored)', [hexTe()], 'Bandit 1', 'DEX', true],
-    ['CLA-107 hex folds the worded form', [hexTe()], 'Bandit 1', 'Dexterity', true],
-    ['CLA-107 hex folds the lowercase form', [hexTe()], 'Bandit 1', 'dex', true],
-    ['CLA-107 hex does not fold other abilities', [hexTe()], 'Bandit 1', 'STR', false],
-    ['CLA-107 hex worded mismatch stays false', [hexTe()], 'Bandit 1', 'Wisdom', false],
-    ['CLA-107 hex does not leak to other targets', [hexTe()], 'Other 1', 'Dexterity', false],
     ['next_save te does not leak into the ability-scoped lane', [{ target: 'Bandit 1', effect: 'disadvantage_on_next_save', source: 'X' }], 'Bandit 1', 'Intelligence', false],
     ['empty te-list is inert', [], 'Bandit 1', 'Intelligence', false],
     ['undefined te-list is inert', undefined, 'Bandit 1', 'Intelligence', false],

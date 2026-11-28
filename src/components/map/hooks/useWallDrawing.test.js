@@ -1,27 +1,31 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: useWallDrawing pointer contract (grid wall paint/erase).
 // Owned here: cell-key writes via setMapData, painting stroke anchor, pointer
 // capture acquire/release, guard order. Wall MATH (computeEffectiveWalls etc.)
 // is owned by the wall services tests (#904); toolbar/tool routing matrix is
 // owned by Map-tool-handlers.test.jsx (#911/#912), which mocks this hook.
 //
-// Old -> new map (21 tests -> 5 blocks / 11 cases):
-//   down guards (localhost/tool/grid-null)      -> "refuses to write" it.each, exact full-zero bundle
-//   down paint + preserve + idempotent paint    -> drag row paint (exact Set sequence)
-//   down erase + preserve + idempotent erase    -> drag row erase (exact survivor sequence)
-//   painting anchor / capture / preventDefault  -> folded into guard + drag assertions
-//   move guards (localhost/painting/tool/grid)  -> "refuses to paint while dragging" it.each
-//   up clear + release / leave clear + release  -> drag up-tail + dedicated leave test
-//   svgRef-null (down/up/leave)                 -> single honest null-svg gesture
-//   idempotent paint/erase                        -> removed (Set semantics, vacuous)
-//   NEW #883 discipline                           -> failed-arm zero-capture + guard-order
-//                                                   ledger with exact capture/release pair (#1348)
-// #883/fix#53 strand class: this lane's svg was a bare vi.fn() capture pair that
-// never threw, hiding the pre-fix defect (capture fired BEFORE the grid guard, and
-// up/leave released captures the down never acquired -> NotFoundError in real
-// browsers). Upgraded to a faithful capture-tracking element (house faithful-mock
-// canon, fix#55/useZoomPan.test.js makeSvg): release throws NotFoundError unless
-// that pointerId is captured.
+// Structure (13 cases):
+//   down-guard matrix (read-only / non-wall tool / off-grid / right-button):
+//     exact full-zero bundle, then the up/leave terminals run through the failed
+//     gesture and must release nothing — #883 discipline generalized to every
+//     failed down (pre-fix they released captures the down never acquired,
+//     throwing NotFoundError in real browsers; the faithful mock throws too).
+//   drag matrices: full paint/erase drags write the exact cell Set sequence,
+//     capture + release at the terminals.
+//   move-guard matrix (read-only / no stroke / non-wall tool / off-grid).
+//   mid-stroke leave: release, clear painting, keep painted walls (no rollback).
+//   null-svg survival: gesture runs to commit and clean release with no element.
+//   #1348 pairing: capture once, release exactly once, late terminal does not
+//     double-release. No invocationCallOrder ledgers (drag-hook canon
+//     #2189/#2193) — capture-after-grid-guard ordering is pinned observably by
+//     the matrix's off-grid row (captured: false), not by call-order introspection.
+// #883/fix#53 strand class: this lane's svg was once a bare vi.fn() capture pair
+// that never threw, hiding the pre-fix defect (capture fired BEFORE the grid
+// guard, and up/leave released captures the down never acquired). Upgraded to a
+// faithful capture-tracking element (house faithful-mock canon, fix#55/
+// useZoomPan.test.js makeSvg): release throws NotFoundError unless that
+// pointerId is captured.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useWallDrawing from './useWallDrawing.js';
@@ -61,8 +65,8 @@ const createMapData = (initialWalls = []) => {
   return { setMapData, getWalls: () => mapData.walls };
 };
 
-const pointerAt = (type, x, y, id = 7) =>
-  new PointerEvent(type, { pointerId: id, clientX: x, clientY: y });
+const pointerAt = (type, x, y, id = 7, button = 0) =>
+  new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, button });
 
 const watchPreventDefault = (event) => {
   const spy = vi.fn();
@@ -87,19 +91,24 @@ describe('useWallDrawing', () => {
     return result;
   };
 
+  // Right-button rows carry the backlog 2026-11-16 XC law: a secondary press
+  // must not arm a wall stroke or capture — capture retargets the trusted
+  // `contextmenu` away from the placed-item hit-rect handler (see
+  // useSelectMove.test.js twin).
   it.each([
-    { name: 'a read-only client', isLocalhost: false, tool: TOOL_PAINT, onGrid: true, prevented: false, captured: false },
-    { name: 'a non-wall tool', isLocalhost: true, tool: TOOL_NONE, onGrid: true, prevented: false, captured: false },
+    { name: 'a read-only client', isLocalhost: false, tool: TOOL_PAINT, button: 0, onGrid: true, prevented: false },
+    { name: 'a non-wall tool', isLocalhost: true, tool: TOOL_NONE, button: 0, onGrid: true, prevented: false },
     // Outside the grid the source still preventDefaults but must NOT capture
     // before the grid guard fails — fix#53 house shape (useRuler.js:22-27
     // validate-capture-commit): a failed down that captured stranded the pointer.
-    { name: 'a press outside the grid', isLocalhost: true, tool: TOOL_PAINT, onGrid: false, prevented: true, captured: false },
-  ])('pointer down refuses to write for $name', ({ isLocalhost, tool, onGrid, prevented, captured }) => {
+    { name: 'a press outside the grid', isLocalhost: true, tool: TOOL_PAINT, button: 0, onGrid: false, prevented: true },
+    { name: 'a right-button press', isLocalhost: true, tool: TOOL_PAINT, button: 2, onGrid: true, prevented: false },
+  ])('pointer down refuses to write for $name and its terminals release nothing', ({ isLocalhost, tool, button, onGrid, prevented }) => {
     const result = getHook({ isLocalhost, tool });
     const { setMapData, getWalls } = createMapData();
     if (!onGrid) getGridFromEvent.mockReturnValue(null);
 
-    const event = pointerAt('down', 96, 112);
+    const event = pointerAt('down', 96, 112, 7, button);
     const preventedSpy = watchPreventDefault(event);
 
     act(() => {
@@ -110,28 +119,22 @@ describe('useWallDrawing', () => {
     expect(getWalls()).toEqual(new Set());
     expect(result.current.painting).toBeNull();
     expect(preventedSpy).toHaveBeenCalledTimes(prevented ? 1 : 0);
-    expect(svgRef.current.setPointerCapture).toHaveBeenCalledTimes(captured ? 1 : 0);
-  });
+    const svg = svgRef.current;
+    expect(svg.setPointerCapture).not.toHaveBeenCalled();
+    expect(svg.captured.size).toBe(0);
 
-  // Backlog 2026-11-16 XC: right-button presses must not arm a wall stroke or
-  // capture the pointer — capture retargets the trusted `contextmenu` away
-  // from the placed-item hit-rect handler (see useSelectMove.test.js twin).
-  it('pointer down refuses to write for a right-button press (no capture)', () => {
-    const result = getHook();
-    const { setMapData, getWalls } = createMapData();
-
-    const event = new PointerEvent('pointerdown', { pointerId: 7, clientX: 96, clientY: 112, button: 2 });
-    const preventedSpy = watchPreventDefault(event);
-
+    // #883: a failed down never captured — both terminals must bail silently.
+    // Pre-fix the up/leave here released captures that were never acquired
+    // (or threw NotFoundError on this faithful mock).
     act(() => {
-      result.current.handleGridPointerDown(event, setMapData);
+      result.current.handleGridPointerUp(pointerAt('up', 96, 112));
     });
-
-    expect(setMapData).not.toHaveBeenCalled();
-    expect(getWalls()).toEqual(new Set());
+    act(() => {
+      result.current.handleGridPointerLeave(pointerAt('leave', 96, 112));
+    });
+    expect(svg.releasePointerCapture).not.toHaveBeenCalled();
+    expect(svg.captured.size).toBe(0);
     expect(result.current.painting).toBeNull();
-    expect(preventedSpy).not.toHaveBeenCalled();
-    expect(svgRef.current.setPointerCapture).not.toHaveBeenCalled();
   });
 
   // Real captured gesture: down anchors the stroke, each move extends it,
@@ -222,6 +225,7 @@ describe('useWallDrawing', () => {
 
     expect(result.current.painting).toBeNull();
     expect(svgRef.current.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(svgRef.current.captured.size).toBe(0);
     // Leaving mid-stroke does not roll back the cell painted on pointer down.
     expect(getWalls()).toEqual(new Set(['1,1']));
   });
@@ -248,71 +252,34 @@ describe('useWallDrawing', () => {
     expect(result.current.painting).toBeNull();
   });
 
-  // #883 capture discipline (fix#53 house shape — useItemDragging.js:42-47/:101-104,
-  // useRuler.js:22-27 validate-capture-commit): setPointerCapture runs AFTER the
-  // localhost/tool/grid guards, last before the commit; painting !== null strictly
-  // implies captured; up/leave release-first-after-null-bail.
-  describe('pointer capture discipline (#883)', () => {
-    it('failed down (grid null): zero capture bytes, silent terminals', () => {
-      getGridFromEvent.mockReturnValue(null);
-      const result = getHook();
-      const { setMapData, getWalls } = createMapData();
-      const event = pointerAt('down', 96, 112);
-      const preventedSpy = watchPreventDefault(event);
+  // #1348 pairing law (#883/fix#53 house shape): a successful down captures
+  // exactly once; the first terminal releases exactly once; later terminals
+  // must not double-release (the faithful mock would throw NotFoundError).
+  it('a captured stroke releases exactly once and a late terminal does not double-release (#1348)', () => {
+    const result = getHook();
+    const { setMapData } = createMapData();
 
-      act(() => {
-        result.current.handleGridPointerDown(event, setMapData);
-      });
-
-      expect(preventedSpy).toHaveBeenCalledTimes(1); // still suppresses native drag
-      expect(result.current.painting).toBeNull();
-      expect(setMapData).not.toHaveBeenCalled();
-      expect(getWalls()).toEqual(new Set());
-      const svg = svgRef.current;
-      expect(svg.setPointerCapture).not.toHaveBeenCalled();
-      expect(svg.captured.has(7)).toBe(false);
-
-      // Terminals run straight through the failed gesture: pre-fix the captured
-      // down + null painting stranded live here and the second terminal threw
-      // NotFoundError on the faithful mock.
-      act(() => {
-        result.current.handleGridPointerUp(pointerAt('up', 96, 112));
-      });
-      act(() => {
-        result.current.handleGridPointerLeave(pointerAt('leave', 96, 112));
-      });
-      expect(svg.releasePointerCapture).not.toHaveBeenCalled();
-      expect(svg.captured.size).toBe(0);
+    act(() => {
+      result.current.handleGridPointerDown(pointerAt('down', 96, 112), setMapData);
     });
 
-    it('orders the grid guard before the capture and pairs capture/release exactly once (#1348)', () => {
-      const result = getHook();
-      const { setMapData } = createMapData();
+    const svg = svgRef.current;
+    expect(result.current.painting).not.toBeNull();
+    expect(svg.setPointerCapture).toHaveBeenCalledTimes(1);
+    expect(svg.setPointerCapture).toHaveBeenCalledWith(7);
+    expect(svg.hasPointerCapture(7)).toBe(true);
 
-      act(() => {
-        result.current.handleGridPointerDown(pointerAt('down', 96, 112), setMapData);
-      });
-
-      const svg = svgRef.current;
-      expect(result.current.painting).not.toBeNull();
-      expect(svg.setPointerCapture).toHaveBeenCalledTimes(1);
-      expect(svg.setPointerCapture).toHaveBeenCalledWith(7);
-      expect(svg.hasPointerCapture(7)).toBe(true);
-      const captureOrder = svg.setPointerCapture.mock.invocationCallOrder[0];
-      expect(getGridFromEvent.mock.invocationCallOrder[0]).toBeLessThan(captureOrder);
-
-      act(() => {
-        result.current.handleGridPointerUp(pointerAt('up', 160, 112));
-      });
-      expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
-      expect(svg.releasePointerCapture).toHaveBeenCalledWith(7);
-      expect(svg.captured.size).toBe(0);
-
-      // Late leave after up must not double-release (painting already cleared).
-      act(() => {
-        result.current.handleGridPointerLeave(pointerAt('leave', 160, 112));
-      });
-      expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
+    act(() => {
+      result.current.handleGridPointerUp(pointerAt('up', 160, 112));
     });
+    expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
+    expect(svg.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(svg.captured.size).toBe(0);
+
+    // Late leave after up must not double-release (painting already cleared).
+    act(() => {
+      result.current.handleGridPointerLeave(pointerAt('leave', 160, 112));
+    });
+    expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
   });
 });

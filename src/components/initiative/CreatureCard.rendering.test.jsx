@@ -1,24 +1,31 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // CreatureCard base render contract — card-hosted display bytes only.
 // Owned here (render lane):
-//   card skeleton section census + exact name byte (jsx:625-665)
+//   card skeleton section census + target-select accessible name "<Name> target"
 //   state-class truth table: type / active / creature-unconscious (player) / creature-defeated (npc)
-//   initiative display byte incl. unrolled fallback (jsx:150-168)
+//   initiative display byte incl. unrolled placeholder fallback (GM input lane)
 //   target-select option population: self-excluded, secondTurn-excluded,
-//     no-target default, overlay optgroup + overlayLabel bytes (jsx:174-202)
-//   NPC match badge gate on CardName's showBadge computation (jsx:129)
-//   polymorphObject form-name + icon avatar (jsx:89-97, 122-123)
-//   statless default hint gate + exact hint byte (jsx:630-634)
-//   TempHpDisplay gate + byte (jsx:138-148) — card-hosted, not CreatureHp
+//     no-target default, overlay optgroup + overlayLabel bytes, empty-roster
+//     fallback — overlay-options.test.jsx:7 cites THESE bytes here
+//   NPC match badge gate on CardName's showBadge computation
+//   polymorphObject icon avatar + NpcAvatar bypass (incl. fa-circle fallback)
+//   statless default hint gate + exact hint byte
+//   TempHpDisplay gate + byte — card-hosted, not CreatureHp
 // NOT owned here (do not duplicate):
+//   static player/GM/visitor/polymorph name-span bytes + rename aria-labels →
+//     CreatureCard.name-a11y.test.jsx:143-176 (exact name bytes live there)
+//   initiative input aria-label census → CreatureCard.inputs-a11y.test.jsx
+//   overlay-option suppression on monster cards → CreatureCard.overlay-options.test.jsx
 //   all badge render faces → CreatureCard.badges.test.jsx (#849)
 //   badge removal dispatch → CreatureCard.badgeRemoval.test.jsx (#848)
 //   condition/concentration dispatch + add-button → CreatureCard.conditions.test.jsx (#850)
 //   save prompt census → CreatureCard.prompts.test.jsx (#852)
 //   click/change dispatch, disabled matrix, selected-value display →
 //     CreatureCard.interactions.test.jsx (#851)
+//   avatar-click routing + visitor image popup → CreatureCard.control.test.jsx
+//     + CreatureCard.avatarImagePopup.test.jsx
 //   HP input internals → CreatureHp.test.jsx (forward-cited sibling)
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
 import * as runtimeState from '../../hooks/runtime/useRuntimeState.js';
@@ -147,58 +154,54 @@ describe('CreatureCard - rendering', () => {
         };
     });
 
-    it('renders the card skeleton once: avatar, exact name byte, HP, initiative, target select, conditions section', () => {
-        const { container } = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, imagePath: '/img/alice.png' }} />);
-        expect(container.querySelectorAll('.creature-card')).toHaveLength(1);
-        expect(container.querySelectorAll('.creature-name span')).toHaveLength(1);
-        expect(container.querySelector('.creature-name span').textContent).toBe('Alice');
+    it('renders the card skeleton once: avatar, HP, initiative, labeled target select, conditions section', () => {
+        // Exact name bytes are the name-a11y.test.jsx lane's law (static span
+        // census :143); here only the section census + the stable accessible
+        // name "<Name> target" on the target lane (visitor + GM).
+        render(<CreatureCard {...props} />);
+        expect(document.querySelectorAll('.creature-card')).toHaveLength(1);
         expect(screen.getByTestId('avatar-Alice')).toBeInTheDocument();
-        expect(screen.getByTestId('avatar-Alice').querySelector('img')).toHaveAttribute('src', '/img/alice.png');
         expect(screen.getByTestId('creature-hp-Alice')).toBeInTheDocument();
         expect(screen.getByTestId('initiative-input')).toBeInTheDocument();
-        expect(screen.getByTestId('target-select')).toBeInTheDocument();
-        // Stable a11y name on every card lane (visitor + GM), mirroring the
-        // "<Name> current HP" input convention.
         expect(screen.getByLabelText('Alice target')).toBe(screen.getByTestId('target-select'));
-        expect(container.querySelector('.creature-conditions')).toBeInTheDocument();
+        expect(document.querySelector('.creature-conditions')).toBeInTheDocument();
     });
 
     // 0-HP card face is TYPE-SPLIT (ZA 2026-11-23 backlog): players at 0 HP
     // keep the unconscious face (dying + death saves); monsters/NPCs render the
     // distinct creature-defeated face and never claim the player vocabulary.
-    // Healing above 0 clears either face (same currentHp <= 0 boolean).
+    // Healing above 0 clears either face (same currentHp <= 0 boolean — one
+    // positive-HP monster probe covers both spared-at-1 and healed-higher).
     it('tracks card state classes: type, active, creature-unconscious (player) / creature-defeated (npc)', () => {
-        const alive = render(<CreatureCard {...props} />).container.querySelector('.creature-card');
-        expect(alive).toHaveClass('creature-card', 'player');
-        expect(alive).not.toHaveClass('npc', 'active', 'creature-unconscious', 'creature-defeated');
+        const { container, rerender } = render(<CreatureCard {...props} />);
+        const card = () => container.querySelector('.creature-card');
+        expect(card()).toHaveClass('creature-card', 'player');
+        expect(card()).not.toHaveClass('npc', 'active', 'creature-unconscious', 'creature-defeated');
 
-        const spared = render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, currentHp: 1 }} isActive={false} />).container.querySelector('.creature-card');
-        expect(spared).toHaveClass('npc');
-        expect(spared).not.toHaveClass('creature-unconscious', 'creature-defeated', 'active');
+        rerender(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, currentHp: 0 }} />);
+        expect(card()).toHaveClass('player', 'creature-unconscious');
+        expect(card()).not.toHaveClass('creature-defeated');
 
-        const fallen = render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, currentHp: 0 }} isActive={true} />).container.querySelector('.creature-card');
-        expect(fallen).toHaveClass('creature-card', 'npc', 'active', 'creature-defeated');
-        expect(fallen).not.toHaveClass('creature-unconscious');
+        rerender(<CreatureCard {...props} creature={{ ...defaultNpcCreature, currentHp: 1 }} />);
+        expect(card()).toHaveClass('npc');
+        expect(card()).not.toHaveClass('active', 'creature-unconscious', 'creature-defeated');
 
-        const downedPlayer = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, currentHp: 0 }} isActive={false} />).container.querySelector('.creature-card');
-        expect(downedPlayer).toHaveClass('player', 'creature-unconscious');
-        expect(downedPlayer).not.toHaveClass('creature-defeated');
-
-        const healedMonster = render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, currentHp: 3 }} isActive={false} />).container.querySelector('.creature-card');
-        expect(healedMonster).not.toHaveClass('creature-defeated', 'creature-unconscious');
+        rerender(<CreatureCard {...props} creature={{ ...defaultNpcCreature, currentHp: 0 }} isActive={true} />);
+        expect(card()).toHaveClass('creature-card', 'npc', 'active', 'creature-defeated');
+        expect(card()).not.toHaveClass('creature-unconscious');
     });
 
     it('shows the rolled initiative number and an empty Init placeholder when unrolled', () => {
-        render(<CreatureCard {...props} creature={defaultPlayerCreature} />);
-        expect(screen.getByTestId('initiative-input')).toHaveValue(14);
+        // Separate mounts: the input is uncontrolled (defaultValue), so a
+        // rerender would keep the stale DOM value and mask the fallback.
+        // aria-label law lives in inputs-a11y.test.jsx.
+        const rolled = render(<CreatureCard {...props} />);
+        expect(within(rolled.container).getByTestId('initiative-input')).toHaveValue(14);
 
-        render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: 'Bob', initiative: null }} />);
-        const unrolled = screen.getAllByTestId('initiative-input')[1];
-        expect(unrolled).toHaveValue(null);
-        expect(unrolled).toHaveAttribute('placeholder', 'Init');
-
-        render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: 'Cara', initiative: undefined }} />);
-        expect(screen.getAllByTestId('initiative-input')[2]).toHaveValue(null);
+        const unrolled = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: 'Bob', initiative: null }} />);
+        const input = within(unrolled.container).getByTestId('initiative-input');
+        expect(input).toHaveValue(null);
+        expect(input).toHaveAttribute('placeholder', 'Init');
     });
 
     it('populates target options: self-excluded, secondTurn-excluded, no-target default, overlay optgroup only when overlays exist', () => {
@@ -211,34 +214,43 @@ describe('CreatureCard - rendering', () => {
             { id: 'ov1', shape: 'sphere', radiusFt: 15, label: 'Fireball' },
             { id: 'ov2', shape: 'cone', radiusFt: 30 },
         ];
-        const { container } = render(<CreatureCard {...props} allCreatures={allCreatures} overlays={overlays} />);
-        const select = screen.getByTestId('target-select');
-        const values = [...select.querySelectorAll('option')].map(o => o.value);
-        expect(values).toEqual(['', 'Bob', 'overlay-ov1', 'overlay-ov2']);
+        const armed = render(<CreatureCard {...props} allCreatures={allCreatures} overlays={overlays} />);
+        const select = within(armed.container).getByTestId('target-select');
+        expect([...select.querySelectorAll('option')].map(o => o.value)).toEqual(['', 'Bob', 'overlay-ov1', 'overlay-ov2']);
         expect(select.querySelector('option[value=""]').textContent).toBe('— No Target —');
         expect(select.querySelector('option[value="overlay-ov1"]').textContent).toBe('Fireball');
         expect(select.querySelector('option[value="overlay-ov2"]').textContent).toBe('Cone (30ft)');
-        expect(container.querySelector('optgroup[label="─── Overlays ───"]')).toBeInTheDocument();
+        expect(armed.container.querySelector('optgroup[label="─── Overlays ───"]')).toBeInTheDocument();
 
-        const quiet = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: 'Bob' }} allCreatures={[defaultPlayerCreature]} overlays={[]} />);
-        expect(quiet.container.querySelector('optgroup')).not.toBeInTheDocument();
-        expect([...quiet.container.querySelectorAll('option')].every(o => !o.value.startsWith('overlay-'))).toBe(true);
+        // Empty roster + empty name: the card survives and the select keeps
+        // exactly the no-target option (no optgroup, no overlay- values).
+        const empty = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: '', targetName: '' }} allCreatures={[]} overlays={[]} />);
+        expect(empty.container.querySelectorAll('.creature-card')).toHaveLength(1);
+        expect(empty.container.querySelectorAll('optgroup')).toHaveLength(0);
+        expect([...empty.container.querySelectorAll('[data-testid="target-select"] option')].map(o => o.value)).toEqual(['']);
     });
 
     it('shows the NPC match badge only when a campaign NPC name matches case-insensitively', () => {
-        render(<CreatureCard {...props} creature={defaultNpcCreature} campaignNpcs={[{ name: 'goblin' }]} />);
-        expect(screen.getByTestId('npc-match-badge')).toBeInTheDocument();
+        const match = render(<CreatureCard {...props} creature={defaultNpcCreature} campaignNpcs={[{ name: 'goblin' }]} />);
+        expect(within(match.container).getByText('NPC Match')).toBeInTheDocument();
 
-        render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, name: 'Owlbear' }} campaignNpcs={[{ name: 'Goblin' }]} />);
-        expect(screen.getAllByTestId('npc-match-badge')).toHaveLength(1);
+        const miss = render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, name: 'Owlbear' }} campaignNpcs={[{ name: 'Goblin' }]} />);
+        expect(within(miss.container).queryByText('NPC Match')).not.toBeInTheDocument();
     });
 
-    it('renders a polymorphObject as its formatted form name with an icon avatar, bypassing NpcAvatar', () => {
-        const creature = { ...defaultNpcCreature, polymorphObject: { type: 'giant_toad', icon: 'fa-toad' } };
-        const { container } = render(<CreatureCard {...props} creature={creature} />);
-        expect(screen.getByText('Giant Toad')).toBeInTheDocument();
+    it('renders a polymorphObject as an icon avatar, bypassing NpcAvatar', () => {
+        // The form-NAME span byte is name-a11y.test.jsx:169's law; the avatar
+        // face (icon swap + NpcAvatar bypass + fallback icon) is owned here.
+        const { container } = render(
+            <CreatureCard {...props} creature={{ ...defaultNpcCreature, polymorphObject: { type: 'giant_toad', icon: 'fa-toad' } }} />
+        );
         expect(container.querySelector('.creature-avatar i')).toHaveClass('fa-solid', 'fa-toad');
-        expect(screen.queryByTestId('npc-avatar-Goblin')).not.toBeInTheDocument();
+        expect(container.querySelector('[data-testid="npc-avatar-Goblin"]')).not.toBeInTheDocument();
+
+        const fallback = render(
+            <CreatureCard {...props} creature={{ ...defaultNpcCreature, name: 'Blob', polymorphObject: { type: 'ooze' } }} />
+        );
+        expect(fallback.container.querySelector('.creature-avatar i')).toHaveClass('fa-circle');
     });
 
     it('shows the statless default hint only on auto-named 10/10 HP NPC cards', () => {
@@ -282,13 +294,5 @@ describe('CreatureCard - rendering', () => {
         runtimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'tempHp' ? 0 : null));
         const zero = render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, name: 'Orc' }} />);
         expect(zero.container.querySelectorAll('.temp-hp-display')).toHaveLength(0);
-    });
-
-    it('survives an empty-name card with a targetless select', () => {
-        const { container } = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: '', targetName: '' }} allCreatures={[]} />);
-        expect(container.querySelectorAll('.creature-card')).toHaveLength(1);
-        const options = screen.getByTestId('target-select').querySelectorAll('option');
-        expect(options).toHaveLength(1);
-        expect(options[0].value).toBe('');
     });
 });

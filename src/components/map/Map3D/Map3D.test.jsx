@@ -1,16 +1,20 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map3D from './Map3D.jsx';
 
 // Map3D container lane. Map.test.jsx (#924) owns the 2D↔3D mount decision and
-// props-down bytes; this file owns what Map3D does ONCE MOUNTED: toolbar title
-// + counts + exit dispatch, the camera-control hint (backlog 2026-10-29-AE),
-// scene lifecycle (viewport identity, loading/error
-// states, dispose), the exact mapData→buildMap payload transform, toggle and
-// top-down forwarding, and the overlays → updateSpellOverlays patch lane (an
-// overlays prop change must NEVER reach buildMap — camera-reset bug
-// 2026-10-30). Overlay SHAPE geometry is owned by ./map3dSpellOverlays
+// props-down bytes; Map.ghost-flip.test.jsx owns Map→Map3D ghostCells handoff;
+// Map3D.visitor-census.test.jsx owns per-origin chip wiring (its GM face pins
+// the npc/monster bucket split); map3dCensus.test.js owns the counting rules
+// themselves. This file owns what Map3D does ONCE MOUNTED: toolbar title +
+// counts + exit dispatch, the toolbar chrome contract (hint copy/placement,
+// accessible names, default-on toggles), scene lifecycle (viewport identity,
+// loading/error states, dispose incl. unmount-during-init), the exact
+// mapData→buildMap payload transform, toggle and top-down forwarding, the
+// overlays → updateSpellOverlays patch lane (an overlays prop change must
+// NEVER reach buildMap — camera-reset bug 2026-10-30), and the keyboard
+// camera-lane arming. Overlay SHAPE geometry is owned by ./map3dSpellOverlays
 // .test.js — only overlay forwarding is pinned here. Map3DScene is
 // mocked with a full call-arg census surface (no undefined proxies); three.js
 // is never loaded in this file.
@@ -112,78 +116,26 @@ describe('Map3D', () => {
         expect(screen.getByText('3D Map')).toBeInTheDocument();
     });
 
-    it('chip counts mirror the getCensus buckets: npc/monster tokens split, ghost props counted as items', () => {
-        // Backlog 2026-11-11 IF: the old chip read `2 npcs` for a 1-npc/
-        // 1-monster board because isToken merged the buckets. The census splits
-        // { kind: 'npcs' | 'monsters' } (map3dScene _buildNpcs) and counts
-        // unregistered ghost types in `fallback` while registered props land in
-        // `items` — the chip's `items` figure covers BOTH (every non-token
-        // prop), so chip items === Σ census.items + census.fallback and
-        // chip npcs + monsters === census.npcs + census.monsters. On the GM
-        // lane every gate passes, so these full-doc counts are exactly what
-        // getCensus() reports (2026-11-20: terms are pluralized via
-        // map3dCensus — counts unchanged in substance).
-        const { container } = renderMap3D({
-            placedItems: [
-                { id: 't1', type: 'npc', name: 'Goblin', gridX: 1, gridY: 2, visible: true },
-                { id: 't2', type: 'monster', name: 'Wolf', gridX: 2, gridY: 2, visible: true },
-                { id: 'p1', type: 'torch', name: 'Torch', gridX: 3, gridY: 1, visible: true },
-                { id: 'p2', type: 'Zzznotamonster', name: 'Ghost', gridX: 4, gridY: 1, visible: true },
-            ],
-        });
-        const chip = container.querySelector('.map3d-counts');
-        expect(chip.textContent).toBe('2 walls · 2 items · 1 player · 1 npc · 1 monster');
-        // The exact merge the backlog flagged must never render.
-        expect(chip.textContent).not.toMatch(/2 npcs/);
-
-        // Monster-only face: creature count stays census-consistent (0 + 2).
-        renderMap3D({
-            placedItems: [
-                { id: 'm1', type: 'monster', name: 'Wolf', gridX: 1, gridY: 1, visible: true },
-                { id: 'm2', type: 'monster', name: 'Bear', gridX: 2, gridY: 1, visible: true },
-            ],
-        });
-        expect(screen.getByText('2 walls · 0 items · 1 player · 0 npcs · 2 monsters')).toBeInTheDocument();
-    });
-
-    it('renders the camera-control hint in the toolbar chrome with the exact copy, alongside the intact controls', () => {
+    it('toolbar chrome: exact camera-hint copy outside the viewport, every control by accessible name, toggles default on', () => {
         const { container } = renderMap3D();
         const hint = container.querySelector('.map3d-hint');
-        expect(hint).toBeTruthy();
         expect(hint.textContent).toBe('Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down');
         // Sibling of the viewport, never inside it — the hint must not sit over
         // the canvas where it could eat OrbitControls pointer events.
         expect(hint.closest('.map3d-viewport')).toBeNull();
-        // Criterion 3: existing controls unchanged in copy and presence.
-        expect(screen.getByTitle('Top-down view')).toBeInTheDocument();
-        expect(screen.getByTitle('Back to 2D map')).toBeInTheDocument();
-        const toggles = [...document.querySelectorAll('.map3d-toggle input')];
-        expect(toggles).toHaveLength(2);
+
+        // a11y parity (backlog 2026-11-01 AZ2, 8b8897db3 MusicPlayer pattern):
+        // the role+name queries ARE the contract — the buttons' accessible
+        // names come from aria-label (visible "2D"/"Top-down" is a poor name),
+        // and title is kept for the hover tooltip.
+        const exit = screen.getByRole('button', { name: 'Back to 2D map' });
+        expect(exit).toHaveAttribute('title', 'Back to 2D map');
+        const topDown = screen.getByRole('button', { name: 'Top-down view' });
+        expect(topDown).toHaveAttribute('title', 'Top-down view');
+        // The only other controls are the label-wrapped checkboxes — visible
+        // text names them — and both view flags start ON.
         expect(screen.getByRole('checkbox', { name: 'Labels' })).toBeChecked();
         expect(screen.getByRole('checkbox', { name: 'Torch light' })).toBeChecked();
-        expect(screen.getByText('2 walls · 1 item · 1 player · 1 npc · 0 monsters')).toBeInTheDocument();
-    });
-
-    it('exit and top-down buttons are discoverable by accessible name (aria-label parity)', () => {
-        // a11y parity (backlog 2026-11-01 AZ2, 8b8897db3 MusicPlayer pattern):
-        // the visible text ("2D", "Top-down") is a poor accessible name, so the
-        // buttons expose their title via aria-label.
-        renderMap3D();
-        const exit = screen.getByRole('button', { name: 'Back to 2D map' });
-        expect(exit).toHaveAttribute('aria-label', 'Back to 2D map');
-        // Title kept for the hover tooltip and existing getByTitle locators.
-        expect(exit).toHaveAttribute('title', 'Back to 2D map');
-        expect(screen.getByTitle('Back to 2D map')).toBe(exit);
-
-        const topDown = screen.getByRole('button', { name: 'Top-down view' });
-        expect(topDown).toHaveAttribute('aria-label', 'Top-down view');
-        expect(topDown).toHaveAttribute('title', 'Top-down view');
-        expect(screen.getByTitle('Top-down view')).toBe(topDown);
-
-        // Whole-.map3d-toolbar audit (criterion 3): the only other controls are
-        // the label-wrapped Labels/Torch checkboxes — visible text names them.
-        expect(screen.getByRole('checkbox', { name: 'Labels' })).toBeInTheDocument();
-        expect(screen.getByRole('checkbox', { name: 'Torch light' })).toBeInTheDocument();
     });
 
     it('holds the viewport loading state until init resolves, then builds the exact scene payload', async () => {
@@ -219,9 +171,11 @@ describe('Map3D', () => {
     it('forwards the hoisted ghostCells memory to the scene as lastKnown, and repaints on memory change', async () => {
         // Item 7 3D parity: Map3D is a pure CONSUMER of the ghostCells value
         // derived once in Map.jsx (useLastKnownPositions hoisted above the
-        // viewMode conditional) — it lands in the full-build payload under the
-        // scene vocabulary `lastKnown` (never the fallback-prop "ghost" word)
-        // and a memory change rebuilds so the ghost face follows the pin law.
+        // viewMode conditional — the handoff itself is pinned by
+        // Map.ghost-flip.test.jsx) — it lands in the full-build payload under
+        // the scene vocabulary `lastKnown` (never the fallback-prop "ghost"
+        // word) and a memory change rebuilds so the ghost face follows the
+        // pin law.
         const memory = new Map([['i2', { gridX: 6, gridY: 6 }]]);
         const { props, rerender } = renderMap3D({ ghostCells: memory });
         await act(async () => {});
@@ -244,6 +198,24 @@ describe('Map3D', () => {
         expect(buildMapMock).not.toHaveBeenCalled();
         expect(spy).toHaveBeenCalled();
         spy.mockRestore();
+    });
+
+    it('unmounts cleanly while init is still pending: the scene is disposed and a late resolve never builds', async () => {
+        // Fast-exit race: leaving the 3D view mid-WebGL-init must tear the
+        // half-built scene down and the resolving init must not paint into an
+        // unmounted tree (ready is gated on the disposed flag).
+        let resolveInit;
+        initMock.mockReturnValue(new Promise((res) => { resolveInit = res; }));
+        const { unmount } = renderMap3D();
+        expect(screen.getByText('Loading 3D map…')).toBeInTheDocument();
+
+        unmount();
+        expect(disposeMock).toHaveBeenCalledTimes(1);
+
+        await act(async () => { resolveInit(); });
+        expect(buildMapMock).not.toHaveBeenCalled();
+        expect(updateOverlaysMock).not.toHaveBeenCalled();
+        expect(stepCameraMock).not.toHaveBeenCalled();
     });
 
     it('patches overlays via updateSpellOverlays WITHOUT a scene rebuild when only overlays change', async () => {
@@ -292,7 +264,7 @@ describe('Map3D', () => {
     it('requests the top-down view from the scene once ready', async () => {
         renderMap3D();
         await act(async () => {});
-        fireEvent.click(screen.getByTitle('Top-down view'));
+        fireEvent.click(screen.getByRole('button', { name: 'Top-down view' }));
         expect(topDownMock).toHaveBeenCalledTimes(1);
     });
 

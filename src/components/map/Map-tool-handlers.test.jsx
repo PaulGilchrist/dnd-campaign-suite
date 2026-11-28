@@ -1,40 +1,45 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // ─── Lane: Map container composite event-handler ROUTING (dispatch bytes) ───
 // OWNED here: Map.jsx's SVG + toolbar dispatchers. Click tool button →
 // active-tool byte → EXACTLY ONE tool handler receives the pointerdown with
-// the container's live state args once, the other two tool handlers zero;
+// the container's live state args once, the other tool handlers zero;
 // unconditional spell/ruler fan-out; pointermove/up/leave/wheel fan-out
 // with exact bytes; native contextmenu/dragover preventDefault + drop
 // wiring (#906 owns drop payload consumption); SSE combined-handler
-// routing byte (:419-cited face — preserved verbatim: exact-payload
-// mapSSE + spellOverlaySSE dispatch).
+// routing byte — exact-payload mapSSE + spellOverlaySSE dispatch once each
+// (Map.test.jsx cites this lane as its owner for that byte);
+// selection-preview visibility gate + rect geometry; last-known flag press
+// riding the map DOCUMENT through setMapData.
 //
 // Tool STATE MACHINES cited to owners (internals never re-driven here):
 //   ruler #911 · select/move #912 · spell #913 · walls #916 · zoomPan #917
 //   drag #905/#910 · drops #906 · mutations #909
-//   item menu open/close #920 · player menu close #921 (canvas-click close
-//   wiring lives there — not duplicated here)
+//   ruler↔spell↔tool MODE INTERLOCK (arm-during-arm disarms, rulerMode
+//     back-stop, wand clears on ruler arm, no redundant ruler writes)
+//     → Map.tool-interlock.test.jsx
+//   item menu open/close #920 · player menu close #921
 //   toolbar unit dispatch/tool-active classes → MapToolbar.test.jsx
 //   null mapData, SVG defs, outdoor HexMap, 3D toggle, fog roles → Map.test.jsx
-//   ItemsPanel + SpellOverlayControls palettes/units → their own tests
+//   last-known ghost RENDERING + GM-never-ghosts through the real
+//     composition → Map.ghost-flip.test.jsx / PlacedItems.last-known.test.jsx
+//   ItemsPanel + SpellOverlayControls palette contents → their own tests
+//     (this file owns only the container's open/close + variant selection)
 //
-// Old→new: 16 tests → 12 blocks / 15 cases.
-//   :292/:303/:319 → T1 tool matrix (none/paint/erase/select rows, exact
-//     args + honest-zero + unconditional spell/ruler pass-through)
-//   :332 → T2 (guard now driven on the busiest tool, select; ruler+spell
-//     pass-through added so the guard is scoped to the tool trio)
-//   :344 → T3 (exact args pinned; wheel→handleWheel byte ADDED)
-//   :360 → T4 (exact args pinned; flushSave-on-up ADDED — autosave seam,
-//     unasserted app-wide before)
-//   :376 → T5 (+selectPointerUp/flushSave on leave ADDED; move/up-only
-//     handlers now verified honest-zero)
-//   :386/:394/:402 → T6 consolidated
-//   :411/:419/:420 → T7 (:419-cited mapSSE byte preserved, +once-card)
-//   :440/:449 → T9 (one test: on resets+clears spell mode — setSpellMode
-//     (null) wiring previously untested; off does not reset)
-//   :459/:471 → T10 (variant byte observable via panel palette labels)
-//   :500/:508 → T11 (honest-zero drives precondition, then exact rect
-//     bytes 80/120/120/120)
+// Old→new (this pass): 16 blocks / 15 cases → 12 blocks / 17 cases.
+//   'ruler mode on rides ruler bytes' + 'Spell arms sphere/disarms null'
+//     → folded into the pointerdown matrix as parameterized rows (ruler-armed
+//     back-stop suppression legs stay owned by Map.tool-interlock; spell
+//     double-click disarm dispatch is owned by MapToolbar unit census).
+//   'Ruler toggle on resets and clears spell' trimmed to the OFF direction
+//     only — the ON-direction setRulerMode(true)+resetRuler-once +
+//     wand-clears bytes are verbatim in Map.tool-interlock face (b).
+//   last-known player-ghost + GM-never-ghosts tests CUT → Map.ghost-flip
+//     .test.jsx drives the identical mapData.lastKnownMode → token-layer
+//     bytes through the real loader/fog/hook composition (stronger); the GM
+//     press → setMapData updater seam stays owned here.
+//   Three duplicated describe-level beforeEach resets → one root-level reset
+//     (kills cross-describe state leaks, e.g. dragging set by the stale-echo
+//     test bled into later describes before).
 
 import { render, fireEvent, act, screen, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -316,58 +321,71 @@ const DOWN = pointer('pointerdown');
 const MOVE = pointer('pointermove');
 const UP = pointer('pointerup');
 
-describe('Map container - tool routing on pointerdown', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        clearRuntimeState('test-campaign');
-        clearRuntimeState('campaign'); // viewingMonster lives on the 'campaign' store
-        MockEventSource.instances.length = 0;
-        Object.assign(mockState, {
-            mapData: createMockMapData(),
-            placedItems: [],
-            zoom: 1,
-            panX: 0,
-            panY: 0,
-            panning: false,
-            rulerMode: false,
-            spellDraft: null,
-            dragOverlay: null,
-            rotateOverlay: null,
-            overlays: [],
-            selectedWalls: new Set(),
-            selectedItems: new Set(),
-            selectionRect: null,
-            moveOffset: null,
-            painting: false,
-            dragging: null,
-            itemDragging: null,
-            npcImages: {},
-            rulerStart: null,
-            rulerEnd: null,
-            rulerPreview: null,
-            spellDragActiveRef: { current: false },
-        });
-        mockState.selectStart.current = null;
-        mockState.moveStartGrid.current = null;
-        mockLoadMonsters.mockReset();
-        mockLoadMonsters.mockImplementation(() => Promise.resolve([]));
+// Shared reset (root-level: applies to every describe below). Mocked hooks
+// read mockState live, so mutations + rerender drive new container state.
+beforeEach(() => {
+    vi.clearAllMocks();
+    clearRuntimeState('test-campaign');
+    clearRuntimeState('campaign'); // viewingMonster lives on the 'campaign' store
+    MockEventSource.instances.length = 0;
+    Object.assign(mockState, {
+        mapData: createMockMapData(),
+        placedItems: [],
+        fog: new Set(),
+        visible: new Set(),
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        panning: false,
+        rulerMode: false,
+        spellDraft: null,
+        dragOverlay: null,
+        rotateOverlay: null,
+        overlays: [],
+        selectedWalls: new Set(),
+        selectedItems: new Set(),
+        selectionRect: null,
+        moveOffset: null,
+        painting: false,
+        dragging: null,
+        itemDragging: null,
+        npcImages: {},
+        rulerStart: null,
+        rulerEnd: null,
+        rulerPreview: null,
+        spellDragActiveRef: { current: false },
     });
+    mockState.selectStart.current = null;
+    mockState.moveStartGrid.current = null;
+    mockLoadMonsters.mockReset();
+    mockLoadMonsters.mockImplementation(() => Promise.resolve([]));
+});
 
-    // TOOL → pointerdown matrix: click palette/tool button sets the active-tool
-    // byte; ONE tool handler gets the event with the container's live args,
-    // the other two tool handlers stay honest-zero. Spell and ruler lanes
-    // fan out unconditionally before the tool selector (Map.jsx:408).
-    // Args are resolved against live mockState at test time (beforeEach
-    // recreates placedItems/mapData between tests).
+describe('Map container - tool routing on pointerdown', () => {
+    // TOOL → pointerdown matrix: clicking a palette/tool button sets the
+    // active-tool byte; ONE tool handler gets the event with the container's
+    // live args, the other tool handlers stay honest-zero. Spell and ruler
+    // lanes fan out unconditionally before the tool selector. Rows also pin
+    // the armed spell-mode byte ('sphere') and the live rulerMode byte that
+    // rides in the ruler payload. Args resolve against live mockState at
+    // test time (the root beforeEach recreates placedItems/mapData).
     it.each([
-        { tool: null, routed: 'panStart', zero: ['gridPointerDown', 'selectPointerDown'] },
-        { tool: /paint/i, routed: 'gridPointerDown', zero: ['panStart', 'selectPointerDown'] },
-        { tool: /erase/i, routed: 'gridPointerDown', zero: ['panStart', 'selectPointerDown'] },
-        { tool: /select/i, routed: 'selectPointerDown', zero: ['panStart', 'gridPointerDown'] },
-    ])('tool $tool routes pointerdown to $routed once, other tool handlers zero', async ({ tool, routed, zero }) => {
+        { scenario: 'no tool armed', tool: null, routed: 'panStart', zero: ['gridPointerDown', 'selectPointerDown'] },
+        { scenario: 'paint armed', tool: /paint/i, routed: 'gridPointerDown', zero: ['panStart', 'selectPointerDown'] },
+        { scenario: 'erase armed', tool: /erase/i, routed: 'gridPointerDown', zero: ['panStart', 'selectPointerDown'] },
+        { scenario: 'select armed', tool: /select/i, routed: 'selectPointerDown', zero: ['panStart', 'gridPointerDown'] },
+        { scenario: 'spell armed (sphere byte, pan lane stays live)', tool: null, spell: true, spellMode: 'sphere', routed: 'panStart', zero: ['gridPointerDown', 'selectPointerDown'] },
+        { scenario: 'ruler mode armed (live rulerMode byte rides the ruler payload)', tool: null, rulerModeOn: true, routed: 'panStart', zero: ['gridPointerDown', 'selectPointerDown'] },
+    ])('$scenario routes pointerdown to $routed once, other tool handlers zero', async ({ tool, spell, spellMode, rulerModeOn, routed, zero }) => {
+        if (rulerModeOn) mockState.rulerMode = true;
         const { container } = await act(async () => renderMap());
         if (tool) {
             fireEvent.click(screen.getByRole('button', { name: tool }));
+        }
+        if (spell) {
+            fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+            // The wand must not disturb the ruler lane's arming state
+            expect(handlers.setRulerMode).not.toHaveBeenCalled();
         }
         const svg = container.querySelector('svg');
         fireEvent.pointerDown(svg, { button: 0 });
@@ -382,28 +400,15 @@ describe('Map container - tool routing on pointerdown', () => {
         for (const z of zero) {
             expect(handlers[z]).not.toHaveBeenCalled();
         }
-        // Unconditional lanes: spell and ruler always receive the event
+        // Unconditional lanes: spell and ruler always receive the event,
+        // carrying the container's LIVE mode bytes.
         expect(handlers.spellPointerDown).toHaveBeenCalledTimes(1);
-        expect(handlers.spellPointerDown).toHaveBeenCalledWith(DOWN, null, mockState.overlays);
+        expect(handlers.spellPointerDown).toHaveBeenCalledWith(DOWN, spellMode ?? null, mockState.overlays);
         expect(handlers.rulerPointerDown).toHaveBeenCalledTimes(1);
         expect(handlers.rulerPointerDown).toHaveBeenCalledWith(DOWN, expect.objectContaining({
-            rulerMode: false, rulerStart: null, rulerEnd: null,
+            rulerMode: !!rulerModeOn, rulerStart: null, rulerEnd: null,
             getGridFromEvent: handlers.getGrid,
         }));
-    });
-
-    it('ruler mode on rides ruler state bytes in the pointerdown payload (tool lanes unchanged)', async () => {
-        mockState.rulerMode = true;
-        const { container } = await act(async () => renderMap());
-        fireEvent.pointerDown(container.querySelector('svg'), { button: 0 });
-
-        expect(handlers.rulerPointerDown).toHaveBeenCalledWith(DOWN, expect.objectContaining({
-            rulerMode: true, rulerStart: null, rulerEnd: null,
-        }));
-        expect(handlers.panStart).toHaveBeenCalledTimes(1);
-        expect(handlers.panStart).toHaveBeenCalledWith(DOWN, 0, 0);
-        expect(handlers.gridPointerDown).not.toHaveBeenCalled();
-        expect(handlers.selectPointerDown).not.toHaveBeenCalled();
     });
 
     it('active spell drag suppresses ALL tool routing while spell/ruler lanes pass through', async () => {
@@ -519,62 +524,24 @@ describe('Map container - tool routing on pointerdown', () => {
 });
 
 describe('Map container - toolbar routing', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        clearRuntimeState('test-campaign');
-        Object.assign(mockState, {
-            mapData: createMockMapData(),
-            placedItems: [],
-            rulerMode: false,
-            overlays: [],
-            spellDragActiveRef: { current: false },
-        });
-        mockState.selectStart.current = null;
-        mockState.moveStartGrid.current = null;
-        mockLoadMonsters.mockReset();
-        mockLoadMonsters.mockImplementation(() => Promise.resolve([]));
-    });
-
-    it('Spell button arms pointerdown with spellMode sphere, second click disarms to null', async () => {
-        const { container } = await act(async () => renderMap());
-        const svg = container.querySelector('svg');
-
-        fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
-        fireEvent.pointerDown(svg, { button: 0 });
-        expect(handlers.spellPointerDown).toHaveBeenLastCalledWith(DOWN, 'sphere', mockState.overlays);
-        // Ruler and pan lanes stay unarmed by the spell toggle
-        expect(handlers.setRulerMode).not.toHaveBeenCalled();
-        expect(handlers.panStart).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
-        fireEvent.pointerDown(svg, { button: 0 });
-        expect(handlers.spellPointerDown).toHaveBeenLastCalledWith(DOWN, null, mockState.overlays);
-        expect(handlers.spellPointerDown).toHaveBeenCalledTimes(2);
-    });
-
-    it('Ruler toggle on resets the ruler and clears spell mode; off disables without reset', async () => {
-        const { rerender } = await act(async () => renderMap());
-
-        // Arm spell, then turn ruler on: spell mode clears (controls unmount)
-        fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
-        expect(document.querySelector('.spell-overlay-controls')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /ruler/i }));
-        expect(handlers.setRulerMode).toHaveBeenCalledWith(true);
-        expect(handlers.resetRuler).toHaveBeenCalledTimes(1);
-        expect(document.querySelector('.spell-overlay-controls')).not.toBeInTheDocument();
-
-        // Toggle off (rulerMode true in state): set false, no reset
+    // Owner split: ruler-ARM direction (setRulerMode(true) + resetRuler once
+    // + wand/tool clears) is pinned verbatim by Map.tool-interlock.test.jsx
+    // faces (a)/(b); spell arm/disarm dispatch by MapToolbar unit census.
+    // Only the DISARM direction of handleSetRulerMode (Map.jsx) is unique:
+    // toggling off must pass false through WITHOUT the arm-only reset.
+    it('Ruler toggle off dispatches setRulerMode(false) without re-resetting the ruler', async () => {
         mockState.rulerMode = true;
-        rerender(<Map campaignName="test-campaign" characters={[]} isLocalhost
-            mapName="test-map.json" onBack={vi.fn()} onEncounterCreated={vi.fn()}
-            onPoiEntered={vi.fn()} />);
-        handlers.resetRuler.mockClear();
-        handlers.setRulerMode.mockClear();
+        await act(async () => renderMap());
+
         fireEvent.click(screen.getByRole('button', { name: /ruler/i }));
         expect(handlers.setRulerMode).toHaveBeenCalledWith(false);
         expect(handlers.resetRuler).not.toHaveBeenCalled();
     });
 
+    // The palette CONTENT census (ordered indoor/outdoor tiles) is owned by
+    // ItemsPanel.test.jsx; this proves only the container's wiring: toolbar
+    // click mounts/unmounts the panel and mapData.parentHex selects the
+    // variant the container hands down (Map.jsx mapVariant prop).
     it('Items button mounts panel with indoor palette; close unmounts; parentHex map opens outdoor palette', async () => {
         const { container, rerender } = await act(async () => renderMap());
 
@@ -598,24 +565,6 @@ describe('Map container - toolbar routing', () => {
 });
 
 describe('Map container - selection preview bytes', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        clearRuntimeState('test-campaign');
-        Object.assign(mockState, {
-            mapData: createMockMapData(),
-            placedItems: [],
-            selectedWalls: new Set(),
-            selectedItems: new Set(),
-            selectionRect: null,
-            moveOffset: null,
-            spellDragActiveRef: { current: false },
-        });
-        mockState.selectStart.current = null;
-        mockState.moveStartGrid.current = null;
-        mockLoadMonsters.mockReset();
-        mockLoadMonsters.mockImplementation(() => Promise.resolve([]));
-    });
-
     it('selection preview hidden until selectStart is live, then exact rect bytes (CELL_SIZE math)', async () => {
         // Honest zero: rect data present but the selectStart flag is off
         mockState.selectionRect = { minX: 2, maxX: 4, minY: 3, maxY: 5 };
@@ -636,58 +585,15 @@ describe('Map container - selection preview bytes', () => {
 });
 
 // ─── Last-known-position mode wiring (roadmap Item 7) ───
-// OWNED here: the container's two threads — (a) the GM toolbar press flips
-// the flag THROUGH the map document (setMapData updater → autosave PUT lane,
-// never a new store key/route), and (b) mapData.lastKnownMode drives Map's
-// hoisted useLastKnownPositions pass (SK 2026-11-19) so player clients ghost
-// fogged creature tokens at the last-seen cell while the GM lane paints
-// truth. Ghost marker bytes themselves → PlacedItems.last-known.test.jsx;
-// flip persistence → Map.ghost-flip.test.jsx; flag-over-SSE merge →
-// useSSESync.test.js.
-describe('Map container - last-known-position wiring', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        clearRuntimeState('test-campaign');
-        clearRuntimeState('campaign');
-        MockEventSource.instances.length = 0;
-        Object.assign(mockState, {
-            mapData: createMockMapData(),
-            placedItems: [],
-            fog: new Set(),
-            visible: new Set(),
-            zoom: 1,
-            panX: 0,
-            panY: 0,
-            panning: false,
-            rulerMode: false,
-            spellDraft: null,
-            dragOverlay: null,
-            rotateOverlay: null,
-            overlays: [],
-            selectedWalls: new Set(),
-            selectedItems: new Set(),
-            selectionRect: null,
-            moveOffset: null,
-            painting: false,
-            dragging: null,
-            itemDragging: null,
-            npcImages: {},
-            rulerStart: null,
-            rulerEnd: null,
-            rulerPreview: null,
-            spellDragActiveRef: { current: false },
-        });
-        mockState.selectStart.current = null;
-        mockState.moveStartGrid.current = null;
-        mockLoadMonsters.mockReset();
-        mockLoadMonsters.mockImplementation(() => Promise.resolve([]));
-    });
-
-    const monsterToken = (over = {}) => ({
-        id: 'gob-1', type: 'monster', name: 'Goblin 1',
-        gridX: 0, gridY: 0, visible: true, ...over,
-    });
-
+// OWNED here: ONLY the container seam the ghost-flip lane cannot prove —
+// the GM toolbar press flips the flag THROUGH the map document (setMapData
+// updater → autosave PUT lane, never a new store key/route). Everything
+// downstream of the flag (mapData.lastKnownMode → hoisted
+// useLastKnownPositions → ghost tokens at the last-seen cell, GM lane
+// never ghosting) is pinned through the REAL loader/fog/hook composition in
+// Map.ghost-flip.test.jsx and by PlacedItems.last-known.test.jsx,
+// useLastKnownPositions.test.js, and useSSESync.test.js.
+describe('Map container - last-known-position flag press', () => {
     it('GM press flips the flag on the map document via setMapData (both directions), nothing else writes', async () => {
         const { container } = await act(async () => renderMap());
         const toggle = container.querySelector('[aria-label="Last Seen Ghosts"]');
@@ -701,35 +607,5 @@ describe('Map container - last-known-position wiring', () => {
         expect(updater(createMockMapData({ lastKnownMode: true })).lastKnownMode).toBe(false);
         // Persistence rides the existing document autosave seam unchanged.
         expect(handlers.setPlacedItems).not.toHaveBeenCalled();
-    });
-
-    it('player lane: the document flag reaches the token layer — fogged monster ghosts at the last-seen cell (mock grid 40px: centers 20/220)', async () => {
-        mockState.mapData = createMockMapData({ lastKnownMode: true });
-        mockState.placedItems = [monsterToken({ gridX: 0, gridY: 0 })];
-        const view = await act(async () => renderMap({ isLocalhost: false }));
-        expect(view.container.querySelector('g.npc-group .npc-circle'))
-            .toHaveAttribute('cx', '20'); // live at (0,0)
-
-        mockState.placedItems = [monsterToken({ gridX: 5, gridY: 5 })];
-        mockState.fog = new Set(['5,5']);
-        await act(async () => {
-            view.rerender(<Map campaignName="test-campaign" characters={[]} isLocalhost={false}
-                mapName="test-map.json" onBack={vi.fn()} onEncounterCreated={vi.fn()}
-                onPoiEntered={vi.fn()} />);
-        });
-        const ghost = view.container.querySelector('g.npc-group.token-ghost');
-        expect(ghost).toBeInTheDocument();
-        expect(ghost.querySelector('circle.npc-circle')).toHaveAttribute('cx', '20'); // frozen at (0,0)
-        expect(view.container.querySelectorAll('g.npc-group')).toHaveLength(1);
-    });
-
-    it('GM lane never ghosts: same fog + flag, the monster paints at its true cell with no ghost chrome', async () => {
-        mockState.mapData = createMockMapData({ lastKnownMode: true });
-        mockState.placedItems = [monsterToken({ gridX: 5, gridY: 5 })];
-        mockState.fog = new Set(['5,5']);
-        const view = await act(async () => renderMap({ isLocalhost: true }));
-        expect(view.container.querySelector('.token-ghost')).toBeNull();
-        expect(view.container.querySelector('g.npc-group .npc-circle'))
-            .toHaveAttribute('cx', '220'); // truth
     });
 });

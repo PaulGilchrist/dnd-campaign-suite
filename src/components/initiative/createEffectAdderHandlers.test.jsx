@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // createEffectAdderHandlers base lane: GM add-effect tab dispatch (effects/conditions/
 // concentration), the canonical early-return guard battery, exact te append bytes,
-// per-tab log shapes, and unknown-tab fall-through semantics.
+// per-tab log shapes, unknown-tab fall-through semantics, and the away-row presence gate.
 //
 // Lane owners cited, never duplicated here:
 // - te registry definitions/completeness → services/combat/conditions/targetEffectDefinitions.test.js
@@ -10,6 +10,11 @@
 //   exact produceFallDamage payload, zero persistence, modal closes. That file also pins
 //   the MINIMAL te entry bytes [{ target, effect }] (:89-98 there), so the omitted-
 //   optional-fields case is NOT re-run here — only the present-field branches are.
+// - Suppression NOTICE rendering → EffectAdder.suppression-notice.test.jsx (that lane
+//   cites THIS file as the dispatch owner: args threaded, zero writes, modal stays
+//   open, refusal detail returned).
+// - Modal-open away gate → Initiative.effectAdder-away-gate.test.jsx (its write-side
+//   half for all three tabs is delegated here, "away target refusal" below).
 // - addCondition internals → conditionSaveService tests; addConcentration internals →
 //   concentrationService tests; aura immunity computation → auraConditionImmunity tests.
 //
@@ -19,15 +24,21 @@
 //   :94  truthy-but-empty combatSummary proceeds          → "truthy-but-empty ... proceeds"
 //   :121 conditions success payload + :208 default dc/ability → it.each "full payload per shape"
 //   :180 target absent from characters                     → folded into that it.each (playerStats undefined)
-//   :150 suffix target match in characters                 → "matches a suffix target"
+//   :150 suffix target match in characters                 → "resolves a shortened board target"
+//          (rewritten 2026-11-28: the old test passed via the exact-match branch and never
+//          exercised startsWith; now the board name is a strict prefix of the roster name)
 //   :198 unknown condition key rejected                    → "unknown condition key ... zero side effects"
 //   (new) CLA-019 suppressed addCondition: aura args threaded, no writes, modal stays
 //          open, refusal detail (label + immunitySource) returned to EffectAdder
 //   :233 effects all optional fields + :303 log shape    → it.each "exact te entry bytes" (full + honest saves)
 //   :272 effects minimal fields                           → CUT, covered by falling.test.js :89-98
 //   :285 dedupe/re-append existing te                     → "replaces the matching te" (exact array bytes)
-//   :331 concentration success + :371 non-Rage buffs + :385 null/[] buffs + :399 default dc → it.each "starts concentration"
-//   :354 Rage block + :411 suffix-target Rage block       → it.each "blocks concentration while raging"
+//   :331 concentration success + :371 non-Rage buffs + :385 null/[] buffs + :399 default dc
+//          → it.each "starts concentration" (2 cases: the null/[]/non-Rage-buff trio all
+//             hit the one Array.isArray branch in isRaging, so it is covered once)
+//   :354 Rage block + :411 suffix-target Rage block       → "blocks concentration while raging"
+//          (suffix variant CUT: isRaging keys getRuntimeValue on data.target with zero
+//           name matching — the identical code path under a longer string)
 //   :427 unknown tab clears target, does nothing          → kept
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createEffectAdderHandlers } from './createEffectAdderHandlers.js';
@@ -84,7 +95,10 @@ describe('createEffectAdderHandlers', () => {
         key === target && prop === 'activeBuffs' && campaign === campaignName ? buffs : null;
 
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.clearAllMocks(); // clears calls but NOT implementations/returnValues —
+        // reset the ones tests override below so an override never leaks across tests.
+        vi.mocked(conditionSaveService.addCondition).mockReturnValue(undefined);
+        vi.mocked(useRuntimeState.getRuntimeValue).mockReturnValue(undefined);
         campaignName = 'test-campaign';
         characters = [
             { name: 'Alice', computedStats: { hitPoints: 20, currentHitPoints: 20 } },
@@ -104,7 +118,7 @@ describe('createEffectAdderHandlers', () => {
     });
 
     describe('early return - no combatSummary', () => {
-        it('should return early without side effects when combatSummary is null or undefined', () => {
+        it('returns early without side effects when combatSummary is null or undefined', () => {
             [null, undefined].forEach((cs) => {
                 const handlersNoCs = createEffectAdderHandlers({
                     campaignName,
@@ -125,7 +139,7 @@ describe('createEffectAdderHandlers', () => {
             });
         });
 
-        it('should proceed with empty object combatSummary (truthy but no creatures)', () => {
+        it('proceeds with empty object combatSummary (truthy but no creatures)', () => {
             const handlersEmpty = createEffectAdderHandlers({
                 campaignName,
                 characters,
@@ -134,7 +148,6 @@ describe('createEffectAdderHandlers', () => {
                 setCombatSummary,
             });
 
-            vi.mocked(useRuntimeState.getRuntimeValue).mockImplementation(buffsFor('Alice', []));
             handlersEmpty.handleApplyEffect('concentration', { spellName: 'Shield', target: 'Alice' });
             expect(concentrationService.addConcentration).toHaveBeenCalled();
             expect(storage.set).toHaveBeenCalledWith('combatSummary', {}, 'test-campaign');
@@ -187,10 +200,12 @@ describe('createEffectAdderHandlers', () => {
             expect(setEffectAdderTarget).toHaveBeenCalledWith(null);
         });
 
-        it('matches a suffix target ("Alice the Wizard") in characters and carries its stats', async () => {
-            characters.push({ name: 'Alice the Wizard', computedStats: { hitPoints: 25 } });
+        it('resolves a shortened board target to the full roster name and carries its stats', async () => {
+            // Board row is 'Grizzla'; the roster entry is 'Grizzla the Shaved', so only
+            // the startsWith(target + ' ') branch can thread its stats to addCondition.
+            characters.push({ name: 'Grizzla the Shaved', computedStats: { hitPoints: 25 } });
             const cs = cloneDeep(mockCombatSummary);
-            cs.creatures.push({ name: 'Alice the Wizard', type: 'player' });
+            cs.creatures.push({ name: 'Grizzla', type: 'npc' });
 
             const handlersAlt = createEffectAdderHandlers({
                 campaignName,
@@ -200,12 +215,12 @@ describe('createEffectAdderHandlers', () => {
                 setCombatSummary,
             });
 
-            await handlersAlt.handleApplyEffect('conditions', { conditionKey: 'blinded', target: 'Alice the Wizard', dc: 10, ability: 'con' });
+            await handlersAlt.handleApplyEffect('conditions', { conditionKey: 'blinded', target: 'Grizzla', dc: 10, ability: 'con' });
 
             expect(conditionSaveService.addCondition).toHaveBeenCalledWith(
                 expect.objectContaining({
                     combatSummary: cs,
-                    creatureName: 'Alice the Wizard',
+                    creatureName: 'Grizzla',
                     dc: 10,
                     ability: 'con',
                     campaignName: 'test-campaign',
@@ -224,7 +239,7 @@ describe('createEffectAdderHandlers', () => {
             expect(setEffectAdderTarget).not.toHaveBeenCalled();
         });
 
-        it('CLA-019: an addCondition reported as suppressed writes nothing, keeps the modal open, and returns the refusal detail', async () => {
+        it('CLA-019: a suppressed addCondition writes nothing, keeps the modal open, and returns the refusal detail with the immunity source', async () => {
             vi.mocked(conditionSaveService.addCondition).mockReturnValue({ suppressed: true, immunitySource: 'Aura of Courage from Alice' });
 
             const outcome = await handlers.handleApplyEffect('conditions', { conditionKey: 'frightened', target: 'Alice', dc: 12, ability: 'wis' });
@@ -242,7 +257,7 @@ describe('createEffectAdderHandlers', () => {
             expect(outcome).toEqual({ suppressed: true, conditionLabel: 'Frightened', immunitySource: 'Aura of Courage from Alice' });
         });
 
-        it('suppressed add without a plumbed immunitySource falls back to a generic source label', async () => {
+        it('a suppression without a plumbed immunitySource falls back to a generic source label', async () => {
             vi.mocked(conditionSaveService.addCondition).mockReturnValue({ suppressed: true });
 
             const outcome = await handlers.handleApplyEffect('conditions', { conditionKey: 'frightened', target: 'Alice', dc: 12, ability: 'wis' });
@@ -317,10 +332,8 @@ describe('createEffectAdderHandlers', () => {
 
     describe('concentration tab', () => {
         it.each([
-            { name: 'null activeBuffs', buffs: null, data: { target: 'Alice', spellName: 'Shield', dc: 13 } },
-            { name: 'empty activeBuffs', buffs: [], data: { target: 'Alice', spellName: 'Shield', dc: 13 } },
-            { name: 'buffs without Rage', buffs: [{ name: 'Bless' }, { name: 'Heroism' }], data: { target: 'Alice', spellName: 'Shield', dc: 13 } },
-            { name: 'omitted dc passes through as undefined', buffs: [], data: { target: 'Alice', spellName: 'Shield' } },
+            { name: 'buffs present without Rage', buffs: [{ name: 'Bless' }, { name: 'Heroism' }], data: { target: 'Alice', spellName: 'Shield', dc: 13 } },
+            { name: 'buffs-store miss and omitted dc pass through as undefined', buffs: null, data: { target: 'Alice', spellName: 'Shield' } },
         ])('starts concentration, persists, logs, and clears target — $name', ({ buffs, data }) => {
             vi.mocked(useRuntimeState.getRuntimeValue).mockImplementation(buffsFor(data.target, buffs));
 
@@ -345,13 +358,10 @@ describe('createEffectAdderHandlers', () => {
             expect(setEffectAdderTarget).toHaveBeenCalledWith(null);
         });
 
-        it.each([
-            { name: 'Rage alongside other buffs', target: 'Alice', buffs: [{ name: 'Rage' }, { name: 'Bless' }] },
-            { name: 'suffix target is looked up under its full name', target: 'Alice the Wizard', buffs: [{ name: 'Rage' }] },
-        ])('blocks concentration while raging — $name', ({ target, buffs }) => {
-            vi.mocked(useRuntimeState.getRuntimeValue).mockImplementation(buffsFor(target, buffs));
+        it('blocks concentration while raging: zero writes, zero logs, flag closes', () => {
+            vi.mocked(useRuntimeState.getRuntimeValue).mockImplementation(buffsFor('Alice', [{ name: 'Bless' }, { name: 'Rage' }]));
 
-            handlers.handleApplyEffect('concentration', { target, spellName: 'Shield', dc: 13 });
+            handlers.handleApplyEffect('concentration', { target: 'Alice', spellName: 'Shield', dc: 13 });
 
             expect(concentrationService.addConcentration).not.toHaveBeenCalled();
             expect(storage.set).not.toHaveBeenCalled();
@@ -362,7 +372,7 @@ describe('createEffectAdderHandlers', () => {
     });
 
     describe('invalid tab', () => {
-        it('should do nothing for unknown tab and still clear effect adder target', () => {
+        it('does nothing for unknown tab and still clears effect adder target', () => {
             handlers.handleApplyEffect('unknownTab', { some: 'data' });
 
             expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
@@ -376,7 +386,10 @@ describe('createEffectAdderHandlers', () => {
     // Owner ruling 2026-11-10 (improve gate-away-condition-add): the manual door
     // never WRITES onto an AWAY row — honest refusal (flag close only) across
     // every tab, including the stale-modal race (opened present, split away
-    // before Apply). Present/NPC targets keep the lanes above byte-intact.
+    // before Apply). Initiative.effectAdder-away-gate.test.jsx delegates the
+    // write-side half for all three tabs here. Present targets keep the lanes
+    // above byte-intact; the control below proves the gate does not over-block
+    // the present row next door on the same mixed board.
     describe('away target refusal (presence gate)', () => {
         const awaySummary = {
             round: 1,
@@ -399,7 +412,7 @@ describe('createEffectAdderHandlers', () => {
 
         it.each([
             { name: 'conditions', tab: 'conditions', data: { target: 'Bo', conditionKey: 'blinded', dc: 10 } },
-            { name: 'effects', tab: 'effects', data: { target: 'Bo', effectKey: 'marked' } },
+            { name: 'effects', tab: 'effects', data: { target: 'Bo', effectKey: 'goad' } },
             { name: 'concentration', tab: 'concentration', data: { target: 'Bo', spellName: 'Shield', dc: 13 } },
         ])('$name tab on an away target: zero writes, zero logs, flag closes', async ({ tab, data }) => {
             await awayHandlers.handleApplyEffect(tab, data);
@@ -413,11 +426,11 @@ describe('createEffectAdderHandlers', () => {
             expect(setEffectAdderTarget).toHaveBeenCalledWith(null);
         });
 
-        it('control: the same board applies to the present holder next door', async () => {
-            await awayHandlers.handleApplyEffect('effects', { target: 'Alice', effectKey: 'marked' });
+        it('control: the same board still applies for the present holder next door', async () => {
+            await awayHandlers.handleApplyEffect('effects', { target: 'Alice', effectKey: 'goad' });
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'campaign', 'targetEffects', [{ target: 'Alice', effect: 'marked' }], 'test-campaign',
+                'campaign', 'targetEffects', [{ target: 'Alice', effect: 'goad' }], 'test-campaign',
             );
             expect(combatLoggingService.logConditionEvent).toHaveBeenCalled();
         });

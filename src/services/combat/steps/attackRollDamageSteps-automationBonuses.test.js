@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-10-19
-// attackRollDamageSteps-automationBonuses lane: CANON fold for attackRollBonuses.js
-// generic guards + the melee/monk/heavy/frenzy/divine-fury branches (no other file in
-// the repo touches melee_weapon_hit, monk_weapon_or_unarmed_hit, melee_heavy_weapon_hit,
-// _Elemental_Attunement_option, or first_hit_while_raging). Exact bytes hand-derived
-// from the deterministic diceRoller stub (#829/#815: NdM → each die floor(M/2)+1);
-// full-acc pins, never a loop-oracle (#1007/#710); campaign-keyed store bytes (#1021);
-// near-miss co-located (#948); falsifiable per-clause guards (#842); honest titles (#910);
-// no range-only pins (#973); zero wall-clock — round economy is seam-mocked (#app).
+// @maintained-by-ai 2026-11-28
+// attackRollDamageSteps-automationBonuses lane: CANON for attackRollBonuses.js
+// steps[10] automationBonuses + steps[11] weaponHitBonuses generic guards (no other
+// file in the repo touches melee_weapon_hit, monk_weapon_or_unarmed_hit,
+// melee_heavy_weapon_hit, _Elemental_Attunement_option, or first_hit_while_raging).
+// Exact bytes hand-derived from the deterministic diceRoller stub (#829/#815: NdM →
+// each die floor(M/2)+1); full-acc pins, never a loop-oracle (#1007/#710);
+// campaign-keyed store bytes (#1021); near-miss co-located (#948); falsifiable
+// per-clause guards (#842); honest titles (#910); no range-only pins (#973); zero
+// wall-clock — round economy is seam-mocked (#app).
 //
 // PRESERVED cites (#936 fold arms — load-bearing, who cites them):
 //   frenzy loud-decline + 5 guard arms .. attackRollBonuses.frenzy-cla147.test.js (#1026; flat-decline flip ledger silent-zero)
@@ -14,45 +15,34 @@
 //   whb oncePerTurn-skip / uses-depleted / option-skip / upgraded-suppress / stamp /
 //   both-triggers / condition ........... attackRollBonuses-lunarForm.test.js (never re-driven there, #1024/#1028)
 //   brutalStrike inactive guard ......... attackRollBonuses-brutalStrike.test.js:18 ("guards folded … live in automationBonuses.test.js")
-//   celestial dice-app / latch-inert /
-//   riderless / buffless / zero-guard ... attackRollBonuses-cla048-celestial-rider.test.js:10-12 (CANON shared with natural20-celestial sibling)
+//   celestial bonusValue<=0 zero-guard .. attackRollBonuses-cla048-celestial-rider.test.js:12 (this file is its SOLE owner — see trim note)
 //
-// Applied recs:
-//   #1022 applied: brutal-strike dice/te legs (weak toContain('+ 1d6…')/expect.any(Array))
-//     removed — subsumed by the bs lane's exact-byte t1 + selection CANON (#986/#938);
-//     only the exact-byte inactive guard survives here, per the bs lane's folded-guard cite.
-//   #1023 applied HERE (fold host): Hamstring Blow (speed_reduction, clock:true)
-//     addExpiration exact-payload leg — the ONLY falsifier of the clock branch
-//     (:150-162/:215-222) anywhere; te full-object pin + grant-log byte.
-//   #1027 applied: generic append/skip arms kept CANON, toContain→exact full-acc
-//     toEqual; modal paths negative-pinned for zero-stamp (consume-after-modal falsifier).
-//   #1035 test-integrity applied: celestial guard suite fixtures omitted targetName and
-//     ALL short-circuited at attackRollBonuses.js:461 (`if (!ctx.targetName) return
-//     { data: {} }`) — vacuous-green, pass wrong-reason. Re-pointed: every guard fixture
-//     now carries targetName + branch-pins proving it lands past :461 on its named check;
-//     the :461 arm itself stays CANON in the natural20-celestial sibling (zero-dup #54).
+// 2026-11-28 trim (carried rec from run2#2205, VERIFIED against both sibling bodies):
+// the celestialRevelation guard suite here duplicated the natural20-celestial sibling
+// leg-for-leg on identical source branches (attackRollBonuses.js celestial handler
+// :503-538) — shed, owner cites in parens: riderless (n20-cel :508, stronger: exercises
+// the rider filter with non-matching passives + pins buffs never read), buffless
+// (n20-cel :518), rider-mismatch (n20-cel :525), latch-inert (n20-cel :535, stronger:
+// round-2 variant), Inner Radiance dice-app (n20-cel :570) + oncePerTurn stamp-call
+// bytes (n20-cel :556, shared code path, name-driven key). KEPT zero-guard '0': the
+// ONLY falsifier of the `bonusValue <= 0` sub-condition (:529) — sibling :546 uses
+// 'not_a_dice' (fails the typeof arm) and survives a drop-`<=0` mutation; cla048 :12
+// cites this file for it. Also shed n20 missing-extraDamageType (source :466 branch):
+// redundant with n20-cel :316, which additionally pins the rider name in the error.
+// n20 Math.max default stays: sole STR<DEX fixture (sibling disk-row pin is STR 4 >
+// DEX 3 and survives a STR-first-fallback mutation).
 //
-// unique-vs-siblings kept here: natural20 max(STR,DEX) default (Math.max branch — the
-// n20-celestial sibling always passes abilityIncreased); brutalStrike inactive guard;
-// celestial guard suite + one exact app/stamp leg (cla048 shares CANON across the two).
-//
-// old->new map: CLA-280 melee+unarmed gain legs + plain melee leg → t2 (one true-flag
-// gain, distinguishable bytes); unarmed/ranged gate falsified by t2+t3 pair.
-// monk 'fire'-explicit + default-fire → t4/t5 (option-normalize + fallback; explicit
-// 'fire' was byte-identical to default and dropped). heavy explicit + default-type →
-// t6 (two distinguishable dice, one call). frenzy t8 flipped to loud-decline (ledger
-// silent-zero), t9-t13 kept (cited). df t14-t17 kept.
-// brutalStrike old×5 → t18 (inactive guard) + t19 (Hamstring clock leg, added).
-// natural20 old×10 → t20 (Math.max default only). celestial old×10 → t21-t26
-// (5 guards + 1 exact app; duplicate app-name legs dropped, sibling-owned).
-// #1241-family silent-zero sweep (fix#241 census, this turn): +heavy proficiency-token
-//   eval-number leg, +heavy NaN-string loud gate, +melee Divine Smite spell_slot_level
-//   QUIET exemption (opt-in honest zero, disk classes.json bytes), df gain re-pointed
-//   to disk-canonical dice+flat '1d6 + barbarian_level / 2' (pre-fix flat-only fixture
-//   was mock-lenient green), df roll-null arm sharpened with the new loud pins,
-//   +missing-level loud pre-roll. Strict-grammar loud-vs-quiet CANON matrix →
-//   attackRollBonuses-silentZero-census.test.js (host fallback mock :63 fabricates
-//   rolls for junk and cannot falsify those arms — fix#241 lens law).
+// Earlier applied recs (unchanged legs): #1022 brutal-strike dice/te folded to the bs
+// lane (inactive guard stays, cited); #1023 Hamstring Blow clock leg HERE is the ONLY
+// falsifier of the speed_reduction/addExpiration branch (:231-:252) app-wide — te
+// full-object + exact payload + grant log; #1027 generic arms exact-acc + modal
+// zero-stamp negative pins; #1035 celestial fixtures re-pointed past the targetName
+// short-circuit (the :503 arm itself stays CANON in n20-cel :498); #1241 silent-zero
+// legs (heavy proficiency-token eval-number, heavy NaN-string loud gate, melee Divine
+// Smite QUIET exemption, df disk-canonical dice+flat, df missing-level + roll-null
+// loud) — strict-grammar loud-vs-quiet CANON matrix lives in
+// attackRollBonuses-silentZero-census.test.js (host fallback mock below fabricates rolls
+// for junk and cannot falsify those arms — fix#241 lens law).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../dice/diceRoller.js', () => ({
@@ -166,7 +156,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
       });
 
-      // CLA-280 melee/unarmed gate (:13): one true-flag gain, one false-flag skip —
+      // CLA-280 melee/unarmed gate (:20): one true-flag gain, one false-flag skip —
       // distinguishable rider bytes; unarmed shares the same isMeleeOrUnarmed flag.
       it('CLA-280: melee hit gains +1d8 [radiant] (exact acc)', async () => {
         const r = await steps[10].handler(makeCtx({
@@ -188,7 +178,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      // Elemental attunement (:26): option normalizes lowercase; missing option falls back to fire.
+      // Elemental attunement (:49): option normalizes lowercase; missing option falls back to fire.
       it('monk hit attunes to "Lightning" option → +1d6 [lightning]', async () => {
         gvImpl((_, p) => p === '_Elemental_Attunement_option' ? 'Lightning' : null);
         const r = await steps[10].handler(makeCtx({
@@ -207,7 +197,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [fire]', total: 15, rolls: [8, 3, 4] });
       });
 
-      // Heavy weapon (:37 fallback chain): explicit type + no-type fallback in one
+      // Heavy weapon (:108 fallback chain): explicit type + no-type fallback in one
       // call, distinguishable by dice (1d6 vs 1d8).
       it('heavy hit appends explicit [slashing] and falls back to [slashing] when type missing', async () => {
         const r = await steps[10].handler(makeCtx({
@@ -228,7 +218,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
       // disk-canonical Heavy Weapon Mastery token ('proficiency_bonus', 2024/
       // feats.json): the eval→number leg pinned as numeric-string-safe.
       it('heavy disk token proficiency_bonus → + 3 [Heavy Weapon Mastery] flat, total stays NUMBER', async () => {
-        rollExpression.mockReturnValueOnce(null); // defeat host lenient fallback mock :63 fabricating a roll for the token
+        rollExpression.mockReturnValueOnce(null); // defeat host lenient fallback mock fabricating a roll for the token
         const r = await steps[10].handler(makeCtx({
           isMeleeOrUnarmed: true,
           attack: { properties: ['Heavy'] },
@@ -243,7 +233,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
       // `if (!bonusValue) return` guard passed 'frost_bite' through to '+=' (NaN).
       it('heavy unresolved eval string → console.error, zero bytes, total unpoisoned (NaN gate)', async () => {
         const { evaluateAutoExpression } = await import('../../combat/automation/automationService.js');
-        rollExpression.mockReturnValue(null); // raw + eval-string legs BOTH null (lenient fallback mock :63 would fabricate)
+        rollExpression.mockReturnValue(null); // raw + eval-string legs BOTH null (lenient fallback mock would fabricate)
         vi.mocked(evaluateAutoExpression).mockReturnValueOnce('frost_bite');
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const r = await steps[10].handler(makeCtx({
@@ -285,7 +275,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
       // each byte-pinned with zero latch write.
       // Ledger silent-zero flip (was 'applies frenzy +2 …'): the flat '2' fixture
       // was mock-leniency fake-green — the mock fabricates rolls for constants and
-      // non-dice text (mock :60-62), while the REAL diceRoller parseExpression
+      // non-dice text (host mock fallback branch), while the REAL diceRoller parseExpression
       // (:46) is dice-only and RAW Frenzy is 'rage_damage_d6' dice (disk canon;
       // canonical dice application is cla147 lane CANON). Now flat non-dice
       // expressions decline LOUD: zero contribution, zero rolls, zero stamp.
@@ -344,7 +334,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
           playerStats: { name: 'TestChar', level: 5, automation: { actions: [{ type: 'damage_bonus', trigger: 'first_hit_while_raging', name: 'Divine Fury', damageExpression: '1d6 + barbarian_level / 2', damageType: 'radiant' }] } },
           formula: '1d8+3', total: 11, rolls: [8, 3],
         }));
-        // host lenient mock :63 fabricates {total:6} for the space-modifier bytes —
+        // host lenient fallback mock fabricates {total:6} for the space-modifier bytes —
         // exact-append + stamp pinned; deterministic single-die values live in the census lane.
         expect(r.data.formula).toBe('1d8+3 + 1d6 + 2 [radiant]');
         expect(r.data.total).toBe(17);
@@ -433,7 +423,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
       });
-      // #1023: ONLY falsifier of the speed_reduction clock branch (:150-162, :215-222)
+      // #1023: ONLY falsifier of the speed_reduction clock branch (:231-:252)
       // app-wide — Hamstring Blow te full-object + addExpiration exact payload + grant log.
       it('Hamstring Blow: speed_reduction te granted, addExpiration clock armed, grant logged', async () => {
         gvImpl((_, p) => p === '_brutalStrikeActive' ? true : p === '_brutalStrikeEffects' ? ['Hamstring Blow'] : p === 'targetEffects' ? [] : null);
@@ -509,7 +499,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
-      // :278 modal-fire CANON cited by spellDiscriminator #1025 — strengthened to full data.
+      // :382 modal-fire CANON cited by spellDiscriminator #1025 — strengthened to full data.
       it('"radiant or necrotic" opens damageTypeChoice modal with pending data, zero writes', async () => {
         const r = await steps[11].handler(ctxWith([rider({ damageType: 'radiant or necrotic' })]));
         expect(r.modal).toEqual({ type: 'damageTypeChoice', props: { title: 'TB — Damage Type', types: ['radiant', 'necrotic'] } });
@@ -532,12 +522,14 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
     });
   });
 
-  // ── natural20Bonuses (steps[12]) — condition arms + dice/flat/zero handler arms are
-  //    CANON in attackRollDamageSteps-natural20-celestial.test.js (drives this same step,
-  //    superset of the old six here) — only the Math.max(STR,DEX) default branch is unique.
-  //    #1035 fix: extraDamageType is the append gate; the fixture carries an authored type
-  //    ('fire', lane-distinct byte) so Math.max stays observable — pre-fix this pinned the
-  //    dead name-label byte ' + 5 [AB]' (extraDamageType discarded). ──
+  // ── natural20Bonuses (steps[12]) — condition arms + dice/flat/zero/type-gate handler
+  //    arms are CANON in attackRollDamageSteps-natural20-celestial.test.js (drives this
+  //    same step; the missing-extraDamageType zero-gate there (:316) supersedes the leg
+  //    previously duplicated here) — only the Math.max(STR,DEX) default branch is unique:
+  //    this STR 3 < DEX 5 fixture is the sole falsifier of a STR-first fallback mutation
+  //    (the sibling's disk-row pin is STR 4 > DEX 3 and survives it). #1035 fix:
+  //    extraDamageType is the append gate; the authored type ('fire', lane-distinct byte)
+  //    keeps Math.max observable. ──
   describe('natural20Bonuses step', () => {
     it('increased_ability_score with no abilityIncreased appends max(STR,DEX) = +5 [fire]', async () => {
       const r = await steps[12].handler(makeCtx({
@@ -547,84 +539,29 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
       }));
       expect(r.data).toEqual({ formula: '1d8+3 + 5 [fire]', total: 16, rolls: [8, 3, 5] });
     });
-
-    // #1035 zero-gate falsifier (lane-distinct shape): absent extraDamageType =
-    // unauthored row → ZERO extra, ctx bytes byte-intact, console.error once.
-    it('missing extraDamageType → zero extra (ctx bytes intact, console.error)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const r = await steps[12].handler(makeCtx({
-        isNatural20: true,
-        playerStats: { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 3 }, { name: 'Dexterity', bonus: 5 }], automation: { actions: [{ type: 'damage_bonus', trigger: 'natural_20_attack_roll', extraDamageExpression: 'increased_ability_score', name: 'AB' }] } },
-        formula: '1d8+3', total: 11, rolls: [8, 3],
-      }));
-      expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-      expect(errSpy).toHaveBeenCalledTimes(1);
-    });
   });
 
-  // ── celestialRevelation (steps[13]) — guards CANON per cla048 lane cite; one exact
-  //    dice-app + latch-stamp leg; proficiency-token resolution CANON in cla048 ──
-  // #1035 test-integrity fix (ledger:436-457, fix#154 vacuity family): the handler's
-  // FIRST arm is `if (!ctx.targetName) return { data: {} }` (attackRollBonuses.js:461).
-  // Pre-fix EVERY guard fixture here omitted targetName, so all five short-circuited at
-  // :461 and passed for the wrong reason — the suite asserted nothing about its named
-  // discriminating checks. Now riderless() carries targetName so each case lands on
-  // its claimed branch and branch-pins prove arrival order: riderless never reads
-  // buffs (:465 riders.length gate), buffless reads buffs but never rolls (:470
-  // registry), rider-mismatch never rolls (:472 name match), latch-inert never rolls
-  // (:477 oncePerTurn), zero-guard reaches the numeric reject (:487, console loud,
-  // '0' parsed to 0). The :461 short-circuit arm itself is CANON in the
-  // natural20-celestial sibling :415 (no roll, no stamp) — not re-driven here.
+  // ── celestialRevelation (steps[13]) — the full guard suite (targetless :503,
+  //    riders-filter :507, registry :512, rider-mismatch :515, latch-inert :519), the
+  //    dice-app bytes and the oncePerTurn stamp-call are CANON in the
+  //    natural20-celestial sibling (:498/:508/:518/:525/:535/:556/:570 — every branch
+  //    there is equal-or-stronger, so the 2026-11-28 fold here shed them; see header).
+  //    What stays is the one leg the sibling cannot falsify: the resolved-but-numeric
+  //    reject `bonusValue <= 0` ('0' parses to finite 0 — sibling 'not_a_dice' fails on
+  //    typeof, never reaching <=0). Loud console + zero writes pinned. ──
   describe('celestialRevelation step', () => {
-    const riderless = (passives) => makeCtx({
-      targetName: 'Goblin',
-      playerStats: { name: 'TestChar', automation: { actions: [], passives } },
-      formula: '1d8+3', total: 11, rolls: [8, 3],
-    });
-    it('riderless: no attack_rider passives → empty data (guards before buff read)', async () => {
-      buffsMock([]);
-      expect((await steps[13].handler(riderless([]))).data).toEqual({});
-      expect(getActiveBuffs).not.toHaveBeenCalled();
-    });
-    it('buffless: active buff not in celestial registry → empty data (reached the registry guard)', async () => {
-      buffsMock([{ name: 'Other Buff' }]);
-      const r = await steps[13].handler(riderless([{ type: 'attack_rider', name: 'Heavenly Wings', damageExpression: '1d6', trigger: 'hit' }]));
-      expect(r.data).toEqual({});
-      expect(getActiveBuffs).toHaveBeenCalledTimes(1);
-      expect(rollExpression).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-    it('rider-mismatch: buff active but matching rider absent → empty data, no roll', async () => {
-      buffsMock([{ name: 'Heavenly Wings' }]);
-      expect((await steps[13].handler(riderless([{ type: 'attack_rider', name: 'Other', damageExpression: '1d6', trigger: 'hit' }]))).data).toEqual({});
-      expect(rollExpression).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-    it('latch-inert: oncePerTurn rider already used this round → empty data, no roll, no stamp', async () => {
-      buffsMock([{ name: 'Heavenly Wings' }]);
-      gvImpl((_, p) => p === '_Heavenly_Wings_usedRound' ? 1 : null);
-      expect((await steps[13].handler(riderless([{ type: 'attack_rider', name: 'Heavenly Wings', damageExpression: '1d6', trigger: 'hit', oncePerTurn: true }]))).data).toEqual({});
-      expect(rollExpression).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-    it('zero-guard: unrollable "0" expression → empty data (no fabricated bonus, console loud)', async () => {
+    it('zero-guard: unrollable "0" resolves to finite 0 → rejected (<=0 arm, no fabricated bonus, console loud)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       buffsMock([{ name: 'Heavenly Wings' }]);
-      expect((await steps[13].handler(riderless([{ type: 'attack_rider', name: 'Heavenly Wings', damageExpression: '0', trigger: 'hit' }]))).data).toEqual({});
+      const r = await steps[13].handler(makeCtx({
+        targetName: 'Goblin',
+        playerStats: { name: 'TestChar', automation: { actions: [], passives: [{ type: 'attack_rider', name: 'Heavenly Wings', damageExpression: '0', trigger: 'hit' }] } },
+        formula: '1d8+3', total: 11, rolls: [8, 3],
+      }));
+      expect(r.data).toEqual({});
       expect(rollExpression).toHaveBeenCalledWith('0');
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(errSpy).toHaveBeenCalledTimes(1);
-    });
-    it('Inner Radiance hit: +1d6 [radiant] exact acc, latch stamped once', async () => {
-      buffsMock([{ name: 'Inner Radiance' }]);
-      const r = await steps[13].handler(makeCtx({
-        targetName: 'Goblin',
-        playerStats: { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 3 }], automation: { passives: [{ type: 'attack_rider', name: 'Inner Radiance', damageExpression: '1d6', damageType: 'radiant', trigger: 'hit', oncePerTurn: true }] } },
-        formula: '1d8+3', total: 11, rolls: [8, 3],
-      }));
-      expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [radiant]', total: 15, rolls: [8, 3, 4] });
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Inner_Radiance_usedRound', 1, 'test-campaign');
     });
   });
 });

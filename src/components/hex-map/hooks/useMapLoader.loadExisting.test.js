@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /*
  * useMapLoader — existing-map load lane (applyExistingMap path).
  *
@@ -19,13 +19,11 @@
  * - create-new-map bytes (miss / load reject :178)  -> useMapLoader.createNew.test.js
  * - travelInit derivation from loaded travelState     -> useMapLoader.travelState.test.js
  *
- * Honest scoping notes (known source bugs, not masked here): fixtures use a
- * constant mapName, so the #801 re-arm/re-claim seams are exercised by the
- * in-place switch arms of useMapLoader.api.test.js, not here, and the :178
- * silent catch is not surfaced by this lane's resolving-load fixtures.
- * The former :188-210 mount-save race is FIXED in the source (#800): the
- * persistence guard is now the `loading` state, whose flip commit is what
- * deterministically flushes this lane's loaded snapshot exactly once.
+ * Honest scoping notes: fixtures use a constant mapName, so the #801
+ * re-arm/re-claim seams are exercised by the in-place switch arms of
+ * useMapLoader.api.test.js, not here. The former mount-save race is FIXED in
+ * the source (#800): the persistence guard is the `loading` state, whose flip
+ * commit deterministically flushes this lane's loaded snapshot exactly once.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
@@ -157,35 +155,47 @@ describe('useMapLoader - load existing map data', () => {
         expect(result.current.needsResetViewRef.current).toBe(false);
     });
 
-    it('clamps a saved zoom below MIN_ZOOM up to MIN_ZOOM', async () => {
-        const { result } = await renderLoadedMap({ zoom: MIN_ZOOM - 1 });
+    // View-settling branches in one table. The all-fields-missing fixture is
+    // NOT a row here — the full-default test below pins its settled view and
+    // reset flag inside its one exact applied-state toEqual.
+    describe.each([
+        {
+            label: 'old default pan (0, 0): centers and keeps the reset pass armed',
+            loaded: { panX: 0, panY: 0 },
+            expectedView: centeredView(DEFAULT_GRID_SIZE),
+            expectedReset: true,
+        },
+        {
+            // Only an EXPLICIT (0, 0) is the old default: a single-axis zero
+            // pan is a saved view, restored then clamped into coverage.
+            label: 'saved single-axis pan: clamped, no reset',
+            loaded: { panX: 0, panY: 75 },
+            expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 75),
+            expectedReset: false,
+        },
+        {
+            label: 'saved zoom below MIN_ZOOM: clamped up, no reset',
+            loaded: { zoom: MIN_ZOOM - 1, panX: 40, panY: 60 },
+            expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM - 1, 40, 60),
+            expectedReset: false,
+        },
+        {
+            // Blank-string displayName hits the same `|| mapName` fallback as
+            // a missing one (pinned by the full-default test below).
+            label: 'blank displayName: falls back to the map name',
+            loaded: { displayName: '' },
+            expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 0),
+            expectedReset: false,
+        },
+    ])('$label', ({ loaded, expectedView, expectedReset }) => {
+        it('settles the view and claims the display name as documented', async () => {
+            const { result } = await renderLoadedMap(loaded);
 
-        expect(result.current.zoom).toBe(MIN_ZOOM);
-    });
-
-    describe('view reset flag (normalizeExistingView)', () => {
-        it.each([
-            { label: 'the old default pan (0, 0)', loaded: { panX: 0, panY: 0 }, expectedView: centeredView(DEFAULT_GRID_SIZE), expectedReset: true },
-            { label: 'a saved single-axis pan', loaded: { panX: 0, panY: 75 }, expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 75), expectedReset: false },
-            // Current behavior: missing pan bytes are NOT (0, 0), so they are
-            // treated as a saved view (only an explicit (0, 0) requests a
-            // reset) — but the saved view is still CLAMPED into coverage at
-            // mount (backlog 2026-11-12 VX: the loader pre-applies what the
-            // HexMap layout pass used to normalize post-flip).
-            { label: 'missing pan fields', loaded: {}, expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 0), expectedReset: false },
-        ])('view $expectedView for $label requests a view reset: $expectedReset',
-            async ({ loaded, expectedView, expectedReset }) => {
-                const { result } = await renderLoadedMap(loaded);
-
-                expect({ zoom: result.current.zoom, panX: result.current.panX, panY: result.current.panY }).toEqual(expectedView);
-                expect(result.current.needsResetViewRef.current).toBe(expectedReset);
-            });
-    });
-
-    it('falls back to the map name for a blank displayName', async () => {
-        const { result } = await renderLoadedMap({ displayName: '' });
-
-        expect(result.current.hexMapDisplayNameRef.current).toBe(MAP);
+            expect({ zoom: result.current.zoom, panX: result.current.panX, panY: result.current.panY })
+                .toEqual(expectedView);
+            expect(result.current.needsResetViewRef.current).toBe(expectedReset);
+            expect(result.current.hexMapDisplayNameRef.current).toBe(loaded.displayName || MAP);
+        });
     });
 
     describe('map with every optional field missing', () => {

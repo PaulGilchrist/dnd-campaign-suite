@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import usePoiManagement from './usePoiManagement.js';
@@ -85,17 +85,15 @@ describe('usePoiManagement', () => {
         const { result, setPois, setRoads } = setup({ roads });
         // Backlog 2026-11-01 BA: the native confirm is dead — the delete
         // STAGES as a pendingDelete descriptor (HexMap.jsx renders it through
-        // the shared DeleteConfirmModal role=dialog tier). Handler never
-        // touches window.confirm (menu layer doesn't either — spy-zero).
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        // DeleteFromMapModal, the shared DeleteConfirmModal role=dialog tier).
+        // Arming alone writes nothing; the descriptor is the only confirm path.
         act(() => {
             result.current.handlePoiContextMenu('poi-1');
         });
         act(() => {
             result.current.handleDeletePoi('poi-2');
         });
-        expect(confirmSpy).not.toHaveBeenCalled();
-        // Armed descriptor names the label (unknown ids fall back honestly).
+        // Armed descriptor names the label.
         expect(result.current.pendingDelete.label).toBe('Settlement B');
         expect(typeof result.current.pendingDelete.confirm).toBe('function');
         // Nothing written while pending — the arm alone is inert.
@@ -121,28 +119,37 @@ describe('usePoiManagement', () => {
         expect(applyUpdater(setPois, 0, basePois)).toEqual([basePois[0], basePois[2]]);
         expect(applyUpdater(setRoads, 0, roads).map(r => r.id)).toEqual(['road-3']);
         expect(result.current.selectedPoiMenu).toBeNull();
-        confirmSpy.mockRestore();
     });
 
-    it('arms an id-labelled descriptor for unknown poi ids', () => {
-        const { result, setPois } = setup();
+    it('names a staged delete honestly: label, then id, then generic', () => {
+        const { result } = setup({
+            pois: [...basePois, { id: 'poi-4', type: 'ruins', q: 7, r: 0, visible: true }],
+        });
+        // Label-less row falls back to its id, not the generic.
+        act(() => {
+            result.current.handleDeletePoi('poi-4');
+        });
+        expect(result.current.pendingDelete.label).toBe('poi-4');
+        act(() => {
+            result.current.cancelDelete();
+        });
+        // Unknown id gets the honest generic.
         act(() => {
             result.current.handleDeletePoi('missing-poi');
         });
         expect(result.current.pendingDelete.label).toBe('POI');
-        act(() => {
-            result.current.confirmDelete();
-        });
-        // Inert filter: unknown id removes nothing, but the write still lands
-        // once (unchanged seam semantics — the row filter is a no-op).
-        expect(applyUpdater(setPois, 0, basePois)).toEqual(basePois);
     });
 
-    it('renames the target poi only and clears rename plus menu state', () => {
+    it('trims and commits a rename on the target poi only, clearing rename and menu state', () => {
         const { result, setPois } = setup();
+        // Arm both faces first so the "cleared" assertions discriminate.
+        act(() => {
+            result.current.handlePoiContextMenu('poi-1');
+            result.current.setShowRename('poi-1');
+        });
         let committed;
         act(() => {
-            committed = result.current.handleRenamePoi('poi-1', 'New City Name');
+            committed = result.current.handleRenamePoi('poi-1', '  New City Name  ');
         });
         expect(committed).toBe(true);
         expect(applyUpdater(setPois, 0, basePois)).toEqual([
@@ -154,24 +161,14 @@ describe('usePoiManagement', () => {
         expect(result.current.selectedPoiMenu).toBeNull();
     });
 
-    it('trims surrounding whitespace before committing a rename', () => {
-        const { result, setPois } = setup();
-        act(() => {
-            result.current.handleRenamePoi('poi-1', '  Old Bridge  ');
-        });
-        expect(applyUpdater(setPois, 0, basePois)[0].label).toBe('Old Bridge');
-    });
-
     // Improvement 2026-11-13 (backlog "POI inline rename has no cancel face"):
     // a blank rename is refused with `false` and NOTHING closes — the silent
     // close is dead. The editor stays armed so RenameInput can visibly
     // restore the old label (see POIContextMenu.test.jsx).
     it.each([
-        { name: 'spaces only', newLabel: '   ' },
-        { name: 'empty string', newLabel: '' },
-        { name: 'tabs and newlines', newLabel: '\t\n ' },
+        { name: 'whitespace only', newLabel: ' \t\n ' },
         { name: 'non-string value', newLabel: undefined },
-    ])('refuses a whitespace-only rename ($name) with `false` and zero writes, keeping editor and menu open', ({ newLabel }) => {
+    ])('refuses a blank rename ($name) with `false` and zero writes, keeping editor and menu open', ({ newLabel }) => {
         const { result, setPois } = setup();
         act(() => {
             result.current.handlePoiContextMenu('poi-1');

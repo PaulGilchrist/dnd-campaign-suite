@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: handlePlainDamage — popup PAYLOAD BYTES owner (#744 write count, #789/#825 byte-exact census).
 // Module under test: src/hooks/combat/handlers/handlePlainDamage.js (reached via createLogDamageAndShow,
 // src/hooks/combat/useLoggedDiceRollDamage.js). NOT services/automation/handlers/combat/multiTargetHandler.js
@@ -13,7 +13,7 @@
 // already pins the apply args, so the old args test here is cut); min-damage/zero-damage seams
 // (.ma1400/.ma1402); secondary-damage feature bytes (.secondaryDamage); weakening/ray/seeding te bytes
 // (.weakening-breath et al).
-// Old -> new: 20 -> 17. core+gwf+elementalAdept+tavernNull+spellNameEmpty -> one byte-exact census (#1);
+// Old -> new: 20 -> 18. core+gwf+elementalAdept+tavernNull+spellNameEmpty -> one byte-exact census (#1);
 // elementalAdeptBonus was mis-titled ("exceeds total") but asserted 0 — honest now: the unmocked
 // min-damage seam keeps adjustedTotal == total, so the byte is 0 as-authored. isCrit/dc/tavern/spell/
 // bardic/empowered -> 5-row passthrough table; piercer(4)+savage(5)+weaponType(4) -> 5-row gate table
@@ -22,6 +22,10 @@
 // via secondary context — the FINAL-damage-overwrite + hp bytes here are primary-payload, kept);
 // twin/secondary popup bytes are NEW here — .multiTarget :9 cited them "queued NEXT"; its :181 fold
 // keeps order, the full bytes land now.
+// 2026-11-28 pass: dead module mocks cut with live proof — aoeService (imported only by handleAoeDamage,
+// never reached: readAoeContext is mocked null) and savePromptService (its lone call site :235 sits behind
+// a death_strike targetEffect, impossible while campaign reads return []). Builder line cites refreshed
+// (source drifted); the census count includes the BI arg-shape pin added after the 2026-10-19 fold.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -75,16 +79,6 @@ vi.mock('../../../services/combat/automation/automationService.js', () => ({
 
 vi.mock('../../../services/rules/features/invisibilityService.js', () => ({
     endInvisibilityOnHostileAction: vi.fn(),
-}));
-
-vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
-    sendSavePrompt: vi.fn(),
-}));
-
-vi.mock('../../../services/rules/combat/aoeService.js', () => ({
-    getAffectedCreatures: vi.fn(),
-    processAoeNpcs: vi.fn(),
-    sendAoePlayerSaves: vi.fn(),
 }));
 
 vi.mock('../loggedDiceRollUtils.js', () => ({
@@ -177,8 +171,8 @@ describe('handlePlainDamage — popup payload bytes', () => {
         return finalPopup();
     };
 
-    // Census of every byte buildPlainPopupData + hp fallbacks + applyPopupApplyResult +
-    // attachPopupFeatureFlags leave on a plain hit (:428-471, :1127-1229, :334-375).
+    // Census of every byte buildPlainPopupData (:452-480) + attachPopupHpFallbacks (:1149-1152) +
+    // applyPopupApplyResult (:482-496) + attachPopupFeatureFlags (:393-399) leave on a plain hit.
     // Note the authored defaults: bonus 0, elementalAdeptBonus 0 (applyMinDamageAdjustment is the
     // identity seam owned by .ma1400/.ma1402, so adjustedTotal stays == total), gwf untouched,
     // ray/weakening/resistance te bytes 0/null (te lanes owned elsewhere), 'no feat' flag bytes
@@ -332,12 +326,12 @@ describe('handlePlainDamage — popup payload bytes', () => {
 
     const applyResultBytes = [
         {
-            label: 'intercepted hit rewrites FINAL damage to damageDealt and names the feature (:465-467)',
+            label: 'intercepted hit rewrites FINAL damage to damageDealt and names the feature (:490-492)',
             applyResult: { finalDamage: 5, newHp: 8, damageReduced: false, intercepted: true, interceptedFeature: 'Shield Boy', damageDealt: 3, oldHp: 11 },
             bytes: { interceptedFeature: 'Shield Boy', finalDamage: 3, targetCurrentHp: 8, damageApplied: true },
         },
         {
-            label: 'holy aura save result object lands whole from applyResult (:468-470)',
+            label: 'holy aura save result object lands whole from applyResult (:493-495)',
             applyResult: { finalDamage: 8, newHp: 5, damageReduced: false, holyAuraSaveResult: { success: true, saveType: 'wisdom' } },
             bytes: { holyAuraSaveResult: { success: true, saveType: 'wisdom' } },
         },
@@ -348,11 +342,11 @@ describe('handlePlainDamage — popup payload bytes', () => {
         expect(await run(longsword())).toMatchObject(bytes);
     });
 
-    // FIXED (#941): the two secondary handlers no longer SHARE the twinTarget* namespace. The twin handler
-    // (:523-531) owns twinTarget* bytes; the multi handler publishes NOTHING into popup (renderer Venn: no
-    // consumer honors any multi-target second-target key, so per the honest-minimal verdict it stops clobbering
-    // twin bytes and invents no keys). .multiTarget #941 owns the fan-out ORDER and the characters-threading
-    // arms; here each lane's payload bytes are pinned without re-driving order.
+    // FIXED (#941): the two secondary handlers no longer SHARE the twinTarget* namespace. The twin handler's
+    // popup write (:548-556) owns twinTarget* bytes; the multi handler publishes NOTHING into popup (renderer
+    // Venn: no consumer honors any multi-target second-target key, so per the honest-minimal verdict it stops
+    // clobbering twin bytes and invents no keys). .multiTarget #941 owns the fan-out ORDER and the
+    // characters-threading arms; here each lane's payload bytes are pinned without re-driving order.
     const secondaryPopupBytes = [
         {
             label: 'twin npc copies secondary apply bytes with maxHp from the roster',
@@ -371,7 +365,7 @@ describe('handlePlainDamage — popup payload bytes', () => {
             bytes: { twinTargetName: 'Alistair', twinFinalDamage: 4, twinTargetCurrentHp: 26, twinTargetMaxHp: 22 },
         },
         {
-            label: 'twin player with no runtime hitPoints collapses maxHp byte to 0 (:528-530 ?? 0)',
+            label: 'twin player with no runtime hitPoints collapses maxHp byte to 0 (:553-554 ?? 0)',
             rosterCreature: { name: 'Alistair', type: 'player', ac: 17, currentHp: 27, maxHp: 30 },
             context: { metamagicTwinTarget: 'Alistair' },
             secondary: { finalDamage: 4, newHp: 26, damageReduced: false },

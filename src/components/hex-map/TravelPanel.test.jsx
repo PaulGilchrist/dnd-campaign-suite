@@ -1,13 +1,15 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // TravelPanel leaf lane — owns the panel's own DOM: exact button labels + dispatch payloads,
 // byte-guarded disabled states, and prop-rendered display bytes (budget bar, next-hex ETA,
-// weather, forced-march status). Owned upstream, not re-tested here: destination-select
+// weather, forced-march status). Owned elsewhere, not re-tested here: destination-select
 // routing + advance logging (HexMap.travel.test.jsx #794), container forwarding
 // (HexMap.additional.test.jsx #792), travelInit derivation and pace budgets slow=2/normal=4/
 // fast=5 (#803, useTravelManagement), tool activation (#806), getHexTravelTime/
-// formatTravelTime math (travelService.test.js). Zero module mocks — real child render,
-// vi.fn callbacks only. Display bytes are literals (not recomputed via the service) so a
-// mis-wired prop cannot silently agree with itself.
+// formatTravelTime math (travelService.test.js), frequency chip tooltips + active-chip class
+// + bogus-key fallback + effective-chance readout (TravelPanel.effective-event-chance.
+// test.jsx), exhausted-banner budget-context hint (TravelPanel.budget-context-hint.test.jsx).
+// Zero module mocks — real child render, vi.fn callbacks only. Display bytes are literals
+// (not recomputed via the service) so a mis-wired prop cannot silently agree with itself.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
@@ -67,25 +69,20 @@ describe('TravelPanel', () => {
   describe('own-hex dead-click hint', () => {
     // Render condition for the backlog-2026-10-26 hint: HexMap flips the
     // showOwnHexHint flag on an own-hex click (wired in HexMap.travel.test.jsx);
-    // the panel shows the inline line ONLY while that prop is true.
+    // the panel shows the inline line ONLY while that prop is true — armed,
+    // cleared, and every default planning/travelling render in one rerender seam.
     const HINT = 'Select a hex away from the party to set your destination';
 
-    it('is absent by default (every normal planning/travelling render)', () => {
-      renderPanel();
+    it('renders the muted inline line only while the flag is armed', () => {
+      const { rerender } = renderPanel();
       expect(screen.queryByText(HINT)).not.toBeInTheDocument();
       expect(document.querySelector('.travel-panel-hint')).toBeNull();
-    });
 
-    it('renders the muted inline line when HexMap arms the flag', () => {
-      renderPanel({ showOwnHexHint: true });
+      rerender(<TravelPanel {...makeProps({ showOwnHexHint: true })} />);
       const hint = document.querySelector('.travel-panel-hint');
       expect(hint).not.toBeNull();
       expect(hint).toHaveTextContent(HINT);
-    });
 
-    it('disappears again when the flag clears (valid destination set)', () => {
-      const { rerender } = renderPanel({ showOwnHexHint: true });
-      expect(screen.getByText(HINT)).toBeInTheDocument();
       rerender(<TravelPanel {...makeProps({ showOwnHexHint: false })} />);
       expect(screen.queryByText(HINT)).not.toBeInTheDocument();
     });
@@ -95,23 +92,34 @@ describe('TravelPanel', () => {
     // Backlog 2026-10-26-C: when any PC's exhaustionLevel >= 6 the hook sets
     // partyHasMaxExhaustion, advanceDisabled hard-blocks Advance, and without
     // this lane the GM saw only a dead button (the exhausted banner needs an
-    // advance to fire, which is blocked). Pin hint + tooltips present when
-    // maxed, absent otherwise; the own-hex hint lane must not regress.
+    // advance to fire, which is blocked). Both gate arms pinned in one test;
+    // the chip-tooltip and banner-hint collateral are pinned by
+    // TravelPanel.budget-context-hint.test.jsx, not restated here.
     const MAX_HINT = 'A party member is at maximum exhaustion — rest required';
     const FM_TITLE = 'Cannot forced march — a party member has reached maximum exhaustion';
     const OWN_HEX_HINT = 'Select a hex away from the party to set your destination';
 
-    it('blocks advance and explains the block when a party member is maxed', () => {
-      renderPanel({ partyHasMaxExhaustion: true });
+    it('hard-blocks advance when maxed and clears fully when un-seeded', () => {
+      const { props, rerender } = renderPanel({ partyHasMaxExhaustion: true });
       const advance = screen.getByRole('button', { name: 'Advance One Hex' });
       expect(advance).toBeDisabled();
       expect(advance).toHaveAttribute('title', MAX_HINT);
       const hints = [...document.querySelectorAll('.travel-panel-hint')];
       expect(hints).toHaveLength(1);
       expect(hints[0]).toHaveTextContent(MAX_HINT);
+      // Max-exhaustion alone must not fake the own-hex line (separate prop lane).
+      expect(screen.queryByText(OWN_HEX_HINT)).not.toBeInTheDocument();
+
+      rerender(<TravelPanel {...makeProps({ partyHasMaxExhaustion: false })} />);
+      const live = screen.getByRole('button', { name: 'Advance One Hex' });
+      expect(live).toBeEnabled();
+      expect(live).not.toHaveAttribute('title');
+      expect(screen.queryByText(MAX_HINT)).not.toBeInTheDocument();
+      expect(document.querySelector('.travel-panel-hint')).toBeNull();
+      expect(props.onAdvance).not.toHaveBeenCalled();
     });
 
-    it('pins the exhausted-banner forced-march tooltip to the refusal wording', () => {
+    it('blocks forced march with the refusal tooltip while camp stays available', () => {
       renderPanel({ dayExhausted: true, partyHasMaxExhaustion: true });
       const march = screen.getByRole('button', { name: 'Forced March' });
       expect(march).toBeDisabled();
@@ -137,33 +145,14 @@ describe('TravelPanel', () => {
       expect(screen.queryByText('Travel budget exhausted — camp to rest.')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Camp' })).not.toBeInTheDocument();
     });
-
-    it('shows no max-exhaustion hint and no advance tooltip otherwise', () => {
-      const { props, rerender } = renderPanel({ partyHasMaxExhaustion: false });
-      expect(screen.queryByText(MAX_HINT)).not.toBeInTheDocument();
-      expect(document.querySelector('.travel-panel-hint')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Advance One Hex' })).not.toHaveAttribute('title');
-      // Un-seeding re-enables advance with the gate fully cleared.
-      rerender(<TravelPanel {...makeProps({ partyHasMaxExhaustion: false })} />);
-      expect(screen.getByRole('button', { name: 'Advance One Hex' })).toBeEnabled();
-      expect(props.onAdvance).not.toHaveBeenCalled();
-    });
-
-    it('coexists with the own-hex hint without regressing it', () => {
-      const first = renderPanel({ partyHasMaxExhaustion: true, showOwnHexHint: true });
-      expect(screen.getByText(MAX_HINT)).toBeInTheDocument();
-      expect(screen.getByText(OWN_HEX_HINT)).toBeInTheDocument();
-      // Max-exhaustion alone must not fake the own-hex line.
-      first.unmount();
-      renderPanel({ partyHasMaxExhaustion: true, showOwnHexHint: false });
-      expect(screen.queryByText(OWN_HEX_HINT)).not.toBeInTheDocument();
-    });
   });
 
   describe('state variants', () => {
     // One row per visible panel state; every disabled guard of advanceDisabled
     // (dayExhausted | path end | pendingEvent | partyHasMaxExhaustion) is pinned as a
-    // byte guard here — never click-blocked (#788).
+    // byte guard here — never click-blocked (#788). The max-exhaustion arm is
+    // owned by the gate describe above (tooltip + banner-face bytes included),
+    // so no row restates it.
     it.each([
       {
         label: 'travelling shows stats and an enabled advance, no banners',
@@ -180,14 +169,6 @@ describe('TravelPanel', () => {
         visible: ['Travel budget exhausted — camp or forced march?', '4.5 / 4', '0.0 left'],
         enabled: ['Camp', 'Forced March'],
         disabled: ['Advance One Hex'],
-      },
-      {
-        label: 'max exhaustion blocks forced march but not camp',
-        props: { dayExhausted: true, partyHasMaxExhaustion: true },
-        visible: ['Travel budget exhausted — camp to rest.'],
-        absentText: ['Travel budget exhausted — camp or forced march?'],
-        enabled: ['Camp'],
-        disabled: ['Forced March', 'Advance One Hex'],
       },
       {
         label: 'a pending event blocks advance',
@@ -233,11 +214,13 @@ describe('TravelPanel', () => {
   describe('advance button label/tooltip across route states', () => {
     // Backlog 2026-10-26-E lock: one role-query per state pins label text,
     // disabled byte, and tooltip together — fresh mount (empty path), live
-    // route, and route end.
+    // route, and route end, across one rerender seam, plus the tooltip
+    // precedence when the max-exhaustion gate is also set.
     const NO_DEST_TITLE = 'Select a destination hex on the map to plan a route';
+    const MAX_HINT = 'A party member is at maximum exhaustion — rest required';
 
     it('locks Select a destination / Advance One Hex / Arrived with sensible tooltips', () => {
-      const { rerender } = renderPanel({ path: [], hexesRemaining: 0 });
+      const { rerender, unmount } = renderPanel({ path: [], hexesRemaining: 0 });
       const prompt = screen.getByRole('button', { name: 'Select a destination' });
       expect(prompt).toBeDisabled();
       expect(prompt).toHaveAttribute('title', NO_DEST_TITLE);
@@ -251,31 +234,25 @@ describe('TravelPanel', () => {
       const ended = screen.getByRole('button', { name: 'Arrived' });
       expect(ended).toBeDisabled();
       expect(ended).not.toHaveAttribute('title');
-    });
 
-    it('keeps the max-exhaustion tooltip winning over the no-destination tooltip', () => {
+      // Max-exhaustion tooltip wins over the no-destination tooltip.
+      unmount();
       renderPanel({ path: [], hexesRemaining: 0, partyHasMaxExhaustion: true });
       expect(screen.getByRole('button', { name: 'Select a destination' }))
-        .toHaveAttribute('title', 'A party member is at maximum exhaustion — rest required');
+        .toHaveAttribute('title', MAX_HINT);
     });
   });
 
   describe('control dispatch', () => {
+    // Frequency-chip TOOLTIPS are the effective-event-chance lane's bytes;
+    // only the write payload is pinned here.
     it.each([
       { label: 'advance → onAdvance', target: 'Advance One Hex', handler: 'onAdvance' },
       { label: 'pace → onChangePace', target: 'Fast', handler: 'onChangePace', arg: 'fast' },
-      {
-        label: 'frequency → onSetEventFrequency (tooltip byte pinned)',
-        target: 'Frequent',
-        handler: 'onSetEventFrequency',
-        arg: 'frequent',
-        title: 'Frequent: 25% chance per hex',
-      },
-    ])('$label', ({ target, handler, arg, title }) => {
+      { label: 'frequency → onSetEventFrequency', target: 'Frequent', handler: 'onSetEventFrequency', arg: 'frequent' },
+    ])('$label', ({ target, handler, arg }) => {
       const { props } = renderPanel();
-      const button = screen.getByRole('button', { name: target });
-      if (title) expect(button).toHaveAttribute('title', title);
-      fireEvent.click(button);
+      fireEvent.click(screen.getByRole('button', { name: target }));
       expect(props[handler]).toHaveBeenCalledTimes(1);
       if (arg !== undefined) expect(props[handler]).toHaveBeenCalledWith(arg);
     });
@@ -322,9 +299,12 @@ describe('TravelPanel', () => {
 
   describe('active event-frequency readout', () => {
     // Backlog 2026-10-26-D: the default is 'normal' (useTravelManagement), not
-    // 'None', and the active chip's styling was too subtle to predict
-    // interruption rate. The Events row now renders label + active value +
-    // chance description (Weather-row pattern).
+    // 'None', and the chip row's styling was too subtle to predict interruption
+    // rate. The Events row renders label + active value + chance description
+    // (Weather-row pattern). This lane pins only the active value adjacent to
+    // the label and its base desc byte (weather null → effective == base);
+    // active-chip class, bogus-key fallback, and modifier-attributed totals
+    // are pinned by TravelPanel.effective-event-chance.test.jsx.
     const READOUT = [
       { frequency: 'none', label: 'None', desc: '0% chance per hex' },
       { frequency: 'sparse', label: 'Sparse', desc: '5% chance per hex' },
@@ -338,29 +318,7 @@ describe('TravelPanel', () => {
       expect(row).not.toBeNull();
       // Active word is adjacent to the "Events:" label (label span → active span).
       expect(row.textContent).toMatch(new RegExp(`Events:\\s*${label}`));
-      expect(row.querySelector('.travel-frequency-active')).toHaveTextContent(label);
       expect(row.querySelector('.travel-frequency-desc')).toHaveTextContent(desc);
-      // The matching chip keeps its active class (chip lane unchanged).
-      // Scoped: pace chips share the "Normal" name.
-      const chip = row.querySelectorAll('.travel-frequency-btn');
-      expect([...chip].find(b => b.textContent === label)).toHaveClass('active');
-    });
-
-    it('falls back to None for an unknown frequency key', () => {
-      renderPanel({ eventFrequency: 'bogus' });
-      expect(document.querySelector('.travel-frequency-active')).toHaveTextContent('None');
-    });
-
-    it('tracks the prop as the GM picks a different chip (readout + write payload)', () => {
-      const { props, rerender } = renderPanel();
-      expect(document.querySelector('.travel-frequency-active')).toHaveTextContent('Normal');
-      // Chip click still routes the same runtime-store write through the parent.
-      fireEvent.click(screen.getByRole('button', { name: 'Sparse' }));
-      expect(props.onSetEventFrequency).toHaveBeenCalledWith('sparse');
-      // Parent echoes the stored value back down — readout flips immediately.
-      rerender(<TravelPanel {...makeProps({ eventFrequency: 'sparse' })} />);
-      expect(document.querySelector('.travel-frequency-active')).toHaveTextContent('Sparse');
-      expect(document.querySelector('.travel-frequency-desc')).toHaveTextContent('5% chance per hex');
     });
   });
 

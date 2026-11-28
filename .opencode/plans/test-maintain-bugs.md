@@ -2458,3 +2458,27 @@ files/166.**
 - 📌 useInitiativeEffects.js:293 — `currentFP >= maxFP` clause outcome-redundant with later `newFP > currentFP` check (no distinguishing input). Non-defect; tests correctly pin observable no-write. Pass run2#2177.
 - 📌 Audit overlap: CharActionModals.stalkersFlurry-resume.test.jsx vs useAttackDamageResolution.stalkersFlurryResume.test.js — possible twin coverage; keep stronger owner when either is queued. Pass run2#2172.
 - ⚠ CARRY (standing): WizardStepSpells.jsx:364 ordinals render '1th/2th/3th level:' — unfixed source defect, pinned honestly by summary/feature-touched lanes.
+
+## Batch #263 flush (2026-11-28, run2#2181-#2195)
+- 📌 useMapLoader.js:124 — loadedMapNameRef reload guard keyed on mapName only; campaignName/characters changes never reload document (#799, standing, honestly pinned). Pass run2#2194.
+- 📌 Map.tool-interlock.test.jsx tests 4/6 re-drive single-tool routing rows (gridPointerDown args + honest-zero) now exclusively owned by Map-tool-handlers matrix — shed to pure interlock-state bytes when queued. Pass run2#2187.
+- 📌 services/maps/hexViewMath.test.js — add dedicated hexGridPixelBounds describe (currently pinned only via hex-map hook tier). Pass run2#2184.
+- 📌 Factions.duplicate-name.test.jsx header cites stale describe names ('duplicate-name guard'/'save and edit' -> now 'save'/'modal lifecycle'). Pass run2#2191.
+- 📌 Factions.conflict-reload.test.jsx test 2 console-assert partially overlaps Factions.test server-rejection — slim to no-Reload-button contrast. Pass run2#2191.
+- 🗑 Malformed markers '2026-10-27: 2026-10-27' at Factions.conflict-reload.test.jsx:1 + Factions.reload-discard-confirm.test.jsx:1 — normalize on next touch. Pass run2#2191.
+
+## Batch #264 flush (2026-11-28, run2#2196-#2210)
+- 🗑 sessionService.js:33 readActiveSessionName — exported, zero consumers in src/server (grep-proved). Pass run2#2196.
+- 📌 handlePlainDamage.multiTarget.test.js:186-188 — twin bytes re-pin owned by popupData lane; keep fan-out-order legs only; header ':579' cite stale. Pass run2#2204.
+- 📌 attackRollBonuses-cla048-celestial-rider.test.js:10-12 lane-split note stale post-#2208 trim (guards CANON only in natural20-celestial now; zero-guard stays automationBonuses). Pass run2#2208.
+- 📌 MonsterCardModal.ma1853-archlich-cast-cantrip.test.js:112 — cites ma1850:40/:170 by line; retarget to 'MA-1850 monsters.json data lock' describe. Pass run2#2197.
+- 📌 docs/test-setup-playbook-archive-2026-11.md:1543 — mergeCombatSummaryWithCharacters factory claim stale for sp069 (mock purged). Pass run2#2201.
+- ⚠ STANDING: useMapLoader.js:124 #799 mapName-only reload guard (honestly pinned). attackRollBonuses.js:304/:311 3-arg call into 2-param getRuntimeValue — catalogued quirk, not defect.
+
+## Batch #265 partial flush (2026-11-28, run2#2211-#2224)
+- 🔴 automationPassives.js:162 — `typeof stored === 'number'` legacy-numeric-stamp compat branch with NO live writer (markOncePerTurn only stamps objects; clears write null) — violates No-Backward-Compat policy. 2 honest-pin rows in fortifiedHealth.test.js must be deleted when the branch is removed. Pass run2#2215.
+- 🔴 LogHpHealingEntry.jsx:155 — label reads entry.sourceName||entry.healingName but the only live type:'healing' producers (giantAncestryDispatch.js:181-185, giantAncestryTraits.js:228) stamp `source` => rows render literal "Healed (undefined)". Deliberate no-pin (would enshrine defect). Pass run2#2217.
+- 🗑 LogHpHealingEntry.jsx:146-162 — HealingEntry resurrection arm (fa-dove/'Brought Back to Life'), popupText leg, amount-absent leg: live-proof dead since 2026-11-14 family split (no addEntry producer emits type:'healing' with those fields; HoUoM stamps resurrection on hp_change). Remove with heal() fixture simplification. Pass run2#2217.
+- 📌 Standing carry-ins un-retired: ma1853:112 stale cite (#2197 rec); cla048 header lane-split note (#2208 rec); multiTarget :186-188 trim (#2204 rec); hexViewMath hexGridPixelBounds describe (#2184 rec).
+- 📌 initiative.localhost-gate.test.jsx:225 — ArrowRight routing row restates initiative-callbacks GM-side bytes; cite owner instead of owning. Pass run2#2225.
+- 📌 navigationHandlers.test.jsx:16 — keydown listener cite stale (Initiative.jsx:564 -> :991). Pass run2#2225.

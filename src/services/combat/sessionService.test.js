@@ -1,18 +1,22 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // sessionService contract owner: session phase state machine over the campaign
 // runtime key `sessionState` (exploration | encounter | travel | roleplay).
 // Phases move ONLY on action — never wall-clock. Consumers (initiative tracker,
 // travel management, auto-encounter, referee console) assert their own wiring in
 // their own lanes; this file pins the service contract itself:
 //   - read: unset/garbage ⇒ 'exploration', readers never write, campaign pinned
-//   - move: exact stored bytes + one session_phase audit entry, campaign pinned
+//   - move: exact stored bytes + one session_phase audit entry, campaign pinned;
+//     the active-session name rides through a phase move untouched
 //   - same phase ⇒ zero writes/logs (idempotent); guards ⇒ full-zero, exact refusal
-//   - audit-log failure never aborts the phase move
+//   - audit-log failure never aborts the phase move or the session set/clear
 //   - setActiveSession stamp ORDER (QA backlog 2026-11-24): the server stamps
 //     rows from its LIVE sessionState at write time, so the SET audit row
 //     rides AFTER the write (carries the new name) and the CLEAR audit row
 //     rides BEFORE the write (the closing bookend row still carries the name
-//     it ends); rows posted after a clear stamp null.
+//     it ends); rows posted after a clear stamp null. The server-side stamp
+//     itself is pinned field-level by server/routes/log.test.js; the mark-
+//     played producer order lives in Sessions.mark-played-stamp.test.jsx.
+//   - names trim; whitespace-only name clears.
 import { readSessionPhase, setActiveSession, setSessionPhase } from './sessionService.js';
 
 // Faithful keyed mock: campaign is part of the key, so a dropped campaignName
@@ -65,12 +69,16 @@ describe('readSessionPhase', () => {
 });
 
 describe('setSessionPhase', () => {
-    it('moves exploration → encounter: exact stored bytes, campaign pinned, one audit entry with exact description', async () => {
+    it('moves exploration → encounter: exact stored bytes (active-session name carried), campaign pinned, one audit entry with exact description', async () => {
+        store[KEY] = { phase: 'exploration', name: 'Session 7' };
+
         const r = await setSessionPhase({ campaignName: 'test-campaign', phase: 'encounter', changedBy: 'initiative tracker', reason: 'initiative recorded for Goblin 1' });
 
         expect(r).toEqual({ moved: true, phase: 'encounter' });
+        // The name the log stamps rows with must survive a phase move.
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'sessionState', {
             phase: 'encounter',
+            name: 'Session 7',
             changedBy: 'initiative tracker',
             changedAt: expect.any(Number),
         }, 'test-campaign');
@@ -98,9 +106,10 @@ describe('setSessionPhase', () => {
     it('guards refuse with exact reason and full-zero side effects', async () => {
         const err = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        // no campaign ⇒ default phase, nothing consulted for writes
+        // no campaign ⇒ default phase, nothing consulted for writes (both faces)
         const noCampaign = await setSessionPhase({ campaignName: null, phase: 'travel' });
         expect(noCampaign).toEqual({ moved: false, phase: 'exploration', reason: 'no campaign' });
+        expect(await setActiveSession({ campaignName: null, name: 'Session 7' })).toEqual({ set: false, name: null });
 
         // invalid phase echoes the CURRENT phase (not the default), errors loudly
         store[KEY] = { phase: 'encounter', changedBy: 'referee', changedAt: 1 };
@@ -143,11 +152,11 @@ describe('setSessionPhase', () => {
 // that ENDS a session must be posted before the clear lands to stay
 // filterable BY that session. The stamp sim above mirrors the server's read.
 describe('setActiveSession — active-session stamp ordering', () => {
-    it('SET: sessionState is written first, so the audit row stamps the new name', async () => {
-        const r = await setActiveSession({ campaignName: 'test-campaign', name: 'Session 7' });
+    it('SET: name is trimmed, written first, so the audit row stamps the new name with exact bytes', async () => {
+        const r = await setActiveSession({ campaignName: 'test-campaign', name: '  Session 7  ' });
 
         expect(r).toEqual({ set: true, name: 'Session 7' });
-        expect(store[KEY]).toMatchObject({ phase: 'exploration', name: 'Session 7' });
+        expect(store[KEY]).toEqual({ phase: 'exploration', name: 'Session 7' });
         expect(logs).toHaveLength(1);
         expect(logs[0]).toMatchObject({
             type: 'session_active',
@@ -156,7 +165,7 @@ describe('setActiveSession — active-session stamp ordering', () => {
         });
     });
 
-    it('CLEAR: the closing audit row rides BEFORE the write — stamped with the session it ends — and the clear still lands', async () => {
+    it('CLEAR: the closing audit row rides BEFORE the write — stamped with the session it ends — and repeat/whitespace clears honestly stamp null', async () => {
         store[KEY] = { phase: 'exploration', name: 'Session 7' };
 
         const r = await setActiveSession({ campaignName: 'test-campaign', name: null });
@@ -170,29 +179,13 @@ describe('setActiveSession — active-session stamp ordering', () => {
         });
         // No regression to the clear itself: name→null, phase carried.
         expect(store[KEY]).toEqual({ phase: 'exploration', name: null });
-    });
 
-    it('lifecycle: set → rows stamp the name; clear row carries it too; later rows honestly stamp null', async () => {
-        await setActiveSession({ campaignName: 'test-campaign', name: 'Session 7' });
-        await addEntry('test-campaign', { type: 'note', characterName: 'GM', noteText: 'mid-session' });
-        await setActiveSession({ campaignName: 'test-campaign', name: null });
-        await addEntry('test-campaign', { type: 'note', characterName: 'GM', noteText: 'after the close' });
-
-        expect(logs.map(l => l.session)).toEqual([
-            'Session 7', // the set row
-            'Session 7', // a row DURING the session
-            'Session 7', // the closing bookend row carries the session it ends
-            null,        // rows AFTER the clear honestly stamp null
-        ]);
-        expect(logs.map(l => l.type)).toEqual(['session_active', 'note', 'session_active', 'note']);
-    });
-
-    it('CLEAR with no tracked session stamps the audit row null', async () => {
-        await setActiveSession({ campaignName: 'test-campaign', name: null });
-
-        expect(logs).toHaveLength(1);
-        expect(logs[0].session).toBeNull();
-        expect(store[KEY].name).toBeNull();
+        // Clearing with nothing tracked (name:null or whitespace-only) still
+        // writes the clear and stamps its row null.
+        expect(await setActiveSession({ campaignName: 'test-campaign', name: '   ' })).toEqual({ set: true, name: null });
+        expect(logs).toHaveLength(2);
+        expect(logs[1].session).toBeNull();
+        expect(store[KEY]).toEqual({ phase: 'exploration', name: null });
     });
 
     it('audit-log failure on the clear path never aborts the clear', async () => {

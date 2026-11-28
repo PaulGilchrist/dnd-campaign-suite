@@ -1,16 +1,23 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Initiative CONTAINER lane: proves only what the real Initiative.jsx wiring can prove —
 // (1) mount census: exact card set per combatSummary roster, ONE shared Subscriber (app SSE
-// mandate), GM controls + their contract tooltip, onNpcsChange push to the parent;
-// (2) combat-summary-updated adoption seam (inline listener, owned here — not #863's
-// concentration/death-save pair, not #864's initiative-rolled seam);
+// mandate), the + NPC auto-naming/10-HP contract tooltip, onNpcsChange push to the parent;
+// (2) combat-summary-updated adoption seam (inline listener, owned here — FULL roster
+// replacement incl. row eviction; the zero-new-combat-clears contrast law lives in
+// initiative-init-rolled-handler.test.jsx);
 // (3) Clear-button DOM→role=dialog confirm flow (2026-11-08 EK migration off
-// window.confirm; factory internals: cite createCreatureHandlers.test.jsx
-// "handleClear / confirmClear"; the modal copy tier: ClearCombatConfirmModal.test.jsx).
-// CUT (owners cited): handler internals #833-#847, inline concentration/death-save
-// listeners #863, initiative-rolled seam #864, card render/dispatch/prompts #848-#853,
+// window.confirm) on the real container.
+// CUT (owners cited): toolbar kit classes/labels/aria/title + control presence →
+// Initiative.toolbar-kit.test.jsx (exact toolbar list also pinned in Initiative.tv.test.jsx);
+// modal copy/a11y/button-routing → ClearCombatConfirmModal.test.jsx; confirmClear factory
+// internals (no-native-dialog, zero-writes-pending, clearCombat args, no carry-over count)
+// → createCreatureHandlers.test.jsx "handleClear / confirmClear"; real clearCombat
+// players-only re-seed (placeholder eviction / monster no-resurrect — a former mount test
+// here only echoed the mocked service) → initiativeService.test.js "re-seeds players
+// only"; handler internals #833-#847, inline concentration/death-save listeners #863,
+// initiative-rolled seam #864, card render/dispatch/prompts #848-#853,
 // EffectAdder #855-#861/#838-#839, HpBar #862, keydown/nav seams → navigationHandlers
-// lanes (queued). Boundary-mocked per REC #837 + zero-network guard #841:
+// lanes. Boundary-mocked per REC #837 + zero-network guard #841:
 // sessionService, autoRewardService, zoneDurationClock, spellOverlayService (mount fetch).
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -57,23 +64,8 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
-vi.mock('../../services/combat/conditions/savePromptService.js', () => ({ clearDeathSavePrompt: vi.fn() }));
 vi.mock('../../services/npcs/monsterUtils.js', () => ({ getMonsterImageUrl: vi.fn(() => Promise.resolve(null)), getMonsterData: vi.fn(() => Promise.resolve(null)) }));
-vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
-    getAbilityLabel: (ability) => ability?.toUpperCase() || '',
-    CONDITIONS: [
-        { key: 'blinded', label: 'Blinded' }, { key: 'charmed', label: 'Charmed' },
-        { key: 'deafened', label: 'Deafened' }, { key: 'frightened', label: 'Frightened' },
-        { key: 'grappled', label: 'Grappled' }, { key: 'incapacitated', label: 'Incapacitated' },
-        { key: 'invisible', label: 'Invisible' }, { key: 'paralyzed', label: 'Paralyzed' },
-        { key: 'petrified', label: 'Petrified' }, { key: 'poisoned', label: 'Poisoned' },
-        { key: 'prone', label: 'Prone' }, { key: 'restrained', label: 'Restrained' },
-        { key: 'stunned', label: 'Stunned' }, { key: 'unconscious', label: 'Unconscious' },
-    ],
-}));
 vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
-vi.mock('../../services/encounters/npcStatBlockUtils.js', () => ({ npcToMonsterFormat: vi.fn(() => null), npcHasStatBlock: vi.fn(() => true) }));
-vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()), clearExpirationEffects: vi.fn() }));
 // REC #837 boundary mocks — handleClear reaches these for REAL otherwise (fetches in jsdom).
 vi.mock('../../services/combat/sessionService.js', () => ({ setSessionPhase: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/items/autoRewardService.js', () => ({ autoAwardCombatRewards: vi.fn(() => Promise.resolve()) }));
@@ -89,7 +81,6 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getActiveCreatureName: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
 }));
-vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
     addNpc: vi.fn((cs) => { cs.creatures.push({ name: 'NPC 1', type: 'npc', initiative: '', targetName: null, ac: 10, resistances: [], immunities: [], conditions: [], concentration: null, maxHp: 10, currentHp: 10, saveBonuses: {} }); return 1; }),
@@ -111,21 +102,6 @@ vi.mock('../../services/encounters/initiativeService.js', () => ({
         const newCreatures = characters.filter(ch => !names.has(ch.name)).map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }));
         return { round: initialSummary?.round ?? 1, creatures: [...(initialSummary?.creatures ?? []), ...newCreatures] };
     }),
-}));
-vi.mock('../../services/combat/conditions/conditionSaveService.js', () => ({
-    rollConditionSave: vi.fn(async () => ({ roll: 15, success: true, bonus: 2, bonusDetail: '' })),
-    removeCondition: vi.fn(), addCondition: vi.fn(),
-    buildConditionPopup: vi.fn(() => ({ name: 'Test Creature', condition: 'Blinded', type: 'save', rolls: [15], bonus: 2, targetName: 'Test Creature', targetAc: 10, hit: false, success: true, dc: 10 })),
-}));
-vi.mock('../../services/combat/concentration/concentrationService.js', () => ({
-    rollConcentrationSave: vi.fn(async () => ({ roll: 15, success: true, bonus: 2, bonusDetail: '' })),
-    breakConcentration: vi.fn(() => 'Shield'), addConcentration: vi.fn(),
-    buildConcentrationPopup: vi.fn(() => ({ name: 'Test Creature', condition: null, spell: 'Shield', type: 'save', rolls: [15], bonus: 2, targetName: 'Test Creature', targetAc: 10, hit: false, success: true, dc: 10 })),
-    cleanupConcentrationEffects: vi.fn(),
-}));
-vi.mock('../../services/encounters/combatLoggingService.js', () => ({
-    logInitiativeRoll: vi.fn(), logConditionEvent: vi.fn(), logConcentrationSave: vi.fn(),
-    logConditionSave: vi.fn(), logHpChange: vi.fn(), logNpcThreshold: vi.fn(),
 }));
 vi.mock('../encounter/MonsterCardModal.jsx', () => ({ default: () => <div data-testid="monster-card-modal" /> }));
 vi.mock('../common/Subscriber.jsx', () => ({ default: () => <div data-testid="subscriber" /> }));
@@ -161,7 +137,7 @@ describe('Initiative', () => {
         };
     });
 
-    it('renders round heading, exact card census, ONE shared Subscriber, GM controls, and reports the NPC roster to the parent', async () => {
+    it('mounts the exact card census over ONE shared Subscriber and reports the NPC roster to the parent', async () => {
         await act(async () => { render(<Initiative {...props} />); });
 
         await waitFor(() => {
@@ -172,21 +148,12 @@ describe('Initiative', () => {
         expect([...cardNames].sort()).toEqual(['Alice', 'Bob', 'Goblin']);
         // App mandate: subscription flows through the single shared Subscriber component, never a second EventSource.
         expect(screen.getAllByTestId('subscriber')).toHaveLength(1);
-        // GM controls present, with the + NPC button's exact auto-naming/10-HP contract tooltip.
-        const npcButton = screen.getByText('+ NPC');
-        // Backlog 2026-11-16 TB: the bare "Clear" trigger mirrors its dialog name
-        // via title + aria-label (visible text unchanged — ARIA-is-not-text).
-        const clearButton = screen.getByRole('button', { name: 'Clear Initiative Board' });
-        expect(clearButton).toBeInTheDocument();
-        expect(clearButton.getAttribute('title')).toBe('Clear Initiative Board');
-        expect(clearButton.getAttribute('aria-label')).toBe('Clear Initiative Board');
-        expect(clearButton).toHaveTextContent('Clear');
-        expect(screen.getByText('← Prev')).toBeInTheDocument();
-        expect(screen.getByText('Next →')).toBeInTheDocument();
-        expect(npcButton.getAttribute('title')).toBe('Adds a statless NPC named "NPC 1", "NPC 2", … at 10 HP (AC 10) — to bring in a published monster with its real stat block, use + Monster');
-        // Quick mob spawn (roadmap Item 4): the + Monster picker rides the same
-        // GM-only control row and is present right beside + NPC.
-        expect(screen.getByRole('button', { name: '+ Monster' })).toBeInTheDocument();
+        // The + NPC button's exact auto-naming/10-HP contract tooltip (kit classes,
+        // labels and the rest of the control-row presence: Initiative.toolbar-kit.test.jsx).
+        expect(screen.getByRole('button', { name: '+ NPC' })).toHaveAttribute(
+            'title',
+            'Adds a statless NPC named "NPC 1", "NPC 2", … at 10 HP (AC 10) — to bring in a published monster with its real stat block, use + Monster'
+        );
         // Container push to parent: exactly the NPCs on the tracker, imageless until resolved.
         await waitFor(() => {
             expect(props.onNpcsChange).toHaveBeenCalledWith([{ name: 'Goblin', type: 'npc', imageUrl: null }]);
@@ -214,11 +181,11 @@ describe('Initiative', () => {
         await waitFor(() => { expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument(); });
 
         // Trigger face: the click only arms the shared DeleteConfirmModal prompt
-        // — zero native dialogs, zero writes while pending (shrunk per REC #837
-        // — confirmClear internals cited in createCreatureHandlers.test.jsx).
-        fireEvent.click(screen.getByText('Clear'));
+        // — zero native dialogs, zero writes while pending (modal copy/a11y tier:
+        // ClearCombatConfirmModal.test.jsx; confirmClear internals:
+        // createCreatureHandlers.test.jsx "handleClear / confirmClear").
+        fireEvent.click(screen.getByRole('button', { name: 'Clear Initiative Board' }));
         const dialog = screen.getByRole('dialog', { name: 'Clear Initiative Board' });
-        expect(within(dialog).getByText('Clear combat status for all creatures? This resets initiative and removes every monster from the board, bare +NPC placeholder slots included. This action is irreversible.')).toBeInTheDocument();
         expect(window.confirm).not.toHaveBeenCalled();
         expect(clearCombat).not.toHaveBeenCalled();
         expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument();
@@ -230,32 +197,10 @@ describe('Initiative', () => {
         expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument();
 
         // Confirmed face: DOM click → modal → factory confirmClear, and the UI
-        // round-trips to round 1.
-        await act(async () => { fireEvent.click(screen.getByText('Clear')); });
+        // round-trips to round 1 with a players-only board (the real service's
+        // placeholder-eviction re-seed is pinned in initiativeService.test.js).
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Clear Initiative Board' })); });
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Yes, Clear Board' })); });
-        expect(clearCombat).toHaveBeenCalledWith(props.characters, expect.any(Function));
-        await waitFor(() => { expect(screen.getByText('Initiative (round 1)')).toBeInTheDocument(); });
-        const cardNames = screen.getAllByTestId(/^creature-card-/).map((el) => el.getAttribute('data-testid').replace('creature-card-', ''));
-        expect([...cardNames].sort()).toEqual(['Alice', 'Bob']);
-    });
-
-    it('Clear re-seeds players ONLY — bare placeholders are evicted, EB-joined monsters never resurrect as stubs', async () => {
-        // Live board shape after EB Join + "+ NPC": the monster carries monsterIndex,
-        // the placeholder matches the bare "NPC N" auto-name shape.
-        vi.mocked(combatData.loadCombatSummary).mockResolvedValue({ round: 2, creatures: [
-            { name: 'Alice', type: 'player', initiative: '18', targetName: null, concentration: null },
-            { name: 'Bob', type: 'player', initiative: '12', targetName: null, concentration: null },
-            { name: 'Goblin', type: 'npc', monsterIndex: 'goblin', initiative: '13', targetName: null, concentration: null, ac: 15, maxHp: 7, currentHp: 7, saveBonuses: {} },
-            { name: 'NPC 1', type: 'npc', initiative: '5', targetName: null, concentration: null, ac: 10, maxHp: 10, currentHp: 10, saveBonuses: {} },
-        ] });
-        await act(async () => { render(<Initiative {...props} />); });
-        await waitFor(() => { expect(screen.getByText('Initiative (round 2)')).toBeInTheDocument(); });
-
-        await act(async () => { fireEvent.click(screen.getByText('Clear')); });
-        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Yes, Clear Board' })); });
-
-        // No carry-over count is passed at all (backlog 2026-11-18): a bookkeeping
-        // placeholder must not survive the reset as a fresh 10/10 foe.
         expect(clearCombat).toHaveBeenCalledWith(props.characters, expect.any(Function));
         await waitFor(() => { expect(screen.getByText('Initiative (round 1)')).toBeInTheDocument(); });
         const cardNames = screen.getAllByTestId(/^creature-card-/).map((el) => el.getAttribute('data-testid').replace('creature-card-', ''));

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: usePlayerDragging — mapData.players token-drag contract (Map.jsx).
 //   down  → stop/prevent + setPointerCapture + drag-ghost state bytes (offset/start cell/unconstrained)
 //   move  → snapped, clamped ghost-cell bytes via setMapData; runtime writes deferred to commit
@@ -7,9 +7,10 @@
 //           opportunityTrigger.test.js; items-lane parity #905) + capture release
 //   leave → cancel: release + clear, zero commit writes
 // #905/#910 capture discipline (FIXED this lane, mirrors the #883 fix in useItemDragging.js):
-// down validates through every guard then captures as its LAST statement before state; up
-// releases BEFORE its ctm/player guards. Pinned on the guard rows below + the
-// 'pointer capture discipline (#910)' block.
+// down validates through every guard then captures as its LAST statement before state —
+// pinned behaviorally on the down guard rows (failed arms capture NOTHING); up releases
+// BEFORE its own guards — pinned on the guard rows + the 'pointer capture discipline
+// (#910)' block (release-first under a tripped ctm guard, late leave never double-releases).
 // Do NOT duplicate here: useItemDragging.test.js — placedItems lane (commit contract #905);
 // useMapDrops.test.js — external drop-target lane; Map*.test.jsx — consume this hook fully mocked;
 // movementBudget.test.js / chargeEconomy.test.js — budget clamp math (every drop here runs with
@@ -144,15 +145,6 @@ describe('usePlayerDragging', () => {
     mocks.onTokenMoveLanded.mockClear();
   });
 
-  it('exposes null drag state and the four pointer handlers initially', () => {
-    const { result } = getHook();
-    expect(result.current.dragging).toBeNull();
-    expect(typeof result.current.handlePointerDown).toBe('function');
-    expect(typeof result.current.handlePointerMove).toBe('function');
-    expect(typeof result.current.handlePointerUp).toBe('function');
-    expect(typeof result.current.handlePointerLeave).toBe('function');
-  });
-
   describe('handlePointerDown', () => {
     it('claims the pointer and opens drag state with exact ghost bytes', () => {
       const { result, ev } = press('p1', { event: { pointerId: 42 } });
@@ -185,33 +177,35 @@ describe('usePlayerDragging', () => {
       expect(svgRef.current.setPointerCapture).not.toHaveBeenCalled();
     });
 
+    // Pass-through interlock (paint-swallows-token-cell fix 2026-11-24): with
+    // a wall-stroke tool armed the token hit area must not swallow the press —
+    // no stopPropagation ⇒ it bubbles to the svg root where Map's
+    // handleToolPanStart routes it to the grid paint lane. The suppression is
+    // paint-family-only: any other armed tool (or none — every default press
+    // row here) keeps the token grab unchanged, pinned on the claim leg below.
     it.each([
-      ['rulerMode', { rulerMode: true }],
-      ['spellMode', { spellMode: true }],
-      // Pass-through interlock (paint-swallows-token-cell fix 2026-11-24):
-      // with a wall-stroke tool armed the token hit area must not swallow the
-      // press — no stopPropagation ⇒ it bubbles to the svg root where Map's
-      // handleToolPanStart routes it to the grid paint lane.
-      ['the Paint tool', { tool: TOOL_PAINT }],
-      ['the Erase tool', { tool: TOOL_ERASE }],
-    ])('leaves the event untouched and starts no drag when %s is enabled', (_, overrides) => {
+      ['rulerMode', { rulerMode: true }, 'pass through'],
+      ['spellMode', { spellMode: true }, 'pass through'],
+      ['the Paint tool', { tool: TOOL_PAINT }, 'pass through'],
+      ['the Erase tool', { tool: TOOL_ERASE }, 'pass through'],
+      ['the Select tool', { tool: TOOL_SELECT }, 'claim'],
+    ])('%s: the token lane must %s the press', (_, overrides, mode) => {
       svgRef.current = svgAt(60, 80);
       const ev = mockEvent();
       const { result } = getHook(overrides);
       act(() => {
         result.current.handlePointerDown(ev, 'p1');
       });
-      expect(result.current.dragging).toBeNull();
-      expect(ev.stopPropagation).not.toHaveBeenCalled();
-      expect(ev.preventDefault).not.toHaveBeenCalled();
-      expect(svgRef.current.setPointerCapture).not.toHaveBeenCalled();
-    });
-
-    // Pass-through suppression is paint-family-only: any other armed tool (or
-    // none — the default press rows above) keeps the token grab unchanged.
-    it('still claims the press when a non-paint tool is armed', () => {
-      const { result } = press('p1', { hook: { tool: TOOL_SELECT } });
-      expect(result.current.dragging).not.toBeNull();
+      if (mode === 'claim') {
+        expect(result.current.dragging).not.toBeNull();
+        expect(ev.stopPropagation).toHaveBeenCalled();
+        expect(svgRef.current.setPointerCapture).toHaveBeenCalledWith(1);
+      } else {
+        expect(result.current.dragging).toBeNull();
+        expect(ev.stopPropagation).not.toHaveBeenCalled();
+        expect(ev.preventDefault).not.toHaveBeenCalled();
+        expect(svgRef.current.setPointerCapture).not.toHaveBeenCalled();
+      }
     });
 
     // #910 capture discipline (this row honest-pinned the #905-class SOURCE BUG of
@@ -219,10 +213,10 @@ describe('usePlayerDragging', () => {
     // failed down). Flipped: the source now captures after every guard (mirrors the
     // #883 fix in useItemDragging.js), so failed arms capture NOTHING.
     it.each([
-      ['svgRef is null', null, 'p1', false],
-      ['getScreenCTM returns null', svgNoCtm(), 'p1', false],
-      ['player id is unknown', svgAt(60, 80), 'nonexistent', false],
-    ])('starts no drag, writes nothing, and captures nothing when %s (captured=%s)', (_, svg, playerId, expectCaptured) => {
+      ['svgRef is null', null, 'p1'],
+      ['getScreenCTM returns null', svgNoCtm(), 'p1'],
+      ['player id is unknown', svgAt(60, 80), 'nonexistent'],
+    ])('starts no drag, writes nothing, and captures nothing when %s', (_, svg, playerId) => {
       svgRef.current = svg;
       const { result } = getHook();
       act(() => {
@@ -231,7 +225,7 @@ describe('usePlayerDragging', () => {
       expect(result.current.dragging).toBeNull();
       expect(setMapData).not.toHaveBeenCalled();
       const captured = svg ? svg.setPointerCapture.mock.calls.length > 0 : false;
-      expect(captured).toBe(expectCaptured);
+      expect(captured).toBe(false);
       // Terminals stay silent: up/leave bail on null dragging — safe only because
       // the failed down never captured.
       act(() => {
@@ -430,9 +424,10 @@ describe('usePlayerDragging', () => {
     // cleared the drag but stranded the capture). Flipped: up releases the held
     // capture FIRST — every arm that started a drag (and thus captured) releases
     // exactly once even when its own guards trip; the no-drag arm never captured.
+    // (The ctm-lost-mid-drag up leg is pinned by the dedicated release-first test
+    // in the 'pointer capture discipline (#910)' block below.)
     it.each([
       ['no drag is active', false, () => {}],
-      ['getScreenCTM returns null mid-drag', true, () => { svgRef.current = svgNoCtm(); }],
       ['the dragged player is removed mid-drag', true, () => { mapDataHolder.current = { players: [] }; }],
     ])('up releases the held capture, clears the drag, and writes nothing when %s', (_, startDrag, mutate) => {
       if (!startDrag) svgRef.current = svgAt(150, 150);
@@ -456,31 +451,13 @@ describe('usePlayerDragging', () => {
     });
   });
 
-  // #910 capture discipline: setPointerCapture must run AFTER every down-guard
-  // (useRuler.js is the house pattern; mirrors the #883 fix in useItemDragging.js),
-  // so dragging !== null strictly implies captured, and up/leave each release a held
-  // capture exactly once — even when up's own guards trip mid-flight.
+  // #910 capture discipline: the failed-down rows above pin that no guard-failure
+  // ever captures (capture is the down lane's last act — house pattern: useRuler.js,
+  // mirrors the #883 fix in useItemDragging.js), so dragging !== null strictly
+  // implies captured. This block pins the up half: a release-first up lets go of
+  // the held capture even when its own guards trip, and a late leave after that
+  // up never double-releases (state already cleared).
   describe('pointer capture discipline (#910)', () => {
-    it('orders every down guard before the pointer capture (call-order ledger)', () => {
-      const getScreenCTM = vi.fn(() => ({ inverse: () => ({}) }));
-      svgRef.current = { ...svgAt(60, 80), getScreenCTM };
-      const players = mapDataHolder.current.players;
-      const findSpy = vi.fn((pred) => players.find(pred));
-      const event = mockEvent({ pointerId: 42 });
-      const { result } = getHook({ mapData: { ...mapDataHolder.current, players: { find: findSpy } } });
-      act(() => {
-        result.current.handlePointerDown(event, 'p1');
-      });
-      expect(result.current.dragging).not.toBeNull();
-      expect(svgRef.current.setPointerCapture).toHaveBeenCalledTimes(1);
-      expect(svgRef.current.setPointerCapture).toHaveBeenCalledWith(42);
-      const captureOrder = svgRef.current.setPointerCapture.mock.invocationCallOrder[0];
-      expect(event.stopPropagation.mock.invocationCallOrder[0]).toBeLessThan(captureOrder);
-      expect(event.preventDefault.mock.invocationCallOrder[0]).toBeLessThan(captureOrder);
-      expect(getScreenCTM.mock.invocationCallOrder[0]).toBeLessThan(captureOrder);
-      expect(findSpy.mock.invocationCallOrder[0]).toBeLessThan(captureOrder);
-    });
-
     it('guarded up (capture held, ctm lost mid-drag) still releases exactly once, then leave stays silent', () => {
       const helpers = press();
       expect(svgRef.current.setPointerCapture).toHaveBeenCalledTimes(1);
@@ -500,23 +477,6 @@ describe('usePlayerDragging', () => {
       });
       expect(upSvg.releasePointerCapture).toHaveBeenCalledTimes(1);
     });
-
-    it('pairs capture and release exactly once per pointerId across a successful drag up then leave', () => {
-      const helpers = press('p1', { event: { pointerId: 7 } });
-      const dragSvg = svgRef.current; // same svg must see capture then release (no dropAt svg-swap)
-      expect(dragSvg.setPointerCapture).toHaveBeenCalledTimes(1);
-      expect(dragSvg.releasePointerCapture).not.toHaveBeenCalled();
-      act(() => {
-        helpers.result.current.handlePointerUp(mockEvent({ clientX: 150, clientY: 150, pointerId: 7 }));
-      });
-      expect(dragSvg.releasePointerCapture).toHaveBeenCalledTimes(1);
-      expect(dragSvg.releasePointerCapture).toHaveBeenCalledWith(7);
-      act(() => {
-        helpers.result.current.handlePointerLeave({ pointerId: 7 });
-      });
-      expect(dragSvg.releasePointerCapture).toHaveBeenCalledTimes(1);
-      expect(dragSvg.setPointerCapture).toHaveBeenCalledTimes(1);
-    });
   });
 
   // Synthetic/assistive pointerdown (evaluate-dispatched PointerEvents, some AT
@@ -530,7 +490,7 @@ describe('usePlayerDragging', () => {
       return err;
     };
 
-    it('completes drag-start without throwing when capture fails', () => {
+    it('completes the whole drag lane (down, move, drop-commit) without throwing when capture fails', () => {
       const svg = svgAt(60, 80);
       svg.setPointerCapture = vi.fn(() => {
         throw notFound();
@@ -545,7 +505,7 @@ describe('usePlayerDragging', () => {
       }).not.toThrow();
       expect(svg.setPointerCapture).toHaveBeenCalledTimes(1);
       expect(svg.setPointerCapture).toHaveBeenCalledWith(42);
-      // Drag-start logic ran to completion: full ghost bytes, not a partial state.
+      // Drag-start ran to completion: full ghost bytes, not a partial state.
       expect(helpers.result.current.dragging).toMatchObject({
         playerId: 'p1',
         pointerId: 42,
@@ -556,23 +516,11 @@ describe('usePlayerDragging', () => {
         startY: 2,
       });
       expect(helpers.result.current.dragging.reachable).toBeInstanceOf(Set);
-    });
-
-    it('the whole drag lane (down, move, drop-commit) still runs when capture throws', () => {
-      const svg = svgAt(60, 80);
-      svg.setPointerCapture = vi.fn(() => {
-        throw notFound();
-      });
-      svgRef.current = svg;
-      const helpers = getHook();
-      act(() => {
-        helpers.result.current.handlePointerDown(mockEvent(), 'p1');
-      });
-      expect(helpers.result.current.dragging).not.toBeNull();
+      // The rest of the lane keeps working after the swallowed throw: capture
+      // loss only degrades event routing, it must not abort the drag.
       moveTo(helpers, 150, 150); // ghost cell (3,4)
       expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 3, gridY: 4 });
       dropAt(helpers, 150, 150); // commit (3,4)
-      expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 3, gridY: 4 });
       expect(helpers.result.current.dragging).toBeNull();
       expect(mocks.onTokenMoveLanded).toHaveBeenCalledTimes(1);
       expect(mocks.onTokenMoveLanded).toHaveBeenCalledWith(

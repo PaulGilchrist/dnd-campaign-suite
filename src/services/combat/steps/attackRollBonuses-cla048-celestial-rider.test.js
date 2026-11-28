@@ -1,27 +1,36 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // CLA-048 lane: owns attackRollBonuses.js `buildCelestialRevelationStep`'s PROFICIENCY_BONUS
 // resolution — the bug itself: rollExpression('proficiency_bonus') is null (diceRoller NdM
-// constants-only), so the pre-fix step silently returned {} on every hit. This is the ONLY
-// lane driving the REAL collaborators end-to-end: real resolveDiceExpression token table
-// ('proficiency_bonus' → '6'), real rollExpression (returns null for '6' — spied, real impl,
-// zero RNG in this file), real parseConstant ('6' → 6). Exact bytes hand-derived (#829).
+// constants-only — verified against real diceRoller.js: parseExpression has no constant branch,
+// rollExpression returns null for bare '6'), so the pre-fix step silently returned {} on every
+// hit. This is the ONLY lane driving the REAL collaborators end-to-end: real
+// resolveDiceExpression token table ('proficiency_bonus' → playerStats.proficiency → '6'),
+// faithful rollExpression spy (constants → null, NdM → LOUD throw: dice riders are
+// sibling-owned), real parseConstant ('6' → 6). Zero RNG in this file.
 //
 // Lane split (no re-drive, #936): dice-expression rider application, latch-inert/round
 // consumption, targetless/riderless/buffless guards, and the bonusValue<=0 zero-guard are
 // CANON in sibling attackRollDamageSteps-automationBonuses.test.js and
-// attackRollDamageSteps-natural20-celestial.test.js — both run THIS SAME step as
-// steps[13] via buildAttackRollDamageSteps (attackRollDamageSteps.js:23 imports the builder).
+// attackRollDamageSteps-natural20-celestial.test.js — both run THIS SAME step via
+// buildAttackRollDamageSteps (attackRollDamageSteps.js imports the builder).
 // The step never logs (celestialRevelationHandler owns the single ability_use entry —
 // negative-pinned in t1) and never touches targetEffects/addExpiration: speed_reduction te
 // + addExpiration clock is the CLA-044 twin / brutalStrike branch (applyBrutalStrikeTarget-
-// Effects, :197-224), CANON attackRollBonuses-brutalStrike.test.js #1022 (distinct rider
-// branch, cite-split honored — carried-rec premise verified FALSE against this branch).
+// Effects), CANON attackRollBonuses-brutalStrike.test.js (distinct rider branch, cite-split
+// honored — carried-rec premise verified FALSE against this branch).
+//
+// Side-effect containment is a STRICT STATEFUL FAKE, not call-filters: getRuntimeValue/
+// setRuntimeValue throw on any owner/key outside the three celestial latch keys (a stray
+// targetEffects write or clock key detonates the handler call itself), getCurrentCombatRound/
+// getActiveBuffs throw on unknown campaign/owner. t1's old
+// `mock.calls.filter(key === 'targetEffects')` assertion is superseded by that gate.
 //
 // old->new map: old t1 (formula flat) + old t2 (latch stamp) → t1; old t4 (Necrotic Shroud
-// flat) → t2; old t3/t5/t6/t7/t8 (latch-inert, range-assert dice rider, null-safe guards)
-// → dropped, sibling-owned (see split above); old data-lock t1+t2 (weak cross-compare) →
-// single exact-byte disk pin (t3), damage_aura assertion dropped (not consumed by this
-// attack_rider-filtered step — aura lane's lock).
+// flat) → t2 (strengthened with a Heavenly Wings decoy rider so find-by-buff-name is
+// mutation-distinguishable from riders[0]); old t3/t5/t6/t7/t8 (latch-inert, range-assert dice
+// rider, null-safe guards) → dropped, sibling-owned (see split above); old data-lock t1+t2
+// (weak cross-compare) → single exact-byte disk pin (t3), damage_aura assertion dropped (not
+// consumed by this attack_rider-filtered step — aura lane's lock).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -33,16 +42,16 @@ vi.mock('../../dice/diceRoller.js', async (importOriginal) => ({
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(() => null),
+  getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
 
 vi.mock('../../../encounters/combatData.js', () => ({
-  getCurrentCombatRound: vi.fn(() => 1),
+  getCurrentCombatRound: vi.fn(),
 }));
 
 vi.mock('../../automation/common/buffToggle.js', () => ({
-  getActiveBuffs: vi.fn(() => []),
+  getActiveBuffs: vi.fn(),
 }));
 
 // Hermetic guards — the celestial lane never calls these (negative-pinned in t1);
@@ -66,9 +75,22 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getActiveBuffs } from '../../automation/common/buffToggle.js';
 import { addEntry } from '../../ui/logService.js';
+import { selectBrutalStrikeRiders } from '../brutalStrikeSelection.js';
 import { addExpiration } from '../../rules/effects/expirations.js';
+import { evaluateAutoExpression } from '../../combat/automation/automationService.js';
 
 const step = buildCelestialRevelationStep();
+
+const OWNER = 'AasimarTest';
+const CAMPAIGN = 'test-campaign';
+// The ONLY runtime-store keys this lane may read or write (disk-lock t3 pins the three
+// rider names the step hardcodes). Anything else — targetEffects, clocks, sibling
+// riders' keys — throws out of the handler.
+const LATCH_KEYS = [
+  '_Heavenly_Wings_usedRound',
+  '_Inner_Radiance_usedRound',
+  '_Necrotic_Shroud_usedRound',
+];
 
 function rider(overrides = {}) {
   return {
@@ -85,14 +107,14 @@ function rider(overrides = {}) {
 function makeCtx(overrides = {}) {
   return {
     playerStats: {
-      name: 'AasimarTest',
+      name: OWNER,
       level: 20,
       proficiency: 6,
       abilities: [],
       automation: { actions: [], passives: [rider()] },
     },
     targetName: 'Bandit 1',
-    campaignName: 'test-campaign',
+    campaignName: CAMPAIGN,
     formula: '1d6+2',
     total: 8,
     rolls: [4],
@@ -101,8 +123,16 @@ function makeCtx(overrides = {}) {
 }
 
 describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-first', () => {
+  let latch;
+  let round;
+  let buffs;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    latch = new Map();
+    round = 1;
+    buffs = [{ name: 'Heavenly Wings' }];
+
     // Faithful to real diceRoller: NdM/constants-only — '6' is UNROLLABLE (null),
     // the CLA-048 crux that forces the parseConstant fallback. NdM never occurs in
     // this lane (dice riders are sibling-owned) — throw loudly if this step drifts.
@@ -111,18 +141,39 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
       if (/^[+-]?\d+$/.test(base)) return null;
       throw new Error(`celestial lane must not roll NdM "${expr}" — dice riders are sibling-owned`);
     });
-    getRuntimeValue.mockReturnValue(null);
-    getCurrentCombatRound.mockReturnValue(1);
-    getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
+
+    // Strict, stateful, campaign-keyed fakes (#1019/#1021). getRuntimeValue's real
+    // signature is (characterKey, propertyName) — the step's 3rd campaignName arg is
+    // ignored by the real impl, so only owner/key are policed on reads.
+    getRuntimeValue.mockImplementation((owner, key) => {
+      if (owner !== OWNER) throw new Error(`celestial lane read runtime store for unknown owner "${owner}"`);
+      if (!LATCH_KEYS.includes(key)) throw new Error(`celestial lane must not read key "${key}" — only latch keys exist here`);
+      return latch.has(key) ? latch.get(key) : null;
+    });
+    setRuntimeValue.mockImplementation((owner, key, value, campaign) => {
+      if (owner !== OWNER) throw new Error(`celestial lane stamped unknown owner "${owner}"`);
+      if (!LATCH_KEYS.includes(key)) throw new Error(`celestial lane stamped unknown key "${key}" — no targetEffects/clock writes in this lane`);
+      if (campaign !== CAMPAIGN) throw new Error(`celestial lane stamped campaign "${campaign}" — expected "${CAMPAIGN}"`);
+      latch.set(key, value);
+    });
+    getCurrentCombatRound.mockImplementation((campaign) => {
+      if (campaign !== CAMPAIGN) throw new Error(`celestial lane read round for campaign "${campaign}"`);
+      return round;
+    });
+    getActiveBuffs.mockImplementation((owner, campaign) => {
+      if (owner !== OWNER || campaign !== CAMPAIGN) throw new Error(`celestial lane read buffs for "${owner}"/"${campaign}"`);
+      return buffs;
+    });
   });
 
   it('resolves proficiency_bonus to a flat +6 [radiant] term for Heavenly Wings and stamps the once-per-turn latch', async () => {
-    getCurrentCombatRound.mockReturnValue(4);
+    round = 4;
     const result = await step.handler(makeCtx());
 
-    // Resolve-first chain, exact bytes: token → '6' once; diceRoller cannot roll '6' (null),
-    // so the flat parseConstant(6) lands in the formula. rolls stay untouched [4] — no dice
-    // were rolled (pre-fix this leg returned {} entirely).
+    // Resolve-first chain, exact bytes: real token table maps 'proficiency_bonus' → '6'
+    // once; diceRoller cannot roll '6' (null), so the flat parseConstant(6) lands in the
+    // formula. rolls stay untouched [4] — no dice were rolled (pre-fix this leg returned
+    // {} entirely).
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(rollExpression).toHaveBeenCalledWith('6');
     expect(result.data).toEqual({
@@ -131,26 +182,40 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
       rolls: [4],
     });
 
-    // Sticky consumption stamp, exact call bytes, campaign-keyed (#1019/#1021).
+    // Latch checked before applying, then stamped with exact campaign-keyed bytes —
+    // one read, one write, nothing else in the store (the strict fakes throw on any
+    // other owner/key, so no filter-style negative is needed).
+    expect(getRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(getRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound', CAMPAIGN);
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('AasimarTest', '_Heavenly_Wings_usedRound', 4, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound', 4, CAMPAIGN);
 
-    // This lane stamps NO targetEffects, schedules NO expiration, writes NO log
-    // (CLA-044/brutalStrike owns te+clock; celestialRevelationHandler owns the log).
-    expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'targetEffects')).toEqual([]);
+    // This lane schedules NO expiration, writes NO log, and touches NO sibling
+    // collaborator (CLA-044/brutalStrike owns te+clock; celestialRevelationHandler
+    // owns the log; heavy/natural20 lanes own evaluateAutoExpression).
     expect(addExpiration).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
+    expect(selectBrutalStrikeRiders).not.toHaveBeenCalled();
+    expect(evaluateAutoExpression).not.toHaveBeenCalled();
   });
 
-  it('pairs the active Necrotic Shroud buff to its rider: + 6 [necrotic] with the latch keyed by rider name', async () => {
-    getActiveBuffs.mockReturnValue([{ name: 'Necrotic Shroud' }]);
+  it('pairs the active Necrotic Shroud buff to its rider across a Heavenly Wings decoy: + 6 [necrotic], latch keyed by matched rider name', async () => {
+    buffs = [{ name: 'Necrotic Shroud' }];
     const ctx = makeCtx({
       playerStats: {
-        name: 'AasimarTest',
+        name: OWNER,
         level: 20,
         proficiency: 6,
         abilities: [],
-        automation: { actions: [], passives: [rider({ name: 'Necrotic Shroud', damageType: 'Necrotic' })] },
+        automation: {
+          actions: [],
+          // Decoy FIRST: a find-by-buff-name that drifts to riders[0] would apply
+          // radiant +6 and stamp the Wings key — both caught by exact bytes below.
+          passives: [
+            rider(),
+            rider({ name: 'Necrotic Shroud', damageType: 'Necrotic' }),
+          ],
+        },
       },
     });
     const result = await step.handler(ctx);
@@ -160,7 +225,9 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
       total: 14,
       rolls: [4],
     });
-    expect(setRuntimeValue).toHaveBeenCalledWith('AasimarTest', '_Necrotic_Shroud_usedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Necrotic_Shroud_usedRound', 1, CAMPAIGN);
+    expect(latch.has('_Heavenly_Wings_usedRound')).toBe(false);
   });
 });
 
@@ -191,8 +258,9 @@ describe('CLA-048 races.json data lock', () => {
       .flatMap((a) => (Array.isArray(a) ? a : [a]))
       .find((a) => a.type === 'attack_rider');
 
-    // Verbatim disk bytes — buff names must stay exactly these (the step hardcodes them),
-    // damageExpression is the proficiency_bonus token CLA-048 resolves, type matches rules text.
+    // Verbatim disk bytes — buff names must stay exactly these (the step hardcodes them,
+    // mirrored in LATCH_KEYS), damageExpression is the proficiency_bonus token CLA-048
+    // resolves, type matches rules text.
     expect([riderOf('Heavenly Wings'), riderOf('Inner Radiance'), riderOf('Necrotic Shroud')]).toEqual([
       { type: 'attack_rider', damageExpression: 'proficiency_bonus', damageType: 'Radiant', trigger: 'hit', oncePerTurn: true, casting_time: 'passive' },
       { type: 'attack_rider', damageExpression: 'proficiency_bonus', damageType: 'Radiant', trigger: 'hit', oncePerTurn: true, casting_time: 'passive' },
