@@ -9,11 +9,14 @@
 // discriminator 'Petrifying Breath', dc 15 — the generic saveConditions
 // auto-grant is SUPPRESSED, §108 clause-supersedes); a successful save
 // grants nothing; disarmed, the MA-0063 flat grant stays byte-inert.
-// DURATION POLICY (owner-approved 2026-11-16, AGENTS.md no-timers plan T3):
-// the prop shape is the combat-scoped verdict { until: 'combat',
-// petrifiedHours } — the retired CLA-334 { petrifiedRounds: 14400 } bytes
-// are flipped; the escalation clock is rounds: Infinity + until:'combat'
-// (cockatricePetrifyService), swept at the initiative/rest seams.
+// DURATION POLICY (owner petrification ruling, lane B, 2026-11-29):
+// the prop shape is the class-5 transport { indefinite: true } — the retired
+// CLA-334 { petrifiedRounds: 14400 } and Policy-T3 { until: 'combat',
+// petrifiedHours: 24 } bytes are GONE from the transport; textbook
+// petrification is "until cured": the escalation arms NO expiration clock and
+// NO sweep marker (cockatricePetrifyService class-5 posture) — a new
+// initiative roll, a short rest, or a long rest never ends it; only a manual
+// GM action (or a future stone-to-flesh cure) clears the victim.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -115,7 +118,7 @@ beforeEach(() => {
   seenPicker.current = null;
 });
 
-function renderBreath(stagedPetrify = { until: 'combat', petrifiedHours: 24 }, overrides = {}) {
+function renderBreath(stagedPetrify = { indefinite: true }, overrides = {}) {
   return render(
     <SaveAttackAoeModal
       action={gorgonRow()}
@@ -169,8 +172,8 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
       saveType: 'CON',
       duration: 'ladder_until_second_failure',
       label: 'Petrifying Breath', // cone-vs-bite discriminator
-      petrifiedHours: 24, // policy T3: authored hours ride the te as display
-                           // copy; the clock is the combat-scoped sentinel
+      indefinite: true, // lane-B class-5 byte: the second failure petrifies
+                        // until cured — no clock, no marker, no hours byte
     });
     // reason/condition carry the CONE's action-name label discriminator
     // (bite-vs-cone); the ladder's note vocabulary is pinned by
@@ -216,8 +219,9 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
   // (Restrained-staged, save unresolved) instead of the MA-0063 flat
   // "Petrified, Restrained." lie — house stage-1 vocabulary from
   // cockatricePetrifyService (:129 "First failure — Restrained; repeats…
-  // a second failure Petrifies it for 24 hours"; :97 "Second failure —
-  // Petrified…") and the MA-0248 stagedParalysisPickerCopy phrase shape.
+  // a second failure Petrifies it — the petrification persists until cured";
+  // class-5 lane-B copy) and the MA-0248 stagedParalysisPickerCopy phrase
+  // shape.
   it('armed picker copy states the staged ladder: Restrained-staged truth, never the MA-0063 flat Petrified+Restrained grant text', () => {
     renderBreath();
     // Positive leg first: the picker rendered with the full ladder copy.
@@ -225,7 +229,11 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
     expect(seenPicker.current.description).toContain('<strong>Constitution</strong> saving throw (DC 15)');
     expect(seenPicker.current.note).toContain('target is Restrained and repeats the save at the end of its next turn');
     expect(seenPicker.current.note).toContain('ending the effect on itself on a success');
-    expect(seenPicker.current.note).toContain('Second failure: Petrified for 24 hours');
+    // Lane-B class-5 copy (2026-11-29): "until cured", GM-enforced — the
+    // retired 'Second failure: Petrified for 24 hours' hours-promise is gone.
+    expect(seenPicker.current.note).toContain('Second failure: Petrified — persists until cured');
+    expect(seenPicker.current.note).toContain('no rest or new combat ends it');
+    expect(seenPicker.current.note).not.toContain('24 hours');
     expect(seenPicker.current.icon).toBe('fa-diamond');
     // Gated absence proofs: nothing that hasn't resolved is stated as landed.
     expect(seenPicker.current.note).not.toContain('target is Petrified');

@@ -20,6 +20,16 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 vi.mock('./expirationQueue.js', () => ({
     addExpiration: vi.fn(),
+    // Mirror of the real universal elapsed-time ladder classifier (lane C,
+    // expirationQueue.js sweepClassForRounds) — the exhaustive ladder proof
+    // lives in this folder's queue tests.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
     // Mirror the real maturity rule (currentRound >= appliedRound + rounds;
     // creature anchors mature ONLY when an activeName is supplied — the
     // round-wrap drain passes null, so anchored entries must survive there).
@@ -37,18 +47,26 @@ vi.mock('./expirationQueue.js', () => ({
         }
         return { processed, expiredCount, changed: expiredCount > 0 };
     }),
-    // Mirror the real combat-scoped sweep (until === 'combat') so the seam
-    // tests see realistic swept counts while owning only gate/delegation/log.
-    sweepCombatScopedExpirations: vi.fn(({ campaignName, ownerName = null }) => {
+    // Mirror the real seam-aware class-ladder sweep (SWEEP_CLASS_SEAMS) so
+    // the seam tests see realistic swept counts while owning only
+    // gate/delegation/log. The exhaustive class matrix lives in this
+    // folder's queue tests.
+    sweepCombatScopedExpirations: vi.fn(({ campaignName, ownerName = null, seam = 'newCombat' }) => {
+        const classSeams = {
+            combat: ['newCombat', 'shortRest', 'longRest'],
+            rest: ['shortRest', 'longRest'],
+            longRest: ['longRest'],
+        };
+        const drains = (e) => (classSeams[e?.until] || []).includes(seam);
         const keys = ownerName ? [ownerName] : (getAllStoreKeys() || []);
         let swept = 0;
         for (const key of keys) {
             const list = getRuntimeValue(key, 'pendingExpirations');
             if (!Array.isArray(list) || !list.length) continue;
-            const doomed = list.filter((e) => e?.until === 'combat');
+            const doomed = list.filter(drains);
             if (!doomed.length) continue;
             swept += doomed.length;
-            setRuntimeValue(key, 'pendingExpirations', list.filter((e) => e?.until !== 'combat'), campaignName);
+            setRuntimeValue(key, 'pendingExpirations', list.filter((e) => !drains(e)), campaignName);
         }
         return swept;
     }),
@@ -72,7 +90,7 @@ beforeEach(() => {
     getCurrentCombatRound.mockReturnValue(1);
 });
 
-describe('authored-duration parsing policy (CLA-334 recipe + no-timers T3)', () => {
+describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 2026-11-29)', () => {
     it('sub-minute durations parse to finite round counts; explicit rounds beat a trailing initiative clause', () => {
         const finite = [
             ['1 round', 1],
@@ -90,13 +108,22 @@ describe('authored-duration parsing policy (CLA-334 recipe + no-timers T3)', () 
         }
     });
 
-    it('authored >=1 MINUTE is COMBAT-SCOPED — never a minutes×10/hours×600 round countdown', () => {
-        for (const text of ['1 minute', '10 minutes', '1 hour', '8 hours', '1 minute (advisory)']) {
+    it('authored >=1 MINUTE ⇒ canonical owner-law shape: FINITE minutes×10/hours×600 + the UNIVERSAL ELAPSED-TIME LADDER class (AGENTS.md restated 2026-11-29: ≥1m <1h combat, ≥1h <24h rest, ≥24h longRest — Infinity RETIRED, lane C)', () => {
+        for (const [text, rounds, until] of [
+            ['1 minute', 10, 'combat'],
+            ['10 minutes', 100, 'combat'],
+            ['1 hour', 600, 'rest'],
+            ['8 hours', 4800, 'rest'],
+            ['24 hours', 14400, 'longRest'],
+            ['1 minute (advisory)', 10, 'combat'],
+            // fix#24 underscore-enum normalization extends to minute/hour clauses
+            ['10_minutes', 100, 'combat'],
+        ]) {
             expect(clauseDurationRounds(text)).toBeUndefined();
-            expect(clauseCombatScopedDuration(text)).toBe(true);
+            expect(clauseCombatScopedDuration(text)).toEqual({ rounds, until });
         }
         expect(clauseDurationRounds('2 rounds')).toBe(2);
-        expect(clauseCombatScopedDuration('2 rounds')).toBe(false);
+        expect(clauseCombatScopedDuration('2 rounds')).toBeUndefined();
     });
 
     it('indefinite / re-crest-bounded / unauthored durations parse to NOTHING — never a fabricated clock (MA-1215)', () => {
@@ -112,7 +139,23 @@ describe('authored-duration parsing policy (CLA-334 recipe + no-timers T3)', () 
         ];
         for (const text of unclocked) {
             expect(clauseDurationRounds(text)).toBeUndefined();
-            expect(clauseCombatScopedDuration(text)).toBe(false);
+            expect(clauseCombatScopedDuration(text)).toBeUndefined();
+        }
+    });
+});
+
+describe('owner duration law (2026-11-29) — conversion rate', () => {
+    it('1 round = 6 seconds, strictly: 1 min → 10, 10 min → 100, 1 hour → 600, 24 hr → 14,400; the class is the universal ladder (1m combat / 1h rest / 24h longRest — AGENTS.md restated 2026-11-29)', () => {
+        expect(clauseCombatScopedDuration('1 minute')).toEqual({ rounds: 10, until: 'combat' });
+        expect(clauseCombatScopedDuration('10 minutes')).toEqual({ rounds: 100, until: 'combat' });
+        expect(clauseCombatScopedDuration('1 hour')).toEqual({ rounds: 600, until: 'rest' });
+        expect(clauseCombatScopedDuration('24 hours')).toEqual({ rounds: 14400, until: 'longRest' });
+        // A law-classed count ALWAYS rides its marker — a bare countdown
+        // without the marker is the superseded pre-2026-10 shape, never
+        // emitted here (the ladder never answers undefined for ≥1 minute).
+        for (const text of ['1 minute', '2 hours']) {
+            expect(clauseCombatScopedDuration(text).until).toBeDefined();
+            expect(Number.isFinite(clauseCombatScopedDuration(text).rounds)).toBe(true);
         }
     });
 });
@@ -139,7 +182,7 @@ describe('armDurationClockIfEnforced', () => {
         durationText: '1 minute',
     };
 
-    it('live + authored >=1 minute ⇒ ONE merged COMBAT-SCOPED arm (rounds: Infinity, until: combat — no countdown)', () => {
+    it('live + authored >=1 minute ⇒ ONE merged arm with FINITE count + until:combat marker (1 minute ⇒ 10 rounds — owner duration law, Infinity RETIRED)', () => {
         getRuntimeValue.mockReturnValue(ZONES_ON);
         expect(armDurationClockIfEnforced(base)).toBe('combat');
         expect(addExpiration).toHaveBeenCalledTimes(1);
@@ -151,10 +194,10 @@ describe('armDurationClockIfEnforced', () => {
             targetName: 'Dragon',
             effects: base.effects,
             campaignName: 'test-campaign',
-            rounds: Infinity,
+            rounds: 10, // 1 minute × 10 rounds/minute — the canonical example
             until: 'combat',
         });
-        expect(durationArmNote('combat')).toContain('combat-scoped');
+        expect(durationArmNote('combat')).toContain('finite round count');
         expect(durationArmNote('combat')).toContain('next initiative roll or a rest');
     });
 
@@ -255,12 +298,12 @@ describe('drainRoundWrapClocks — initiative-20 cadence seam (rank 3)', () => {
     });
 });
 
-describe('no-timers T4 — combat-scoped sweeps (new initiative roll / rests)', () => {
+describe('no-timers T4 — combat-duration sweeps (new initiative roll / rests)', () => {
     const combatEntry = () => ({
         target: 'Dragon',
         effects: [{ type: 'remove_target_effect', effectKey: 'stinking_cloud', source: 'Dragon', target: 'Dragon' }],
         appliedRound: 1,
-        expiryRounds: Infinity,
+        expiryRounds: 100, // canonical shape: 10 minutes ⇒ FINITE 100 + marker
         expireOnCreatureName: null,
         until: 'combat',
     });
@@ -288,10 +331,10 @@ describe('no-timers T4 — combat-scoped sweeps (new initiative roll / rests)', 
         });
         getAllStoreKeys.mockReturnValue(['campaign', 'Dragon']);
         expect(await sweepNewCombatClocks('test-campaign')).toBe(1);
-        // delegation WITHOUT ownerName = every store; the until:'combat'
-        // filter + survivor rewrite INSIDE the queue is owned by the
+        // delegation WITHOUT ownerName = every store; the seam kind and the
+        // class filter + survivor rewrite INSIDE the queue are owned by the
         // expirationQueue suite (see sweep at #1285 clear-side lane).
-        expect(sweepCombatScopedExpirations).toHaveBeenCalledWith({ campaignName: 'test-campaign' });
+        expect(sweepCombatScopedExpirations).toHaveBeenCalledWith({ campaignName: 'test-campaign', seam: 'newCombat' });
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             automationType: 'enforcement_clock_expired',
             description: expect.stringContaining('Combat board cleared: 1 combat-scoped effect ended'),
@@ -309,8 +352,13 @@ describe('no-timers T4 — combat-scoped sweeps (new initiative roll / rests)', 
             getAllStoreKeys.mockReturnValue(['Hero1', 'Hero2']);
             expect(await sweepRestClocks('test-campaign', restKind, 'Hero1')).toBe(1);
             // delegation WITH ownerName = just the resting creature's store,
-            // never the board-wide sweep (per-creature seam law).
-            expect(sweepCombatScopedExpirations).toHaveBeenCalledWith({ campaignName: 'test-campaign', ownerName: 'Hero1' });
+            // never the board-wide sweep (per-creature seam law), carrying
+            // the ladder seam kind ('shortRest'/'longRest').
+            expect(sweepCombatScopedExpirations).toHaveBeenCalledWith({
+                campaignName: 'test-campaign',
+                ownerName: 'Hero1',
+                seam: restKind === 'long' ? 'longRest' : 'shortRest',
+            });
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 automationType: 'enforcement_clock_expired',
@@ -318,6 +366,31 @@ describe('no-timers T4 — combat-scoped sweeps (new initiative roll / rests)', 
                 description: expect.stringContaining(wording),
             }));
         }
+    });
+
+    it('class-ladder wiring: the board wrapper never drains rest/longRest class, a short rest never drains longRest, a long rest drains all three (AGENTS.md 2026-11-29 — seam kinds mapped by these wrappers)', async () => {
+        const marked = (until) => ({ ...combatEntry(), until });
+        // Board clear (seam 'newCombat'): only combat drains.
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
+            if (name === 'Dragon' && key === 'pendingExpirations') return [marked('combat'), marked('rest'), marked('longRest')];
+            return null;
+        });
+        getAllStoreKeys.mockReturnValue(['Dragon']);
+        expect(await sweepNewCombatClocks('test-campaign')).toBe(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [marked('rest'), marked('longRest')], 'test-campaign');
+        // Short rest: combat + rest drain, longRest SURVIVES.
+        vi.clearAllMocks();
+        getRuntimeValue.mockImplementation((name, key) =>
+            (name === 'Dragon' && key === 'pendingExpirations' ? [marked('combat'), marked('rest'), marked('longRest')] : null));
+        expect(await sweepRestClocks('test-campaign', 'short', 'Dragon')).toBe(2);
+        expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [marked('longRest')], 'test-campaign');
+        // Long rest: all three classes drain ⇒ store emptied.
+        vi.clearAllMocks();
+        getRuntimeValue.mockImplementation((name, key) =>
+            (name === 'Dragon' && key === 'pendingExpirations' ? [marked('combat'), marked('rest'), marked('longRest')] : null));
+        expect(await sweepRestClocks('test-campaign', 'long', 'Dragon')).toBe(3);
+        expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [], 'test-campaign');
     });
 
     it('a rest with no resting-creature name sweeps nobody (defensive guard)', async () => {

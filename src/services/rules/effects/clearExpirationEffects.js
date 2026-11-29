@@ -9,7 +9,6 @@ import { revertTruePolymorph } from '../../automation/handlers/spells/truePolymo
 import { revertShapechange } from '../../automation/handlers/spells/shapechangeService.js';
 import { addEntry } from '../../ui/logService.js';
 import { removeSummonedCreatures } from '../../combat/summons/summonedCreatureService.js';
-import { registerTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
 
 function removeNpcCondition(targetName, conditionName, campaignName) {
     try {
@@ -439,7 +438,7 @@ function handleCalmEmotionsEnd(effect, targetName, attackerName, campaignName) {
         type: 'automation',
         automationType: 'calm_emotions_ended',
         characterName: casterName,
-        description: `Calm Emotions ends (1 minute) — immunity lifts, suppressed conditions resume, and Indifferent attitudes return to normal.`,
+        description: `Calm Emotions ends — its authored 1 minute matured (10 rounds at 1 round = 6 seconds), or an earlier seam drained it (a new combat, a rest, or concentration loss); immunity lifts, suppressed conditions resume, and Indifferent attitudes return to normal.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[clearExpirationEffects:calm_emotions_end]', e); });
 }
@@ -517,6 +516,18 @@ const revertHpBuff = (defaultHpKey) => (effect, targetName, _attackerName, campa
 // Expiration type → cleanup handler. Each handler performs exactly the
 // runtime reads/writes, log entries, and SSE posts its original switch
 // case did, in the same order. Unknown types fall through to a no-op.
+// NB-1 (lane B, 2026-11-29) — delegated leg registry. Some expiration legs
+// must route through a producer-side service that already depends on this
+// module (transitively via expirationQueue), so a static
+// clearExpirationEffects → service import would close an ESM cycle that
+// breaks importActual-style queue mocks (ma1577 witness). The service instead
+// registers its leg at module init; only the service's own producers ever
+// arm such legs, so a fire with no registration is a wiring hole → LOUD.
+const DELEGATED_EXPIRY_LEG_HANDLERS = {};
+export function registerExpiryLegHandler(type, handler) {
+    DELEGATED_EXPIRY_LEG_HANDLERS[type] = handler;
+}
+
 const EXPIRATION_HANDLERS = {
     'stunned': handleStunned,
     'advantage_on_target': handleAdvantageOnTarget,
@@ -599,13 +610,13 @@ const EXPIRATION_HANDLERS = {
     'remove_sleet_storm_area': (effect, targetName, _attackerName, campaignName) => {
         setRuntimeValue(targetName, effect.sleetKey, null, campaignName);
     },
-    // MA-0048: Frightful Presence effect-end (1-minute clock expiry) grants
-    // 24h immunity to this attacker's FP. Written inline (no nested
-    // addExpiration — clocks registered mid-expiry-processing race the
-    // outer list rewrite); 24h = 14400 rounds (CLA-334), unreachable
-    // in-encounter — the te stands until an admin clear (documented residual).
-    // MA-0102: Weakening Breath 1-minute clock expiry — RAW "After 1 minute,
-    // it succeeds automatically": strip the te and log the auto-success.
+    // MA-0102: Weakening Breath auto-success — RAW "After 1 minute, it
+    // succeeds automatically"; under the OWNER DURATION LAW (2026-11-29) the
+    // authored minute stores FINITE at 1 round = 6 seconds ⇒ 10 rounds + the
+    // until:'combat' sweep marker (fix#33 conversion): this leg fires when the
+    // count matures at a round seam OR when sweepCombatScopedExpirations drains
+    // it earlier at a new initiative roll / short rest / long rest —
+    // whichever seam hits first. The retired Infinity sentinel is gone.
     // #1295-fix: AND-triple per fix#44 house shape (banishmentHandler.js:108,
     // handleRemoveTargetEffect :255) — the expiry payload carries source
     // (weakeningBreathService.js:49), so the clock strips ONLY its own dragon's
@@ -626,24 +637,36 @@ const EXPIRATION_HANDLERS = {
             characterName: targetName,
             sourceName: attackerName,
             abilityName: 'Weakening Breath',
-            description: `${targetName} has suffered ${attackerName}'s Weakening Breath for 1 minute (10 rounds) — the repeat save succeeds automatically; the effect ends.`,
+            description: `${targetName} has suffered ${attackerName}'s Weakening Breath past its authored 1 minute (10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier) — the repeat save succeeds automatically; the effect ends.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[clearExpirationEffects:weakening_breath_auto_success]', e); });
     },
-    'frightful_presence_immunity_grant': (effect, targetName, attackerName, campaignName) => {
-        registerTargetEffect(campaignName, targetName, effect.immunityEffect || 'frightful_presence_immunity', attackerName, {
-            duration: '24_hours',
-            rounds: 14400,
-        });
-        addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'frightful_presence_immunity_granted',
-            characterName: targetName,
-            sourceName: attackerName,
-            abilityName: 'Frightful Presence',
-            description: `${targetName}'s Frightful Presence effect from ${attackerName} ended — immune to it for the next 24 hours (14400 rounds — no round clock registered mid-expiry; te stands until admin clear).`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[clearExpirationEffects:frightful_presence_immunity_granted]', e); });
+    // MA-0048 / NB-1 (lane B, 2026-11-29): Frightful Presence effect-end
+    // grants the 24h immunity through
+    // frightfulPresenceService.grantFrightfulPresenceImmunity — the SINGLE
+    // canonical emitter (immunity te + FINITE 14400-round clock carrying the
+    // DAY-SCALE until:'longRest' marker + #1368(c) re-grant dedup + granted
+    // log) — instead of the former inline te-only write, which was an
+    // ACCIDENTAL class-5 hold for a day-scale authored immunity ("te stands
+    // until admin clear" — an AGENTS.md Duration-policy violation: authored
+    // ≥24h drains at a long rest). The mid-expiry nested-addExpiration race
+    // this file's old comment avoided is FIXED: every queue writer now
+    // reload-merges via expirationQueue mergeAfterDispatch, so a clock armed
+    // from a drain leg survives the caller's stale-snapshot rewrite.
+    // The emitter is DELEGATED via registerExpiryLegHandler (below), NOT a
+    // static import: frightfulPresenceService already reaches this module
+    // through expirationQueue, so a clearExpirationEffects → service edge
+    // closes that cycle and breaks importActual-style queue mocks (ma1577
+    // witness). Only the service's own producers ever arm an
+    // immunity_grant leg, so the registration is loaded wherever this leg
+    // can fire; an unregistered fire is a wiring hole: LOUD, never silent.
+    'frightful_presence_immunity_grant': (_effect, targetName, attackerName, campaignName) => {
+        const grant = DELEGATED_EXPIRY_LEG_HANDLERS.frightful_presence_immunity_grant;
+        if (!grant) {
+            console.error('[clearExpirationEffects] frightful_presence_immunity_grant fired with no registered grant leg (frightfulPresenceService not loaded?) — refusing to silently skip the 24h immunity', { targetName, attackerName, campaignName });
+            throw new Error('frightful_presence_immunity_grant leg is unregistered — the FP service must load before its clocks drain');
+        }
+        grant({ campaignName, attackerName, targetName, reason: `${attackerName}'s Frightful Presence effect ended` });
     },
 };
 

@@ -13,7 +13,7 @@ import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 
-function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet = 60, durationRounds, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
+function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet = 60, durationRounds, expirationUntil = null, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
     // Application outcome is reported so callers keep the log ledger honest:
     // 'applied' only when the condition truly lands (addCondition returns
     // { suppressed } per conditionSaveService — "skip their own 'applied' log
@@ -56,10 +56,21 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
         });
 
         if (applied.length > 0) {
-            addExpiration({ attackerName, targetName, effects: applied.map(name => ({ type: name.toLowerCase(), condition: name.toLowerCase() })), campaignName, rounds: durationRounds });
+            // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29): a producer
+            // whose authored duration is ≥1 minute (conditionHandler's
+            // Turn Undead/Abjure Foes '1_minute'→10 recipe, grease's zone
+            // Prone twin) threads expirationUntil:'combat' so this entry
+            // carries the sweep marker (expirationQueue.js:7-22) — maturity
+            // OR sweep, whichever seam hits first. Producers that pass no
+            // expirationUntil (saveAttackHandler, celestial Revelation) keep
+            // their exact plain-finite call bytes: the key rides ONLY when
+            // a marker was threaded (same addExpiration-side discipline).
+            const expiration = { attackerName, targetName, effects: applied.map(name => ({ type: name.toLowerCase(), condition: name.toLowerCase() })), campaignName, rounds: durationRounds };
+            if (expirationUntil) expiration.until = expirationUntil;
+            addExpiration(expiration);
         }
         return { applied, immune };
-    }, [attackerName, campaignName, conditionName, additionalCondition, durationRounds, applyConditionToCreature]);
+    }, [attackerName, campaignName, conditionName, additionalCondition, durationRounds, expirationUntil, applyConditionToCreature]);
 
     const logCondition = useCallback((targetName, saveDcValue, landedConditions) => {
         const conditions = landedConditions.map(name => name.charAt(0).toUpperCase() + name.slice(1));

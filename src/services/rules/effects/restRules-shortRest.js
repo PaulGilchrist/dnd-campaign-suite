@@ -524,7 +524,7 @@ export async function applyShortRest(playerStats, campaignName, options = {}) {
   clearRegenerateActiveFlags(name, campaignName)
 
   setRuntimeValue(name, 'resistanceUsedThisTurn', null, campaignName)
-  clearAllExpirationEffects(name, campaignName)
+  clearAllExpirationEffects(name, campaignName, 'shortRest')
   restoreWildShapeBuffs(name, shapeShiftBuffsForShortRest, campaignName)
   clearHuntersMarkConcentration(name, campaignName)
   clearAllConcentrations(campaignName, name)

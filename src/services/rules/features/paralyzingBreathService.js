@@ -10,17 +10,18 @@ import { addExpiration } from '../effects/expirationQueue.js';
 // at the end of each of its turns and ending on a success, with an automatic
 // success after the authored minute count (disk: 1 minute).
 //
-// #755 duration-owner adjudication (no-timers policy T3, AGENTS.md
-// 2026-11-16 — "Anything ≥1 minute is combat-scoped"): every staged_paralysis
-// disk row authors paralyzed_minutes ≥ 1, so the escalation clock is the
-// canonical COMBAT-SCOPED SENTINEL `rounds: Infinity, until: 'combat'`
-// (expirationQueue.js:9-26; zoneDurationClock.js:102 canonical;
+// OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes the
+// 2026-10/16 Infinity-sentinel program): 1 round = 6 seconds. Every
+// staged_paralysis disk row authors paralyzed_minutes ≥ 1 (Ancient Silver
+// Dragon + Silver Dragon Wyrmling: 1 minute), so the escalation clock is the
+// canonical FINITE count at that rate — 1×10 = 10 rounds — carrying the
+// until:'combat' sweep marker (expirationQueue.js:7-22;
 // sweepCombatScopedExpirations drains it at a new initiative roll / short
-// rest / long rest — the ladder itself still matures only at turn-END repeat
-// saves). The retired CLA-334 minutes×10 auto-success countdown and its
-// DEFAULT_PARALYZED_ROUNDS = 10 fabrication are DELETED: a producer that
-// loses the sentinel mid-transport now throws LOUD (no-fallbacks law)
-// instead of silently re-arming a finite clock.
+// rest / long rest — whichever seam hits FIRST wins; counts tick only at
+// round seams, never wall-clock). `rounds: Infinity` is RETIRED — never
+// emitted here. The escalation count is DERIVED from the transported authored
+// minutes, never a laundered hardcode; a producer that loses the transport
+// bytes mid-flight still throws LOUD (no-fallbacks law).
 //
 // MA-0068 staged-sleep shape (stage te + turn-END repeat-save seam + clock),
 // sibling to weakeningBreathService MA-0102 — NOT the sleep_staged te:
@@ -128,6 +129,18 @@ function requireCombatScopedParalysis(options) {
     return paralyzedMinutes;
 }
 
+// Escalation-clock minutes: the te's AUTHORED paralyzedMinutes counted at
+// 1 round = 6 seconds. A sparse GM-added te (registry adder fields are
+// ['source','dc']-sparse) falls back to the RULES-DEFINED 1 minute — both
+// staged_paralysis disk rows author paralyzed_minutes: 1 — the same
+// rules-defined-default pattern as the turn-END dc ?? 24 / label fallbacks.
+const RULES_PARALYZED_MINUTES = 1;
+
+function authoredParalyzedMinutes(te) {
+    const minutes = Number(te?.paralyzedMinutes);
+    return Number.isFinite(minutes) && minutes >= 1 ? minutes : RULES_PARALYZED_MINUTES;
+}
+
 function stageEffect(targetName, casterName, saveDc, options) {
     return {
         target: targetName,
@@ -140,8 +153,9 @@ function stageEffect(targetName, casterName, saveDc, options) {
         duration: 'staged_until_repeat_save',
         label: options.label || 'Paralyzing Breath',
         logLabel: options.logLabel || options.label || 'Paralyzing Breath',
-        // Authored minutes ride verbatim (display/provenance); the escalation
-        // clock is the until:'combat' sentinel, never a rounds countdown.
+        // Authored minutes ride verbatim (display/provenance AND the
+        // escalation clock counts them at 1 round = 6 seconds); until:'combat'
+        // is the sweep marker — finite count + marker, never Infinity.
         paralyzedMinutes: requireCombatScopedParalysis(options),
         until: 'combat',
     };
@@ -232,14 +246,13 @@ function endStagedParalysis({ targetName, casterName, campaignName, skipSync, la
 }
 
 // Repeat-save first fail: escalate THIS source's te Incapacitated → Paralyzed
-// (applySleepTurnEnd escalation shape). The expiration clock is the canonical
-// combat-scoped sentinel rounds: Infinity + until:'combat' (fix#127;
-// zoneDurationClock.js:102 canonical) — the retired CLA-334 10-round
-// auto-success countdown is NEVER re-armed; sweepCombatScopedExpirations
-// drains this entry at a new initiative roll / short rest / long rest. The
-// te mutation triple-matches so a sibling dragon's te on the same target is
-// never the row edited (fix#343).
-function escalateToParalyzed({ targetName, casterName, campaignName, skipSync, label }) {
+// (applySleepTurnEnd escalation shape). The expiration clock is the owner-law
+// FINITE count — the te's authored minutes at 1 round = 6 seconds — carrying
+// the until:'combat' sweep marker (expirationQueue.js:7-22): maturity OR
+// sweep, whichever seam hits first, ends it. The te mutation triple-matches
+// so a sibling dragon's te on the same target is never the row edited
+// (fix#343).
+function escalateToParalyzed({ targetName, casterName, campaignName, skipSync, label, paralyzedMinutes }) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const idx = stagedIndex(effects, targetName, casterName);
     if (idx >= 0) {
@@ -253,7 +266,7 @@ function escalateToParalyzed({ targetName, casterName, campaignName, skipSync, l
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'paralyzed' },
         { type: 'remove_target_effect', effectKey: PARALYZING_STAGED_TE, source: casterName, target: targetName },
-    ], campaignName, rounds: Infinity, until: 'combat' });
+    ], campaignName, rounds: paralyzedMinutes * 10, until: 'combat' });
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
@@ -261,7 +274,7 @@ function escalateToParalyzed({ targetName, casterName, campaignName, skipSync, l
         condition: 'Paralyzed',
         reason: `${label} (failed repeat save)`,
         sourceName: casterName,
-        note: `${targetName} is Paralyzed. It repeats the save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically (combat-scoped: swept by a new initiative roll, a short rest, or a long rest).`,
+        note: `${targetName} is Paralyzed. It repeats the save at the end of each of its turns, ending the effect on itself on a success; after ${paralyzedMinutes} minute${paralyzedMinutes === 1 ? '' : 's'} it succeeds automatically (lasts ${paralyzedMinutes * 10} rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
     }).catch((e) => { console.error('[paralyzingBreathService] Error logging paralyzed condition:', e); });
 }
 
@@ -271,9 +284,11 @@ function escalateToParalyzed({ targetName, casterName, campaignName, skipSync, l
 // only), so the ladder is adjudicated PER SOURCE INSTANCE — every
 // paralyzing_staged te on the target repeats its own save at its own dc;
 // success strips that instance's own te + logs its own source; a first fail
-// escalates Incapacitated → Paralyzed on the combat-scoped sentinel clock
-// (rounds: Infinity + until:'combat'); a fail while Paralyzed keeps it (the
-// sentinel is swept only at the combat seams).
+// escalates Incapacitated → Paralyzed on the owner-law clock (the te's
+// authored minutes at 1 round = 6 seconds + the until:'combat' sweep
+// marker — maturity OR sweep, whichever hits first); a fail while Paralyzed
+// keeps it (the count advances only at round seams and the marker drains it
+// only at the combat seams).
 // Instances process sequentially in store order; a PC under two dragons gets
 // two queued prompts, each waiting indefinitely (turn-based, no-clock law).
 // A sourceless te cannot be attributed to any dragon — REFUSED LOUDLY
@@ -299,6 +314,7 @@ export async function applyParalyzingBreathTurnEnd(campaignName, targetName, opt
         const saveDc = stagedEffect.dc ?? 24;
         const label = stagedEffect.label || 'Paralyzing Breath';
         const stage = derivedStage(stagedEffect);
+        const paralyzedMinutes = authoredParalyzedMinutes(stagedEffect);
 
         const { roll, saveBonus, success } = await resolveRepeatSave({ csCreature, targetName, casterName, saveDc, campaignName, label });
         const total = roll + saveBonus;
@@ -318,16 +334,17 @@ export async function applyParalyzingBreathTurnEnd(campaignName, targetName, opt
                 ? `${targetName} succeeded on its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — ${label} ends.`
                 : stage === 'incapacitated'
                     ? `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — becomes Paralyzed.`
-                    : `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — remains Paralyzed (auto-succeeds after 1 minute; combat-scoped).`,
+                    : `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — remains Paralyzed (auto-succeeds after ${paralyzedMinutes} minute${paralyzedMinutes === 1 ? '' : 's'} — lasts ${paralyzedMinutes * 10} rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
         }).catch((e) => { console.error('[paralyzingBreathService] Error logging repeat save result:', e); });
 
         if (success) {
             endStagedParalysis({ targetName, casterName, campaignName, skipSync, label, stage });
         } else if (stage === 'paralyzed') {
-            // remains Paralyzed — write-inert, the combat-scoped sentinel is
-            // swept only at the seams (new initiative roll / short or long rest).
+            // remains Paralyzed — write-inert; the finite count advances only
+            // at round seams and the until:'combat' marker drains it at the
+            // combat seams (new initiative roll / short or long rest).
         } else {
-            escalateToParalyzed({ targetName, casterName, campaignName, skipSync, label });
+            escalateToParalyzed({ targetName, casterName, campaignName, skipSync, label, paralyzedMinutes });
         }
         results.push({ source: casterName, success, roll, total });
     }

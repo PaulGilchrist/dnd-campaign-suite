@@ -6,15 +6,17 @@
 // public/data/monsters.json (monsters are 5e-shared only — no
 // public/data/2024/monsters.json exists, so there is no second-ruleset copy):
 // Adult Brass Dragon Sleep Breath save_dc 18 / save_type "Constitution" /
-// staged_sleep.unconscious_minutes 10 rides PICKER-ARM as the #755
-// combat-scoped verdict { until: 'combat', unconsciousMinutes: 10 }
+// staged_sleep.unconscious_minutes 10 rides PICKER-ARM as the combat-duration
+// transport { until: 'combat', unconsciousMinutes: 10 }
 // (sleepStagingForAction, MonsterCardModal.jsx) through SaveAttackAoeModal
-// VERBATIM — the retired minutes×10 CLA-334 recipe and its `?? 100` fallback
-// are DELETED (lane-1 2026-11-29): escalation arms addExpiration
-// rounds: Infinity + until: 'combat', swept only by
-// sweepCombatScopedExpirations at the combat seams (new initiative roll,
-// short/long rest); the repeat saves mature at turn seams. THIS service
-// carries no rounds countdown and stays grep-clean of
+// VERBATIM — the retired `?? 100` fallback stays DELETED (lane-1 2026-11-29).
+// OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — 1 round = 6 seconds):
+// escalation arms addExpiration rounds: 100 (the authored 10 minutes × 10,
+// DERIVED, not laundered) + the until:'combat' sweep marker; maturity OR
+// sweepCombatScopedExpirations (new initiative roll, short/long rest),
+// whichever seam hits first, drains it (`rounds: Infinity` RETIRED); the
+// repeat saves mature at turn seams. THIS
+// service carries only the derived finite count and stays grep-clean of
 // Date.now/setTimeout/setInterval (seam-clear owners #1285/#1294).
 // Near-miss rows never stage through this lane (NO staged_sleep key):
 // Brass Dragon Wyrmling DC 11, Young Brass Dragon DC 14; Ancient Brass
@@ -220,8 +222,8 @@ beforeEach(() => {
     createSaveListener.mockImplementation(() => {
         throw new Error('[test-fake] unexpected save prompt — seed createSaveListener first');
     });
-    // Raw reference (NOT jclone): the combat-scoped sentinel carries
-    // rounds: Infinity, which JSON would silently flatten to null.
+    // Raw reference (NOT jclone): the escalation clock rides a raw-arg
+    // capture, so a missing until:'combat' byte can never slip through.
     addExpiration.mockImplementation((entry) => { expirations.push(entry); });
     // Fixed-natural d20 queue: roll = floor(((n-1)/20)*20)+1 = n exactly.
     // An unstubbed roll inside this lane is a test bug — THROW.
@@ -329,7 +331,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         ]);
     });
 
-    it('NPC ladder walk COMPOSES on the live te across seams: CON consumes saveBonuses.con never wis; first fail escalates with ONE combat-scoped sentinel clock (rounds: Infinity + until:combat-scoped); later turn-ends are handled:false write-inert (no re-roll — rolls queue stays empty); damage 0 is read-inert, damage 4 wakes with the hardcoded "Sleep ends" reason (te label never surfaces)', async () => {
+    it('NPC ladder walk COMPOSES on the live te across seams: CON consumes saveBonuses.con never wis; first fail escalates with ONE owner-law clock (rounds: 100 = authored 10 minutes × 10 + until:combat marker); later turn-ends are handled:false write-inert (no re-roll — rolls queue stays empty); damage 0 is read-inert, damage 4 wakes with the hardcoded "Sleep ends" reason (te label never surfaces)', async () => {
         cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 1, wis: 9 } }];
         const otherLadder = breathTe({ target: T2, source: CASTER2 });
         const weakening = { target: T1, effect: 'weakening_breath', source: 'Adult Gold Dragon 1' };
@@ -357,7 +359,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
                 { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: CASTER, target: T1 },
             ],
             campaignName,
-            rounds: Infinity, // #755 sentinel: NEVER matures at a round seam — swept at the combat boundaries
+            rounds: DISK_MINUTES * 10, // owner law: authored 10 minutes at 1 round = 6 seconds (derived, never laundered)
             until: 'combat',
         }]);
         expect(logs).toEqual([
@@ -500,7 +502,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(expirations).toHaveLength(0);
     });
 
-    it('strict lowercase stage gate vs case-INsensitive condition filter: a capital-"Incapacitated" GM te is handled:false FULLY inert (OPPOSITE of the paralyzing twin #1390, whose capital stage rides the escalate leg); a sparse lowercase te falls back dc ?? 10 / saveType WIS / logLabel "Sleep spell" / unconsciousMinutes 1 + until:combat-scoped — the SPELL shape (rule-defined 1-minute duration ⇒ combat-scoped sentinel, NOT the retired ?? 10 numeric) leaks onto the DRAGON face (drift pin vs disk Constitution/10 min), combat-summary miss = +0, escalate spread preserves only authored keys', async () => {
+    it('strict lowercase stage gate vs case-INsensitive condition filter: a capital-"Incapacitated" GM te is handled:false FULLY inert (OPPOSITE of the paralyzing twin #1390, whose capital stage rides the escalate leg); a sparse lowercase te falls back dc ?? 10 / saveType WIS / logLabel "Sleep spell" / unconsciousMinutes 1 + until:combat — the SPELL shape (rule-defined 1-minute duration ⇒ finite 10-round owner-law clock + marker, NOT a laundered ?? 10 hardcode) leaks onto the DRAGON face (drift pin vs disk Constitution/10 min), combat-summary miss = +0, escalate spread preserves only authored keys', async () => {
         // Gate leg: capital stage never ladders (findIndex would have matched —
         // only the stage compare at :197 sheds it).
         store.campaign.targetEffects = [{ target: T1, effect: SLEEP_TE_EFFECT, source: CASTER, condition: 'Incapacitated', stage: 'Incapacitated' }];
@@ -537,7 +539,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
                 { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: CASTER, target: T1 },
             ],
             campaignName,
-            rounds: Infinity, // sparse te = SPELL face (concentration, up to 1 minute) ⇒ combat-scoped sentinel
+            rounds: 10, // sparse te = SPELL face (concentration, up to 1 minute) ⇒ 1 minute × 10 at 1 round = 6 seconds + marker
             until: 'combat',
         }]);
         expect(logs).toEqual([
@@ -558,7 +560,8 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
     // fix#343 falsifiability arm (i): TWO dragons' breath ladders on the SAME
     // target — turn-end adjudicates each at its OWN dc; the dc18 ladder
     // SUCCEEDS (strips only its own row) while the dc21 ladder FAILS and
-    // escalates its OWN row with its OWN combat-scoped sentinel clock. Pre-fix: one
+    // escalates its OWN row with its OWN finite owner-law clock (authored 10
+    // minutes × 10 = 100 rounds + until:combat marker). Pre-fix: one
     // source-blind find meant a single adjudication on the FIRST row and the
     // sibling's ladder silently inherited/hijacked the outcome.
     it('fix#343 two-dragon same-target walk: CASTER(dc18) succeeds on the 18-tie stripping ONLY its row while the guard HOLDS Incapacitated for the sibling; CASTER2(dc21) fails and escalates its OWN row with its OWN clock', async () => {
@@ -582,7 +585,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(store.campaign.targetEffects).toEqual([esc2]); // NO collateral — only ladder1 stripped
         expect(store[T1].activeConditions).toEqual(['unconscious']); // guard held Incapacitated through ladder1's end, then ladder2's escalate stripped it
         expect(expirations).toHaveLength(1); // ONLY the escalated ladder clocks
-        expect(expirations[0]).toMatchObject({ attackerName: CASTER2, targetName: T1, rounds: Infinity, until: 'combat' });
+        expect(expirations[0]).toMatchObject({ attackerName: CASTER2, targetName: T1, rounds: DISK_MINUTES * 10, until: 'combat' });
         expect(tuples(w0)).toEqual([
             ['campaign', 'targetEffects', [ladder2], false], // ladder1 strip; guard holds the shared condition → NO condition write here
             ['campaign', 'targetEffects', [esc2], false],     // ladder2 escalates its own row
@@ -635,7 +638,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(store[PC].activeConditions).toEqual(['unconscious']); // ladder1 holds it; ladder2's success must not wake the sibling's sleeper
         expect(expirations).toHaveLength(1);
         expect(expirations[0].attackerName).toBe(CASTER);
-        expect(expirations[0].rounds).toBe(Infinity);
+        expect(expirations[0].rounds).toBe(DISK_MINUTES * 10);
         expect(expirations[0].until).toBe('combat');
     });
 

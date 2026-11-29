@@ -12,23 +12,28 @@ function getBarkskinDuration(spell) {
     return spell.duration || 'Up to 1 hour';
 }
 
-// Duration → expiry-clock verdict (no-timers policy T3, AGENTS.md 2026-11-16:
-// "Anything ≥1 minute is combat-scoped — lasts the whole combat, cleared by a
-// new initiative roll, a short rest, or a long rest"). Re-uses the canonical
-// parsers from zoneDurationClock.js (webAreaSaveHandler.parseWebDurationExpiry
-// twin): sub-minute "N rounds" arms a finite rounds:N clock; the disk
-// durations ('Up to 1 hour' 5e / '1 hour' 2024) and any ≥1-minute text stamp
-// the combat-scoped sentinel rounds: Infinity + until:'combat'
-// (addExpiration :9-26, wardingBondHandler SP-125 remove_active_buff twin);
-// unparseable durations stay on their honest path — rounds undefined ⇒
+// Duration → expiry-clock verdict (owner duration law, AGENTS.md restated
+// 2026-11-29 — supersedes "anything ≥1 minute is combat-scoped ⇒ Infinity"
+// policy T3: 1 round = 6 seconds; authored durations ≥1 minute store a
+// FINITE minutes×10 / hours×600 count AND the UNIVERSAL ELAPSED-TIME LADDER
+// class from sweepClassForRounds (lane C: ≥1 min <1 h 'combat' — initiative
+// roll or any rest drains early; ≥1 h <24 h 'rest' — short OR long rest
+// only, NEVER an initiative roll). Re-uses the canonical parsers from
+// zoneDurationClock.js
+// (webAreaSaveHandler.parseWebDurationExpiry twin): sub-minute "N rounds"
+// arms a finite rounds:N clock; the disk durations ('Up to 1 hour' 5e → 600
+// rounds / '1 hour' 2024 → 600 rounds — class 'rest') and any ≥1-minute text
+// ride clauseCombatScopedDuration's canonical finite+class shape — the retired
+// 2026-10 rounds: Infinity sentinel is never emitted or shadowed here.
+// Unparseable durations stay on their honest path — rounds undefined ⇒
 // designed-immortal (queue stays silent, removal stays GM/concentration/
-// rest-owned). The retired CLA-235/CLA-334 hours×600 / minutes×10 recipe is
-// gone for the ≥1-minute legs.
+// rest-owned).
 function parseBarkskinDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
     return null;
 }
 

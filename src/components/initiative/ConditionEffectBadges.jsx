@@ -366,7 +366,7 @@ const BADGE_SPECS = [
     {
         find: ctx => findDirect(ctx, 'weakening_breath'),
         guard: ctx => ctx.effects.weakeningBreathDamageSubtract,
-        build: ctx => ({ label: 'Weakened', cls: 'effect-debuff', icon: 'fa-hand-fist', removable: true, removeAction: 'target_effect', effectType: 'weakening_breath', tooltip: `Weakening Breath from ${ctx.te?.source || 'unknown'}: Disadvantage on STR-based d20 tests, -${ctx.te?.damageSubtractDie || '1d6'} damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute)` }),
+        build: ctx => ({ label: 'Weakened', cls: 'effect-debuff', icon: 'fa-hand-fist', removable: true, removeAction: 'target_effect', effectType: 'weakening_breath', tooltip: `Weakening Breath from ${ctx.te?.source || 'unknown'}: Disadvantage on STR-based d20 tests, -${ctx.te?.damageSubtractDie || '1d6'} damage rolls; repeats the save at the end of each of its turns (auto-succeeds after the authored 1 minute = 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier)` }),
     },
     {
         find: ctx => findDirect(ctx, 'resistance_damage_reduction'),

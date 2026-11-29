@@ -1,8 +1,11 @@
 // @maintained-by-ai 2026-10-15
-// BUG CLA-099: uses economy, SP restore/refusal lanes, the combat-scoped
-// sentinel clock (Lane-2 fix 2026-11-29: ≥1 minute ⇒ rounds Infinity +
-// until:'combat'; the hours×600 clock and its fabricated 600-round
-// parse-failure fallback are retired), retract.
+// BUG CLA-099: uses economy, SP restore/refusal lanes, the finite owner-law
+// clock (AGENTS.md restated 2026-11-29: ≥1 HOUR ⇒ FINITE hours×600 =
+// 600 rounds at 1 round = 6 s + the universal-ladder class until:'rest'
+// (lane C — the blanket 'combat' is reversed: hour-scale never drains at an
+// initiative roll); the 2026-10 Infinity
+// sentinel is RETIRED while the fabricated 600-round
+// parse-failure fallback stays retired), retract.
 // Handler-only lane: activation economy, 0-uses SP gate/refusal, the ONE
 // expiry clock registration, and the retract DELEGATION pin. Service internals
 // (endDragonWingsBuff writes, log copy, isDragonWingsBuff, formatWingsDuration)
@@ -37,6 +40,21 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../rules/effects/expirationQueue.js', () => ({
     addExpiration: vi.fn(),
+    // Mirror of the real universal-ladder classifier + copy (lane C); the
+    // exhaustive ladder proofs live in expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
 }));
 
 // Partial mock: retract lane becomes a delegation pin; isDragonWingsBuff,
@@ -102,7 +120,7 @@ describe('CLA-099 dragonWingsHandler', () => {
             expect(metamagic.spendSorceryPoints).not.toHaveBeenCalled();
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 0, campaignName);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, activeKey, true, campaignName);
-            expect(result.payload.description).toBe('Dragon Wings activated. Fly Speed 60 feet (hover) for 1 hour.');
+            expect(result.payload.description).toBe('Dragon Wings activated. Fly Speed 60 feet (hover) for 1 hour (600 rounds at 1 round = 6 seconds; a rest ends it earlier).');
         });
 
         it('honors a custom uses count — first activation of uses:2 writes uses=1', async () => {
@@ -113,23 +131,26 @@ describe('CLA-099 dragonWingsHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 1, campaignName);
         });
 
-        it('registers ONE combat-scoped sentinel clock for the 1_hour duration (×600 retired)', async () => {
+        it('registers ONE finite owner-law clock + marker for the 1_hour duration (×600 canonical)', async () => {
             mockRuntimeGet({ [usesKey]: 1, activeBuffs: [] });
 
             await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            // Lane-2 fix 2026-11-29 (no-timers policy T3): disk duration
-            // '1_hour' is ≥1 minute ⇒ canonical COMBAT-SCOPED sentinel
-            // rounds: Infinity + until:'combat' (expirationQueue.js:9-26,
-            // swept at a new initiative roll / short rest / long rest).
-            // The retired CLA-334 hours×600 rounds:600 countdown is GONE.
+            // Disk RAW (classes.json 'Dragon Wings' automation.duration
+            // '1_hour'): owner duration law (AGENTS.md 2026-11-29) converts
+            // ≥1-hour at 1 round = 6 seconds — 1 hour ⇒ hours×600 = 600
+            // FINITE rounds + the ladder class until:'rest' (expirationQueue.js —
+            // drained early at a short OR long rest ONLY, NEVER at a new
+            // initiative roll; lane C flip of the fix#31-era blanket 'combat').
+            // The 2026-10 Infinity sentinel is RETIRED; the loud-throw leg
+            // below keeps the fabricated-600 ban.
             expect(expirationQueue.addExpiration).toHaveBeenCalledWith({
                 attackerName: playerName,
                 targetName: playerName,
                 effects: [{ type: 'dragon_wings' }],
                 campaignName,
-                rounds: Infinity,
-                until: 'combat',
+                rounds: 600,
+                until: 'rest',
             });
         });
 
@@ -191,7 +212,7 @@ describe('CLA-099 dragonWingsHandler', () => {
                 type: 'ability_use',
                 characterName: playerName,
                 abilityName: 'Dragon Wings',
-                description: 'Test Character activated Dragon Wings (Bonus Action, 1 hour). Fly Speed 60 feet (hover).',
+                description: 'Test Character activated Dragon Wings (Bonus Action, 1 hour (600 rounds at 1 round = 6 seconds; a rest ends it earlier)). Fly Speed 60 feet (hover).',
             }));
         });
     });
@@ -237,8 +258,8 @@ describe('CLA-099 dragonWingsHandler', () => {
 
             expect(metamagic.spendSorceryPoints).toHaveBeenCalledWith(playerName, 3, campaignName, 20);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 0, campaignName);
-            expect(expirationQueue.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: Infinity, until: 'combat' }));
-            expect(result.payload.description).toBe('Dragon Wings activated. Fly Speed 60 feet (hover) for 1 hour. (3 SP spent to restore the use)');
+            expect(expirationQueue.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 600, until: 'rest' }));
+            expect(result.payload.description).toBe('Dragon Wings activated. Fly Speed 60 feet (hover) for 1 hour (600 rounds at 1 round = 6 seconds; a rest ends it earlier). (3 SP spent to restore the use)');
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 description: expect.stringContaining('restored Dragon Wings by spending 3 Sorcery Points'),
             }));

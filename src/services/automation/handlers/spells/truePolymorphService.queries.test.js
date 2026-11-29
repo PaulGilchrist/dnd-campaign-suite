@@ -49,8 +49,9 @@
 // — useRuntimeState.js:63; the queries pass a 3rd campaignName arg that is silently
 // ignored. Mocks here must NOT depend on arg 3.
 // Turn-based only: no timers in this lane or the source lanes — 'concentration'
-// duration + Infinity expiryRounds are combat-scoped, cleared at seams (no-timers
-// policy).
+// duration + the owner-law FINITE 600-round expiryRounds (2026-11-29: authored
+// 1 hour at 1 round = 6 seconds) + until:'combat' marker are cleared at maturity
+// or the earlier initiative/rest sweep (duration policy).
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({

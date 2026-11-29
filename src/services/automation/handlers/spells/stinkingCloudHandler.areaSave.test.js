@@ -41,9 +41,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //   mapName/campaignName are stored by handle but never read by this lane.
 // Duration policy: this lane stores NO durations/expirations (handle-lane owns those;
 //   the addExpiration mock is import-side-effect isolation only). Cross-file note: the
-//   cast lane's ≥1-minute durations now stamp the canonical combat-scoped sentinel
-//   (rounds:Infinity + until:'combat', Lane-2 fix 2026-11-29 resolving #1822 —
-//   the CLA-334 minutes×10 encoding in resolveStinkingCloudDurationExpiry is gone);
+//   cast lane's ≥1-minute durations now arm the canonical FINITE count at 1 round =
+//   6 seconds + until:'combat' marker (rounds:1×10=10 for 'Concentration, up to 1
+//   minute', owner duration law 2026-11-29 resolving #1822 — the 2026-10 Infinity
+//   sentinel is RETIRED and the CLA-334 minutes×10 encoding in
+//   resolveStinkingCloudDurationExpiry rides the parser again);
 //   sub-minute "N rounds" stays a finite clock. Pinned in stinkingCloudHandler.test.js.
 // Arity (per #1878): every getRuntimeValue CALL this lane (and the REAL
 //   registerTargetEffect callee) makes is 3-arg in source bytes (:104 tracking, :160/

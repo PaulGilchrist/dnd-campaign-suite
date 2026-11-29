@@ -90,7 +90,7 @@ describe('addExpiration — BA-001 single merged write (§39)', () => {
     expect(stored).toHaveLength(1);
   });
 
-  it('until:"combat" rides the merged entry with rounds:Infinity — combat-scoped, never a round countdown (no-timers T3)', () => {
+  it('until:"combat" rides the merged entry WITH a finite count — owner duration law 2026-11-29 (canonical shape; rounds:Infinity RETIRED)', () => {
     getRuntimeValue.mockReturnValueOnce(undefined);
 
     addExpiration({
@@ -98,7 +98,7 @@ describe('addExpiration — BA-001 single merged write (§39)', () => {
       targetName: 'Target',
       effects: [{ type: 'remove_active_buff', buffName: 'Dodge' }],
       campaignName: 'test-campaign',
-      rounds: Infinity,
+      rounds: 10, // 1 minute × 10 rounds/minute — the canonical example
       until: 'combat',
     });
 
@@ -110,7 +110,7 @@ describe('addExpiration — BA-001 single merged write (§39)', () => {
       target: 'Target',
       effects: [{ type: 'remove_active_buff', buffName: 'Dodge' }],
       appliedRound: 2,
-      expiryRounds: Infinity,
+      expiryRounds: 10,
       expireOnCreatureName: null,
       until: 'combat',
     }], 'test-campaign');

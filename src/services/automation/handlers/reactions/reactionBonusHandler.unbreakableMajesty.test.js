@@ -2,9 +2,12 @@
 // reactionBonusHandler.js UNBREAKABLE MAJESTY lane — canonical home of the
 // handle() `miss_on_failed_save` dispatch and handleUnbreakableMajesty: strict
 // `=== true` toggle gating, activation popup full-string composition, CHA save-DC
-// math (8 + CHA + prof with ||0 defaults), addExpiration composition via
-// parseDurationRounds(...) || 10 (durationParser.js has no own suite — this
-// table is the contract as composed here), and campaign-log entries.
+// math (8 + CHA + prof with ||0 defaults), addExpiration composition under the
+// OWNER DURATION LAW (AUTHORED duration → finite count at 1 round = 6 seconds;
+// ≥1-minute combat durations ALSO carry the until:'combat' sweep marker — the
+// retired parseDurationRounds(...) || 10 laundering recipe is gone, replaced by
+// the majestyDurationToExpiry clause parser with a loud pre-write guard), and
+// campaign-log entries.
 // Sibling lanes: Bend Fate / applyD20Modifier / AC bonus / Leap Aside / Veer are
 // canonical in reactionBonusHandler.test.js (main lane); Inspiring Movement lives in
 // reactionBonusHandler.inspiringMovement.test.js. The attack-side hit-rider consumption
@@ -42,6 +45,13 @@ vi.mock('../../../rules/combat/rangeValidation.js', () => ({
   rangeToFeet: vi.fn(),
 }));
 
+// Read by the real-queue seam regression below (the real addExpiration
+// anchors appliedRound at the current round).
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(),
+  getCurrentCombatRound: vi.fn(() => 1),
+}));
+
 // ── Helpers ────────────────────────────────────────────────────
 
 function resetMocks() {
@@ -52,13 +62,14 @@ function resetMocks() {
   logService.addEntry.mockResolvedValue({});
 }
 
-function majestyExpiration(rounds) {
+function majestyExpiration(rounds, until) {
   return {
     attackerName: 'Paladin',
     targetName: 'Paladin',
     effects: [{ type: 'unbreakable_majesty' }],
     campaignName,
     rounds,
+    until,
   };
 }
 
@@ -207,19 +218,23 @@ describe('handleUnbreakableMajesty — save DC composition', () => {
   });
 });
 
-// ── Expiration rounds: parseDurationRounds(auto.duration) || 10 ──
+// ── Expiration rounds: OWNER DURATION LAW (majestyDurationToExpiry) ──
 
-describe('handleUnbreakableMajesty — expiration rounds', () => {
+describe('handleUnbreakableMajesty — expiration rounds (owner duration law)', () => {
   beforeEach(() => resetMocks());
 
+  // ≥1 minute authored ⇒ FINITE minutes×10 + until:'combat' sweep marker.
+  // Sub-minute 'N_rounds' ⇒ plain finite clock, until:null (passthrough leg).
+  // This replaces the retired parseDurationRounds() || 10 laundering table
+  // (minute-token-0 → ||10 AND the missing-duration fabrication): the disk row
+  // always authors '1_minute', so an unparseable/missing byte is now a LOUD
+  // throw before any state write.
   it.each([
-    ['5_round', 5],
-    ['10_round', 10],
-    ['1_Round', 1],
-    ['1_minute', 10],   // encounter-scoped marker 0 is falsy → ||10
-    ['5_minutes', 10], // encounter-scoped marker 0 is falsy → ||10
-    ['', 10],          // undefined → ||10
-  ])('duration "%s" registers expiration with %i rounds', async (duration, expectedRounds) => {
+    ['5_round', 5, null],     // genuine sub-minute: finite, no marker
+    ['1_Round', 1, null],     // singular round token: finite, no marker
+    ['1_minute', 10, 'combat'], // ≥1 minute: minutes×10 + sweep marker
+    ['2_minutes', 20, 'combat'], // ≥1 minute: 2×10 + sweep marker
+  ])('duration "%s" registers expiration with %i rounds + until:%s', async (duration, expectedRounds, expectedUntil) => {
     const ps = makePlayerStats();
     const action = makeAction({ effect: 'miss_on_failed_save', duration });
 
@@ -227,6 +242,77 @@ describe('handleUnbreakableMajesty — expiration rounds', () => {
 
     await handle(action, ps, campaignName, 'DungeonMap');
 
-    expect(expirations.addExpiration).toHaveBeenCalledWith(majestyExpiration(expectedRounds));
+    expect(expirations.addExpiration).toHaveBeenCalledWith(majestyExpiration(expectedRounds, expectedUntil));
+  });
+
+  it('refuses to arm a fabricated clock on an unparseable/missing duration (LOUD, before any write)', async () => {
+    const ps = makePlayerStats();
+    const action = makeAction({ effect: 'miss_on_failed_save', duration: 'whenever' });
+
+    useRuntimeState.getRuntimeValue.mockReturnValue(false);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(handle(action, ps, campaignName, 'DungeonMap')).rejects.toThrow(/unparseable duration/);
+    expect(spy).toHaveBeenCalled();
+    // The guard resolved the clock verdict UP FRONT — no flag/DC write, no
+    // expiration, no log reached the store before the throw.
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
+
+// DURATION POLICY regression (fix#9 pattern, barkskinHandler.test.js twin):
+// feed the PRODUCED stamp through the REAL expirationQueue consumer — the
+// owner-law '1_minute' clock (10 finite rounds at 1 round = 6 seconds) matures
+// exactly at appliedRound + 10 (not before) AND drains at the seam sweep
+// (whichever hits first wins), proving the until:'combat' marker sweeps ahead
+// of maturity.
+describe('unbreakableMajesty owner-law finite+marker clock (duration-law regression)', () => {
+  it('matures at appliedRound + 10 (not before) and drains at the seam sweep', async () => {
+    vi.clearAllMocks();
+    const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
+    useRuntimeState.getRuntimeValue.mockReturnValue(false);
+    useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
+
+    const ps = makePlayerStats();
+    const action = makeAction({ effect: 'miss_on_failed_save', duration: '1_minute' });
+    await handle(action, ps, campaignName, 'DungeonMap');
+
+    const args = expirations.addExpiration.mock.calls[0][0];
+    expect(args.rounds).toBe(10);
+    expect(args.until).toBe('combat');
+
+    // Producer args feed the real queue (runtime store mocked; the
+    // getCurrentCombatRound mock anchors appliedRound at 1).
+    queue.addExpiration(args);
+    const armed = useRuntimeState.setRuntimeValue.mock.calls
+      .filter(c => c[1] === 'pendingExpirations')
+      .at(-1)[2];
+    expect(armed).toHaveLength(1);
+    expect(armed[0]).toMatchObject({
+      target: 'Paladin', appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null,
+    });
+
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // 1 + 10 = 11 is the maturity seam: round 10 is still armed.
+    expect(queue.processExpirationList(armed, 10, 'Paladin', campaignName, 'Paladin'))
+      .toEqual({ processed: armed, expiredCount: 0, changed: false });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    // The round seam matures the finite clock exactly at 11.
+    const matured = queue.processExpirationList(armed, 11, 'Paladin', campaignName, 'Paladin');
+    expect(matured.expiredCount).toBe(1);
+    expect(matured.changed).toBe(true);
+    expect(matured.processed).toEqual([]);
+
+    useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
+      (name === 'Paladin' && key === 'pendingExpirations' ? armed : null));
+    expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'Paladin' })).toBe(1);
+    expect(useRuntimeState.setRuntimeValue.mock.calls
+      .filter(c => c[1] === 'pendingExpirations')
+      .at(-1)[2]).toEqual([]);
   });
 });

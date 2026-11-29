@@ -450,8 +450,12 @@ async function resolveSummonSpawn({ action, monsterName, campaignName, setPopupH
       automationType: 'duration_clock_armed',
       characterName: monsterName,
       abilityName: action.name,
-      description: armedRounds === 'combat'
-        ? `Expiry clock armed: ${summonedNames.join(', ')} despawn when this combat ends — swept at the next initiative roll or a rest (enforcement: zones).`
+      description: typeof armedRounds === 'string'
+        ? armedRounds === 'combat'
+          ? `Expiry clock armed: ${summonedNames.join(', ')} despawn when this combat ends — swept at the next initiative roll or a rest (enforcement: zones).`
+          : armedRounds === 'rest'
+            ? `Expiry clock armed: ${summonedNames.join(', ')} despawn at a rest — swept at the next short or long rest (enforcement: zones).`
+            : `Expiry clock armed: ${summonedNames.join(', ')} despawn at a long rest (enforcement: zones).`
         : `Expiry clock armed: ${summonedNames.join(', ')} despawn after ${armedRounds} rounds (enforcement: zones).`,
       timestamp: Date.now(),
     }).catch((e) => { console.error('[monsterSummon] clock-arm log failed:', e); });

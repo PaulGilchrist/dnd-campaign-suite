@@ -15,9 +15,10 @@
 // :0-swallow FIXED (#1420, was #1345-class pinned-as-is): parseDurationRounds returns
 // 0 — the DOCUMENTED encounter-scoped marker (durationParser.js L9-10) — for both disk
 // duration strings; the service no longer coerces it with `|| DEFAULT_DURATION_ROUNDS`.
-// Lawful arms: 0 -> combat-scoped stamp (rounds: Infinity, until: 'combat',
-// zoneDurationClock.js:102 canonical — no-clock policy per AGENTS.md: authored >=1
-// minute never a round countdown, swept at a new initiative roll / short / long rest);
+// Lawful arms: 0 -> owner-duration-law convert (2026-11-29 reversion: the
+// fix#20-era rounds:Infinity sentinel is RETIRED) via clauseCombatScopedDuration
+// to rounds: 10 (1 minute at 1 round = 6 seconds) + until: 'combat' sweep
+// marker, swept early at a new initiative roll / short / long rest;
 // explicit N_rounds -> rounds: N; unparseable/absent -> console.error, NO expiry armed
 // (no-fallbacks / MA-1215 never-fabricate-a-clock).
 // Shared-reference law (#1420, fix#1536 family): the move lane CLONES the store-read
@@ -206,17 +207,19 @@ describe('activateSpiritualWeaponForce', () => {
         expect(store.writes[0].id).toBe(`${OWNER}|activeBuffs`);
         expect(store.writes[0].value[0]).toBe(buff);
 
-        // #1420 flipped pin (was :0-swallow pinned-as-is): disk duration parses to
-        // the documented encounter-scope 0 (durationParser.js L9-10) and the zero
-        // SURVIVES — combat-scoped stamp rounds: Infinity + until: 'combat'
-        // (zoneDurationClock.js:102 canonical), never the resurrected rounds: 10.
+        // #1420 flipped pin (was :0-swallow pinned-as-is), 2026-11-29 OWNER-LAW
+        // reversion: disk duration parses to the documented encounter-scope 0
+        // (durationParser.js L9-10) and the zero converts to the FINITE
+        // 10-round clock + until: 'combat' sweep marker
+        // (clauseCombatScopedDuration, zoneDurationClock.js:75-80 canonical —
+        // the rounds:Infinity sentinel is RETIRED).
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: OWNER,
             targetName: OWNER,
             effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }],
             campaignName,
-            rounds: Infinity,
+            rounds: 10,
             until: 'combat',
         });
 
@@ -227,7 +230,7 @@ describe('activateSpiritualWeaponForce', () => {
             characterName: OWNER,
             summonName: BUFF_NAME,
             summonSource: 'spell',
-            description: `${OWNER} casts ${BUFF_NAME} (slot level 3) — a floating spectral force appears within 60 feet (${MARKER}). Force is combat-scoped (authored 1 minute — no-clock policy): it lasts the whole combat, ended by a new initiative roll, a rest, or concentration breaking. Target within 5 ft of the force gate: checked.`,
+            description: `${OWNER} casts ${BUFF_NAME} (slot level 3) — a floating spectral force appears within 60 feet (${MARKER}). Force lasts 10 rounds (authored 1 minute at 1 round = 6 seconds; a new combat or a rest ends it earlier) or until concentration breaks. Target within 5 ft of the force gate: checked.`,
             summonedCreatures: [MARKER],
             timestamp: STAMP_MS,
         });
@@ -281,7 +284,7 @@ describe('activateSpiritualWeaponForce', () => {
                 characterName: OWNER,
                 summonName: BUFF_NAME,
                 summonSource: 'spell',
-                description: `${OWNER} casts ${BUFF_NAME} (slot level 2) — a floating spectral force appears within 60 feet (${MARKER}). Force is combat-scoped (authored 1 minute — no-clock policy): it lasts the whole combat, ended by a new initiative roll, a rest, or concentration breaking. ${row.tail}`,
+                description: `${OWNER} casts ${BUFF_NAME} (slot level 2) — a floating spectral force appears within 60 feet (${MARKER}). Force lasts 10 rounds (authored 1 minute at 1 round = 6 seconds; a new combat or a rest ends it earlier) or until concentration breaks. ${row.tail}`,
                 summonedCreatures: [MARKER],
                 timestamp: STAMP_MS,
             });
@@ -289,7 +292,7 @@ describe('activateSpiritualWeaponForce', () => {
         }
     });
 
-    it('#1420 zero-survives: the three duration arms are mutually distinguishable (0->combat-scoped, N_rounds->finite, absent->loud no-stamp)', async () => {
+    it('#1420 zero-survives: the three duration arms are mutually distinguishable (0->finite 10+marker, N_rounds->finite, absent->loud no-stamp)', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             // Disk-law pin: BOTH ruleset disk durations parse to the documented 0
@@ -297,7 +300,8 @@ describe('activateSpiritualWeaponForce', () => {
             expect(parseDurationRounds('1 minute')).toBe(0);
             expect(parseDurationRounds('Concentration, up to 1 minute')).toBe(0);
 
-            // Arm 1 — lawful encounter-scope 0: combat-scoped stamp, never rounds: 10.
+            // Arm 1 — lawful encounter-scope 0: FINITE 10 rounds (1 minute at
+            // 1 round = 6 seconds) + until:'combat' marker (owner law).
             armStore();
             [addExpiration].forEach((m) => m.mockClear());
             await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
@@ -307,7 +311,7 @@ describe('activateSpiritualWeaponForce', () => {
                 targetName: OWNER,
                 effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }],
                 campaignName,
-                rounds: Infinity,
+                rounds: 10,
                 until: 'combat',
             });
 
@@ -332,7 +336,7 @@ describe('activateSpiritualWeaponForce', () => {
 
     it('recast on a stateful store: drops only the queued force expiry (survivor preserved), writes before the buff write, and second recast skips the no-op expiry write', async () => {
         const survivor = { target: 'Thug 1', effects: [{ type: 'remove_condition', condition: 'Prone' }] };
-        const forceExpiry = { target: OWNER, effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }], expiryRounds: Infinity, until: 'combat' };
+        const forceExpiry = { target: OWNER, effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }], expiryRounds: 10, until: 'combat' };
         const unrelated = { name: 'Bless', effect: 'bless' };
         armStore({ expirations: [forceExpiry, survivor], buffs: [unrelated] });
 

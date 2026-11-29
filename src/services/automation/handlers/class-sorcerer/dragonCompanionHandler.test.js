@@ -7,7 +7,7 @@
 // DragonCompanionModal.test.jsx (which mocks this handler); automation-object
 // construction is owned by automationInfoBuilder/spell.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handle, confirmDragonCompanion, modalName, confirmType } from './dragonCompanionHandler.js';
+import { handle, confirmDragonCompanion } from './dragonCompanionHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -42,15 +42,10 @@ beforeEach(() => {
 });
 
 describe('dragonCompanionHandler', () => {
-    describe('exports', () => {
-        it('exports modalName as dragonCompanion', () => {
-            expect(modalName).toBe('dragonCompanion');
-        });
-
-        it('exports confirmType as dragon_companion_confirm', () => {
-            expect(confirmType).toBe('dragon_companion_confirm');
-        });
-    });
+    // 2026-11-29 dead-token purge: the confirmType/'dragon_companion_confirm' alias +
+    // HANDLER_MAP key and the modalName alias export (zero importers app-wide; the modal
+    // imports confirmDragonCompanion directly — pinned below) were DEAD-DELETED, along
+    // with their 'exports' pins.
 
     describe('handle', () => {
         it('returns popup when no uses remaining (count 0)', async () => {

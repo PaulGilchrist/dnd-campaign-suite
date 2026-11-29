@@ -64,6 +64,23 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 }));
 
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+    // Lane C (2026-11-29): mirrors of the real pure ladder exports
+    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
+    // the addExpiration bytes; the exhaustive ladder proof lives in
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
     addExpiration: vi.fn(),
 }));
 

@@ -246,26 +246,31 @@ function applyOutgoingTurnEndPasses(activeCreatureName, campaignName, characters
         .catch((e) => { console.error('[navigationHandlers] MA-0048 frightful presence turn-end save failed:', e) })
     // MA-0102: Weakening Breath (Adult Gold Dragon) — the OUTGOING creature
     // repeats its STR save at Disadvantage at the end of its own weakened
-    // turn; success ends the effect (10-round clock auto-succeeds after 1 min).
+    // turn; success ends the effect (authored 1 min = finite 10-round clock,
+    // 1 round = 6 seconds; a new initiative roll or a rest drains it earlier).
     applyWeakeningBreathTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] MA-0102 weakening breath turn-end save failed:', e) })
     // MA-0248: Paralyzing Breath (Ancient Silver Dragon) — the OUTGOING
     // creature repeats its CON save at the end of its own staged turn;
-    // a first fail escalates Incapacitated → Paralyzed (10-round
-    // auto-success clock, CLA-334), every repeat save ends the effect on
+    // a first fail escalates Incapacitated → Paralyzed (authored 1 min =
+    // finite 10-round auto-success clock, 1 round = 6 seconds, drained
+    // earlier by a new initiative roll or a rest — owner duration law),
+    // every repeat save ends the effect on
     // a success (paralyzingBreathService MA-0068/MA-0102 shapes).
     applyParalyzingBreathTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] MA-0248 paralyzing breath turn-end save failed:', e) })
     // MA-0501: Petrifying Bite (Cockatrice) — the OUTGOING Restrained target
     // repeats its CON save at the end of its own staged turn; success sheds
     // Restrained and retires the ladder, a failure is the second failure →
-    // Petrified for 24 hours (cockatricePetrifyService MA-0248 ladder shape).
+    // Petrified until cured — class 5, GM-enforced (cockatricePetrifyService
+    // MA-0248 ladder shape).
     applyPetrifyingBiteTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] MA-0501 petrifying bite turn-end save failed:', e) })
     // MA-0374: Beholder Eye Rays ladders — the OUTGOING target repeats its
     // CON save at the end of its own turn while eye_ray_paralyzed /
     // eye_ray_petrifying te exists: Paralyzing Ray repeat (auto-success
-    // after 1 min rides the rounds:10 expiration clock); Petrification Ray
+    // after the authored 1 min rides the finite rounds:10 expiration clock
+    // + until:'combat' sweep marker, owner duration law); Petrification Ray
     // second fail → Petrified (beholderEyeRayService).
     applyEyeRaysTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] MA-0374 eye ray turn-end save failed:', e) })

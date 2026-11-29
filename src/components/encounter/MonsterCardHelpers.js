@@ -128,16 +128,28 @@ export function parseSubtractDieClause(saveEffect) {
 // subtractDie — that key subtracts from d20 tests, wrong RAW here). Arms the
 // te producer at the monster cone picker on a failed save (MA-0087 parse
 // shape). Byte-inert (null) for rows without the clause.
+//
+// OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes the
+// 2026-10/16 Infinity-sentinel program; fix#23 paralyzing sibling): the
+// auto-success transport rides the authored minute count VERBATIM plus the
+// until:'combat' sweep marker — every weakening-breath disk row (all four
+// gold dragons) authors "After 1 minute"; the service counts the minutes at
+// 1 round = 6 seconds (1×10 = 10 finite rounds + marker). The retired
+// CLA-334 minutes×10 round countdown is not manufactured HERE; a clause
+// WITHOUT the auto-success prose keeps autoSuccessMinutes null (a data hole
+// the grant seam REFUSES LOUD — never a silently fabricated clock).
 export function parseWeakeningBreathClause(saveEffect) {
   if (!saveEffect || typeof saveEffect !== 'string') return null;
   const m = saveEffect.match(/disadvantage on strength-based\s*(?:<\/?strong>)?\s*d20 tests?[^.]*subtract(?:s)?[^.]*\((\d+d\d+)\)/i);
   if (!m) return null;
+  const minutes = saveEffect.match(/after\s+(\d+)\s+minute/i);
   return {
     effect: 'weakening_breath',
     strCheckDisadvantage: true,
     damageSubtractDie: m[1].toLowerCase(),
     repeatSave: true,
-    autoSuccessMinutes: /after 1 minute/i.test(saveEffect) ? 1 : null,
+    until: 'combat',
+    autoSuccessMinutes: minutes ? Number(minutes[1]) : null,
   };
 }
 
@@ -1052,13 +1064,26 @@ export function parseHpThresholdKillClause(action) {
 // "Success: immune to this yeti's Chilling Gaze for 1 hour"). A target that
 // already carries the te sourced from this monster refuses the row click:
 // popup + <action>_refused (immunity) log, zero save prompt.
+// OWNER-LAW producer-contract guard (no-fallbacks law + Data Authority,
+// fix#26 guard idiom): the immunity duration drives the enforcement clock in
+// grantSuccessImmunity, so an authored FINITE duration_minutes is REQUIRED —
+// every public/data/monsters.json success_immunity row authors it (disk
+// census 2026-11-29: all 9 rows — gaze 60 ×2, FP 1440 ×7). The retired
+// `|| 60` fabricated a 1-hour immunity nobody wrote (and mis-armed 600
+// rounds + the wrong sweep class); a missing/non-finite byte is a data hole:
+// console.error LOUD and THROW before any write, never a default.
 export function parseSuccessImmunity(action) {
   const si = action?.success_immunity;
   if (!si || !si.effect) return null;
+  const durationMinutes = Number(si.duration_minutes);
+  if (!Number.isFinite(durationMinutes) || durationMinutes <= 0 || si.duration_minutes == null) {
+    console.error('[MonsterCardHelpers] refusing a success_immunity row without a finite authored duration_minutes (owner duration law 2026-11-29 — the clock is the authored count at 1 round = 6 seconds, never a fabricated default) — got', si.duration_minutes, 'on effect', si.effect);
+    throw new Error('parseSuccessImmunity requires an authored finite duration_minutes — never a fabricated immunity duration');
+  }
   return {
     effect: String(si.effect),
     duration: si.duration || '1_hour',
-    durationMinutes: Number(si.duration_minutes) || 60,
+    durationMinutes,
   };
 }
 

@@ -110,12 +110,26 @@ export async function confirmAnimalShapesTransform({ targetName, beast, casterNa
     const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
     const expList = Array.isArray(expirations) ? expirations : [];
     const filteredExp = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === ANIMAL_SHAPES_EFFECT)));
+    // OWNER DURATION LAW (2026-11-29, expirationQueue.js :207-234
+    // SWEEP_CLASS_SEAMS; fix#40 producer flip): the disk authors a real
+    // duration — 5e spells.json Animal Shapes "Up to 24 hours" (concentration:
+    // true), 2024 spells.json "24 hours" — so the backstop clock is FINITE at
+    // 1 round = 6 seconds: 24 hours → 14,400 rounds, with the DAY-SCALE sweep
+    // marker until:'longRest' (AGENTS.md names Animal Shapes in the ≥24-hour
+    // class — cleared ONLY by a long rest, count maturity, or a manual GM
+    // action; a new initiative roll or short rest must NEVER drain it — the
+    // old until:'combat' blanket wiped the RAW 24-hour shape at the next
+    // initiative roll). The retired Infinity sentinel is never emitted. The
+    // concentration break remains the real ender; the expireOnCreatureName
+    // anchor (target death reverts the shape) rides alongside — anchor + clock
+    // + marker, never a wall-clock timer.
     filteredExp.push({
         target: targetName,
         effects: [{ type: ANIMAL_SHAPES_EFFECT }],
         appliedRound: getCurrentCombatRound(campaignName),
-        expiryRounds: Infinity,
+        expiryRounds: 14400,
         expireOnCreatureName: targetName,
+        until: 'longRest',
     });
     setRuntimeValue(casterName, 'pendingExpirations', filteredExp, campaignName);
 

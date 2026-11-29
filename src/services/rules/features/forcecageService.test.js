@@ -10,8 +10,10 @@
  * route through this service, so it is not this lane's contract. Every other
  * forcecage mention in tests vi.mock's this module (caller-evidence grep,
  * 2026-10-20) — this is the sole lane exercising its internals.
- * Downstream owned by forcecageHandler.test.js (dispatch automation/index.js:587
- * forcecage → handle, :588 forcecage_escape), targetEffectDefinitions.js:564
+ * Downstream owned by forcecageHandler.test.js (dispatch automation/index.js
+ * forcecage → handle; the dead forcecage_escape key was purged 2026-11-29 — the
+ * live escape lane is createRollConditionSaveHandler's direct removeForcecageEffect
+ * import), targetEffectDefinitions.js:564
  * 'forcecage' te, and rest purge restRules-longRest.js:92 / restRules-shortRest.js:334
  * — those filters consume te rows PRODUCED by the handler, NOT here:
  * triggerForcecage performs ZERO store writes (no skipSync surface, no expiry

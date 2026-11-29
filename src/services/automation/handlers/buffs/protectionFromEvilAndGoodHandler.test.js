@@ -231,6 +231,11 @@ describe('protectionFromEvilAndGoodHandler', () => {
         CAMPAIGN_NAME
       );
 
+      // OWNER-LAW lane-5 (2026-11-29): authored 10-minute concentration ceiling
+      // ⇒ FINITE 100 rounds at 1 round = 6 seconds + the until:'combat' sweep
+      // marker (new initiative roll / short rest / long rest drain earlier);
+      // anchorless — the retired Infinity+anchor hold drained the ward at the
+      // warded creature's next turn, which the law supersedes.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: TARGET_NAME,
@@ -239,8 +244,8 @@ describe('protectionFromEvilAndGoodHandler', () => {
           { type: 'remove_target_effect', effectKey: 'protection_from_evil_and_good', source: PLAYER_NAME },
         ],
         campaignName: CAMPAIGN_NAME,
-        rounds: Infinity,
-        expireOnCreatureName: TARGET_NAME,
+        rounds: 100,
+        until: 'combat',
       });
 
       expect(logService.addEntry).toHaveBeenCalledWith(

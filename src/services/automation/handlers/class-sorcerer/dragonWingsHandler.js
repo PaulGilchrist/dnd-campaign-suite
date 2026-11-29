@@ -1,8 +1,9 @@
 // BUG CLA-099: Dragon Wings once-per-Long-Rest economy. Activation consumes the
-// use (dragonWingsUses=0), registers the ONE expiry clock (Lane-2 fix
-// 2026-11-29: the disk duration '1_hour' is ≥1 minute ⇒ COMBAT-SCOPED sentinel
-// rounds: Infinity + until:'combat' per the no-timers duration policy — the
-// retired CLA-334 hours×600/minutes×10 countdown and the fabricated 600-round
+// use (dragonWingsUses=0), registers the ONE expiry clock (owner duration law
+// AGENTS.md restated 2026-11-29: the disk duration '1_hour' is ≥1 minute ⇒ the
+// canonical FINITE count at 1 round = 6 seconds — 1×600 = 600 rounds —
+// carrying the until:'combat' sweep marker (the 2026-10 Infinity sentinel is
+// RETIRED); the retired CLA-334 bare countdown and the fabricated 600-round
 // parse-failure fallback are GONE: an unparseable authored duration now throws
 // LOUD, no-fallbacks law) consumed by EXPIRATION_HANDLERS['dragon_wings'],
 // and stamps the active flag. At 0 uses the feature refuses until a Long Rest
@@ -29,16 +30,21 @@ import {
 // webAreaSaveHandler.parseWebDurationExpiry twin): the canonical parsers in
 // zoneDurationClock.js run on underscore-normalized text — pure sub-minute
 // `N_rounds` keeps arming a finite clock; ≥1-minute text ('1_hour' on disk)
-// stamps the combat-scoped sentinel rounds: Infinity + until:'combat'
-// (expirationQueue.js:9-26 — never matures at a round seam, drained by
-// sweepCombatScopedExpirations at a new initiative roll, short rest, or long
-// rest). Unparseable duration is a DATA DEFECT: console.error + throw
-// (no-fallbacks law — the retired `return 600` fabrication must not return).
+// rides clauseCombatScopedDuration's canonical owner-law shape — FINITE
+// 1×600 = 600 rounds at 1 round = 6 seconds + the UNIVERSAL ELAPSED-TIME
+// LADDER class (sweepClassForRounds: '1_hour' ⇒ until:'rest' — lane C)
+// (expirationQueue.js — the rest sweeps can drain it before
+// the count matures). The 2026-10 rounds: Infinity sentinel is RETIRED —
+// never emitted or shadowed here. Unparseable duration is a DATA DEFECT:
+// console.error + throw (no-fallbacks law — the retired `return 600`
+// fabrication must not return; the finite 600 here is the parser's authored
+// conversion, not a parse-failure guess).
 function wingsDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
     console.error(`[dragonWings] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     throw new Error(`dragonWingsHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);
 }

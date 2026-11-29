@@ -121,18 +121,21 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
     }
 
     if (!isFormChange) {
-        // SP-103 / CLA-033 no-anchor family + no-timers policy T3:
-        // "Concentration, up to 1 hour" is authored ≥1 minute ⇒ COMBAT-SCOPED.
-        // The retired §37 hours×600 countdown (expiryRounds: 600, live-consumed
-        // as a round clock) is replaced by the canonical combat-scoped stamp
-        // expiryRounds: Infinity + until: 'combat' (addExpiration :9-26 shape;
-        // fix#127 execution/helpers.js and fix#108 spiritualWeaponService.js
-        // mirrors; zoneDurationClock.js:102 canonical arm) — Infinity JSON-
-        // serializes to null and resolveExpirationRound :43 resolves null →
-        // Infinity, so no round seam ever matures it; sweepCombatScopedExpirations
-        // (rest seams) and clearAllExpirationEffects (initiative roll) drain it,
-        // running the shapechange clear effect (clearExpirationEffects.js →
-        // revertShapechange).
+        // OWNER DURATION LAW (2026-11-29, AGENTS.md Duration policy +
+        // expirationQueue.js :7-22 — supersedes the 2026-10/16 T3
+        // "≥1 minute ⇒ combat-scoped Infinity sentinel" program and the even
+        // older §37 hours×600 laundering): the disk authors a real duration —
+        // 5e spells.json Shapechange "Up to 1 hour" (concentration: true),
+        // 2024 spells.json "Concentration, up to 1 hour" — so the backstop
+        // clock is FINITE at 1 round = 6 seconds: 1 hour → 600 rounds, and it
+        // ALSO carries the until:'combat' sweep marker (a new initiative
+        // roll, short rest, or long rest drains it earlier — whichever seam
+        // hits first wins). The count matures at round seams via
+        // processExpirationList, running the shapechange clear effect
+        // (clearExpirationEffects.js → revertShapechange). The clock is ONLY
+        // the backstop — the concentration break machinery
+        // (stampShapechangeConcentration above) is the real ender and stays
+        // untouched (MA-1215).
         const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
         const expList = Array.isArray(expirations) ? expirations : [];
         const filteredExp = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === SHAPECHANGE_EFFECT)));
@@ -140,7 +143,7 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
             target: targetName,
             effects: [{ type: SHAPECHANGE_EFFECT }],
             appliedRound: getCurrentCombatRound(campaignName),
-            expiryRounds: Infinity,
+            expiryRounds: 600,
             expireOnCreatureName: null,
             until: 'combat',
         });

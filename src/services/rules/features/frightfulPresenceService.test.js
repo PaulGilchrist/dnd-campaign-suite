@@ -1,8 +1,15 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-11-29
 // MA-0048/0147/0163 — frightfulPresenceService BODY lane: track arms te +
-// ONE merged 10-round clock, turn-END consumer repeats the save, grant
-// writes the 24h immunity te (14400 = "24 hours" round LABEL, CLA-334 —
-// no wall clock). saveProcessing.frightful-presence owns the DC-18
+// ONE merged owner-law FINITE clock (2026-11-29 duration-law reversion:
+// frightened clause authored 1 minute ⇒ 1 round = 6 seconds ⇒ rounds: 10 +
+// the until: 'combat' sweep marker — maturity OR sweep, whichever hits
+// first; `rounds: Infinity` RETIRED), turn-END
+// consumer repeats the save, grant
+// writes the 24h immunity te + clock (14400 = "24 hours" at the same legal rate). DAY-SCALE class (fix#40
+// producer flip, AGENTS.md immunity ladder: ≥24h ⇒ until:'longRest' — drained ONLY by a long rest, count
+// maturity, or a manual GM action, NEVER by initiative/short rest; the fix#29/#33-era MARKER-FREE
+// posture is superseded by expirationQueue.js:222 SWEEP_CLASS_SEAMS; no wall clock).
+// saveProcessing.frightful-presence owns the DC-18
 // prompt→arm fork; clearExpirationEffects.frightful-presence owns expiry
 // grant + registerTargetEffect merge semantics (input args pinned here);
 // ma1577-tarrasque re-runs the DC-17 chain (report-only overlap). Cited
@@ -67,7 +74,7 @@ const k2 = (name, key) => `${name}.${key}`;
 const CAMPAIGN = 'test-campaign';
 const DRACOLICH = 'Adult Blue Dracolich 1';
 const TARGET = 'ElderPaladin';
-const ARMED_TE = { target: TARGET, effect: FP_TE_EFFECT, source: DRACOLICH, condition: 'frightened', saveType: 'Wisdom', dc: 18, duration: '1_minute', rounds: 10 };
+const ARMED_TE = { target: TARGET, effect: FP_TE_EFFECT, source: DRACOLICH, condition: 'frightened', saveType: 'Wisdom', dc: 18, duration: '1_minute', autoSuccessMinutes: 1, until: 'combat' };
 const seed = (entries) => Object.assign(runtimeStore, entries);
 const teFor = (t) => runtimeStore['campaign.targetEffects'].find(te => te.effect === FP_TE_EFFECT && te.target === t);
 const immunityFor = (t) => registered.find(r => r.effectKey === FP_IMMUNITY_TE_EFFECT && r.targetName === t);
@@ -84,22 +91,22 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('trackFrightfulPresence (MA-0048)', () => {
-    it('failed-save arming writes ONE te envelope + ONE merged 10-round clock (strip te + Frightened, then immunity-grant leg) + ONE tracked log, byte-exact', async () => {
+    it('failed-save arming writes ONE te envelope + ONE merged owner-law finite clock (rounds: 10 + until:combat marker — strip te + Frightened, then immunity-grant leg) + ONE tracked log, byte-exact', async () => {
         seed({ 'campaign.targetEffects': [] }); // re-arm guard read (#1368c) — fresh arm on empty te
         await trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, saveType: 'Wisdom', saveDc: 18 });
-        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_TE_EFFECT, source: DRACOLICH, condition: 'frightened', saveType: 'Wisdom', dc: 18, duration: '1_minute', rounds: 10 }]);
-        expect(expirations).toEqual([{ attackerName: DRACOLICH, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, effects: [
+        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_TE_EFFECT, source: DRACOLICH, condition: 'frightened', saveType: 'Wisdom', dc: 18, duration: '1_minute', autoSuccessMinutes: 1, until: 'combat' }]);
+        expect(expirations).toEqual([{ attackerName: DRACOLICH, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, until: 'combat', effects: [
             { type: 'remove_target_effect', effectKey: FP_TE_EFFECT, source: DRACOLICH, target: TARGET },
             { type: 'condition', condition: 'frightened' },
-            { type: 'frightful_presence_immunity_grant', immunityEffect: FP_IMMUNITY_TE_EFFECT },
+            { type: 'frightful_presence_immunity_grant' },
         ] }]);
         expect(logs).toHaveLength(1);
         expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'frightful_presence_tracked', characterName: TARGET, sourceName: DRACOLICH, abilityName: 'Frightful Presence' });
-        expect(logs[0].description).toBe("ElderPaladin is Frightened by Adult Blue Dracolich 1's Frightful Presence (DC 18) — repeats the save at the end of each of its turns; effect ends after 1 minute (10 rounds), then ElderPaladin is immune to Adult Blue Dracolich 1's Frightful Presence for 24 hours (14400 rounds).");
+        expect(logs[0].description).toBe("ElderPaladin is Frightened by Adult Blue Dracolich 1's Frightful Presence (DC 18) — repeats the save at the end of each of its turns (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier), then ElderPaladin is immune to Adult Blue Dracolich 1's Frightful Presence for 24 hours (14400 rounds; a long rest ends it early).");
         expect(typeof logs[0].timestamp).toBe('number');
         expect(writes).toEqual([]); // te/clock exit via mocked seams; zero raw store writes
     });
-    it('#1368(c) re-arm dedup: repeat trigger vs a live same-source te arms NOTHING — zero new te writes, zero duplicate 10-round clocks, zero logs; first-trigger envelope byte-intact; a DIFFERENT source still arms its own te + clock', async () => {
+    it('#1368(c) re-arm dedup: repeat trigger vs a live same-source te arms NOTHING — zero new te writes, zero duplicate clocks, zero logs; first-trigger envelope byte-intact; a DIFFERENT source still arms its own te + clock', async () => {
         seed({ 'campaign.targetEffects': [] });
         const arm = () => trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, saveType: 'Wisdom', saveDc: 18 });
         await arm(); // trigger 1 arms te + clock (pre-fix trigger 2 appended a second clock — captured green AS-IS in the pre-fix run: expirations.length === 2)
@@ -130,6 +137,34 @@ describe('trackFrightfulPresence (MA-0048)', () => {
         expect(expirations).toHaveLength(1);
         expect(errSpy).toHaveBeenCalledWith('[frightfulPresenceService:tracked]', LOG_DOWN);
     });
+    it('loud producer-contract guard (fix#27 mirror): a missing/invalid/sub-minute autoSuccessMinutes throws BEFORE any state write — zero te, zero clocks, zero logs, zero writes; console.error fires first', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        for (const bad of [0, -5, 0.5, 'two', null, NaN]) {
+            await expect(trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, saveType: 'Wisdom', saveDc: 18, autoSuccessMinutes: bad })).rejects.toThrow('trackFrightfulPresence requires autoSuccessMinutes >= 1 — never a fabricated round clock');
+        }
+        expect(errSpy).toHaveBeenCalledWith('[frightfulPresenceService] refusing to arm frightful_presence without a ≥1-minute authored duration (finite count at 1 round = 6 seconds + until:combat marker) — got', 0);
+        expect([registered, expirations, logs, writes]).toEqual([[], [], [], []]);
+    });
+    it('over-conversion tripwire (fix#40 flipped): the ladder clock is a FINITE 10-round owner-law count carrying the until:combat marker while the IMMUNITY face is a FINITE 14400 clock carrying the DAY-SCALE until:longRest marker — drained ONLY at the longRest seam, NEVER at a new initiative roll or a short rest (AGENTS.md save-granted-immunity ladder: authored ≥24 hours ⇒ first provably-exceeding seam is a long rest; the marker-FREE fix#29/#33 posture is superseded now SWEEP_CLASS_SEAMS exists)', async () => {
+        const { entryDrainsAtSweepSeam } = await vi.importActual('../effects/expirationQueue.js');
+        seed({ 'campaign.targetEffects': [] });
+        await trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, saveType: 'Wisdom', saveDc: 18 });
+        expect(expirations[0]).toMatchObject({ rounds: 10, until: 'combat' });
+        expect(Number.isFinite(expirations[0].rounds)).toBe(true); // never the retired Infinity sentinel
+        await grantFrightfulPresenceImmunity({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, reason: 'effect ended' });
+        expect(expirations[1].rounds).toBe(14400);
+        expect(Number.isFinite(expirations[1].rounds)).toBe(true);
+        expect(expirations[1].until).toBe('longRest'); // day-scale class — NOT 'combat', NOT absent
+        // The whole point of the class: initiative rolls and short rest must
+        // NEVER drain the 24h immunity; a long rest does (expirationQueue.js
+        // SWEEP_CLASS_SEAMS: longRest: ['longRest']).
+        expect(entryDrainsAtSweepSeam(expirations[1], 'newCombat')).toBe(false);
+        expect(entryDrainsAtSweepSeam(expirations[1], 'shortRest')).toBe(false);
+        expect(entryDrainsAtSweepSeam(expirations[1], 'longRest')).toBe(true);
+        // ladder anchor: the frightened face drains at ALL three seams.
+        expect(entryDrainsAtSweepSeam(expirations[0], 'newCombat')).toBe(true);
+        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, duration: '24_hours', rounds: 14400, until: 'longRest' });
+    });
 });
 describe('applyFrightfulPresenceTurnEnd (MA-0048 turn-END consumer)', () => {
     it('unarmed target → { handled: false } with zero writes, logs, prompts, clocks', async () => {
@@ -144,12 +179,12 @@ describe('applyFrightfulPresenceTurnEnd (MA-0048 turn-END consumer)', () => {
         expect(listenerOpts).toEqual([{ targetName: TARGET, saveType: 'WIS', saveDc: 18, dcSuccess: 'none', condition: 'Frightful Presence (repeat save)' }]);
         expect(runtimeStore[k2(TARGET, 'activeConditions')]).toEqual([]);
         expect(teFor(TARGET)).toBeUndefined();
-        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, duration: '24_hours', rounds: 14400 });
-        expect(expirations).toEqual([{ attackerName: DRACOLICH, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, target: TARGET }] }]);
+        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, duration: '24_hours', rounds: 14400, until: 'longRest' });
+        expect(expirations).toEqual([{ attackerName: DRACOLICH, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, until: 'longRest', effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, target: TARGET }] }]);
         expect(writes).toEqual([k2(TARGET, 'activeConditions'), 'campaign.targetEffects']);
         expect(logWith('rollType', 'save-fp-repeat')).toMatchObject({ type: 'save_result', characterName: DRACOLICH, targetName: TARGET, success: true, roll: 20, saveBonus: 5, total: 25, saveDc: 18, saveType: 'Wisdom' });
         expect(logWith('action', 'removed')).toMatchObject({ type: 'condition', characterName: TARGET, condition: 'Frightened', reason: 'Frightful Presence ends (repeat save succeeded)', sourceName: DRACOLICH });
-        expect(logWith('automationType', 'frightful_presence_immunity_granted').description).toBe("ElderPaladin is immune to Adult Blue Dracolich 1's Frightful Presence for the next 24 hours (14400 rounds) — repeat save succeeded.");
+        expect(logWith('automationType', 'frightful_presence_immunity_granted').description).toBe("ElderPaladin is immune to Adult Blue Dracolich 1's Frightful Presence for the next 24 hours (14400 rounds; a long rest ends it early) — repeat save succeeded.");
     });
     it('PC failure keeps Frightened + te byte-intact: zero store writes, zero clocks, zero immunity registrations, remains-Frightened wording', async () => {
         csCreatures = [{ name: TARGET, type: 'player' }];
@@ -194,8 +229,9 @@ describe('MA-0147 Adult White Dragon FP — CHA row engages the MA-0048 service'
         expect(FP_TE_EFFECT).toBe('frightful_presence');
         seed({ 'campaign.targetEffects': [] });
         await trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: WHITE, targetName: TARGET, saveType: row.repeat_save.save_type, saveDc: row.save_dc });
-        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_TE_EFFECT, source: WHITE, condition: 'frightened', saveType: 'Charisma', dc: 14, duration: '1_minute', rounds: 10 }]);
-        expect(expirations[0].rounds).toBe(10);
+        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_TE_EFFECT, source: WHITE, condition: 'frightened', saveType: 'Charisma', dc: 14, duration: '1_minute', autoSuccessMinutes: 1, until: 'combat' }]);
+        expect(expirations[0].rounds).toBe(10); // finite owner-law count (1 minute × 10) + marker
+        expect(expirations[0].until).toBe('combat');
         expect(expirations[0].effects.map(e => e.type)).toEqual(['remove_target_effect', 'condition', 'frightful_presence_immunity_grant']);
         expect(logWith('automationType', 'frightful_presence_tracked').sourceName).toBe(WHITE);
     });
@@ -211,8 +247,8 @@ describe('MA-0147 Adult White Dragon FP — CHA row engages the MA-0048 service'
         expect(runtimeStore[k2(TARGET, 'activeConditions')]).toEqual([]);
         expect(logWith('rollType', 'save-fp-repeat')).toMatchObject({ saveType: 'Charisma', saveDc: 14, success: true });
         expect(logWith('rollType', 'save-fp-repeat').description).toBe("ElderPaladin succeeded its repeat Charisma save (DC 14, rolled 20 + 5 = 25) — Frightful Presence ends; immune to Adult White Dragon 1's Frightful Presence for 24 hours.");
-        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: WHITE, duration: '24_hours', rounds: 14400 });
-        expect(expirations).toEqual([{ attackerName: WHITE, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: WHITE, target: TARGET }] }]);
+        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: WHITE, duration: '24_hours', rounds: 14400, until: 'longRest' });
+        expect(expirations).toEqual([{ attackerName: WHITE, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, until: 'longRest', effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: WHITE, target: TARGET }] }]);
     });
 });
 
@@ -222,7 +258,7 @@ describe('MA-0163 Ancient Black Dragon FP — WIS row engages the MA-0048 servic
     // granted, removed). Failure leg wording pinned beside the success chain.
     const ABD = 'Ancient Black Dragon 1';
     const dcRow = async () => (await import('../../../../public/data/monsters.json')).default.find(m => m.name === 'Ancient Black Dragon').legendary_actions.find(a => a.name === 'Frightful Presence');
-    it('authored row shape (DC 21 Wisdom, objects not booleans, MA-0147 mirror) arms te + 10-round clock with exact tracked description wording', async () => {
+    it('authored row shape (DC 21 Wisdom, objects not booleans, MA-0147 mirror) arms te + finite owner-law clock (rounds: 10 + marker) with exact tracked description wording', async () => {
         const row = await dcRow();
         expect(row.save_dc).toBe(21);
         expect(row.save_type).toBe('Wisdom');
@@ -231,13 +267,13 @@ describe('MA-0163 Ancient Black Dragon FP — WIS row engages the MA-0048 servic
         expect(row.success_immunity).toEqual({ effect: FP_IMMUNITY_TE_EFFECT, duration: '24_hours', duration_minutes: 1440 });
         seed({ 'campaign.targetEffects': [] });
         await trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: ABD, targetName: TARGET, saveType: row.repeat_save.save_type, saveDc: row.save_dc });
-        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_TE_EFFECT, source: ABD, condition: 'frightened', saveType: 'Wisdom', dc: 21, duration: '1_minute', rounds: 10 }]);
-        expect(expirations).toEqual([{ attackerName: ABD, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, effects: [
+        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_TE_EFFECT, source: ABD, condition: 'frightened', saveType: 'Wisdom', dc: 21, duration: '1_minute', autoSuccessMinutes: 1, until: 'combat' }]);
+        expect(expirations).toEqual([{ attackerName: ABD, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, until: 'combat', effects: [
             { type: 'remove_target_effect', effectKey: FP_TE_EFFECT, source: ABD, target: TARGET },
             { type: 'condition', condition: 'frightened' },
-            { type: 'frightful_presence_immunity_grant', immunityEffect: FP_IMMUNITY_TE_EFFECT },
+            { type: 'frightful_presence_immunity_grant' },
         ] }]);
-        expect(logWith('automationType', 'frightful_presence_tracked').description).toBe("ElderPaladin is Frightened by Ancient Black Dragon 1's Frightful Presence (DC 21) — repeats the save at the end of each of its turns; effect ends after 1 minute (10 rounds), then ElderPaladin is immune to Ancient Black Dragon 1's Frightful Presence for 24 hours (14400 rounds).");
+        expect(logWith('automationType', 'frightful_presence_tracked').description).toBe("ElderPaladin is Frightened by Ancient Black Dragon 1's Frightful Presence (DC 21) — repeats the save at the end of each of its turns (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier), then ElderPaladin is immune to Ancient Black Dragon 1's Frightful Presence for 24 hours (14400 rounds; a long rest ends it early).");
     });
     it('success chain on the DC 21 row sheds te + Frightened, grants 14400-round immunity te + clock sourced from the dragon, exact repeat/removed/granted description wording pinned', async () => {
         csCreatures = [{ name: TARGET, type: 'player' }];
@@ -246,11 +282,11 @@ describe('MA-0163 Ancient Black Dragon FP — WIS row engages the MA-0048 servic
         expect(listenerOpts[0]).toMatchObject({ targetName: TARGET, saveType: 'WIS', saveDc: 21, dcSuccess: 'none' });
         expect(teFor(TARGET)).toBeUndefined();
         expect(runtimeStore[k2(TARGET, 'activeConditions')]).toEqual([]);
-        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: ABD, duration: '24_hours', rounds: 14400 });
-        expect(expirations).toEqual([{ attackerName: ABD, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: ABD, target: TARGET }] }]);
+        expect(immunityFor(TARGET)).toEqual({ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: ABD, duration: '24_hours', rounds: 14400, until: 'longRest' });
+        expect(expirations).toEqual([{ attackerName: ABD, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, until: 'longRest', effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: ABD, target: TARGET }] }]);
         expect(logWith('rollType', 'save-fp-repeat')).toMatchObject({ type: 'save_result', characterName: ABD, targetName: TARGET, saveDc: 21, saveType: 'Wisdom', success: true, roll: 20, saveBonus: 5, total: 25 });
         expect(logWith('rollType', 'save-fp-repeat').description).toBe("ElderPaladin succeeded its repeat Wisdom save (DC 21, rolled 20 + 5 = 25) — Frightful Presence ends; immune to Ancient Black Dragon 1's Frightful Presence for 24 hours.");
-        expect(logWith('automationType', 'frightful_presence_immunity_granted').description).toBe("ElderPaladin is immune to Ancient Black Dragon 1's Frightful Presence for the next 24 hours (14400 rounds) — repeat save succeeded.");
+        expect(logWith('automationType', 'frightful_presence_immunity_granted').description).toBe("ElderPaladin is immune to Ancient Black Dragon 1's Frightful Presence for the next 24 hours (14400 rounds; a long rest ends it early) — repeat save succeeded.");
         expect(logWith('action', 'removed').reason).toBe('Frightful Presence ends (repeat save succeeded)');
     });
     it('repeat-save failure at DC 21 keeps te + Frightened, registers zero immunity, writes zero clocks, exact remains-Frightened wording', async () => {
@@ -270,10 +306,10 @@ describe('grantFrightfulPresenceImmunity (exported; production entry = turn-END 
     it('writes the 24h immunity te (14400 rounds, CLA-334 minutes×10 label) + matching clock + granted log interpolating the reason', async () => {
         seed({ 'campaign.targetEffects': [] }); // re-arm guard read (#1368c)
         await grantFrightfulPresenceImmunity({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, reason: 'repeat save succeeded' });
-        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, duration: '24_hours', rounds: 14400 }]);
-        expect(expirations).toEqual([{ attackerName: DRACOLICH, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, target: TARGET }] }]);
+        expect(registered).toEqual([{ targetName: TARGET, effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, duration: '24_hours', rounds: 14400, until: 'longRest' }]);
+        expect(expirations).toEqual([{ attackerName: DRACOLICH, targetName: TARGET, campaignName: CAMPAIGN, rounds: 14400, until: 'longRest', effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: DRACOLICH, target: TARGET }] }]);
         expect(logs).toHaveLength(1);
-        expect(logWith('automationType', 'frightful_presence_immunity_granted').description).toBe("ElderPaladin is immune to Adult Blue Dracolich 1's Frightful Presence for the next 24 hours (14400 rounds) — repeat save succeeded.");
+        expect(logWith('automationType', 'frightful_presence_immunity_granted').description).toBe("ElderPaladin is immune to Adult Blue Dracolich 1's Frightful Presence for the next 24 hours (14400 rounds; a long rest ends it early) — repeat save succeeded.");
     });
     it('#1368(c) mirror: re-grant vs a live same-source immunity te writes NOTHING (no duplicate 14400-round clock, no duplicate granted log); distinct source still grants', async () => {
         seed({ 'campaign.targetEffects': [] });

@@ -62,19 +62,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }, campaignName);
 
     // Set expiration for the sleet storm area (webAreaSaveHandler /
-    // stinkingCloudHandler twin, Lane-2 fix 2026-11-29): ≥1-minute authored
-    // durations ('1_minute' disk text) are COMBAT-SCOPED per the no-timers
-    // duration policy — canonical sentinel rounds: Infinity + until:'combat'
-    // (expirationQueue.js:9-26), swept by sweepCombatScopedExpirations at a
-    // new initiative roll, short rest, or long rest. The retired CLA-334
-    // 1_minute→10 (minutes×10) countdown never arms here. Sub-minute
-    // "N_rounds" still arms a finite clock; unparseable/indefinite arms NO
-    // clock (MA-1215: never invent one).
+    // stinkingCloudHandler twin, owner duration law AGENTS.md 2026-11-29):
+    // ≥1-minute authored durations ('1_minute' disk text) arm the canonical
+    // FINITE count at 1 round = 6 seconds — 1×10 = 10 rounds — carrying the
+    // until:'combat' sweep marker (expirationQueue.js:9-26), so a new
+    // initiative roll, short rest, or long rest drains the clock even before
+    // the count matures. The 2026-10 rounds: Infinity sentinel is RETIRED —
+    // never emitted or shadowed here. Sub-minute "N_rounds" still arms a
+    // finite clock; unparseable/indefinite arms NO clock (MA-1215: never
+    // invent one).
     const expiry = (() => {
         const lower = String(auto.duration || '').toLowerCase().replace(/_/g, ' ');
         const rounds = clauseDurationRounds(lower);
         if (rounds != null) return { rounds, until: null };
-        if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+        const combatScoped = clauseCombatScopedDuration(lower);
+        if (combatScoped) return combatScoped;
         return null;
     })();
 

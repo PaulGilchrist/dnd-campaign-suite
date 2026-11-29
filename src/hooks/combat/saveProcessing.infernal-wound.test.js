@@ -4,7 +4,7 @@
 // row (symbol lookup, no line-pin: the row drifts) and the wound arm is BUILT
 // via the PRODUCER parseInfernalWoundClause (parser-owned shape, never
 // hand-transcribed). processSaveRoll with the REAL infernalWoundService —
-// failed save wires context.infernalWound → te + ONE rounds:10 clock + grant
+// failed save wires context.infernalWound → te + ONE finite owner-law close clock + grant
 // log; dc_success:'full' keeps auto-damage unhalved on BOTH outcomes; success
 // grants ZERO wound. Service internals (exact te bytes, RAW already-wounded
 // refusal + refused log, close seams, bleed ticks) live in
@@ -75,10 +75,10 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 vi.mock('../../services/ui/storage.js', () => ({ default: { set: vi.fn(), get: vi.fn() } }));
 
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
-    addExpiration: ({ attackerName, targetName, effects, rounds }) => {
+    addExpiration: ({ attackerName, targetName, effects, rounds, until }) => {
         const storeKey = `${attackerName}.pendingExpirations`;
         const list = runtimeStore[storeKey] || [];
-        runtimeStore[storeKey] = [...list, { target: targetName, effects, appliedRound: 1, expiryRounds: rounds }];
+        runtimeStore[storeKey] = [...list, { target: targetName, effects, appliedRound: 1, expiryRounds: rounds ?? Infinity, ...(until ? { until } : {}) }];
     },
 }));
 
@@ -136,7 +136,7 @@ beforeEach(() => {
 });
 
 describe('MA-0367 block-save Infernal Wound grant', () => {
-    it('failed save: disk formula rolls FULL unhalved auto-damage + infernal_wound te + rounds:10 clock + grant log', async () => {
+    it('failed save: disk formula rolls FULL unhalved auto-damage + infernal_wound te + finite owner-law close clock (rounds: 10 + marker) + grant log', async () => {
         await resolveSave({ ...glaiveContext }, false, 4);
 
         // the authored damage dice actually drive the roll, and the 'full'
@@ -148,14 +148,16 @@ describe('MA-0367 block-save Infernal Wound grant', () => {
         const te = woundTe();
         expect(te).toMatchObject({ target: TARGET, effect: 'infernal_wound', source: DEVIL, bleedDie: '1d10', duration: 'until_1_minute' });
 
-        // current-bytes pin: grantInfernalWound still issues the CLA-334
-        // minutes×10 clock (1 minute = rounds:10). The owner duration policy
-        // (≥1-minute effects go combat-scoped — cleared by new initiative /
-        // rest, never a rounds countdown) is PENDING against that service;
-        // re-pin this together with it when it lands, do not launder here.
+        // 2026-11-29 duration-law reversion: the disk authors "The wound
+        // closes after 1 minute" / wound_expires_minutes: 1 — FINITE 10
+        // rounds at 1 round = 6 seconds + the until:'combat' sweep marker
+        // (owner duration law, AGENTS.md). Maturity OR sweep, whichever hits
+        // first; a missing marker (bare count, never swept at the combat
+        // boundary) would not pass this pin.
         const clocks = runtimeStore[`${DEVIL}.pendingExpirations`] || [];
         expect(clocks).toHaveLength(1);
         expect(clocks[0].expiryRounds).toBe(10);
+        expect(clocks[0].until).toBe('combat');
         expect(clocks[0].effects[0]).toMatchObject({ type: 'remove_target_effect', effectKey: 'infernal_wound' });
 
         expect(addEntryLogs.some(e => e.automationType === 'infernal_wound_granted')).toBe(true);

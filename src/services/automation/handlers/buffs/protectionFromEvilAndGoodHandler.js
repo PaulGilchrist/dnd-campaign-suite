@@ -76,7 +76,7 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
             name: SPELL_NAME,
             description: isToggle
                 ? `${SPELL_NAME} deactivated on ${targetName}.`
-                : `${SPELL_NAME} ${isSelf ? 'self-cast' : `cast on ${targetName}`}. Target is protected against Aberrations, Celestials, Elementals, Fey, Fiends, and Undead. Those creatures have Disadvantage on attack rolls against the target, and the target can't gain the Charmed or Frightened conditions from them. Expires on concentration loss, initiative roll, short rest, or long rest.`,
+                : `${SPELL_NAME} ${isSelf ? 'self-cast' : `cast on ${targetName}`}. Target is protected against Aberrations, Celestials, Elementals, Fey, Fiends, and Undead. Those creatures have Disadvantage on attack rolls against the target, and the target can't gain the Charmed or Frightened conditions from them. Expires on concentration loss, a new initiative roll, a short rest, or a long rest — or when the authored 10-minute ceiling matures (100 rounds at 1 round = 6 seconds), whichever seam hits first.`,
         },
     };
 }
@@ -119,11 +119,24 @@ async function activateProtection(spell, casterName, targetName, combatSummary, 
     };
     setRuntimeValue('campaign', 'targetEffects', [...existingFiltered, newEffect], campaignName);
 
-    // Register expiration: expires on initiative roll (when target's turn starts), concentration loss, short rest, long rest
+    // Register expiration — 2026-11-29 OWNER-LAW lane-5 conversion (the fix#6-era
+    // Infinity+creature-anchor hold is RETIRED here): the spell HAS an authored
+    // duration — disk spells.json (5e): "Up to 10 minutes"; 2024/spells.json:
+    // "Concentration up to 10 minutes" — so the law's shape-(a) design-hold
+    // (no authored duration) does not apply. FINITE count at 1 round = 6 seconds
+    // ⇒ 100 rounds, carrying the until:'combat' sweep marker so a new initiative
+    // roll, short rest, or long rest drains it even before the count matures
+    // (expirationQueue.js:9-22; AGENTS.md Duration policy). Concentration is the
+    // real ender (spiritualWeapon fix#32 precedent): the break lane clears the
+    // caster's whole pendingExpirations list, wards and concentration
+    // (concentrationService cleanupConcentrationEffects), and the toggle-off in
+    // deactivateProtection removes buff/ward/te directly; the 100-round count is
+    // the RAW ceiling backstop. No expireOnCreatureName anchor — the pre-law
+    // anchor wrongly drained the ward at the WARDED creature's next turn.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_active_buff', buffName: SPELL_NAME },
         { type: 'remove_target_effect', effectKey: 'protection_from_evil_and_good', source: casterName },
-    ], campaignName, rounds: Infinity, expireOnCreatureName: targetName });
+    ], campaignName, rounds: 100, until: 'combat' });
 
     // Log to campaign
     await addEntry(campaignName, {
@@ -156,6 +169,17 @@ async function deactivateProtection(spell, casterName, targetName, combatSummary
     });
     if (filtered.length !== storedEffects.length) {
         setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+    }
+
+    // Toggle-off must also retire this target's pending ward clock (owner-law
+    // lane-5 companion): the entry is now a finite 100-round backstop, so a
+    // stale entry could otherwise mature onto a later re-cast of the ward on
+    // the same target (animalShapesService purge idiom). Caster-keyed store.
+    const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
+    const expList = Array.isArray(expirations) ? expirations : [];
+    const filteredExp = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === 'remove_active_buff' && ef.buffName === SPELL_NAME)));
+    if (filteredExp.length !== expList.length) {
+        setRuntimeValue(casterName, 'pendingExpirations', filteredExp, campaignName);
     }
 
     // Clear concentration if this was the active concentration

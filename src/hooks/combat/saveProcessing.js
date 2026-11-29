@@ -12,8 +12,8 @@ import { resolveCreatureType } from '../../services/combat/creatureTypeResolver.
 import { getAuraConditionImmunities, splitAuraCoveredConditions, logAuraConditionImmunity } from '../../services/combat/auras/auraConditionImmunity.js';
 import { spendMonsterAbilityUse } from '../../services/encounters/monsterAbilityUses.js';
 import { registerTargetEffect, getActiveTargetEffect, getEffectDefinition, abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
-import { addExpiration } from '../../services/rules/effects/expirationQueue.js';
-import { zonesClockEnforcementLive, clauseDurationRounds } from '../../services/rules/effects/zoneDurationClock.js';
+import { addExpiration, sweepClassForRounds, sweepClassEarlyEndCopy } from '../../services/rules/effects/expirationQueue.js';
+import { zonesClockEnforcementLive, clauseDurationRounds, clauseCombatScopedDuration } from '../../services/rules/effects/zoneDurationClock.js';
 import { EXHAUSTION_LEVELS } from '../../services/combat/conditions/exhaustionRules.js';
 import { parseSuccessImmunity } from '../../components/encounter/MonsterCardHelpers.js';
 import { trackFrightfulPresence } from '../../services/rules/features/frightfulPresenceService.js';
@@ -540,7 +540,7 @@ async function grantSaveTargetEffectClause({ context, campaignName, attackerName
 // via removeConditionEverywhere) AND the te removal
 // (type:'remove_target_effect') — never two racing clocks (§5/§38). rounds
 // come from the variant payload ("until start of the demogorgon's next
-// turn" → rounds:2, §80 fork); default 10 mirrors the picker twin. The
+// turn" → rounds:2, §80 fork) — see the lane-1 guard below. The
 // Confusion 1d10 behavior-roll leg is §410 dead for EB-NPC victims
 // (TURN_START_HANDLERS sit behind the !playerStats guard) — logged
 // GM-enforced residual, not silently claimed. Byte-inert: rows without the
@@ -549,6 +549,22 @@ async function grantSaveTargetEffectClause({ context, campaignName, attackerName
 async function grantSaveVariantClause({ context, campaignName, attackerName, applyTarget }) {
     const variant = context?.saveVariant;
     if (!variant) return;
+    // Lane-1 (2026-11-29, no-fallbacks law): the `?? 10` lenient default is
+    // DELETED — it was unreachable (every disk save-variant row stamps
+    // rounds: Demogorgon Gaze variants 2, Satyr Fey Melody variants 10,
+    // monsters.json), so it only ever masked a producer that lost its
+    // authored clock (fix#23 SaveAttackAoeModal.applySaveVariantClockGrant
+    // idiom twin). A genuinely-finite sub-minute clock is policy-legal
+    // (AGENTS duration policy: <1 minute converts to rounds) and passes
+    // through UNCHANGED — Demogorgon's rounds:2 stays a finite countdown.
+    // An absent/non-finite rounds byte on an armed variant is a producer
+    // bug: throw LOUD, validated BEFORE the te registration so a refused
+    // variant leaves zero partial state (no registerTargetEffect, no grant
+    // log, no clock).
+    if (!Number.isFinite(variant.rounds)) {
+        console.error('[saveProcessing] armed save variant without a finite authored rounds clock — refusing to fabricate one; got', variant);
+        throw new Error('saveVariant requires a finite rounds clock byte');
+    }
     const teKey = typeof variant.te === 'string' && variant.te.length > 0 ? variant.te : null;
     if (teKey) await registerSaveVariantTeGrant({ context, variant, teKey, campaignName, attackerName, applyTarget });
     const clockEffects = (variant.conditions || []).map(condition => ({ type: 'condition', condition }));
@@ -559,14 +575,17 @@ async function grantSaveVariantClause({ context, campaignName, attackerName, app
         targetName: applyTarget,
         effects: clockEffects,
         campaignName,
-        rounds: variant.rounds ?? 10,
+        rounds: variant.rounds,
     });
 }
 
 // MA-1878 te-registration sibling (§45 ceiling split of the dispatcher leg
 // above) — MA-1847 byte-shape: registered te on campaign ROOT targetEffects
 // (source = attacker, duration until_start_of_next_turn) + `condition
-// applied` grant log naming the te label and the §410 residual.
+// applied` grant log naming the te label and the §410 residual. Sole caller
+// is grantSaveVariantClause BEHIND its lane-1 finite-rounds guard, so the
+// note names the AUTHORED rounds byte directly (the retired `?? 10` is gone
+// with it).
 async function registerSaveVariantTeGrant({ context, variant, teKey, campaignName, attackerName, applyTarget }) {
     const def = getEffectDefinition(teKey);
     registerTargetEffect(campaignName, applyTarget, teKey, attackerName, { duration: 'until_start_of_next_turn' });
@@ -579,7 +598,7 @@ async function registerSaveVariantTeGrant({ context, variant, teKey, campaignNam
         sourceName: attackerName,
         condition: `${def?.label || teKey}`,
         reason: `${actionName} — ${variant.label} variant failed save, until the start of ${attackerName}'s next turn`,
-        note: `${teKey} applied to ${applyTarget} — ONE rounds:${variant.rounds ?? 10} clock expires te + declared conditions at expiry; the Confusion 1d10 behavior roll and end-of-turn repeat save are GM-enforced on EB victims (§410 turn-start guard).${granted ? '' : ' (te write unconfirmed)'}`,
+        note: `${teKey} applied to ${applyTarget} — ONE rounds:${variant.rounds} clock expires te + declared conditions at expiry; the Confusion 1d10 behavior roll and end-of-turn repeat save are GM-enforced on EB victims (§410 turn-start guard).${granted ? '' : ' (te write unconfirmed)'}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[saveProcessing:save-variant-te-granted]', e); });
 }
@@ -614,8 +633,9 @@ async function grantFailedSaveTempHp({ context, campaignName, attackerName }) {
 // MA-0501: Cockatrice Petrifying Bite staged ladder — first failed CON
 // save Restrains + arms the petrifying_bite_staged te (turn-END repeat
 // save consumer in navigationHandlers); a second failure — repeat save or
-// a fresh bite while Restrained — Petrifies for 24 hours
-// (cockatricePetrifyService, MA-0248/MA-0374 ladder shapes). Split to a
+// a fresh bite while Restrained — Petrifies until cured (class 5,
+// GM-enforced; lane B ruling 2026-11-29 — cockatricePetrifyService,
+// MA-0248/MA-0374 ladder shapes). Split to a
 // sibling helper to keep applyFailedSaveClauseGrants under the ceiling (§5).
 async function applyStagedPetrifyClauseGrant({ context, campaignName, attackerName, applyTarget }) {
     if (!context || !context.stagedPetrify) return;
@@ -696,18 +716,27 @@ async function applyTransportAndMovementClauseGrants({ context, campaignName, at
 // MA-0711 (complexity hoist, playbook §5): duration honesty per clause row —
 // an "until … next turn" clause (Spectator Confusion Ray) maps to the MA-0073
 // rounds:2 clock; else the row's RAW 1 minute → rounds:10 (§37 minutes×10).
+// OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds)
+// splits the sweep marker by the clause's authored magnitude, mirroring the
+// save-margin-rider fork in this file (:874-886, clauseDurationRounds /
+// clauseCombatScopedDuration canonical split, zoneDurationClock.js:44-80):
+// the SUB-MINUTE next-turn fork (rounds:2) stays a plain finite L1–4 clock
+// (until:null); the authored-1-minute ≥1-minute fork (rounds:10) carries the
+// until:'combat' sweep marker (expirationQueue.js:7-22) so a new initiative
+// roll / short rest / long rest drains it even before the count matures —
+// maturity OR sweep, whichever seam hits first.
 function resolveInlineSlowedDuration({ context, applyTarget }) {
     const untilNextTurn = /next turn/i.test(context?.conditionDurationNote || '');
     return untilNextTurn
-        ? { rounds: 2, durationKey: 'until_end_of_next_turn', durationText: `until the end of ${applyTarget}'s next turn` }
-        : { rounds: 10, durationKey: '1_minute', durationText: 'for 1 minute' };
+        ? { rounds: 2, until: null, durationKey: 'until_end_of_next_turn', durationText: `until the end of ${applyTarget}'s next turn` }
+        : { rounds: 10, until: 'combat', durationKey: '1_minute', durationText: 'for 1 minute' };
 }
 
 async function grantSlowedClausesInline({ context, campaignName, attackerName, applyTarget }) {
     const effects = context.slowedClauses.effects || [];
     if (effects.length === 0) return;
     const actionName = context?.actionName || context?.name || 'the action';
-    const { rounds, durationKey, durationText } = resolveInlineSlowedDuration({ context, applyTarget });
+    const { rounds, until, durationKey, durationText } = resolveInlineSlowedDuration({ context, applyTarget });
     const labels = [];
     for (const effectKey of effects) {
         registerTargetEffect(campaignName, applyTarget, effectKey, attackerName, {
@@ -722,9 +751,15 @@ async function grantSlowedClausesInline({ context, campaignName, attackerName, a
         targetName: applyTarget,
         campaignName,
         rounds,
+        until,
         effects: effects.map(effectKey => ({ type: 'remove_target_effect', effectKey, source: attackerName, target: applyTarget })),
     });
     const granted = getActiveTargetEffect(campaignName, applyTarget, effects[0]);
+    // Owner-law prose (marker rows only): the finite count states its rate
+    // and the sweep seams, the family '(lasts N rounds at 1 round = 6
+    // seconds; a new combat or a rest ends it earlier)' idiom. The
+    // sub-minute next-turn fork keeps its turn-anchored byte-identical copy.
+    const lawNote = until ? ` (lasts ${rounds} rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier)` : '';
     await addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
@@ -732,7 +767,7 @@ async function grantSlowedClausesInline({ context, campaignName, attackerName, a
         condition: labels.join(', '),
         sourceName: attackerName,
         sourceAbility: actionName,
-        description: `${applyTarget} failed ${attackerName}'s ${actionName} save — ${labels.join(', ')} ${durationText}.${granted ? '' : ' (te write unconfirmed)'}`,
+        description: `${applyTarget} failed ${attackerName}'s ${actionName} save — ${labels.join(', ')} ${durationText}${lawNote}.${granted ? '' : ' (te write unconfirmed)'}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[saveProcessing:slowed-clause-granted]', e); });
     await addEntry(campaignName, {
@@ -813,14 +848,21 @@ async function grantExhaustionClause({ context, campaignName, attackerName, appl
 // its te via `effect` routes to the generic turn-END repeat-save roller
 // (repeatSaveService); every legacy row (Frightful Presence:
 // repeat_save={condition:'frightened', save_type, duration_minutes} with NO
-// `effect`) stays on the FP-specific trackFrightfulPresence leg byte-identical.
+// `effect`) stays on the FP-specific trackFrightfulPresence leg. Lane 6 (2026-11-29):
+// the authored duration_minutes byte now rides the call as autoSuccessMinutes —
+// all seven FP disk rows author duration_minutes:1, so behavior is value-
+// identical to the service's FP_FRIGHTENED_MINUTES stopgap (removed reliance),
+// and a row that authors NO minutes (arcanaloth Banishing Claw's
+// repeat_save={save_type:'Charisma'}) still lands on the service default
+// (undefined hits the = FP_FRIGHTENED_MINUTES parameter default — the service
+// guard owns any sub-1-minute refusal, this seam fabricates nothing).
 async function armRepeatSaveClause({ saveSuccess, context, campaignName, attackerName, applyTarget, saveDc, saveType }) {
     if (saveSuccess !== false || !context?.repeatSave) return;
     if (context.repeatSave.effect) {
         await grantRepeatSaveEffect({ campaignName, attackerName, targetName: applyTarget, repeatSave: context.repeatSave, saveDc, saveType });
         return;
     }
-    await trackFrightfulPresence({ campaignName, attackerName, targetName: applyTarget, saveType: context.repeatSave.save_type || saveType, saveDc });
+    await trackFrightfulPresence({ campaignName, attackerName, targetName: applyTarget, saveType: context.repeatSave.save_type || saveType, saveDc, autoSuccessMinutes: context.repeatSave.duration_minutes });
 }
 
 async function applySaveOutcome({ context, characterName, campaignName, attackerName, targetName, saveType, saveDc, saveSuccess, effectiveD20ForSave, saveTotal, logEntry, setPopupHtml, promptId = null, evasionActive }) {
@@ -854,35 +896,54 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
 // the clock is armed only on save_margin rows, so every legacy condition
 // grant stays byte-identical). The clock's expiry shape derives from the
 // base clause's AUTHORED duration via the canonical zoneDurationClock.js
-// parsers (no-timers policy T3, AGENTS.md 2026-11-16: "Anything ≥1 minute is
-// combat-scoped — lasts the whole combat, cleared by a new initiative roll,
-// a short rest, or a long rest"): sub-minute "N rounds" rows arm finite
-// rounds:N clocks; ≥1-minute rows ("1 minute" Thri-Kreen/Homunculus,
-// "1 hour" drow shape) and duration-less rows stamp the combat-scoped
-// sentinel rounds: Infinity + until:'combat' (addExpiration :9-26;
-// zoneDurationClock.js:102 canonical; wardingBondHandler SP-125 twin) —
-// the retired owner-ruling-2026-11-10 minutes×10/hours×600 recipe and its
-// 600-round fallback are GONE: the policy supersedes the former "drow shape
-// byte-identical at 600" legacy-shape pin. The grant log's prose is
-// DATA-DERIVED (bug save-margin-rider-hardcoded-log-prose): it names the
-// structured
-// margin.also condition and the base clause's authored duration
-// (margin.duration from parseSaveMarginClause; duration-less rows read the
-// combat-scoped verdict), with the release advisory forked on the row's
-// row's structured repeat_save key (Thri-Kreen repeats the save at turn end)
+// parsers (OWNER DURATION LAW, AGENTS.md restated 2026-11-29 — 1 round = 6
+// seconds): sub-minute "N rounds" rows stay plain finite rounds:N clocks;
+// ≥1-minute rows ("1 minute" Thri-Kreen, "1 hour" drow/Pseudodragon shapes)
+// arm the FINITE count at that rate (minutes×10 / hours×600 — 10 / 600
+// rounds) carrying the until:'combat' sweep marker (expirationQueue.js:7-22;
+// clauseCombatScopedDuration canonical; maturity OR sweep, whichever seam
+// hits first). `rounds: Infinity` is RETIRED — never emitted here. A row
+// that authors NO numeric duration (Homunculus "until the end of the
+// homunculus's next turn" prose; the duration-less fallback) has no count to
+// convert — never fabricate one (MA-1215): the until:'combat' sweeper owns
+// its boundary, so it rides a marker-bearing clock with NO finite count.
+// The former owner-ruling-2026-11-10 minutes×10/hours×600-CEILING and the
+// 2026-10 Infinity sentinel are both superseded: the count is the authored
+// duration converted at the law rate, not a ceiling or a sentinel. The grant
+// log's prose is DATA-DERIVED (bug save-margin-rider-hardcoded-log-prose):
+// it names the structured margin.also condition and the base clause's
+// authored duration (margin.duration from parseSaveMarginClause; ≥1-minute
+// rows state their finite round math; duration-less rows read the
+// sweep-owned verdict), with the release advisory forked on the row's
+// structured repeat_save key (Thri-Kreen repeats the save at turn end)
 // vs the drow-shape wake-on-damage/shake clause. Waking early on damage
 // / a shake-awake action has no consumer app-wide (§70 "shake awake"
 // advisory residual — GM-enforced, documented not built).
 
+// Sweep-class early-end copy: SHARED single source
+// expirationQueue.js sweepClassEarlyEndCopy (lane C dedupe 2026-11-29);
+// Q9 display law wording mirrors SWEEP_CLASS_SEAMS exactly — 'combat'
+// drains at a new initiative roll OR any rest; 'rest' at a short OR long
+// rest ONLY; 'longRest' at a long rest only; unmarked/indeterminate entries
+// drain at NO sweep seam → null.
+
 // Rider grant-clause copy builder (complexity-cap hoist out of
 // applySaveMarginRider, §45): names the base clause's authored duration
-// (margin.duration; duration-less rows read the combat-scoped verdict the
-// merged clock actually stamps) and forks the release advisory on the row's
-// structured repeat_save key — turn-END repeat-save rows (Thri-Kreen) vs the
-// drow wake-on-damage/shake shape. No hardcoded rider condition: margin.also
-// is named by the caller.
-function saveMarginRiderClauseText({ margin, context }) {
-    const durationText = margin.duration || 'combat-scoped — swept at the next initiative roll or a rest';
+// (margin.duration), stating the merged clock's finite owner-law round math
+// for ≥1-minute conversions and the sweep-owned verdict for duration-less
+// rows, and forks the release advisory on the row's structured repeat_save
+// key — turn-END repeat-save rows (Thri-Kreen) vs the drow
+// wake-on-damage/shake shape. No hardcoded rider condition: margin.also
+// is named by the caller. The early-end clause is CLASS-AWARE
+// (sweepClassEarlyEndCopy) so 'rest'/'longRest' clocks never borrow the
+// 'combat' wording.
+function saveMarginRiderClauseText({ margin, context, expiry }) {
+    const earlyEnd = sweepClassEarlyEndCopy(expiry.until);
+    const durationText = margin.duration
+        ? earlyEnd && Number.isFinite(expiry.rounds)
+            ? `${margin.duration} — lasts ${expiry.rounds} rounds at 1 round = 6 seconds; ${earlyEnd}`
+            : margin.duration
+        : 'no authored duration — swept at the next initiative roll or a rest';
     const releaseText = context?.repeatSave
         ? 'the poisoned target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success'
         : 'waking on damage/shake is GM-enforced';
@@ -890,21 +951,24 @@ function saveMarginRiderClauseText({ margin, context }) {
 }
 
 // Authored rider duration → merged-clock expiry verdict, reusing the
-// canonical zoneDurationClock.js parsers (no-timers policy T3, AGENTS.md
-// 2026-11-16: "Anything ≥1 minute is combat-scoped — lasts the whole
-// combat, cleared by a new initiative roll, a short rest, or a long rest").
-// margin.duration is parseSaveMarginClause's captured "N rounds/minutes/
-// hours" text: sub-minute "N rounds" stays a finite rounds:N clock; ≥1-minute
-// durations — and rows that author no duration, replacing the retired 600-
-// round/1-hour fallback ceiling — stamp the combat-scoped sentinel
-// (rounds: Infinity + until:'combat'; addExpiration :9-26,
-// zoneDurationClock.js:102 canonical). The old owner-ruling-2026-11-10
-// minutes×10/hours×600 recipe is retired for these; the retired "drow shape
-// byte-identical at 600" pin yields to the owner-approved duration policy.
+// canonical zoneDurationClock.js parsers (owner duration law, AGENTS.md
+// restated 2026-11-29: 1 round = 6 seconds). margin.duration is
+// parseSaveMarginClause's captured "N rounds/minutes/hours" text: sub-minute
+// "N rounds" stays a plain finite rounds:N clock (no sweep marker — it
+// matures inside the round cadence); ≥1-minute durations arm the canonical
+// FINITE count via clauseCombatScopedDuration (minutes×10 / hours×600 —
+// Thri-Kreen "1 minute" ⇒ 10, drow/Pseudodragon "1 hour" ⇒ 600) carrying the
+// until:'combat' sweep marker (expirationQueue.js:7-22; maturity OR sweep,
+// whichever hits first). A row that authors NO numeric duration has no count
+// to convert — MA-1215 never fabricates one: rounds stays null (the
+// addExpiration design-hold: no authored duration) and the until:'combat'
+// sweeper owns the boundary. `rounds: Infinity` is RETIRED — never emitted.
 function saveMarginRiderExpiry(duration) {
     const rounds = clauseDurationRounds(duration);
     if (rounds != null) return { rounds, until: null };
-    return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(duration);
+    if (combatScoped) return combatScoped;
+    return { rounds: null, until: 'combat' };
 }
 
 function applySaveMarginRider({ context, saveDc, saveTotal, applyTarget, attackerName, campaignName }) {
@@ -930,7 +994,7 @@ function applySaveMarginRider({ context, saveDc, saveTotal, applyTarget, attacke
             { type: 'condition', condition },
         ],
     });
-    const clauseText = saveMarginRiderClauseText({ margin, context });
+    const clauseText = saveMarginRiderClauseText({ margin, context, expiry });
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
@@ -944,22 +1008,46 @@ function applySaveMarginRider({ context, saveDc, saveTotal, applyTarget, attacke
 }
 
 // MA-0030: successful-save immunity grant. Writes a registry te (e.g.
-// gaze_immunity) on the target sourced from the attacker, with a
-// minutes×10 rounds clock (CLA-334) removing the te via remove_target_effect.
+// gaze_immunity) on the target sourced from the attacker, with a FINITE
+// minutes×10 rounds clock (1 round = 6 seconds, CLA-334) removing the te via
+// remove_target_effect, PLUS the save-granted-immunity sweep class from the
+// owner duration-law ladder (AGENTS.md restated 2026-11-29; expirationQueue
+// .js:207-234 SWEEP_CLASS_SEAMS/entryDrainsAtSweepSeam): marker = the first
+// seam whose elapsed time provably exceeds the authored duration —
+// <1 hour ⇒ 'combat'; ≥1 hour and <24 hours ⇒ 'rest' (short OR long rest
+// only — an initiative roll must NEVER drain a 1-hour immunity); ≥24 hours ⇒
+// 'longRest' (long rest only). Disk BY-name truth (public/data/monsters.json):
+// the two Chilling Gaze rows (Abominable Yeti :942, Yeti :72292) author
+// duration_minutes 60 ⇒ 600 rounds + 'rest'; the seven Frightful Presence
+// rows author duration_minutes 1440 ⇒ 14400 rounds + 'longRest'.
+function successImmunitySweepClass(durationMinutes) {
+    // Lane C dedupe (2026-11-29): body is the shared ladder —
+    // sweepClassForRounds(durationMinutes × 10). EQUIVALENCE PROOF for every
+    // value this lane can see: disk minutes 60 ⇒ 600 ⇒ 'rest' and 1440 ⇒
+    // 14400 ⇒ 'longRest' (the ONLY success_immunity rows on monsters.json,
+    // disk-verified 2026-11-29); 1–59 minutes ⇒ 10–590 ⇒ 'combat' (both
+    // old and new). A sub-minute row (<10 rounds) now rides NO marker per
+    // the class-1 law (old blanket 'combat' was law-false there) — no such
+    // disk row exists.
+    return sweepClassForRounds(durationMinutes * 10);
+}
+
 async function grantSuccessImmunity({ context, campaignName, attackerName, applyTarget }) {
     const immunity = parseSuccessImmunity({ success_immunity: context.successImmunity });
     if (!immunity) return;
     const rounds = immunity.durationMinutes * 10;
-    registerTargetEffect(campaignName, applyTarget, immunity.effect, attackerName, { duration: immunity.duration, rounds });
-    addExpiration({ attackerName, targetName: applyTarget, campaignName, rounds, effects: [{ type: 'remove_target_effect', effectKey: immunity.effect, source: attackerName, target: applyTarget }] });
+    const until = successImmunitySweepClass(immunity.durationMinutes);
+    registerTargetEffect(campaignName, applyTarget, immunity.effect, attackerName, { duration: immunity.duration, rounds, until });
+    addExpiration({ attackerName, targetName: applyTarget, campaignName, rounds, until, effects: [{ type: 'remove_target_effect', effectKey: immunity.effect, source: attackerName, target: applyTarget }] });
     const actionName = context?.actionName || context?.name || 'the gaze';
+    const earlyEndCopy = sweepClassEarlyEndCopy(until);
     await addEntry(campaignName, {
         type: 'automation',
         automationType: `${immunity.effect}_granted`,
         characterName: applyTarget,
         sourceName: attackerName,
         abilityName: actionName,
-        description: `${applyTarget} succeeded its save against ${attackerName}'s ${actionName} — immune to it for ${immunity.durationMinutes / 60 >= 1 ? `${immunity.durationMinutes / 60} hour(s)` : `${immunity.durationMinutes} minute(s)`} (${rounds} rounds).`,
+        description: `${applyTarget} succeeded its save against ${attackerName}'s ${actionName} — immune to it for ${immunity.durationMinutes / 60 >= 1 ? `${immunity.durationMinutes / 60} hour(s)` : `${immunity.durationMinutes} minute(s)`} (${rounds} rounds${earlyEndCopy ? `; ${earlyEndCopy}` : ''}).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[saveProcessing:gaze-immunity-granted]', e); });
 }

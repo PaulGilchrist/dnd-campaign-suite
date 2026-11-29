@@ -104,7 +104,7 @@ const calmEndLog = {
     type: 'automation',
     automationType: 'calm_emotions_ended',
     characterName: CASTER,
-    description: 'Calm Emotions ends (1 minute) — immunity lifts, suppressed conditions resume, and Indifferent attitudes return to normal.',
+    description: 'Calm Emotions ends — its authored 1 minute matured (10 rounds at 1 round = 6 seconds), or an earlier seam drained it (a new combat, a rest, or concentration loss); immunity lifts, suppressed conditions resume, and Indifferent attitudes return to normal.',
 };
 
 function emptyRuntime() {

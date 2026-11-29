@@ -18,7 +18,16 @@
 // the chooser stamp stay byte-inert (§384 pin). The Confusion 1d10 behavior
 // roll stays §410 GM-enforced for EB-NPC victims (TURN_START_HANDLERS
 // guard).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// Lane-1 (2026-11-29, no-fallbacks law): the dispatcher's `variant.rounds ??
+// 10` lenient default is DELETED (fix#23 SaveAttackAoeModal
+// .applySaveVariantClockGrant idiom twin) — it was unreachable because every
+// disk save-variant row stamps rounds (monsters.json Demogorgon Gaze 2,
+// Satyr Revelmaster Fey Melody 10 — both anchored BY-name below). A
+// genuinely-finite clock passes through UNCHANGED (Satyr rounds:10 is the
+// owner-ruled KEEP data shape B7b); an armed variant with an absent/non-
+// finite rounds byte is a producer bug and throws LOUD BEFORE any grant
+// state lands — the loud-throw legs below audit zero state behind.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const runtimeStore = {};
 const addEntryLogs = [];
@@ -88,6 +97,18 @@ const DEMO = 'Demogorgon 1';
 const GAZE = monstersData.find(m => m.index === 'demogorgon').actions[2];
 const byKey = Object.fromEntries(GAZE.variants.map(v => [v.key, v]));
 
+// Satyr Revelmaster Fey Melody (monsters.json satyr-revelmaster) — the
+// disk-anchored rounds:10 twin (owner-ruled KEEP data shape B7b: a finite
+// 1-minute combat-scoped countdown, never sentinel-ized).
+const FEY = monstersData.find(m => m.index === 'satyr-revelmaster').actions.find(a => a.name === 'Fey Melody');
+const feyByKey = Object.fromEntries(FEY.variants.map(v => [v.key, v]));
+const SATYR = 'Satyr Revelmaster 1';
+
+// MA-1878 pruned transport stamp EXACTLY as MonsterCardHelpers
+// saveVariantTransportStamp emits it (rounds: variant.rounds ?? null — the
+// lane-1 guard rejects null/non-finite bytes LOUD).
+const stampVariant = (variant) => ({ key: variant.key, label: variant.label, te: variant.te ?? null, conditions: variant.conditions ?? [], rounds: variant.rounds ?? null });
+
 // Context exactly as buildAbilitySaveRollContext emits it after the MA-1436
 // chooser resolves via resolveSaveVariantSelection → executeBlockSaveRoll:
 // variant owns saveConditions, damage_null formula (row authors none),
@@ -102,16 +123,32 @@ function gazeContext(variant) {
         autoDamageFormula: variant.damage_dice ?? null,
         saveConditions: variant.conditions ?? [],
         conditionDurationNote: variant.duration_note,
-        saveVariant: { key: variant.key, label: variant.label, te: variant.te ?? null, conditions: variant.conditions ?? [], rounds: variant.rounds ?? null },
+        saveVariant: stampVariant(variant),
+    };
+}
+
+// Same inline-save shape for the Fey Melody disk row (DC 14 Wisdom).
+function feyContext(variant) {
+    return {
+        saveDc: FEY.save_dc,
+        saveType: FEY.save_type,
+        attackerName: SATYR,
+        actionName: FEY.name,
+        dcSuccess: variant.dc_success,
+        autoDamageFormula: variant.damage_dice ?? null,
+        saveConditions: variant.conditions ?? [],
+        conditionDurationNote: variant.duration_note,
+        saveVariant: stampVariant(variant),
     };
 }
 
 // EB-NPC inline lane (§211/§336): dice rolled upstream, pre-stamped on
 // context.effectiveD20. DC 23 faces (§511 rig): fail = low roll + 0 bonus;
-// success = nat 20 + 4 bonus ≥ 23.
+// success = nat 20 + 4 bonus ≥ 23. Returns the Promise so the loud-throw
+// legs can assert the rejection.
 async function resolveSave(target, context, success, roll) {
     const bonus = success ? 4 : 0;
-    await processSaveRoll({
+    return processSaveRoll({
         rollType: 'save',
         target: { name: target, type: 'npc' },
         characterName: target,
@@ -125,11 +162,16 @@ async function resolveSave(target, context, success, roll) {
     });
 }
 
+let consoleSpy;
 beforeEach(() => {
     vi.clearAllMocks();
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
     addEntryLogs.length = 0;
     logEntryLogs.length = 0;
+    consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+    consoleSpy.mockRestore();
 });
 
 describe('MA-1878 Demogorgon Gaze DATA lock', () => {
@@ -171,13 +213,14 @@ describe('MA-1878 Demogorgon Gaze failed-save adjudication (GM chooser faces)', 
 
         expect(runtimeStore[`${target}.activeConditions`]).toContain(condition);
         expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration.mock.calls[0][0]).toMatchObject({
+        expect(addExpiration.mock.calls[0][0]).toEqual({
             attackerName: DEMO,
             targetName: target,
             campaignName,
             rounds: 2,
             effects: [{ type: 'condition', condition }],
         });
+        expect(addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
         const grant = addEntryLogs.find(e => e.type === 'condition' && e.action === 'applied');
         expect(grant).toBeTruthy();
         expect(grant.characterName).toBe(target);
@@ -239,5 +282,67 @@ describe('MA-1878 success face + byte-inertia (§511 fail-only, §384 pin)', () 
         expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntryLogs.some(e => e.type === 'condition' && e.action === 'applied')).toBe(false);
+    });
+});
+
+// fix#23 lane (SaveAttackAoeModal.applySaveVariantClockGrant) idiom twin on
+// the PC-prompt/inline face: grantSaveVariantClause validates the AUTHORED
+// rounds byte BEFORE any state write (te registration + grant log + clock
+// all sit behind it), so a refused variant leaves zero partial state.
+describe('MA-1878 lane-1 finite-rounds guard (rounds ?? 10 deleted)', () => {
+    it.each([
+        ['absent rounds byte', (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'rounds'))],
+        ['null rounds byte', (v) => ({ ...v, rounds: null })],
+        ['non-numeric rounds byte', (v) => ({ ...v, rounds: '2' })],
+    ])('confusing (te-bearing) variant with %s: LOUD reject + ZERO state behind (no te, no clock, no grant log, no condition)', async (_label, breakRounds) => {
+        const broken = breakRounds(byKey.confusing);
+        const ctx = gazeContext(broken);
+
+        await expect(resolveSave('Bandit 4', ctx, false, 7)).rejects.toThrow(/finite rounds clock byte/);
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('armed save variant without a finite authored rounds clock'),
+            ctx.saveVariant,
+        );
+        expect(addExpiration).not.toHaveBeenCalled(); // never the retired ?? 10 fabrication
+        expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
+        expect(addEntryLogs.some(e => e.type === 'condition' && e.action === 'applied')).toBe(false);
+        expect(runtimeStore['Bandit 4.activeConditions'] || []).toEqual([]);
+    });
+
+    it('Satyr Revelmaster Fey Melody disk canary: both variants author a GENUINELY FINITE rounds:10 clock (KEEP data shape B7b, never sentinel-ized)', () => {
+        expect(FEY.name).toBe('Fey Melody');
+        expect(FEY.save_type).toBe('Wisdom');
+        expect(FEY.save_dc).toBe(14);
+        expect(Object.keys(feyByKey)).toEqual(['charming', 'frightening']);
+        for (const v of FEY.variants) expect(v.rounds).toBe(10);
+        expect(feyByKey.charming.conditions).toEqual(['charmed', 'incapacitated']);
+    });
+
+    it('failed save passes the AUTHORED Satyr rounds:10 through UNCHANGED: exact addExpiration bytes, never a fabricated default, no until marker', async () => {
+        await resolveSave('Bandit 5', feyContext(feyByKey.charming), false, 3);
+
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration.mock.calls[0][0]).toEqual({
+            attackerName: SATYR,
+            targetName: 'Bandit 5',
+            campaignName,
+            rounds: 10,
+            effects: [
+                { type: 'condition', condition: 'charmed' },
+                { type: 'condition', condition: 'incapacitated' },
+            ],
+        });
+        expect(addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
+        expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('armed save variant without a finite'), expect.anything());
+    });
+
+    it('Satyr charming variant with the rounds byte stripped rejects LOUD — 10 is proven PASSTHROUGH, not the retired ?? 10 coincidence', async () => {
+        const broken = Object.fromEntries(Object.entries(feyByKey.charming).filter(([k]) => k !== 'rounds'));
+        const ctx = feyContext(broken);
+
+        await expect(resolveSave('Bandit 6', ctx, false, 3)).rejects.toThrow(/finite rounds clock byte/);
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
+        expect(runtimeStore['Bandit 6.activeConditions'] || []).toEqual([]);
     });
 });

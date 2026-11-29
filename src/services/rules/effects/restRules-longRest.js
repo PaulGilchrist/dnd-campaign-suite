@@ -582,7 +582,7 @@ function resetStarMapOnLongRest(name, playerStats, campaignName, logEntries) {
     // canonical global 'cosmicOmen' store ("until you finish your next Long
     // Rest" semantics) — a fresh Star Map supersedes it, so clear it here.
     setRuntimeValue('cosmicOmen', 'cosmicOmenPendingBonus', null, campaignName, true)
-    clearAllExpirationEffects(name, campaignName)
+    clearAllExpirationEffects(name, campaignName, 'longRest')
     logEntries.push(`Cosmic Omen Star Map: ${starMapRoll} → ${omenType}`)
   }
 }
@@ -709,7 +709,7 @@ export async function applyLongRest(playerStats, campaignName) {
 
   resetWishCooldown(name, campaignName)
 
-  clearAllExpirationEffects(name, campaignName)
+  clearAllExpirationEffects(name, campaignName, 'longRest')
   clearHuntersMarkConcentration(name, campaignName)
   clearAllConcentrations(campaignName, name)
 

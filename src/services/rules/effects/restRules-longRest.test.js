@@ -162,7 +162,7 @@ describe('applyLongRest', () => {
       })
       const result = await applyLongRest(stats, CAMPAIGN)
       expect(result).toEqual({ celestialResilienceAllies: null })
-      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN)
+      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'longRest')
 
       const data = batchFor('Test Hero')
       expect(data.currentHitPoints).toBe(50)

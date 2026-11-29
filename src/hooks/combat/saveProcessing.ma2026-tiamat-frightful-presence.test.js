@@ -12,8 +12,9 @@
 // between save_type and save_effect — booleans kill it, MA-0147), byte-mirroring
 // the MA-1997 Smaug twin (save_effect clause differs: Tiamat row reads "has the
 // Frightened condition"). RAW anchor (row description): repeat save at the end
-// of each turn + 24h immunity stated; 1-minute duration = frightful_presence
-// engine default rounds:10 (same as Smaug). dc_success stays ABSENT — damageless
+// of each turn + 24h immunity stated; 1-minute duration = the frightful_presence
+// ladder clock at the owner-law rate (finite 10 rounds + until:combat marker,
+// same as Smaug). dc_success stays ABSENT — damageless
 // row, half-default never computes damage (§63 moot, zero hp_change live-verified).
 // Ownership (per saveProcessing.frightful-presence.test.js map): generic FP
 // machinery — extractor, Smaug row bytes, dracolich merged-clock legs — lives in
@@ -111,6 +112,23 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+    // Lane C (2026-11-29): mirrors of the real pure ladder exports
+    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
+    // the addExpiration bytes; the exhaustive ladder proof lives in
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
   addExpiration: (...args) => addExpiration(...args),
 }));
 
@@ -165,20 +183,29 @@ describe('MA-2026 live-lane: Frightened now lands on the failed save (was FAIL(a
     expect(addEntryLogs.some(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Frightened' && e.sourceName === TIAMAT_NAME)).toBe(true);
 
     const tes = runtimeStore['campaign.targetEffects'] || [];
-    expect(tes).toEqual([expect.objectContaining({
-      target: TARGET, effect: 'frightful_presence', source: TIAMAT_NAME, dc: 26, condition: 'frightened', rounds: 10,
-    })]);
+    // Exact finite+marker envelope (2026-11-29 duration-law reversion):
+    // authored minutes + until:'combat' on the te, NO rounds byte.
+    expect(tes).toEqual([{
+      target: TARGET, effect: 'frightful_presence', source: TIAMAT_NAME, dc: 26, condition: 'frightened',
+      saveType: 'Wisdom', duration: '1_minute', autoSuccessMinutes: 1, until: 'combat',
+    }]);
     expect(addExpiration).toHaveBeenCalledTimes(1);
-    const clock = addExpiration.mock.calls[0][0];
-    expect(clock.rounds).toBe(10);
-    expect(clock.effects.map(e => e.type)).toEqual(expect.arrayContaining(['remove_target_effect', 'condition', 'frightful_presence_immunity_grant']));
+    expect(addExpiration.mock.calls[0][0]).toEqual({
+      attackerName: TIAMAT_NAME, targetName: TARGET, campaignName,
+      rounds: 10, until: 'combat',
+      effects: [
+        { type: 'remove_target_effect', effectKey: 'frightful_presence', source: TIAMAT_NAME, target: TARGET },
+        { type: 'condition', condition: 'frightened' },
+        { type: 'frightful_presence_immunity_grant' },
+      ],
+    });
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(true);
     // success-immunity must NOT fire on the fail face
     expect(tes.some(te => te.effect === 'frightful_presence_immunity')).toBe(false);
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_immunity_granted')).toBe(false);
   });
 
-  it('successful save (+21 rig, MA-1997 success-face twin, nat 19+21=40 ≥ DC 26): zero grant, frightful_presence_immunity te 24h=14400 rounds, no FP track', async () => {
+  it('successful save (+21 rig, MA-1997 success-face twin, nat 19+21=40 ≥ DC 26): zero grant, frightful_presence_immunity te 24h=14400 rounds + until:longRest day-scale class, no FP track', async () => {
     const { saveSuccess } = await rollNpcInline({ targetName: 'Bandit 2', effectiveD20: 19, bonus: 21 });
     expect(saveSuccess).toBe(true);
 
@@ -186,10 +213,14 @@ describe('MA-2026 live-lane: Frightened now lands on the failed save (was FAIL(a
     expect(runtimeStore['Bandit 2.activeConditions']).toBeUndefined();
     const tes = runtimeStore['campaign.targetEffects'] || [];
     expect(tes).toEqual([expect.objectContaining({
-      target: 'Bandit 2', effect: 'frightful_presence_immunity', source: TIAMAT_NAME, duration: '24_hours', rounds: 14400,
+      target: 'Bandit 2', effect: 'frightful_presence_immunity', source: TIAMAT_NAME, duration: '24_hours', rounds: 14400, until: 'longRest',
     })]);
     expect(addExpiration).toHaveBeenCalledTimes(1);
     expect(addExpiration.mock.calls[0][0].rounds).toBe(14400);
+    // Disk row success_immunity authors duration_minutes:1440 (24 h) ⇒ the
+    // save-granted-immunity ladder class is until:'longRest' (AGENTS.md
+    // 2026-11-29 — long rest only; never initiative/short rest).
+    expect(addExpiration.mock.calls[0][0].until).toBe('longRest');
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_immunity_granted')).toBe(true);
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);
   });

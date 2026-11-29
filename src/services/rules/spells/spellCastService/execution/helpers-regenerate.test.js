@@ -41,12 +41,13 @@ import { join } from 'node:path';
 /*  — asserted programmatically below; no ruleset branch exists in   */
 /*  this span, so no #1482-class fidelity gap.                      */
 /*                                                                    */
-/*  No-clock: the span stamps NO wall-clock. setRuntimeValue holds  */
+/*  No wall-clock: the span stamps no timer. setRuntimeValue holds   */
 /*  boolean/string seam flags (regenerateActive/regenerateSource)    */
-/*  consumed at the initiative seam; addExpiration carries only the  */
-/*  'remove_regenerate_buff' effect byte — countdown ownership is    */
-/*  expirations.js's lane (helpers.js:477 comment mentioning         */
-/*  "600 rounds" is stale prose, reported — payload has no seconds).*/
+/*  consumed at the initiative seam; per the 2026-11-29 OWNER        */
+/*  DURATION LAW the addExpiration row carries the FINITE authored   */
+/*  '1 hour' → rounds:600 (1 round = 6 seconds) + until:'combat'     */
+/*  sweep marker — maturity rides round seams, the sweeps drain      */
+/*  earlier; countdown ownership is expirations.js's lane.           */
 /*  Date.now() appears only as benign log timestamps (spied).        */
 /* ------------------------------------------------------------------ */
 
@@ -242,10 +243,12 @@ describe('helpers.js applyRegenerateSpell — module-direct span (:381-:491); de
         ['Goblin', 'regenerateActive', true, CAMPAIGN],
         ['Goblin', 'regenerateSource', 'TestWizard', CAMPAIGN],
       ]);
-      // Expiration carries NO duration bytes — seam flag only (no-clock).
+      // OWNER DURATION LAW (2026-11-29): disk '1 hour' ⇒ FINITE rounds:600
+      // (1 round = 6 seconds) + until:'combat' sweep marker — never Infinity.
       expect(vi.mocked(addExpiration).mock.calls).toEqual([[{
         attackerName: 'TestWizard', targetName: 'Goblin',
         effects: [{ type: 'remove_regenerate_buff' }], campaignName: CAMPAIGN,
+        rounds: 600, until: 'combat',
       }]]);
       // Ordered log census: hp_change (:407) precedes ability_use (:482).
       expect(vi.mocked(addEntry).mock.calls).toEqual([

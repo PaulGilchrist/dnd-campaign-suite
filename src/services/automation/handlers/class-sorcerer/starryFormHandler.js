@@ -104,7 +104,16 @@ export async function applyConstellationOption(action, playerStats, campaignName
         name: action.name,
         effect: 'starry_form',
         constellation: optionName,
-        duration: auto.duration || '1_minute',
+        // C2 display-string reconciliation (lane-5, fix#32 ruling "disk wins"):
+        // the 2024 classes.json Starry Form row self-contradicts — description
+        // "The form lasts for 10 minutes" vs automation.duration stamp
+        // '1_minute' — and fix#32 already clocked Twinkling at the disk-true
+        // 10 minutes (twinklingConstellationHandler rounds:100). The fallback
+        // therefore carries the prose truth; a '1_minute' auto.duration stamp
+        // passing through untouched is the open disk-migration call (C1-family,
+        // owner), not laundered here. Base form still arms NO clock of its own
+        // (owner call — reported, not added).
+        duration: auto.duration || '10_minutes',
         hasAutomation: true,
         resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
     };
@@ -120,7 +129,7 @@ export async function applyConstellationOption(action, playerStats, campaignName
         source: playerName,
         target: playerName,
         constellation: optionName,
-        duration: auto.duration || '1_minute',
+        duration: auto.duration || '10_minutes', // C2: disk-true 10-minute prose (see buffEntry above)
     };
     const newTargetEffects = [...allTargetEffects.filter(te => te.effect !== 'starry_form' || te.source !== playerName), starryTargetEffect];
     setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName, true);

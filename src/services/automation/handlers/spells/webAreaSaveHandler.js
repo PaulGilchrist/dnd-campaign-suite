@@ -78,23 +78,25 @@ function stampWebZoneEffects(campaignName, casterName, targets, dc) {
 }
 
 // Duration → expiry-clock for the Web zone and its Restrained clocks.
-// no-timers policy T3 (AGENTS.md): authored durations ≥1 MINUTE are
-// COMBAT-SCOPED — they last the whole combat and end only at a new
-// initiative roll, short rest, or long rest; the retired CLA-334
-// hours×600 / minutes×10 round countdowns must never be armed here.
-// Re-uses the canonical parsers from zoneDurationClock.js and the same
-// combat-scoped stamp (rounds: Infinity + until: 'combat') that
-// armDurationClockIfEnforced :102, execution/helpers.js #1497 and
-// spiritualWeaponService.js #1420 arm — expirationQueue never matures an
-// Infinity clock (resolveExpirationRound :44) and
-// sweepCombatScopedExpirations drains until:'combat' at the seams.
+// OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes policy T3):
+// authored durations ≥1 MINUTE store the canonical FINITE count at 1 round =
+// 6 seconds (the disk Web durations — 5e 'Up to 1 hour' / 2024
+// 'Concentration, up to 1 hour' — convert to 1×600 = 600 rounds) AND the
+// UNIVERSAL ELAPSED-TIME LADDER class from sweepClassForRounds (lane C: the
+// Web rows' ≥1 HOUR authors ⇒ until:'rest' — a short OR long rest drains
+// the clock even before its count matures, an initiative roll NEVER does;
+// the fix#31-era blanket until:'combat' is REVERSED), whichever seam hits
+// first wins. Re-uses the canonical parsers from zoneDurationClock.js
+// (armDurationClockIfEnforced rides the same shape); the 2026-10
+// rounds: Infinity sentinel is RETIRED — never emitted or shadowed here.
 // Indefinite/unparseable duration ⇒ no clock at all (concentration te
 // sweep owns that boundary; MA-1215: never invent a clock).
 function parseWebDurationExpiry(auto, action) {
     const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 hour').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
     return null;
 }
 
@@ -126,9 +128,10 @@ async function restrainWebTarget({ campaignName, casterName, targetName, dc, sav
     });
 
     // Add expiration for concentration — Restrained removed when the
-    // spell ends (combat-scoped: rounds Infinity + until:'combat', swept
-    // at the initiative/rest seams) — ONE merged entry (two sequential
-    // addExpiration calls race server-side, playbook 42ab).
+    // spell ends (owner duration law: finite 600 rounds for 'up to 1 hour' +
+    // until:'combat' marker — the initiative/rest sweeps can drain it
+    // earlier) — ONE merged entry (two sequential addExpiration calls race
+    // server-side, playbook 42ab).
     if (expiry) {
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'condition', condition: 'restrained' },
@@ -205,11 +208,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     stampWebZoneEffects(campaignName, casterName, targets, dc);
 
     // Expiration: the zone's authored duration drives ONE merged clock.
-    // ≥1 minute ("Concentration, up to 1 hour") is COMBAT-SCOPED (no-timers
-    // policy T3): rounds Infinity + until:'combat' — it lasts the whole
-    // combat and is swept here via sweepCombatScopedExpirations at a new
-    // initiative roll, short rest, or long rest (the zone te + tracking key
-    // clear effects ride the swept entry); concentration loss sweeps the
+    // ≥1 minute ("Concentration, up to 1 hour") arms the canonical FINITE
+    // owner-law count — 600 rounds at 1 round = 6 seconds — carrying the
+    // until:'combat' sweep marker (AGENTS.md 2026-11-29): the round seams
+    // mature the count and sweepCombatScopedExpirations drains it earlier at
+    // a new initiative roll, short rest, or long rest (the zone te + tracking
+    // key clear effects ride the same entry); concentration loss sweeps the
     // duration:'concentration' tes separately via cleanupConcentrationEffects.
     const expiry = parseWebDurationExpiry(auto, action);
 

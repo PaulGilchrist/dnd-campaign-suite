@@ -6,8 +6,9 @@
 // (spell.range deref happens in the self-target gate, OUTSIDE the executeHandler try — the chain lane's
 // 'report only, not re-owned' note points HERE; it lives in 'golden TypeError' below).
 // Owned elsewhere per the #1395 split — never re-grow here:
-//   handler lane primalCompanionSpellShareHandler.test.js: guard popups, seeded dedupe, applySpellShare
-//     modal-confirm, its :32 direct-call pin.
+//   handler lane primalCompanionSpellShareHandler.test.js: guard popups, seeded dedupe
+//     (its applySpellShare modal-confirm pin retired with the dead export, 2026-11-29),
+//     its :32 direct-call pin.
 //   chain lane primalCompanionSpellShare.share-chain.test.js (cites this file at its :5): service->handler
 //     composition seam — action.spell identity live-through-handler, real rangeToFeet gate, 6-read +
 //     write-order store censuses, idempotent re-share.

@@ -43,9 +43,14 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
         vi.clearAllMocks();
     });
 
-    it('toggles buff, stores enemies, stamps a 10-round expiration, and logs — propagating the action name', async () => {
+    it('toggles buff, stores enemies, stamps the finite 10-round combat-scoped clock, and logs — propagating the action name', async () => {
         // Custom name guards against hardcoding 'Corona of Light' in the
-        // buff/expiration/log payloads. CLA-063: rounds:10 must be explicit.
+        // buff/expiration/log payloads. 2026-11-29 OWNER-LAW reversion: disk
+        // RAW (2024 classes.json Light Domain 17) authors "lasts for 1
+        // minute" / duration '1_minute' — finite at 1 round = 6 seconds ⇒
+        // rounds: 10 + until:'combat' sweep marker (the fix#24-era
+        // rounds:Infinity sentinel is RETIRED; CLA-063's bare-Infinity-never-
+        // swept bug stays fixed by the marker).
         const action = makeAction('Radiant Corona');
         const enemies = ['Goblin', 'Orc'];
 
@@ -70,6 +75,7 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
             effects: [{ type: 'remove_active_buff', buffName: 'Radiant Corona' }],
             campaignName,
             rounds: 10,
+            until: 'combat',
         });
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',

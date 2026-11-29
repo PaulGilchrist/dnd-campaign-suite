@@ -16,15 +16,20 @@
  *    initiative-count-20) arm finite round clocks; indefinite durations
  *    ("concentration", "until dismissed") get NO fabricated clock
  *    (MA-1215 discipline: never invent a clock the rules don't author).
- *  - no-timers plan T3 (AGENTS.md): authored durations ≥1 MINUTE are
- *    COMBAT-SCOPED (`until: 'combat'`, rounds Infinity) — never round
- *    countdowns. They end only at a new initiative roll, a short rest, or a
- *    long rest via the sweep seams below. (CLA-334 minutes×10/hours×600
- *    retired for these; one merged addExpiration §38.)
+ *  - OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — supersedes the
+ *    2026-10 Infinity-sentinel program): authored durations ≥1 MINUTE store
+ *    a FINITE round count converted at 1 round = 6 seconds (minutes×10,
+ *    hours×600: 1 minute → 10, 1 hour → 600, 24 hours → 14,400) AND the
+ *    UNIVERSAL ELAPSED-TIME LADDER sweep class (sweepClassForRounds,
+ *    expirationQueue.js: ≥1 min <1 h 'combat' — swept at a new initiative
+ *    roll, short rest, or long rest; ≥1 h <24 h 'rest'; ≥24 h 'longRest').
+ *    Whichever seam hits first wins. `rounds: Infinity` is RETIRED — finite
+ *    count + class marker is the shape (one merged addExpiration §38; the
+ *    sweeps below are the fix#20-era seams).
  */
 import { getRuntimeValue, setRuntimeValue, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
-import { addExpiration, processExpirationList, sweepCombatScopedExpirations } from './expirationQueue.js';
+import { addExpiration, processExpirationList, sweepCombatScopedExpirations, sweepClassForRounds } from './expirationQueue.js';
 import { KEY } from './turnStartEffects.js';
 import { addEntry } from '../../ui/logService.js';
 
@@ -33,15 +38,17 @@ import { addEntry } from '../../ui/logService.js';
  *  maps to rounds:1 — mature at the very next round wrap, where the
  *  round-wrap drain (drainRoundWrapClocks) clears them exactly at the top of
  *  initiative — the nearest engine seam to RAW count 20.
- *  ≥1 MINUTE durations return undefined HERE — they are COMBAT-SCOPED, not
- *  countdowns (no-timers plan T3, AGENTS.md): see clauseCombatScopedDuration.
- *  Unparseable/indefinite ⇒ undefined (no clock, never a guess). */
+ *  ≥1 MINUTE durations return undefined HERE — the owner duration law
+ *  (AGENTS.md 2026-11-29) converts them via clauseCombatScopedDuration to a
+ *  finite minutes×10 / hours×600 count carrying the sweepClassForRounds
+ *  ladder class marker. Unparseable/indefinite ⇒ undefined (no clock, never
+ *  a guess). */
 export function clauseDurationRounds(duration) {
     const s = String(duration || '').toLowerCase();
     const rounds = s.match(/(\d+)\s*_?\s*rounds?/);
     if (rounds) return parseInt(rounds[1], 10);
     const long = s.match(/(\d+)\s*(minute|hour)/);
-    if (long) return undefined; // ≥1 minute ⇒ combat-scoped, never a round countdown
+    if (long) return undefined; // ≥1 minute ⇒ clauseCombatScopedDuration: finite ×10/×600 + marker
     const initIdx = s.indexOf('initiative');
     if (initIdx >= 0) {
         // Guard: "until the dragon uses this lair action again or dies; mud
@@ -54,19 +61,48 @@ export function clauseDurationRounds(duration) {
     return undefined;
 }
 
-/** no-timers plan T3: authored durations of ≥1 MINUTE are combat-scoped —
- *  they last the WHOLE combat and end only at a new initiative roll, a short
- *  rest, or a long rest (sweepCombatScopedExpirations). The old CLA-334
- *  minutes×10/hours×600 round countdowns are retired for these. */
+/** OWNER DURATION LAW parser (AGENTS.md, restated 2026-11-29): authored
+ *  durations of ≥1 MINUTE convert to the CANONICAL law shape — a FINITE
+ *  round count at 1 round = 6 seconds (minutes×10, hours×600: 1 minute → 10,
+ *  10 minutes → 100, 1 hour → 600, 24 hours → 14,400) carrying the
+ *  UNIVERSAL ELAPSED-TIME LADDER sweep class from sweepClassForRounds
+ *  (expirationQueue.js — lane C, 2026-11-29): ≥1 min <1 h ⇒ 'combat'; ≥1 h
+ *  <24 h ⇒ 'rest'; ≥24 h ⇒ 'longRest'. The blanket until:'combat' this
+ *  parser used to emit for EVERY ≥1-minute row is REVERSED by the ladder —
+ *  an initiative roll must NEVER drain an hour/day-scale clock. Whichever
+ *  seam hits first (count maturity OR sweep) clears the entry once. The
+ *  2026-10 Infinity sentinel is RETIRED (never emitted here); the pre-2026-10
+ *  bare CLA-334 countdown is superseded by finite count + marker.
+ *  LOUD NAME NOTE (lane C): the name `clauseCombatScopedDuration` is
+ *  historical — since the ladder it emits the whole class ladder, not just
+ *  'combat'. Kept (16 ride-sites + their tests rename atomically elsewhere);
+ *  the RETURNED `until` is the authority, never the name.
+ *  Returns { rounds, until } for a ≥1-minute clause (until undefined only if
+ *  a law-converted count somehow falls sub-minute — impossible at ≥1
+ *  minute), else undefined (sub-minute N_rounds stay with
+ *  clauseDurationRounds; indefinite text gets no fabricated clock — MA-1215). */
 export function clauseCombatScopedDuration(duration) {
-    return /(\d+)\s*(minute|hour)/.test(String(duration || '').toLowerCase());
+    const clause = String(duration || '').toLowerCase().match(/(\d+)\s*_?\s*(minute|hour)/);
+    if (!clause) return undefined;
+    const value = parseInt(clause[1], 10);
+    const rounds = clause[2] === 'minute' ? value * 10 : value * 600;
+    return { rounds, until: sweepClassForRounds(rounds) };
 }
 
-/** One log-prose recipe for every armed-clock consumer. */
+/** One log-prose recipe for every armed-clock consumer. `armedRounds` is the
+ *  finite count, or the sweep-CLASS sentinel ('combat' / 'rest' / 'longRest')
+ *  for a ladder-class arm (finite count + marker — the sentinel only picks
+ *  the prose; the STORED entry always carries the number). Q9 display law:
+ *  each class reads its own seams — the 'rest'/'longRest' copy never borrows
+ *  the initiative-roll claim (lane C, 2026-11-29). */
+const ARM_NOTE_BY_CLASS = {
+    combat: 'combat duration — finite round count (1 round = 6 seconds) armed, swept early at the next initiative roll or a rest (enforcement: zones)',
+    rest: 'hour-scale duration — finite round count (1 round = 6 seconds) armed, swept early at a short or long rest (enforcement: zones)',
+    longRest: 'day-scale duration — finite round count (1 round = 6 seconds) armed, swept early at a long rest (enforcement: zones)',
+};
 export function durationArmNote(armedRounds) {
-    return armedRounds === 'combat'
-        ? 'combat-scoped — lasts the whole combat, swept at the next initiative roll or a rest (enforcement: zones)'
-        : `${armedRounds} rounds (enforcement: zones)`;
+    const note = ARM_NOTE_BY_CLASS[armedRounds];
+    return note !== undefined ? note : `${armedRounds} rounds (enforcement: zones)`;
 }
 
 /** True only while enforcement.mode==='on' AND the zones flag is on. */
@@ -97,27 +133,35 @@ export function armDurationClockIfEnforced(ctx) {
         addExpiration({ attackerName: ownerName, targetName, effects, campaignName, rounds });
         return rounds;
     }
-    // no-timers T3: authored ≥1 minute ⇒ combat-scoped, never a countdown.
-    if (clauseCombatScopedDuration(durationText)) {
-        addExpiration({ attackerName: ownerName, targetName, effects, campaignName, rounds: Infinity, until: 'combat' });
-        return 'combat';
+    // Owner duration law (2026-11-29): authored ≥1 minute ⇒ FINITE count at
+    // 1 round = 6 seconds + the ladder sweep marker from sweepClassForRounds
+    // — never Infinity, never a blanket class. The returned sentinel is the
+    // marker CLASS ('combat'/'rest'/'longRest'), display prose only; the
+    // stored entry carries the finite number (see durationArmNote).
+    const combatScoped = clauseCombatScopedDuration(durationText);
+    if (combatScoped) {
+        addExpiration({ attackerName: ownerName, targetName, effects, campaignName, rounds: combatScoped.rounds, until: combatScoped.until });
+        return combatScoped.until;
     }
     return null;
 }
 
 /**
- * no-timers plan T4 seams — combat-scoped sweeps.
+ * no-timers plan T4 seams — sweep-class ladder drains.
  *
  * BOARD CLEAR ONLY: Initiative's explicit "Clear" board reset ends every
- * combat-scoped clock across ALL stores — the GM ended the table's combat by
- * name. NOTE (owner ruling 2026-11-10): individual initiative rolls and EB
- * Joins are NOT board-wide seams anymore and must never call this; per-actor
- * expiry boundaries go through clearAllExpirationEffects / sweepRestClocks.
- * Enforcement off / zones off ⇒ ZERO writes (byte-identical L1–4).
+ * 'combat'-class clock across ALL stores — the GM ended the table's combat by
+ * name. Ladder law (AGENTS.md 2026-11-29): seam 'newCombat' drains the
+ * 'combat' class ONLY — 'rest'/'longRest'-class entries and unmarked/
+ * indeterminate holds NEVER drain here. NOTE (owner ruling 2026-11-10):
+ * individual initiative rolls and EB Joins are NOT board-wide seams anymore
+ * and must never call this; per-actor expiry boundaries go through
+ * clearAllExpirationEffects / sweepRestClocks. Enforcement off / zones off ⇒
+ * ZERO writes (byte-identical L1–4).
  */
 export async function sweepNewCombatClocks(campaignName) {
     if (!campaignName || !zonesClockEnforcementLive(campaignName)) return 0;
-    const swept = sweepCombatScopedExpirations({ campaignName });
+    const swept = sweepCombatScopedExpirations({ campaignName, seam: 'newCombat' });
     if (swept > 0) {
         await addEntry(campaignName, {
             type: 'automation',
@@ -131,19 +175,23 @@ export async function sweepNewCombatClocks(campaignName) {
 }
 
 /**
- * REST seams (short & long): the RESTING CREATURE's combat-scoped clocks end
- * — rests are explicit player actions, one of the three boundaries the
+ * REST seams (short & long): the RESTING CREATURE's clocks drain by class
+ * (AGENTS.md ladder 2026-11-29) — a SHORT rest drains 'combat' + 'rest', a
+ * LONG rest drains 'combat' + 'rest' + 'longRest'; 'longRest' NEVER drains
+ * at a short rest, and unmarked/indeterminate entries drain at no seam.
+ * Rests are explicit player actions, one of the three boundaries the
  * turn-based principle names. Per-creature seam law (owner ruling
  * 2026-11-10): a rest signals old-combat-ends/new-combat-begins for the
  * resting character ONLY — the sweep is scoped to that creature's own store
- * (combat-scoped clocks targeting them from other stores are drained by
+ * (clocked entries targeting them from other stores are drained by
  * clearAllExpirationEffects on the same lane). Unconditional by design:
- * combat-scoped entries are only ever written while enforcement is armed, so
+ * marker-class entries are only ever written while enforcement is armed, so
  * enforcement-off play has nothing to sweep and stays byte-identical.
  */
 export async function sweepRestClocks(campaignName, restKind, restCharacterName) {
     if (!campaignName || !restCharacterName) return 0;
-    const swept = sweepCombatScopedExpirations({ campaignName, ownerName: restCharacterName });
+    const seam = restKind === 'long' ? 'longRest' : 'shortRest';
+    const swept = sweepCombatScopedExpirations({ campaignName, ownerName: restCharacterName, seam });
     if (swept > 0) {
         await addEntry(campaignName, {
             type: 'automation',

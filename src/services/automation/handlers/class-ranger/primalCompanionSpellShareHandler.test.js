@@ -2,13 +2,15 @@
 // Spell-share HANDLER lane: owns the handler-direct branches of primalCompanionSpellShareHandler.js —
 // guard popups (type gate > strict-alive gate > spell gate), the 30-ft range-gate refusal with a
 // zero-spend census, the caster-effect match window (spellEffectKey normalization + `${spellKey}_`
-// guard, unpinned by the service/chain siblings), full write-envelope pins, seeded dedupe, and the
-// applySpellShare modal-confirm entry. Service trigger gates live in
+// guard, unpinned by the service/chain siblings), full write-envelope pins, and seeded dedupe.
+// (2026-11-29 dead-purge: the applySpellShare modal-confirm export + its three direct-call
+// tests were DEAD-DELETED — zero importers at cut bytes; automation/index.js registers handle
+// only, and no '<type>_confirm' dispatch key ever existed for it.) Service trigger gates live in
 // primalCompanionSpellShareService.test.js; the service->handler composition seam (real rangeToFeet,
 // read/write order census, chain re-share) lives in primalCompanionSpellShare.share-chain.test.js —
 // never re-grow those here (ownership split ratified #1395).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handle, applySpellShare } from './primalCompanionSpellShareHandler.js';
+import { handle } from './primalCompanionSpellShareHandler.js';
 
 const store = {};
 
@@ -243,43 +245,6 @@ describe('primalCompanionSpellShareHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('No spell cast to share.');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('applySpellShare', () => {
-        it('confirmed share delegates to the same apply path, skipping the handle alive gate', async () => {
-            // applySpellShare is the modal-confirm entry (wired in automation/index.js); the share-chain
-            // integration only exercises handle, so pin the confirmed delegation here. NOTE the seam
-            // behavior: alive is deliberately NOT seeded — the confirmed entry checks type only.
-            store[`${PLAYER}.primalCompanionType`] = 'Beast of the Land';
-            store['campaign.targetEffects'] = [{ ...PWT_TE }];
-
-            const result = await applySpellShare(makeAction(), makePlayerStats(), 'test-campaign', true);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(`Pass Without Trace shared with ${COMPANION}.`);
-            expect(store['campaign.targetEffects']).toEqual([PWT_TE, SHARED_TE]);
-        });
-
-        it('returns info popup when sharing is declined', async () => {
-            const result = await applySpellShare(makeAction(), makePlayerStats(), 'test-campaign', false);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Spell not shared with primal companion.');
-            expect(result.payload.automation).toBeDefined();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it('returns info popup when no companion exists', async () => {
-            store['campaign.targetEffects'] = [{ ...PWT_TE }];
-
-            const result = await applySpellShare(makeAction(), makePlayerStats(), 'test-campaign', true);
-
-            expect(result.type).toBe('popup');
-            // Handler-local applyShareEffects vocabulary, distinct from handle's '...summoned.' popup.
-            expect(result.payload.description).toBe('No primal companion to share spell with.');
-            expect(result.payload.automation).toBeDefined();
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
     });

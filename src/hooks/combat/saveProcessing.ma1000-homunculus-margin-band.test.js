@@ -8,8 +8,10 @@
 // (per the cite-skip in MonsterCardModal.ma1000-homunculus-bite-save-rider):
 // shallow fail → POISONED only (the §214 no-over-grant holds end-to-end);
 // deep fail at the boundary → Poisoned + Unconscious on ONE merged clock at
-// the AUTHORED duration ("1 minute" ≥1 minute ⇒ combat-scoped sentinel —
-// policy-T3 flip of the retired owner-ruling-2026-11-10 minutes×10 clock),
+// the AUTHORED duration ("1 minute" ⇒ the FINITE 10-round owner-law count at
+// 1 round = 6 seconds + the until:combat sweep marker — 2026-11-29 duration-
+// law reversion of the retired ×10 laundering AND of the 2026-10 Infinity
+// sentinel),
 // zero save-leg damage (§410: autoDamageFormula null);
 // success → zero grants, zero clock.
 // Delegated elsewhere, not re-anchored here:
@@ -71,6 +73,23 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+    // Lane C (2026-11-29): mirrors of the real pure ladder exports
+    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
+    // the addExpiration bytes; the exhaustive ladder proof lives in
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
     addExpiration: (...args) => addExpiration(...args),
 }));
 
@@ -140,7 +159,7 @@ describe('MA-1000 Homunculus Bite margin bands (live row through the real save s
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('deep fail at the boundary, margin exactly 5: row anchor + Poisoned + Unconscious, ONE merged combat-scoped clock (authored 1 minute ≥1min ⇒ policy-T3 sentinel; retired ×10) — NO damage (§410)', async () => {
+    it('deep fail at the boundary, margin exactly 5: row anchor + Poisoned + Unconscious, ONE merged owner-law clock (authored 1 minute ⇒ finite 10 rounds + until:combat marker) — NO damage (§410)', async () => {
         // MA-1000 disk anchor: the bands below only mean what they say if the
         // structured margin is armed as authored (full byte-lock: modal test).
         expect(MARGIN).toEqual({ failsBy: 5, also: 'unconscious', duration: '1 minute' });
@@ -158,9 +177,11 @@ describe('MA-1000 Homunculus Bite margin bands (live row through the real save s
             attackerName: ATTACKER,
             targetName: TARGET,
             campaignName,
-            // Policy T3 flip (AGENTS.md 2026-11-16): "1 minute" is ≥1 minute
-            // ⇒ COMBAT-SCOPED — retired minutes×10 rounds:10 pin.
-            rounds: Infinity,
+            // Owner duration law (AGENTS.md restated 2026-11-29): "1 minute"
+            // ⇒ FINITE 10 rounds (minutes × 10 at 1 round = 6 seconds) + the
+            // until:'combat' sweep marker — never Infinity, never a laundered
+            // constant.
+            rounds: 10,
             until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },

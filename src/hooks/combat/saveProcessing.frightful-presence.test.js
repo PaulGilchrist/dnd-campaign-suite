@@ -4,7 +4,10 @@
 // legacy repeat_save with NO `effect` key) byte-builds the save context
 // through extractConditionsFromSaveEffect and the FAILED-save player-prompt
 // lane routes armRepeatSaveClause down the FP-specific trackFrightfulPresence
-// leg — frightful_presence te + ONE merged 10-round clock (1 minute, CLA-334)
+// leg — frightful_presence te + ONE merged owner-law finite clock
+// (2026-11-29 duration-law reversion: authored 1 minute at 1 round = 6
+// seconds ⇒ rounds: 10 + the until: 'combat' sweep marker; `rounds: Infinity`
+// RETIRED, the laundering-hardcoded constant stays gone)
 // that strips te + Frightened then grants the 24h immunity via the
 // frightful_presence_immunity_grant clause, zero damage.
 // Generic legs are owned elsewhere: fail/success condition grants —
@@ -102,7 +105,7 @@ beforeEach(() => {
 });
 
 describe('MA-0048 Frightful Presence adjudication', () => {
-    it('failed save vs disk-row context (DC 18 WIS, fail-only fear, legacy repeat_save): grants Frightened, FP te + merged 10-round clock with 24h-immunity-grant leg armed, zero damage, no success-face immunity', async () => {
+    it('failed save vs disk-row context (DC 18 WIS, fail-only fear, legacy repeat_save): grants Frightened, FP te + merged finite owner-law clock (rounds: 10 + until:combat marker) with 24h-immunity-grant leg armed, zero damage, no success-face immunity', async () => {
         const promise = processSaveRoll({
             rollType: 'save',
             target: { name: TARGET, type: 'player' },
@@ -131,20 +134,27 @@ describe('MA-0048 Frightful Presence adjudication', () => {
         expect(applied).toMatchObject({ characterName: TARGET, condition: 'Frightened', sourceName: DRACOLICH });
 
         const tes = runtimeStore['campaign.targetEffects'] || [];
-        expect(tes).toEqual([expect.objectContaining({
+        // Exact envelope (strongest form): the duration byte carries the
+        // authored minute clause; NO rounds byte on the te — the retired
+        // laundering-hardcoded constant must never return to the envelope.
+        expect(tes).toEqual([{
             target: TARGET, effect: 'frightful_presence', source: DRACOLICH,
-            condition: 'frightened', saveType: 'Wisdom', dc: FP_ROW.save_dc, rounds: 10,
-        })]);
-        // ONE merged clock (CLA-334 1 minute = 10 rounds): strip te +
+            condition: 'frightened', saveType: 'Wisdom', dc: FP_ROW.save_dc,
+            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat',
+        }]);
+        // ONE merged owner-law clock — FINITE 10 rounds (authored 1 minute at
+        // 1 round = 6 seconds) + the until:'combat' sweep marker: strip te +
         // Frightened, then grant the 24h immunity ("or the effect ends").
         expect(addExpiration).toHaveBeenCalledTimes(1);
-        const clock = addExpiration.mock.calls[0][0];
-        expect(clock.rounds).toBe(10);
-        expect(clock.effects).toEqual(expect.arrayContaining([
-            { type: 'remove_target_effect', effectKey: 'frightful_presence', source: DRACOLICH, target: TARGET },
-            { type: 'condition', condition: 'frightened' },
-            { type: 'frightful_presence_immunity_grant', immunityEffect: 'frightful_presence_immunity' },
-        ]));
+        expect(addExpiration.mock.calls[0][0]).toEqual({
+            attackerName: DRACOLICH, targetName: TARGET, campaignName,
+            rounds: 10, until: 'combat',
+            effects: [
+                { type: 'remove_target_effect', effectKey: 'frightful_presence', source: DRACOLICH, target: TARGET },
+                { type: 'condition', condition: 'frightened' },
+                { type: 'frightful_presence_immunity_grant' },
+            ],
+        });
         expect(conditionLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(true);
         // success-immunity must NOT fire on the fail face
         expect(tes.some(te => te.effect === 'frightful_presence_immunity')).toBe(false);
@@ -152,5 +162,66 @@ describe('MA-0048 Frightful Presence adjudication', () => {
 
         expect(rollExpression).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
+    });
+});
+
+// LANE 6 FACET 3 (2026-11-29): armRepeatSaveClause no longer DROPS the
+// authored repeat_save.duration_minutes byte — it forwards it as the FP
+// service's autoSuccessMinutes parameter (fix#29 signature), retiring the
+// service-side FP_FRIGHTENED_MINUTES stopgap assumption for authored rows.
+// Disk truth: all seven Frightful Presence rows author duration_minutes:1,
+// so the disk-verbatim leg is VALUE-IDENTICAL to the old default path; the
+// synthesized duration_minutes:2 leg proves the thread actually forwards;
+// the arcanaloth-shape leg pins that a row authoring NO minutes still rides
+// the service default (undefined hits the parameter default — nothing is
+// fabricated here).
+describe('lane 6 facet 3: repeat_save.duration_minutes forwarded as autoSuccessMinutes', () => {
+    async function resolveWithRepeatSave(repeatSave) {
+        const promise = processSaveRoll({
+            rollType: 'save',
+            target: { name: TARGET, type: 'player' },
+            characterName: TARGET,
+            campaignName,
+            context: { ...fpContext(), repeatSave },
+            logEntry: vi.fn(),
+            setPopupHtml: vi.fn(),
+        });
+        pendingSaveResolve({ success: false, roll: 4, total: 4, saveBonus: 0, rawRolls: [], mode: 'normal' });
+        await promise;
+    }
+
+    it('disk-verbatim leg: every FP row authors duration_minutes:1 — forwarded value equals the old default, same finite+marker envelope', async () => {
+        expect(FP_ROW.repeat_save.duration_minutes).toBe(1);
+
+        await resolveWithRepeatSave(FP_ROW.repeat_save);
+
+        expect(runtimeStore['campaign.targetEffects']).toEqual([{
+            target: TARGET, effect: 'frightful_presence', source: DRACOLICH,
+            condition: 'frightened', saveType: 'Wisdom', dc: FP_ROW.save_dc,
+            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat',
+        }]);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration.mock.calls[0][0]).toEqual(expect.objectContaining({ rounds: 10, until: 'combat' }));
+    });
+
+    it('forwarded-authored leg: synthesized duration_minutes:2 row arms rounds:20 + autoSuccessMinutes:2 + "2_minutes" te byte — the authored value reaches the service, not the stopgap default', async () => {
+        await resolveWithRepeatSave({ ...FP_ROW.repeat_save, duration_minutes: 2 });
+
+        expect(runtimeStore['campaign.targetEffects']).toEqual([{
+            target: TARGET, effect: 'frightful_presence', source: DRACOLICH,
+            condition: 'frightened', saveType: 'Wisdom', dc: FP_ROW.save_dc,
+            duration: '2_minutes', autoSuccessMinutes: 2, until: 'combat',
+        }]);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration.mock.calls[0][0]).toEqual(expect.objectContaining({ rounds: 20, until: 'combat' }));
+        const tracked = conditionLogs.find(e => e.automationType === 'frightful_presence_tracked');
+        expect(tracked.description).toContain('auto-succeeds after 2 minutes — lasts 20 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier');
+    });
+
+    it('no-authored-minutes leg (arcanaloth Banishing Claw disk shape repeat_save={save_type:"Charisma"}): undefined forwards through, the service default arms rounds:10 — this seam fabricates nothing', async () => {
+        await resolveWithRepeatSave({ save_type: 'Charisma' });
+
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration.mock.calls[0][0]).toEqual(expect.objectContaining({ rounds: 10, until: 'combat' }));
     });
 });

@@ -6,10 +6,10 @@
 //   - "adds a new expiration entry when no existing list" -> ba001 :37-64
 //   - "appends to existing expiration list without mutating" -> ba001 :66-91
 //   - "uses getCurrentCombatRound for appliedRound" -> ba001 :9 and appliedRound: 2 stamps in :37-64 / :66-91
-//   - "uses Infinity when rounds is nullish" -> ba001 :37-64 (rounds undefined -> Infinity) and :93-117 (until:'combat' rides Infinity)
+//   - "uses Infinity when rounds is nullish" -> ba001 :37-64 (rounds undefined -> Infinity)
+//     and :93-118 (until:'combat' rides a FINITE count — owner duration law 2026-11-29).
 // The ONLY face unique to this file: a FINITE round clock (rounds: 3 ->
-// expiryRounds: 3). ba001 pins Infinity in every payload, so the finite
-// stamp is verified nowhere else — pinned exact-byte below.
+// expiryRounds: 3) WITHOUT the sweep marker.
 // No-timers policy: appliedRound is a round counter from
 // getCurrentCombatRound, expiryRounds a round budget — never Date.now().
 import { describe, it, expect, vi, beforeEach } from 'vitest';

@@ -20,7 +20,7 @@ const clause = idx => monstersData.find(m => m.index === idx).actions
   .find(a => a.name === 'Weakening Breath').save_effect;
 
 describe('MA-0102 parseWeakeningBreathClause', () => {
-  it('fingerprint: all four gold-dragon Weakening Breath disk rows parse to the weakening_breath payload with the age-category die', () => {
+  it('fingerprint: all four gold-dragon Weakening Breath disk rows parse to the full weakening_breath transport — age-category die + combat-scoped sentinel bytes (until + authored minute VERBATIM, no rounds count)', () => {
     // Unique die bytes per age category: wyrmling 1d4, young/adult 1d6, ancient 1d10.
     for (const [idx, die] of [
       ['gold-dragon-wyrmling', '1d4'],
@@ -29,20 +29,32 @@ describe('MA-0102 parseWeakeningBreathClause', () => {
       ['ancient-gold-dragon', '1d10'],
     ]) {
       const parsed = parseWeakeningBreathClause(clause(idx));
-      expect(parsed, idx).toMatchObject({
+      expect(parsed, idx).toEqual({
         effect: 'weakening_breath',
         strCheckDisadvantage: true,
         damageSubtractDie: die,
         repeatSave: true,
-        autoSuccessMinutes: 1,
+        until: 'combat',
+        autoSuccessMinutes: 1, // every disk row authors "After 1 minute"
       });
     }
   });
 
-  it('tolerates <strong> markup around "D20 Tests"; autoSuccessMinutes null without the 1-minute clause', () => {
+  it('tolerates <strong> markup around "D20 Tests"; authored numeral is captured VERBATIM (never laundered to a rounds count)', () => {
+    const parsed = parseWeakeningBreathClause('Disadvantage on Strength-based <strong>D20 Tests</strong> and subtracts 3 (1d6) from its damage rolls. After 10 minutes, it succeeds automatically.');
+    expect(parsed).toMatchObject({ damageSubtractDie: '1d6', autoSuccessMinutes: 10, until: 'combat' });
+  });
+
+  it('clause without the auto-success prose is a DATA HOLE surfaced honestly: autoSuccessMinutes null (the grant seam refuses it LOUD — never a fabricated clock)', () => {
     const parsed = parseWeakeningBreathClause('Disadvantage on Strength-based <strong>D20 Tests</strong> and subtracts 3 (1d6) from its damage rolls.');
-    expect(parsed?.damageSubtractDie).toBe('1d6');
-    expect(parsed?.autoSuccessMinutes).toBeNull();
+    expect(parsed).toEqual({
+      effect: 'weakening_breath',
+      strCheckDisadvantage: true,
+      damageSubtractDie: '1d6',
+      repeatSave: true,
+      until: 'combat',
+      autoSuccessMinutes: null,
+    });
   });
 
   it('is byte-inert null for nullish input, plain damage rows, the copper Slowing Breath rider, and near-miss giggling bytes', () => {

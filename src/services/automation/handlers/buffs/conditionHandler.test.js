@@ -462,7 +462,14 @@ describe('conditionHandler.handle', () => {
       expect(result.payload.campaignName).toBe(CAMPAIGN_NAME);
     });
 
-    it('parses duration strings to rounds', async () => {
+    it('parses duration strings to rounds and threads the owner-law sweep marker alongside ≥1-minute counts', async () => {
+      // LANE 6 FACET 2 (2026-11-29): the VALUES stay law-correct ('1_minute'
+      // → 10 at 1 round = 6 seconds); the SetConditionModal entry the payload
+      // feeds must ALSO carry until:'combat' when the authored duration is
+      // ≥1 minute (combat duration — AGENTS.md duration policy), stay plain
+      // finite for sub-minute counts, and never marker a row with no parsed
+      // count (Nature's Wrath restrained: no duration byte — no boundary
+      // fabricated, MA-1215).
       const ps = makePlayerStats();
       const action = makeAction({});
 
@@ -470,18 +477,23 @@ describe('conditionHandler.handle', () => {
 
       const result1 = await handle({ ...action, automation: { ...action.automation, duration: '1_minute' } }, ps, CAMPAIGN_NAME, null);
       expect(result1.payload.durationRounds).toBe(10);
+      expect(result1.payload.expirationUntil).toBe('combat');
 
       const result2 = await handle({ ...action, automation: { ...action.automation, duration: '1_minute_30s' } }, ps, CAMPAIGN_NAME, null);
       expect(result2.payload.durationRounds).toBe(10);
+      expect(result2.payload.expirationUntil).toBe('combat');
 
       const result3 = await handle({ ...action, automation: { ...action.automation, duration: '3_rounds' } }, ps, CAMPAIGN_NAME, null);
       expect(result3.payload.durationRounds).toBe(3);
+      expect(result3.payload.expirationUntil).toBeNull();
 
       const result4 = await handle({ ...action, automation: { ...action.automation, duration: '0_rounds' } }, ps, CAMPAIGN_NAME, null);
       expect(result4.payload.durationRounds).toBe(0);
+      expect(result4.payload.expirationUntil).toBeNull();
 
       const result5 = await handle({ ...action, automation: { ...action.automation, duration: 'until_end_of_next_turn' } }, ps, CAMPAIGN_NAME, null);
       expect(result5.payload.durationRounds).toBe(2);
+      expect(result5.payload.expirationUntil).toBeNull();
     });
 
     it('returns undefined durationRounds when no matching pattern', async () => {
@@ -493,6 +505,7 @@ describe('conditionHandler.handle', () => {
       const result = await handle(action, ps, CAMPAIGN_NAME, null);
 
       expect(result.payload.durationRounds).toBeUndefined();
+      expect(result.payload.expirationUntil).toBeNull();
     });
 
     it('includes additionalCondition in payload when provided', async () => {

@@ -1,9 +1,11 @@
 // @maintained-by-ai 2026-10-18
 // MA-0904: Gorgon Petrifying Breath cone-picker threading — the row now
-// authors the MA-0501 structured staged_petrify key (petrified_hours 24),
+// authors the MA-0501 structured staged_petrify key (indefinite: true —
+// lane-B disk migration 2026-11-29),
 // so every fresh click arms SaveAttackAoeModal with stagedPetrify
-// { until: 'combat', petrifiedHours: 24 } (policy T3, AGENTS.md 2026-11-16:
-// ≥1 minute ⇒ combat-scoped — retired CLA-334 24h×600=14400 producer).
+// { indefinite: true } (owner petrification ruling 2026-11-29: CLASS 5
+// "until cured" — retired Policy-T3 combat verdict and CLA-334
+// 24h×600=14400 producer).
 // The extractor prose
 // word-scan still yields Petrified+Restrained (byte-unchanged) — the picker
 // SUPPRESSES that flat grant while the ladder is armed (the picker route
@@ -11,7 +13,7 @@
 // Trimmed: excludeNames/storeLastAttack cite-skipped to cone/aoe shape owners
 // (recharge-cone :148-149, line-breath :148-149, paralyzing-breath, sleep-breath);
 // te ladder legs pinned by cockatricePetrifyService.test.js (dc15 'Petrifying
-// Breath' label, petrifiedHours 24 + combat-scoped clock); pro+lowercase
+// Breath' label, class-5 escalation — no clock, no marker); pro+lowercase
 // case-insensitivity owner
 // #586 keeps the capitalized-prose legs (report ranges) and the saveConditions
 // arm leg. diceRoller + _rollSavingThrow/_setPopupHtml mock internals purged
@@ -130,13 +132,15 @@ beforeEach(() => {
 });
 
 describe('MA-0904 Gorgon Petrifying Breath data lock', () => {
-  it('row authors staged_petrify{petrified_hours:24} on DC 15 CON 30-ft Cone, no damage dice, recharge 5-6 kept', () => {
+  it('row authors staged_petrify{indefinite:true} on DC 15 CON 30-ft Cone, no damage dice, recharge 5-6 kept', () => {
     const action = gorgonBreathAction();
     expect(action).toBeTruthy();
     expect(action.save_dc).toBe(15);
     expect(action.save_type).toBe('Constitution');
     expect(action.range).toBe('30-foot Cone');
-    expect(action.staged_petrify).toEqual({ petrified_hours: 24 });
+    // Lane-B disk migration (2026-11-29): textbook "until cured" — the
+    // invented petrified_hours:24 byte is replaced by the class-5 marker.
+    expect(action.staged_petrify).toEqual({ indefinite: true });
     expect(action.recharge).toBe('5-6');
     expect(action.damage_dice_primary == null).toBe(true);
     expect(action.attack_bonus == null).toBe(true);
@@ -151,7 +155,7 @@ describe('MA-0904 Gorgon Petrifying Breath data lock', () => {
 });
 
 describe('MA-0904 Petrifying Breath cone picker staged transport', () => {
-  it('click arms SaveAttackAoeModal with stagedPetrify{until:combat,petrifiedHours:24}, dc 15 CON, no damage; extractor saveConditions ride unsuppressed upstream', async () => {
+  it('click arms SaveAttackAoeModal with stagedPetrify{indefinite:true}, dc 15 CON, no damage; extractor saveConditions ride unsuppressed upstream', async () => {
     renderGorgon();
     const link = breathLink();
     expect(link).toBeTruthy();
@@ -160,9 +164,10 @@ describe('MA-0904 Petrifying Breath cone picker staged transport', () => {
     expect(aoeProps.current.saveDc).toBe(15);
     expect(aoeProps.current.saveType).toBe('Constitution');
     expect(aoeProps.current.damage).toBe(null);
-    // Policy T3 flip (AGENTS.md 2026-11-16): combat-scoped verdict replaces
-    // the retired CLA-334 { petrifiedRounds: 14400 } pin.
-    expect(aoeProps.current.stagedPetrify).toEqual({ until: 'combat', petrifiedHours: 24 });
+    // Lane-B ruling (2026-11-29): class-5 indefinite verdict replaces the
+    // retired Policy-T3 { until: 'combat', petrifiedHours: 24 } pin and the
+    // CLA-334 { petrifiedRounds: 14400 } pin.
+    expect(aoeProps.current.stagedPetrify).toEqual({ indefinite: true });
     // Extractor stays byte-unchanged: its word-scan output still rides the
     // picker as saveConditions (double-grant suppression happens INSIDE the
     // picker when the ladder is armed — see SaveAttackAoeModal.staged-petrify).

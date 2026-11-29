@@ -12,19 +12,23 @@ function getMageArmorDuration(spell) {
     return spell.duration || '8 hours';
 }
 
-// SP-074 (§38 clock family, mirrors parseBarkskinDurationExpiry): no-timers
-// policy T3 (AGENTS.md 2026-11-16) — the disk duration '8 hours' (BOTH
-// rulesets) is ≥1 minute ⇒ COMBAT-SCOPED, never a round countdown: the
-// retired hours×600 / minutes×10 recipe is gone; ≥1-minute text stamps the
-// combat-scoped sentinel rounds: Infinity + until:'combat' via the canonical
-// zoneDurationClock.js parsers (wardingBondHandler SP-125 remove_active_buff
-// twin). Sub-minute "N rounds" stays finite; unparseable durations stay
-// Infinity (undefined rounds — designed-immortal, honest path).
+// SP-074 (§38 clock family, mirrors parseBarkskinDurationExpiry): owner
+// duration law (AGENTS.md restated 2026-11-29 — supersedes policy T3) — the
+// disk duration '8 hours' (BOTH rulesets) is ≥1 HOUR ⇒ the canonical
+// FINITE count at 1 round = 6 seconds: 8×600 = 4800 rounds, carrying the
+// universal-ladder class until:'rest' (lane C: a short OR long rest drains
+// it even before the count matures — an initiative roll never does;
+// wardingBondHandler SP-125
+// remove_active_buff twin). The 2026-10 rounds: Infinity sentinel is RETIRED
+// — never emitted or shadowed here. Sub-minute "N rounds" stays finite;
+// unparseable durations stay Infinity-defaulted reads (undefined rounds —
+// designed-immortal, honest path).
 function parseMageArmorDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
     return null;
 }
 
@@ -90,7 +94,7 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
             setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
             // SP-074 D3: ONE addExpiration clock registered in the same pass as
             // the activeBuffs stamp — barkskinHandler remove_active_buff twin.
-            // Policy T3: '8 hours' ⇒ combat-scoped (Infinity + until:'combat').
+            // Owner duration law: '8 hours' ⇒ 4800 rounds + until:'combat' marker.
             addExpiration({ attackerName: playerStats.name, targetName, effects: [
                 { type: 'remove_active_buff', buffName: MAGE_ARMOR_BUFF_NAME }
             ], campaignName, rounds: expiry?.rounds, until: expiry?.until });

@@ -42,8 +42,9 @@
 //     'FIXED abilities-ARRAY (:88) — concentration DC counts the CON modifier via
 //     name-based array lookup on prod array-shaped abilities' + no-CON-entry contrast.
 //   · 'writes a true_polymorph pending expiration with infinite rounds' → #1983
-//     'pendingExpirations: Infinity-rounds marker (no clock), replace-not-duplicate,
-//     appliedRound from cs.round with 1 fallback'.
+//     'pendingExpirations: owner-law FINITE clock (1 hour ⇒ 600 rounds +
+//     until:combat...), replace-not-duplicate, appliedRound from cs.round with 1
+//     fallback' (2026-11-29 owner-duration-law reversion).
 //   · 'logs the transformation' (includes-filter weak twin) → #1983
 //     'logs the transformation with the exact composed save_result entry (saveDc 0 /
 //     success:false hardcoded — cosmetic, pinned honest)'.
@@ -355,7 +356,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     expect(creature.beastName).toBeUndefined();
     expect(callsFor('tempHp')).toHaveLength(0);
     expect(callsFor('polymorphTempHp')).toHaveLength(0);
-    expect(callsFor('pendingExpirations')).toHaveLength(0); // Infinity marker is confirm-side only (#1983)
+    expect(callsFor('pendingExpirations')).toHaveLength(0); // owner-law clock is confirm-side only (#1983)
 
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);

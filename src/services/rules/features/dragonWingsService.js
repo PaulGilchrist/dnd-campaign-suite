@@ -7,6 +7,7 @@
 // any latch must be in LONG_REST_RESOURCES or the use dies permanently).
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
+import { sweepClassForRounds, sweepClassEarlyEndCopy } from '../effects/durationLadder.js';
 
 export const DRAGON_WINGS_BUFF_NAME = 'Dragon Wings';
 export const DRAGON_WINGS_EFFECT = 'dragon_wings';
@@ -23,13 +24,28 @@ export function isDragonWingsBuff(buff) {
 }
 
 // '1_hour' → '1 hour' (CLA-099 F6: popups/logs rendered the raw enum).
+// OWNER DURATION LAW display copy (lane-5, L1-2): ≥1-minute strings are the
+// clause-lane durations — the emitter arms them as a FINITE count at
+// 1 round = 6 seconds (minutes ×10, hours ×600) carrying its UNIVERSAL
+// ELAPSED-TIME LADDER class (sweepClassForRounds: minutes 'combat', hours
+// 'rest'/'longRest'), so the user-visible string states the round math +
+// the CLASS-TRUE earlier-drain note (lane C: an hour-scale wings note must
+// never claim an initiative roll ends it early). A pure 'N_rounds' string
+// is a sub-minute clock with NO sweep marker (dragonWingsHandler.
+// wingsDurationToExpiry until:null), so it stays
+// plain — no false early-clear claim.
 export function formatWingsDuration(duration) {
     const match = String(duration || '').match(/^(\d+)_(rounds?|minutes?|hours?)$/i);
     if (!match) return duration || '';
     const n = parseInt(match[1], 10);
     const unit = match[2].toLowerCase();
-    const label = unit.startsWith('hour') ? 'hour' : unit.startsWith('minute') ? 'minute' : 'round';
-    return `${n} ${label}${n === 1 ? '' : 's'}`;
+    const isHour = unit.startsWith('hour');
+    const isMinute = unit.startsWith('minute');
+    const label = isHour ? 'hour' : isMinute ? 'minute' : 'round';
+    const text = `${n} ${label}${n === 1 ? '' : 's'}`;
+    if (!isHour && !isMinute) return text;
+    const rounds = isHour ? n * 600 : n * 10;
+    return `${text} (${rounds} rounds at 1 round = 6 seconds; ${sweepClassEarlyEndCopy(sweepClassForRounds(rounds))})`;
 }
 
 // Clears the active flag always (idempotent), removes the standing buff via one

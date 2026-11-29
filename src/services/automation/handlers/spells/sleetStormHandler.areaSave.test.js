@@ -44,10 +44,9 @@
 //   tracking.duration/timestamp/mapName are stored by handle but never read
 //   by this lane (persistence lives in expiration + concentration instead).
 // Duration policy: this lane stores NO durations/expirations (handle-lane
-//   owns those). Divergence noted cross-file only: handle's '1_minute'→10
-//   rounds minutes×10 encoding (sleetStormHandler.js:64-70) predates the
-//   ≥1min-combat-scoped canon — #1961 handle.test.js should pin the honest
-//   bytes and cite the #1822 owner-pending precedent.
+//   owns those). Cross-file note: handle's '1_minute' duration now rides the
+//   owner duration law (AGENTS.md 2026-11-29: ≥1 minute ⇒ FINITE minutes×10
+//   rounds + until:'combat' marker) — #1961 handle.test.js pins the bytes.
 // Arity (per #1878): every getRuntimeValue CALL this lane makes is 3-arg in
 //   source bytes (:371 tracking, :282+:313 activeConditions, :329
 //   concentration) while the real getRuntimeValue is 2-param (read-side
@@ -71,9 +70,9 @@
 //     is DELETED (one canonical shape). Pins below exercise the async
 //     contract: immunity-skips / non-immune-resolves / NPC-unaffected.
 //   • WIRED 2026-11-19 (owner "WIRE IT"): remove_sleet_storm_area expiration
-//     (combat-scoped sentinel rounds:Infinity + until:'combat' since the
-//     Lane-2 fix 2026-11-29 — the '1_minute' minutes×10 rounds:10 encoding is
-//     retired) is PRODUCED at
+//     (finite minutes×10 rounds:10 + until:'combat' marker since the owner
+//     duration law 2026-11-29 — 1 round = 6 seconds; the 2026-10 Infinity
+//     sentinel is RETIRED) is PRODUCED at
 //     sleetStormHandler.js:72-76 (handle lane) and consumed by
 //     clearExpirationEffects.js EXPIRATION_HANDLERS — the clock nulls the
 //     tracking key (pin: clearExpirationEffects.grease-sleet-zone-expiry.test.js).

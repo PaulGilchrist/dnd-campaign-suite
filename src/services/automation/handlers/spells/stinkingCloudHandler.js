@@ -320,12 +320,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     }, campaignName);
 
     // Expiration: the zone's authored duration drives ONE merged clock.
-    // ≥1 minute ("Concentration, up to 1 minute") is COMBAT-SCOPED (no-timers
-    // policy T3): rounds Infinity + until:'combat' — it lasts the whole combat
-    // and is swept here via sweepCombatScopedExpirations at a new initiative
-    // roll, short rest, or long rest (the tracking key + zone tes ride the
-    // swept entry); concentration loss sweeps the 'concentration' tes
-    // separately via cleanupConcentrationEffects.
+    // ≥1 minute ("Concentration, up to 1 minute") arms the canonical FINITE
+    // owner-law count — 10 rounds at 1 round = 6 seconds — carrying the
+    // until:'combat' sweep marker (AGENTS.md 2026-11-29): the round seams
+    // mature the count and sweepCombatScopedExpirations drains it earlier at
+    // a new initiative roll, short rest, or long rest (the tracking key +
+    // zone tes ride the same entry); concentration loss sweeps the
+    // 'concentration' tes separately via cleanupConcentrationEffects.
     const expiry = resolveStinkingCloudDurationExpiry(auto, action);
 
     if (expiry) {
@@ -437,14 +438,15 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
 }
 
 // Expiration clock for the zone (webAreaSaveHandler.parseWebDurationExpiry
-// twin, Lane-2 fix 2026-11-29): the authored duration is ≥1 MINUTE ('Concentration,
-// up to 1 minute' — disk 5e spells.json "Up to 1 minute" / 2024 spells.json
-// "Concentration, up to 1 minute", the sleetStorm sibling mirrors this lane),
-// so per the no-timers duration policy it is COMBAT-SCOPED: canonical sentinel
-// rounds: Infinity + until:'combat' (expirationQueue.js:9-26) — it lasts the
-// whole combat and is swept by sweepCombatScopedExpirations at a new initiative
-// roll, short rest, or long rest. The retired CLA-334 minutes×10 countdown
-// never arms here. Sub-minute "N rounds" still arms a finite clock;
+// twin, owner duration law AGENTS.md 2026-11-29): the authored duration is
+// ≥1 MINUTE ('Concentration, up to 1 minute' — disk 5e spells.json "Up to 1
+// minute" / 2024 spells.json "Concentration, up to 1 minute", the sleetStorm
+// sibling mirrors this lane), so it arms the canonical FINITE count at
+// 1 round = 6 seconds — 1×10 = 10 rounds — carrying the until:'combat' sweep
+// marker (expirationQueue.js:9-26): a new initiative roll, short rest, or
+// long rest drains the clock even before the count matures, whichever seam
+// hits first wins. The 2026-10 rounds: Infinity sentinel is RETIRED — never
+// emitted or shadowed here. Sub-minute "N rounds" still arms a finite clock;
 // indefinite/unparseable text arms NO clock (MA-1215: never invent one) — the
 // concentration-loss sweep (cleanupConcentrationEffects) owns that boundary.
 function resolveStinkingCloudDurationExpiry(auto, action) {
@@ -452,7 +454,8 @@ function resolveStinkingCloudDurationExpiry(auto, action) {
         .toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
     return null;
 }
 

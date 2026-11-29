@@ -1,12 +1,17 @@
 // @maintained-by-ai 2026-10-15
 // Barkskin handler contract: selection popup shape, AC<17 gate, activeBuffs
 // registration, duration clock, and log entries. Fully mocked and
-// deterministic. DURATION POLICY (owner-approved 2026-11-16, AGENTS.md
-// no-timers plan T3): the disk authors 'Up to 1 hour' (5e) / '1 hour' (2024)
-// — ≥1 minute ⇒ COMBAT-SCOPED sentinel rounds: Infinity + until:'combat'
-// (zoneDurationClock.js:102 canonical, wardingBondHandler SP-125
-// remove_active_buff twin); the retired CLA-235/CLA-334 hours×600/minutes×10
-// pins are flipped. Sub-minute "N rounds" stays finite; unparseable stays
+// deterministic. DURATION POLICY (owner law, AGENTS.md restated 2026-11-29 —
+// supersedes the 2026-11-16 T3 Infinity program): the disk authors
+// 'Up to 1 hour' (5e) / '1 hour' (2024) — ≥1 HOUR ⇒ FINITE hours×600 at
+// 1 round = 6 seconds: 600 rounds, carrying the UNIVERSAL ELAPSED-TIME LADDER
+// class until:'rest' (lane C: the blanket until:'combat' is REVERSED — ≥1h
+// <24h drains at a short OR long rest ONLY, NEVER at a new initiative roll;
+// sweepClassForRounds via clauseCombatScopedDuration canonical,
+// wardingBondHandler SP-125 remove_active_buff twin); the 2026-10
+// rounds: Infinity sentinel is RETIRED and the CLA-235/CLA-334
+// hours×600/minutes×10 pins return as parser-riding finite counts.
+// Sub-minute "N rounds" stays finite; unparseable stays
 // rounds:undefined (designed-immortal, the queue never speaks for it).
 // AC-floor arithmetic lives in targetAcComputation.test.js (which points back
 // here for buff application); confirm-lane wiring in useCustomHandlers.barkskin.
@@ -167,9 +172,9 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(result.payload.description).toContain('Ally1');
 
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'TestWizard' })]), campaignName);
-        // Policy T3: the disk duration 'Up to 1 hour' is ≥1 minute ⇒ combat-scoped
-        // sentinel bytes (retired hours×600 rounds:600 pin flipped).
-        expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: Infinity, until: 'combat' });
+        // Owner duration law: the disk duration 'Up to 1 hour' is ≥1 minute ⇒
+        // FINITE hours×600 = 600 rounds + the ladder class until:'rest'.
+        expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: 600, until: 'rest' });
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining('TestWizard cast Barkskin on Ally1') });
     });
 
@@ -269,15 +274,17 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(buffsArg).toContainEqual(expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' }));
     });
 
-    it('stamps duration text on the buff and parses the clock (≥1min combat-scoped, sub-minute finite rounds:N, unparseable undefined)', async () => {
+    it('stamps duration text on the buff and parses the clock (≥1min finite+marker, sub-minute finite rounds:N, unparseable undefined)', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        // Policy T3 flip table (AGENTS.md 2026-11-16): the retired CLA-334
-        // legs ('1 hour'→600, 'Up to 1 hour'→600, '10 minutes'→100) are now
-        // the combat-scoped sentinel; "N rounds" stays a finite countdown.
+        // Owner duration law flip table (AGENTS.md 2026-11-29, 1 round = 6 s;
+        // lane C universal ladder): the ≥1-minute legs ride
+        // clauseCombatScopedDuration's FINITE minutes×10 / hours×600
+        // conversion + the class from sweepClassForRounds (≥1m <1h 'combat',
+        // ≥1h <24h 'rest'); "N rounds" stays a plain finite countdown.
         for (const [duration, clock] of [
-            ['1 hour', { rounds: Infinity, until: 'combat' }],
-            ['Up to 1 hour', { rounds: Infinity, until: 'combat' }],
-            ['10 minutes', { rounds: Infinity, until: 'combat' }],
+            ['1 hour', { rounds: 600, until: 'rest' }],
+            ['Up to 1 hour', { rounds: 600, until: 'rest' }],
+            ['10 minutes', { rounds: 100, until: 'combat' }],
             ['2 rounds', { rounds: 2, until: null }],
             ['Custom duration', { rounds: undefined, until: undefined }],
         ]) {
@@ -387,10 +394,12 @@ describe('barkskinHandler.isBarkskinActive', () => {
 
 // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
 // twin): feed the PRODUCED stamp through the REAL expirationQueue consumer —
-// the combat-scoped remove_active_buff clock never matures at a round seam
-// and drains at the seam sweep.
-describe('barkskin combat-scoped sentinel (policy T3 regression)', () => {
-    it('never ticks at round 9999 and drains at the seam sweep', async () => {
+// the owner-law remove_active_buff clock (1 round = 6 seconds: 'Up to 1 hour'
+// ⇒ 600 rounds, universal-ladder class 'rest') matures exactly at
+// appliedRound + 600 and drains AT THE REST SEAMS, surviving a new
+// initiative roll (lane C: hour-scale rows NEVER drain at newCombat).
+describe('barkskin owner-law finite+marker clock (duration-law regression)', () => {
+    it('matures at appliedRound + 600 (not before), SURVIVES newCombat, and drains at the short-rest seam', async () => {
         vi.clearAllMocks();
         const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
         // Fresh array PER READ (a shared mockReturnValue([]) instance would
@@ -403,28 +412,40 @@ describe('barkskin combat-scoped sentinel (policy T3 regression)', () => {
         });
 
         const args = expirations.addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(Infinity);
-        expect(args.until).toBe('combat');
+        expect(args.rounds).toBe(600);
+        expect(args.until).toBe('rest');
 
-        // Producer args feed the real queue (runtime store mocked).
+        // Producer args feed the real queue (runtime store mocked;
+        // getCurrentCombatRound mock anchors appliedRound at 1).
         queue.addExpiration(args);
         const armed = useRuntimeState.setRuntimeValue.mock.calls
             .filter(c => c[1] === 'pendingExpirations')
             .at(-1)[2];
         expect(armed).toHaveLength(1);
         expect(armed[0]).toMatchObject({
-            target: 'Ally1', expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+            target: 'Ally1', appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null,
         });
 
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(queue.processExpirationList(armed, 9999, 'TestWizard', campaignName, 'Ally1'))
+        // 1 + 600 = 601 is the maturity seam: round 600 is still armed.
+        expect(queue.processExpirationList(armed, 600, 'TestWizard', campaignName, 'Ally1'))
             .toEqual({ processed: armed, expiredCount: 0, changed: false });
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
 
+        // The round seam matures the finite clock exactly at 601.
+        const matured = queue.processExpirationList(armed, 601, 'TestWizard', campaignName, 'Ally1');
+        expect(matured.expiredCount).toBe(1);
+        expect(matured.changed).toBe(true);
+        expect(matured.processed).toEqual([]);
+
         useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
             (name === 'TestWizard' && key === 'pendingExpirations' ? armed : []));
-        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestWizard' })).toBe(1);
+        // Drain matrix (universal elapsed-time ladder, lane C): 'rest' class
+        // SURVIVES a new initiative roll / board clear, drains at a rest.
+        expect(queue.entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestWizard' })).toBe(0);
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestWizard', seam: 'shortRest' })).toBe(1);
         expect(useRuntimeState.setRuntimeValue.mock.calls
             .filter(c => c[1] === 'pendingExpirations')
             .at(-1)[2]).toEqual([]);

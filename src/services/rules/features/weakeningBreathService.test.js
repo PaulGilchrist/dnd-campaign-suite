@@ -22,8 +22,14 @@
 // ENGINE verdict: bespoke, Tashas #1423 form — te carries NO repeatSave
 // descriptor, so the generic repeatSaveService (#1405) never ticks this
 // ladder; navigationHandlers :201 calls applyWeakeningBreathTurnEnd directly.
-// NO-CLOCK: clean — the 1-minute auto-success lands as a ROUNDS:10 counter
-// via addExpiration (turn-seam matures only; CLA-334 minutes×10); zero
+// NO-CLOCK: clean (owner duration law reversion 2026-11-29) — the ≥1-minute
+// auto-success lands as the FINITE count at 1 round = 6 seconds via
+// addExpiration (rounds: 10 = the authored 1 minute × 10 + the until:'combat'
+// sweep marker; maturity OR sweepCombatScopedExpirations at the seams,
+// whichever hits first); `rounds: Infinity` is RETIRED and the retired
+// CLA-334 minutes×10 ROUNDS:10 laundering stays DELETED (the count is
+// DERIVED from the transport) and a transport missing its
+// bytes throws LOUD before any state write. Zero
 // setTimeout/setInterval in this module or lane.
 // Zero-dice on every grant/PC row (Math.random is NPC-inline-only); dice
 // queue THROWS on exhaustion so an accidental extra roll is loud (#1380).
@@ -87,6 +93,8 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 }));
 
 vi.mock('../effects/expirationQueue.js', () => ({
+    // Raw reference (NOT a JSON clone): the clock rides a raw-arg capture,
+    // so a missing until:'combat' byte can never slip through.
     addExpiration: (entry) => { expirations.push(entry); },
 }));
 
@@ -102,7 +110,8 @@ import { grantWeakeningBreath, applyWeakeningBreathTurnEnd, WEAKENING_BREATH_TE 
 function armTe(te) {
     runtimeStore['campaign.targetEffects'] = [{
         target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER,
-        saveType: 'Strength', dc: 21, strCheckDisadvantage: true, damageSubtractDie: '1d6', duration: '1_minute', rounds: 10, ...te,
+        saveType: 'Strength', dc: 21, strCheckDisadvantage: true, damageSubtractDie: '1d6',
+        duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', ...te,
     }];
 }
 
@@ -145,19 +154,22 @@ afterEach(() => {
 });
 
 describe('MA-0102 grantWeakeningBreath', () => {
-    it('failed save: full-set te envelope (source positional #4 — the #1295 fix-half) + ONE merged 10-round auto-success clock carrying source+target bytes + exact save_result/condition logs', async () => {
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1 });
+    it('failed save: full-set te envelope (source positional #4 — the #1295 fix-half) carrying the authored minutes + combat-duration bytes + ONE merged owner-law clock (rounds: 10 + until: \'combat\') with source+target bytes + exact save_result/condition logs', async () => {
+        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1, autoSuccessMinutes: 1, until: 'combat' });
         expect(registered).toEqual([{
             args: [CAMPAIGN, TARGET, WEAKENING_BREATH_TE, ATTACKER, {
-                duration: '1_minute', rounds: 10, dc: 21, saveType: 'Strength',
+                duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 21, saveType: 'Strength',
                 strCheckDisadvantage: true, damageSubtractDie: '1d6',
             }],
             argc: 5,
         }]);
         // Expiration payload: source+target ride here (#1295 cited; the clear
         // lane at :482 IGNORES source — producer side is all THIS test can hold).
+        // The clock is the canonical FINITE count — the authored 1 minute at
+        // 1 round = 6 seconds + the sweep marker (raw mock capture proves the
+        // exact bytes a JSON clone would flatten).
         expect(expirations).toEqual([{
-            attackerName: ATTACKER, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10,
+            attackerName: ATTACKER, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, until: 'combat',
             effects: [{ type: 'weakening_breath_auto_success', effectKey: WEAKENING_BREATH_TE, source: ATTACKER, target: TARGET }],
         }]);
         expect(logs).toHaveLength(2);
@@ -171,14 +183,14 @@ describe('MA-0102 grantWeakeningBreath', () => {
         expect(logs[1]).toEqual({
             type: 'condition', action: 'applied', characterName: TARGET, condition: 'Weakened',
             sourceName: ATTACKER, sourceAbility: 'Weakening Breath',
-            description: `${TARGET} failed the Strength save (DC 21) in ${ATTACKER}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts 1d6 from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — 10 rounds).`,
+            description: `${TARGET} failed the Strength save (DC 21) in ${ATTACKER}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts 1d6 from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
             timestamp: STAMP_MS,
         });
         expect(errSpy).not.toHaveBeenCalled();
     });
 
     it('every missing guard leg is fully inert; saveDc 0 is LIVE (== null semantics)', async () => {
-        const base = { campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1 };
+        const base = { campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1, autoSuccessMinutes: 1, until: 'combat' };
         await grantWeakeningBreath({ ...base, campaignName: '' });
         await grantWeakeningBreath({ ...base, attackerName: '' });
         await grantWeakeningBreath({ ...base, targetName: '' });
@@ -193,7 +205,7 @@ describe('MA-0102 grantWeakeningBreath', () => {
         await grantWeakeningBreath({ ...base, saveDc: 0 });
         expect(registered).toEqual([{
             args: [CAMPAIGN, TARGET, WEAKENING_BREATH_TE, ATTACKER, {
-                duration: '1_minute', rounds: 10, dc: 0, saveType: 'Strength',
+                duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 0, saveType: 'Strength',
                 strCheckDisadvantage: true, damageSubtractDie: '1d6',
             }],
             argc: 5,
@@ -201,10 +213,30 @@ describe('MA-0102 grantWeakeningBreath', () => {
         expect(expirations).toHaveLength(1);
     });
 
+    it('combat-duration transport guard (#755/fix#23 class): a missing/invalid transport byte throws LOUD BEFORE any state write — zero te, zero clock, zero logs', async () => {
+        const base = { campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1 };
+        await expect(grantWeakeningBreath({ ...base })).rejects.toThrow('grantWeakeningBreath requires { until: "combat", autoSuccessMinutes }');
+        await expect(grantWeakeningBreath({ ...base, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires'); // minutes absent
+        await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 1 })).rejects.toThrow('grantWeakeningBreath requires'); // until dropped
+        await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 1, until: 'turn' })).rejects.toThrow('grantWeakeningBreath requires'); // wrong marker
+        // Sub-minute is REFUSED too: policy would demand a finite round clock
+        // this ladder does not implement — growing it must be deliberate.
+        await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 0, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires');
+        await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 0.5, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires');
+        await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: '1 minute', until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires'); // NaN byte
+        expect(registered).toEqual([]);
+        expect(expirations).toEqual([]);
+        expect(logs).toEqual([]);
+        expect(writes).toEqual([]);
+        // One loud console.error per refusal (never a silent fallback).
+        expect(errSpy).toHaveBeenCalledTimes(7);
+        expect(errSpy.mock.calls.map(c => c[0])).toEqual(Array(7).fill("[weakeningBreathService] refusing to grant weakening_breath without the combat-scoped transport { until: 'combat', autoSuccessMinutes >= 1 } — got"));
+    });
+
     it('defaults and :0-swallow bytes: no saveType → Strength, no die → 1d6, no roll/saveBonus → 0/0 logged as `rolled ? + 0 = 0`', async () => {
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveDc: 21 });
+        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveDc: 21, autoSuccessMinutes: 1, until: 'combat' });
         expect(registered[0].args[4]).toEqual({
-            duration: '1_minute', rounds: 10, dc: 21, saveType: 'Strength',
+            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 21, saveType: 'Strength',
             strCheckDisadvantage: true, damageSubtractDie: '1d6',
         });
         expect(logs[0]).toEqual({
@@ -216,26 +248,27 @@ describe('MA-0102 grantWeakeningBreath', () => {
         });
     });
 
-    it('addEntry rejection never blocks the grant: te+clock still land, both legs log exact console.error prefixes', async () => {
+    it('addEntry rejection never blocks the grant: te+finite clock still land, both legs log exact console.error prefixes', async () => {
         addEntryFails = true;
-        await expect(grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1 })).resolves.toBeUndefined();
+        await expect(grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1, autoSuccessMinutes: 1, until: 'combat' })).resolves.toBeUndefined();
         expect(registered).toHaveLength(1);
         expect(expirations).toHaveLength(1);
+        expect(expirations[0]).toMatchObject({ rounds: 10, until: 'combat' });
         expect(errSpy).toHaveBeenCalledTimes(2);
         expect(errSpy.mock.calls.map(c => c[0])).toEqual(['[weakeningBreathService:save-result]', '[weakeningBreathService:granted]']);
     });
 
     it('MA-0212 per-monster die: 1d10 lands on te + condition bytes; Adult default stays byte-identical 1d6', async () => {
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ANCIENT, targetName: TARGET, saveType: 'Strength', saveDc: 24, roll: 2, saveBonus: 1, die: '1d10' });
+        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ANCIENT, targetName: TARGET, saveType: 'Strength', saveDc: 24, roll: 2, saveBonus: 1, die: '1d10', autoSuccessMinutes: 1, until: 'combat' });
         expect(registered[0].args).toEqual([CAMPAIGN, TARGET, WEAKENING_BREATH_TE, ANCIENT, {
-            duration: '1_minute', rounds: 10, dc: 24, saveType: 'Strength',
+            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 24, saveType: 'Strength',
             strCheckDisadvantage: true, damageSubtractDie: '1d10',
         }]);
-        expect(logs[1].description).toBe(`${TARGET} failed the Strength save (DC 24) in ${ANCIENT}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts 1d10 from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — 10 rounds).`);
+        expect(logs[1].description).toBe(`${TARGET} failed the Strength save (DC 24) in ${ANCIENT}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts 1d10 from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`);
         // Adult default (no die arg) stays 1d6 (MA-0102 byte-lock).
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: 'Other Target', saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1 });
+        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: 'Other Target', saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1, autoSuccessMinutes: 1, until: 'combat' });
         expect(registered[1].args).toEqual([CAMPAIGN, 'Other Target', WEAKENING_BREATH_TE, ATTACKER, {
-            duration: '1_minute', rounds: 10, dc: 21, saveType: 'Strength',
+            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 21, saveType: 'Strength',
             strCheckDisadvantage: true, damageSubtractDie: '1d6',
         }]);
     });
@@ -318,7 +351,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
             type: 'save_result', characterName: ATTACKER, rollType: 'save-weakening-repeat',
             targetName: TARGET, saveDc: 21, saveType: 'Strength', success: false, roll: 11,
             total: 12, saveBonus: 1, mode: 'disadvantage',
-            description: `${TARGET} failed its repeat Strength save (DC 21, rolled 11 + 1 = 12, disadvantage) — remains Weakened (auto-succeeds after 1 minute).`,
+            description: `${TARGET} failed its repeat Strength save (DC 21, rolled 11 + 1 = 12, disadvantage) — remains Weakened (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
             timestamp: STAMP_MS,
         });
     });
@@ -366,8 +399,8 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         // (writes spy: one write, value []). Clear-lane twin: #1295
         // clearExpirationEffects.weakening-breath.test.js; paralyzing twin: #1390.
         runtimeStore['campaign.targetEffects'] = [
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21 },
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24 },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21, autoSuccessMinutes: 1, until: 'combat' },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' },
         ];
         csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { str: 1 } }];
         stubDice([20, 20, 20, 20]); // Adult leg: min 20 +1 = 21 ≥ 21 SUCCEEDS; Ancient leg: 21 < 24 FAILS
@@ -393,7 +426,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
                 type: 'save_result', characterName: ANCIENT, rollType: 'save-weakening-repeat',
                 targetName: TARGET, saveDc: 24, saveType: 'Strength', success: false, roll: 20,
                 total: 21, saveBonus: 1, mode: 'disadvantage',
-                description: `${TARGET} failed its repeat Strength save (DC 24, rolled 20 + 1 = 21, disadvantage) — remains Weakened (auto-succeeds after 1 minute).`,
+                description: `${TARGET} failed its repeat Strength save (DC 24, rolled 20 + 1 = 21, disadvantage) — remains Weakened (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
                 timestamp: STAMP_MS,
             },
         ]);
@@ -403,15 +436,15 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         expect(writes[0].argc).toBe(4);
         expect(writes[0].skipSync).toBeUndefined();
         expect(runtimeStore['campaign.targetEffects']).toEqual([
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24 },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' },
         ]);
         expect(errSpy).not.toHaveBeenCalled();
     });
 
     it('two dragons both succeed: two gated writes in store order, each strip source-scoped, store empties, per-source removed logs', async () => {
         runtimeStore['campaign.targetEffects'] = [
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21 },
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24 },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21, autoSuccessMinutes: 1, until: 'combat' },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' },
         ];
         csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { str: 4 } }];
         stubDice([20, 20, 20, 20]); // both legs: min 20 +4 = 24 ≥ 21 AND ≥ 24 → both succeed
@@ -421,7 +454,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
             { source: ANCIENT, success: true, roll: 20, total: 24 },
         ] });
         expect(writes).toHaveLength(2); // adult strip leaves [ancient]; ancient strip empties
-        expect(writes[0].value).toEqual([{ target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24 }]);
+        expect(writes[0].value).toEqual([{ target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' }]);
         expect(writes[1].value).toEqual([]);
         expect(runtimeStore['campaign.targetEffects']).toEqual([]);
         expect(logs.filter(l => l.type === 'condition' && l.action === 'removed').map(l => l.sourceName)).toEqual([ATTACKER, ANCIENT]);
@@ -430,8 +463,8 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
 
     it('two dragons, PC target: TWO sequential DISADVANTAGE prompts, each at its own ladder dc (21 then 24), zero dice', async () => {
         runtimeStore['campaign.targetEffects'] = [
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21 },
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24 },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21, autoSuccessMinutes: 1, until: 'combat' },
+            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' },
         ];
         csCreatures = [{ name: TARGET, type: 'player' }];
         listenerResolve = { roll: 20, saveBonus: 4, success: true };

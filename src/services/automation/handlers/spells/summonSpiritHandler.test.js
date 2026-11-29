@@ -18,12 +18,17 @@
 // and confirmSummonSpirit consumed by CharActionModals.SecondaryModals.jsx;
 // resolveCreateThrallRiderHit consumed by MonsterCardModal.jsx.
 // TURN-BASED ONLY: no timers in this file; Date.now is frozen ONLY as a log-byte
-// sentinel (vi.spyOn), never a game clock. Duration policy (owner-approved
-// 2026-11-16, AGENTS.md no-timers plan T3 — resolves #1822): 'Concentration,
-// up to 1 hour' and the Create Thrall feature-law '1 minute' are ≥1 minute
-// ⇒ COMBAT-SCOPED — the pins below carry the canonical sentinel rounds:
-// Infinity + until:'combat' (zoneDurationClock.js:102 shape); the retired
-// CLA-334 minutes×10/hours×600 countdowns are flipped, never endorsed.
+// sentinel (vi.spyOn), never a game clock. Duration policy (owner law,
+// AGENTS.md restated 2026-11-29 — supersedes the 2026-11-16 T3 Infinity
+// program that resolved #1822): 'Concentration, up to 1 hour' arms the
+// canonical FINITE hours×600 count (600 rounds at 1 round = 6 seconds) and
+// the Create Thrall feature-law '1 minute' arms minutes×10 (10 rounds) —
+// classes per the UNIVERSAL ELAPSED-TIME LADDER (lane C): 1 h ⇒ 'rest'
+// (drained at a short/long rest, NEVER an initiative roll), 1 min ⇒
+// 'combat' (zoneDurationClock.js shape), drained early by the class's own
+// sweeps; the 2026-10 rounds: Infinity
+// sentinel is RETIRED and the CLA-334 minutes×10/hours×600 countdowns
+// return as parser-riding finite counts.
 // TIMESTAMP CENSUS (verified against source bytes): the stamping outlets are the
 // addEntry legs (summons, summon_refused, create_thrall_applied, rider grant/
 // refusal) and the returned result.logEntries — ALL pinned full-shape under the
@@ -310,7 +315,7 @@ describe('summonSpiritHandler', () => {
             expect(addExpiration).toHaveBeenCalledWith({
                 attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
                     { type: 'remove_summoned_creatures', spell: 'Summon Beast' },
-                ], campaignName: mockCampaignName, rounds: Infinity, until: 'combat',
+                ], campaignName: mockCampaignName, rounds: 600, until: 'rest',
             });
             expect(setTempHpOnKey).not.toHaveBeenCalled();
             // --- storage commit: initiative-sorted exact-array census ---------
@@ -519,7 +524,7 @@ describe('summonSpiritHandler', () => {
                 },
             };
 
-            it('canonical caster WITHOUT Create Thrall: concentrates, fixed AC/HP, inert rows, no temp HP, one summons log, combat-scoped spell-end clock', async () => {
+            it('canonical caster WITHOUT Create Thrall: concentrates, fixed AC/HP, inert rows, no temp HP, one summons log, finite+marker spell-end clock', async () => {
                 loadMonsters.mockResolvedValue(mockMonsters);
                 const combatSummary = getCombatSummary(mockCampaignName);
 
@@ -538,19 +543,21 @@ describe('summonSpiritHandler', () => {
                     target: 'Aberrant Spirit (Mind Flayer) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: 'concentration',
                 }]);
                 expect(addConcentration).toHaveBeenCalledWith(combatSummary, 'TestCaster', 'Summon Aberration', 13);
-                // 'Concentration, up to 1 hour' ≥1 minute ⇒ combat-scoped
-                // sentinel (policy T3, header note — retired CLA-334 hours×600
-                // pin flipped with #1822's resolution).
+                // 'Concentration, up to 1 hour' ≥1 HOUR ⇒ FINITE hours×600
+                // = 600 rounds + the ladder class until:'rest' (lane C:
+                // ≥1h <24h drains at a short OR long rest only — an
+                // initiative roll never; owner duration law 2026-11-29,
+                // header note — CLA-334 hours×600 count, parser-riding).
                 expect(addExpiration).toHaveBeenCalledWith({
                     attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
                         { type: 'remove_summoned_creatures', spell: 'Summon Aberration' },
-                    ], campaignName: mockCampaignName, rounds: Infinity, until: 'combat',
+                    ], campaignName: mockCampaignName, rounds: 600, until: 'rest',
                 });
                 expect(addEntry).toHaveBeenCalledTimes(1);
                 expect(addEntry.mock.calls[0][1].type).toBe('summons');
             });
 
-            it('Create Thrall via legacy class_levels: rider transport + full-shape folded rows, exact THP, 1_minute marker, combat-scoped clock, both logs', async () => {
+            it('Create Thrall via legacy class_levels: rider transport + full-shape folded rows, exact THP, 1_minute marker, finite+marker clock, both logs', async () => {
                 loadMonsters.mockResolvedValue(mockMonsters);
                 const combatSummary = getCombatSummary(mockCampaignName);
 
@@ -588,13 +595,14 @@ describe('summonSpiritHandler', () => {
                 expect(addConcentration).not.toHaveBeenCalled();
                 // CLA-066: the no-Concentration thrall still carries a hard
                 // expiry clock — the old "no clock at all" pin was a defect —
-                // and its feature-law "1 minute" is ≥1 minute ⇒ the
-                // combat-scoped sentinel (policy T3 flip of the retired
-                // CLA-334 rounds:10 pin, header note).
+                // and its feature-law "1 minute" is ≥1 minute ⇒ FINITE
+                // minutes×10 = 10 rounds + until:'combat' marker (owner
+                // duration law 2026-11-29; CLA-334 rounds:10 returns as the
+                // parser-riding finite count, header note).
                 expect(addExpiration).toHaveBeenCalledWith({
                     attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
                         { type: 'remove_summoned_creatures', spell: 'Summon Aberration' },
-                    ], campaignName: mockCampaignName, rounds: Infinity, until: 'combat',
+                    ], campaignName: mockCampaignName, rounds: 10, until: 'combat',
                 });
                 // CLA-066 spend log parity: summons log THEN create_thrall_applied.
                 expect(addEntry).toHaveBeenCalledTimes(2);

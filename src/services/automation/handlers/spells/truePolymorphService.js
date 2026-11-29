@@ -172,12 +172,22 @@ export async function confirmTruePolymorphTransform({ targetName, creature, cast
     const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
     const expList = Array.isArray(expirations) ? expirations : [];
     const filteredExp = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === TRUE_POLYMORPH_EFFECT)));
+    // OWNER DURATION LAW (2026-11-29, expirationQueue.js :7-22): the disk
+    // authors a real duration — 5e spells.json True Polymorph "Up to 1 hour"
+    // (concentration: true), 2024 spells.json "Concentration, up to 1 hour" —
+    // so the backstop clock is FINITE at 1 round = 6 seconds: 1 hour → 600
+    // rounds, with the until:'combat' sweep marker (a new initiative roll,
+    // short rest, or long rest drains it earlier; whichever seam hits first
+    // wins). The retired Infinity sentinel is never emitted. The clock is
+    // ONLY the backstop — the concentration break machinery (addCaster-
+    // Concentration above) is the real ender and stays untouched (MA-1215).
     filteredExp.push({
         target: targetName,
         effects: [{ type: TRUE_POLYMORPH_EFFECT }],
         appliedRound: getCurrentCombatRound(campaignName),
-        expiryRounds: Infinity,
+        expiryRounds: 600,
         expireOnCreatureName: null,
+        until: 'combat',
     });
     setRuntimeValue(casterName, 'pendingExpirations', filteredExp, campaignName);
 

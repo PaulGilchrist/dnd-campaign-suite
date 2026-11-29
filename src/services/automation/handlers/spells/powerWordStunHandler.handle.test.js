@@ -7,8 +7,12 @@
  * CLEAN at this source — handler reads only playerStats.name; DC arrives numeric
  * via buildSaveDc (mocked here), so no abilities-shape coupling; fixture trimmed
  * to consumed shape.
- * House rule pinned: >150 HP → speed_zero (expireOnCreatureName=caster turn seam,
- * rounds: undefined), not RAW "no effect". ≤150 → stunned, no save, with
+ * 2024 RAW pinned (NOT a house rule — 2024 spells.json Power Word Stun verbatim:
+ * "If the target has 150 Hit Points or fewer, it has the Stunned condition.
+ * Otherwise, its Speed is 0 until the start of your next turn"): >150 HP →
+ * speed_zero (expireOnCreatureName=caster turn seam, rounds: undefined),
+ * unified across BOTH rulesets (5e's "no effect" text is not implemented).
+ * ≤150 → stunned, no save, with
  * activeConditionMeta { dc, ability:'con' } for recurring CON saves.
  * Trimmed: duplicate save_result-rejection test (identical global-reject setup
  * to the stunned-path rejection test; handler uses the same .catch on both entries).

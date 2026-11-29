@@ -49,9 +49,11 @@ vi.mock('../../ui/storage.js', () => ({
 // the clearExpirationEffects*.test.js lanes (same posture as the #755 pin).
 vi.mock('./clearExpirationEffects.js', () => ({
   clearExpirationEffects: vi.fn(),
+  // §15 mock-surface: NB-1 registerExpiryLegHandler (lane B 2026-11-29).
+  registerExpiryLegHandler: vi.fn(),
 }));
 
-import { processExpirationList, expireForCreature, expireForTarget } from './expirationQueue.js';
+import { processExpirationList, expireForCreature, expireForTarget, sweepCombatScopedExpirations, SWEEP_CLASS_SEAMS, entryDrainsAtSweepSeam, sweepClassForRounds, sweepClassEarlyEndCopy } from './expirationQueue.js';
 import { clearExpirationEffects } from './clearExpirationEffects.js';
 import { getRuntimeValue, setRuntimeValue, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
 import { KEY } from './turnStartEffects.js';
@@ -191,10 +193,78 @@ describe('#1298 processExpirationList — corrupt appliedRound loud-retained', (
 });
 
 // ---------------------------------------------------------------------------
+// OWNER DURATION LAW (AGENTS.md 2026-11-29) — canonical FINITE count +
+// `until: 'combat'` marker. Drains on maturity OR at the seam-sweep,
+// whichever hits first; NEVER on wall-clock (maturity reads only the
+// currentRound argument — no Date.now anywhere in this module's math).
+// ---------------------------------------------------------------------------
+describe('owner duration law (2026-11-29) — finite count + until:combat marker', () => {
+  const canonical = (appliedRound, expiryRounds) => ({
+    target: 'Hero',
+    effects: [{ type: 'condition', condition: 'restrained' }],
+    appliedRound,
+    expiryRounds,
+    expireOnCreatureName: null,
+    until: 'combat',
+  });
+
+  it('finite+marker entry matures at EXACTLY its round (1 min = 10 rounds ⇒ held at 12, clears at 13) and never speaks corrupt', () => {
+    const entry = canonical(3, 10); // applied round 3 + 10 rounds ⇒ round 13
+    const held = processExpirationList([entry], 12, OWNER, CAMPAIGN, OWNER);
+    expect(held).toEqual({ processed: [entry], expiredCount: 0, changed: false });
+    expect(clearExpirationEffects).not.toHaveBeenCalled();
+    expect(consoleSpy).not.toHaveBeenCalled(); // canonical shape is never corrupt
+    const matured = processExpirationList([entry], 13, OWNER, CAMPAIGN, OWNER);
+    expect(matured).toEqual({ processed: [], expiredCount: 1, changed: true });
+    expect(clearExpirationEffects).toHaveBeenCalledWith(entry.effects, 'Hero', OWNER, CAMPAIGN, entry);
+  });
+
+  it('seam-sweep drains a finite+marker entry BEFORE its count matures (initiative/rest boundary wins — counts never persist across fights)', () => {
+    const entry = canonical(1, 100); // 10-minute clock, un-matured for 99 rounds
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? [entry, canonical(1, 600)] : null));
+    expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER })).toBe(2);
+    expect(clearExpirationEffects).toHaveBeenCalledWith(entry.effects, 'Hero', OWNER, CAMPAIGN, entry);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [], CAMPAIGN);
+    expect(consoleSpy).not.toHaveBeenCalled();
+  });
+
+  it('whichever seam hits first clears exactly once — a round-matured entry never survives to be swept again', () => {
+    const entry = canonical(3, 10);
+    const plain = canonical(3, 999); // unmarked sibling stays at the seam (marker filter)
+    const r = processExpirationList([entry, { ...plain, until: undefined }], 13, OWNER, CAMPAIGN, OWNER);
+    expect(r.expiredCount).toBe(1);
+    const survivors = r.processed.filter((e) => e?.until === 'combat');
+    expect(survivors).toHaveLength(0);
+    expect(r.processed).toHaveLength(1); // only the unmarked sibling survives
+  });
+
+  it('never wall-clocks: the same finite+marker entry at the same currentRound yields the identical verdict every pass', () => {
+    const entry = canonical(3, 10);
+    const a = processExpirationList([entry], 9, OWNER, CAMPAIGN, OWNER);
+    const b = processExpirationList([entry], 9, OWNER, CAMPAIGN, OWNER);
+    expect(a).toEqual(b);
+    expect(a.expiredCount).toBe(0);
+    expect(clearExpirationEffects).not.toHaveBeenCalled();
+  });
+
+  it('RETIRED legacy disk shape (expiryRounds null — Infinity serialized through JSON): silent-retained at round seams, drained by the marker sweep', () => {
+    const retired = { target: 'OldGuard', effects: [{ type: 'condition', condition: 'frightened' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null, until: 'combat' };
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? [retired] : null));
+    const r = processExpirationList([retired], 9999, OWNER, CAMPAIGN, OWNER);
+    expect(r.processed).toEqual([retired]);
+    expect(r.changed).toBe(false);
+    expect(consoleSpy).not.toHaveBeenCalled(); // tolerated legacy read, never a corrupt-warning
+    expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER })).toBe(1);
+    expect(clearExpirationEffects).toHaveBeenCalledWith(retired.effects, 'OldGuard', OWNER, CAMPAIGN, retired);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [], CAMPAIGN);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Designed-immortal silence + per-entry catch last resort
 // ---------------------------------------------------------------------------
 describe('#1298 designed-immortal stays silent and clear-throws stay local (#1348 posture)', () => {
-  it('Infinity-designed shapes never warn at the round seam (producer ?? Infinity / until:combat contract)', () => {
+  it('Infinity legacy/hold shapes stay silent at the round seam (retired-shape disk tolerance + creature-anchor ?? Infinity hold — owner duration law 2026-11-29)', () => {
     const combatScoped = { target: 'ElderPaladin', effects: [], appliedRound: 3, expiryRounds: Infinity, until: 'combat' };
     const producerInfinity = { target: 'Crawler', effects: [] }; // rounds absent -> ?? Infinity by addExpiration :23 contract
     const creatureHeld = { target: 'Orc', effects: [], appliedRound: 3, expiryRounds: Infinity, expireOnCreatureName: 'Caster' };
@@ -240,5 +310,177 @@ describe('#1298 designed-immortal stays silent and clear-throws stay local (#134
     const throws = warnCalls('[expirationQueue] entry processing failed — retained for next seam');
     expect(throws).toHaveLength(1);
     expect(throws[0][2]).toBeInstanceOf(Error);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// OWNER DURATION LAW (AGENTS.md 2026-11-29) — the FULL SWEEP-CLASS LADDER.
+// Finite counts ALWAYS ride the entry; the `until` marker selects WHICH
+// seams additionally drain it:
+//   class 1  NO marker   → count only, drained by NO sweep seam
+//   'combat'             → newCombat (initiative roll/board clear) + short + long
+//   'rest'               → short + long ONLY (never an initiative roll)
+//   'longRest'           → long ONLY
+//   class 5 indeterminate (no finite authored duration, no marker) → manual GM
+//                          action only — survives ALL seams.
+// ---------------------------------------------------------------------------
+describe('owner duration law (2026-11-29) — sweep-class ladder in the queue', () => {
+  const ladder = (until, over = {}) => {
+    const entry = {
+      target: 'Hero',
+      effects: [{ type: 'condition', condition: 'restrained' }],
+      appliedRound: 1,
+      expiryRounds: 100,
+      expireOnCreatureName: null,
+    };
+    if (until) entry.until = until;
+    return { ...entry, ...over };
+  };
+
+  // LANE C (2026-11-29): the UNIVERSAL ELAPSED-TIME LADDER classifier —
+  // single source of truth for every producer that derives a sweep class
+  // from an authored FINITE round count (zoneDurationClock parser,
+  // conditionHandler, greaseAreaSaveHandler, beholderEyeRayService,
+  // saveProcessing immunity grant all route through it).
+  it('sweepClassForRounds is the law ladder verbatim: no count ⇒ caller decides; <10 NO marker; 10–599 combat; 600–14399 rest; ≥14400 longRest (boundaries at the law rates 1 h = 600, 24 h = 14,400)', () => {
+    expect(sweepClassForRounds(undefined)).toBeUndefined();
+    expect(sweepClassForRounds(null)).toBeUndefined();
+    expect(sweepClassForRounds(Infinity)).toBeUndefined();
+    expect(sweepClassForRounds(NaN)).toBeUndefined();
+    expect(sweepClassForRounds('10')).toBeUndefined(); // non-finite byte: caller decides
+    expect(sweepClassForRounds(0)).toBeUndefined();
+    expect(sweepClassForRounds(9)).toBeUndefined();  // class 1: sub-minute plain finite
+    expect(sweepClassForRounds(10)).toBe('combat');  // 1 minute boundary
+    expect(sweepClassForRounds(100)).toBe('combat'); // 10 minutes
+    expect(sweepClassForRounds(599)).toBe('combat');
+    expect(sweepClassForRounds(600)).toBe('rest');   // 1 hour boundary
+    expect(sweepClassForRounds(4800)).toBe('rest');  // 8 hours (Mage Armor)
+    expect(sweepClassForRounds(14399)).toBe('rest');
+    expect(sweepClassForRounds(14400)).toBe('longRest'); // 24 hours boundary
+    expect(sweepClassForRounds(86400)).toBe('longRest');
+  });
+
+  it('every sweepClassForRounds class lands on its SWEEP_CLASS_SEAMS row (classifier and seam table never disagree)', () => {
+    for (const cls of ['combat', 'rest', 'longRest']) {
+      expect(SWEEP_CLASS_SEAMS[cls]).toBeDefined();
+      expect(entryDrainsAtSweepSeam({ until: cls }, SWEEP_CLASS_SEAMS[cls][0])).toBe(true);
+    }
+    // Class-1 verdicts drain at NO seam.
+    for (const rounds of [undefined, 1, 9]) {
+      const until = sweepClassForRounds(rounds);
+      for (const seam of ['newCombat', 'shortRest', 'longRest']) {
+        expect(entryDrainsAtSweepSeam({ until }, seam)).toBe(false);
+      }
+    }
+  });
+
+  it('sweepClassEarlyEndCopy is class-true for every ladder rung and null for unmarked/unknown (Q9 display law)', () => {
+    expect(sweepClassEarlyEndCopy('combat')).toBe('a new combat or a rest ends it earlier');
+    expect(sweepClassEarlyEndCopy('rest')).toBe('a rest ends it earlier');
+    expect(sweepClassEarlyEndCopy('longRest')).toBe('a long rest ends it earlier');
+    expect(sweepClassEarlyEndCopy(undefined)).toBeNull();
+    expect(sweepClassEarlyEndCopy(null)).toBeNull();
+    expect(sweepClassEarlyEndCopy('bonkers')).toBeNull();
+  });
+
+  it('SWEEP_CLASS_SEAMS is the ladder verbatim: unmarked/indeterminate/unknown absent by construction; rest never at newCombat; longRest never at newCombat or shortRest', () => {
+    expect(SWEEP_CLASS_SEAMS).toEqual({
+      combat: ['newCombat', 'shortRest', 'longRest'],
+      rest: ['shortRest', 'longRest'],
+      longRest: ['longRest'],
+    });
+    // Predicate legs (raw args — nothing JSON-flattened).
+    expect(entryDrainsAtSweepSeam(ladder('combat'), 'newCombat')).toBe(true);
+    expect(entryDrainsAtSweepSeam(ladder('rest'), 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(ladder('longRest'), 'shortRest')).toBe(false);
+    expect(entryDrainsAtSweepSeam(ladder('longRest'), 'longRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(ladder(null), 'longRest')).toBe(false); // class 1/5: never
+    expect(entryDrainsAtSweepSeam(ladder('bonkers'), 'longRest')).toBe(false); // unknown marker: manual-only, never a guessed class
+    expect(entryDrainsAtSweepSeam(null, 'longRest')).toBe(false);
+  });
+
+  const seams = [
+    ['newCombat', ['combat']],
+    ['shortRest', ['combat', 'rest']],
+    ['longRest', ['combat', 'rest', 'longRest']],
+  ];
+  for (const [seam, drainClasses] of seams) {
+    it(`sweep seam '${seam}' drains exactly classes [${drainClasses.join(', ')}] — once each; unmarked and higher classes survive untouched (raw-arg capture)`, () => {
+      const none = ladder(null);
+      const combat = ladder('combat');
+      const rest = ladder('rest');
+      const longRest = ladder('longRest');
+      const all = [none, combat, rest, longRest];
+      getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? all : null));
+
+      const swept = sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER, seam });
+
+      expect(swept).toBe(drainClasses.length);
+      // Exactly-once dispatch, raw entry identity, in list order.
+      const dispatched = clearExpirationEffects.mock.calls.map((c) => c[4]);
+      expect(dispatched).toHaveLength(drainClasses.length);
+      all.filter((e) => drainClasses.includes(e.until)).forEach((e) => {
+        expect(clearExpirationEffects).toHaveBeenCalledTimes(drainClasses.length);
+        expect(clearExpirationEffects).toHaveBeenCalledWith(e.effects, 'Hero', OWNER, CAMPAIGN, e);
+      });
+      // Survivor rewrite carries the non-drained entries BY IDENTITY.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      const [store, key, kept, campaign] = setRuntimeValue.mock.calls[0];
+      expect([store, key, campaign]).toEqual([OWNER, KEY, CAMPAIGN]);
+      expect(kept).toEqual(all.filter((e) => !drainClasses.includes(e.until)));
+      all.filter((e) => !drainClasses.includes(e.until)).forEach((e) => {
+        expect(kept.includes(e)).toBe(true); // same object identity — verbatim bytes
+      });
+      expect(consoleSpy).not.toHaveBeenCalled();
+    });
+  }
+
+  it('default seam stays newCombat (byte-parity for every pre-ladder caller): an args-object without seam drains only until:combat', () => {
+    const combat = ladder('combat');
+    const rest = ladder('rest');
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? [combat, rest] : null));
+    expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER })).toBe(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [rest], CAMPAIGN);
+  });
+
+  it('a seam that class-matches NOTHING writes nothing (zero-write byte-parity at every seam)', () => {
+    // Only class-1/5 shapes (unmarked) and an unknown marker drain at NO
+    // seam — the rest/longRest classes correctly DO drain at their seams.
+    const all = [ladder(null), ladder('bonkers'), ladder(null, { expiryRounds: Infinity, expireOnCreatureName: 'Hero' })];
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? all : null));
+    for (const [seam] of seams) {
+      expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER, seam })).toBe(0);
+    }
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(clearExpirationEffects).not.toHaveBeenCalled();
+  });
+
+  it('class never affects count maturity — every class matures at exactly appliedRound + expiryRounds (finite ticks still win when earlier)', () => {
+    for (const until of [null, 'combat', 'rest', 'longRest']) {
+      vi.clearAllMocks();
+      const entry = ladder(until, { appliedRound: 3, expiryRounds: 10 });
+      const held = processExpirationList([entry], 12, OWNER, CAMPAIGN, OWNER);
+      expect(held, String(until)).toEqual({ processed: [entry], expiredCount: 0, changed: false });
+      const matured = processExpirationList([entry], 13, OWNER, CAMPAIGN, OWNER);
+      expect(matured, String(until)).toEqual({ processed: [], expiredCount: 1, changed: true });
+      expect(clearExpirationEffects).toHaveBeenCalledWith(entry.effects, 'Hero', OWNER, CAMPAIGN, entry);
+      expect(consoleSpy).not.toHaveBeenCalled();
+    }
+  });
+
+  it('class-(5) indeterminate entries survive EVERY seam and every round tick — manual GM action is their only drain', () => {
+    const noClockHold = { target: 'Petrified', effects: [{ type: 'condition', condition: 'petrified' }], appliedRound: 1, expireOnCreatureName: 'Petrified' }; // rounds ?? Infinity creature-anchor
+    const nullRoundsUnmarked = { target: 'Cursed', effects: [{ type: 'condition', condition: 'charmed' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null }; // no marker ⇒ manual-only
+    const holds = [noClockHold, nullRoundsUnmarked];
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? holds : null));
+    for (const [seam] of seams) {
+      expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER, seam })).toBe(0);
+    }
+    // Round seams hold silently too (no fabricated clock, no drain).
+    const r = processExpirationList(holds, 99999, OWNER, CAMPAIGN, 'Someone Else');
+    expect(r).toEqual({ processed: holds, expiredCount: 0, changed: false });
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(clearExpirationEffects).not.toHaveBeenCalled();
+    expect(consoleSpy).not.toHaveBeenCalled();
   });
 });

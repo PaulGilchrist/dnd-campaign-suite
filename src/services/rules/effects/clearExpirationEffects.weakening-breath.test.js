@@ -1,8 +1,12 @@
 // @maintained-by-ai 2026-10-21
 /**
  * MA-0102 lane: weakening_breath_auto_success expiration type ONLY — the
- * Weakening Breath 1-minute clock's expiry leg (RAW "After 1 minute, it
- * succeeds automatically"). Reached through the PUBLIC clearExpirationEffects
+ * Weakening Breath auto-success leg (RAW "After 1 minute, it succeeds
+ * automatically" — owner duration law, AGENTS.md restated 2026-11-29: 1
+ * round = 6 seconds ⇒ the producer arms a FINITE 10-round count carrying the
+ * until:'combat' sweep marker; this leg fires when that count matures at a
+ * round seam OR earlier when sweepCombatScopedExpirations drains the marked
+ * entry at a combat boundary — never on a wall clock). Reached through the PUBLIC clearExpirationEffects
  * wrapper with a single-type list; multi-type dispatch is owned by
  * clearExpirationEffects.test.js.
  *
@@ -20,7 +24,8 @@
  *     strip). Disk census: zero weakening_breath rows in public/campaigns.
  *
  * Owned elsewhere — do not duplicate here:
- *   - clock/expiration registration payload (type, effectKey, 10 rounds):
+ *   - clock/expiration registration payload (type, effectKey, rounds:
+ *     10 finite + until:'combat' marker):
  *     services/rules/features/weakeningBreathService.test.js:85
  *   - roll-time strCheckDisadvantage consumers:
  *     hooks/combat/d20RollComputation.weakening-breath.test.js,
@@ -70,7 +75,7 @@ const AUTO_SUCCESS_LOG = {
         characterName: TARGET,
         sourceName: GOLD,
         abilityName: 'Weakening Breath',
-        description: "EvasiveFighter has suffered Adult Gold Dragon 1's Weakening Breath for 1 minute (10 rounds) — the repeat save succeeds automatically; the effect ends.",
+        description: "EvasiveFighter has suffered Adult Gold Dragon 1's Weakening Breath past its authored 1 minute (10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier) — the repeat save succeeds automatically; the effect ends.",
         timestamp: expect.any(Number),
     },
 };

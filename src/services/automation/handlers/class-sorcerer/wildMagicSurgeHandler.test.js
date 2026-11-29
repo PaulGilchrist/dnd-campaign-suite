@@ -18,7 +18,6 @@ import {
     handleTamedSurge,
     onTamedSurgeSelected,
     handleFeatsOfChaos,
-    onDoubleRollSelected,
     onSurgeSelected,
     onFeatsOfChaosConsume,
 } from './wildMagicSurgeHandler.js';
@@ -595,85 +594,6 @@ describe('wildMagicSurgeHandler', () => {
                 ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
                 ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
             ]);
-        });
-    });
-
-    describe('onDoubleRollSelected', () => {
-        it('should clear the armed stamp and return an info popup when the table is missing or the roll matches no entry', async () => {
-            // A null automation on a miss still yields the default surge type.
-            const noTable = { name: 'Wild Magic Surge', featureName: 'Wild Magic Surge', surgeTable: [], automation: null };
-            const first = await onDoubleRollSelected(noTable, makePlayerStats(), 'campaign', 20);
-
-            expect(first).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Wild Magic Surge',
-                    description: 'Wild Magic Surge: No Wild Magic Surge table data available.',
-                    automation: { type: 'wild_magic_surge' },
-                },
-            });
-
-            const noEntry = {
-                name: 'Wild Magic Surge',
-                featureName: 'Wild Magic Surge',
-                surgeTable: [{ min: 1, max: 5, effect: 'Surge 1' }],
-            };
-            const second = await onDoubleRollSelected(noEntry, makePlayerStats(), 'campaign', 20);
-
-            expect(second).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Wild Magic Surge',
-                    description: 'Wild Magic Surge: Selected roll 20 has no matching surge effect.',
-                    automation: { type: 'wild_magic_surge' },
-                },
-            });
-
-            // Both misses still consume the armed stamp (the chooser is over), and
-            // nothing else is written: no latch mark, no surge effect, no log row.
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-                ['TestSorcerer', 'wildMagicDoubleRoll', false, 'campaign', true],
-                ['TestSorcerer', 'wildMagicDoubleRoll', false, 'campaign', true],
-            ]);
-            expect(logService.addEntry).not.toHaveBeenCalled();
-        });
-
-        it('should record the matched surge, consume the stamp, mark the latch and log', async () => {
-            const action = {
-                name: 'Wild Magic Surge',
-                featureName: 'Wild Magic Surge',
-                automation: { type: 'wild_magic_surge' },
-                surgeTable: [{ min: 18, max: 20, effect: 'Big surge!', duration: '1 round' }],
-            };
-
-            const result = await onDoubleRollSelected(action, makePlayerStats(), 'campaign', 20);
-
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Wild Magic Surge',
-                    description: '<b>Wild Magic Surge: SURGE! (Rolled 20)</b><br/><br/>Big surge!',
-                    automation: { type: 'wild_magic_surge' },
-                },
-            });
-            // Ordered census: stamp consumed, latch marked, then the effect appended.
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-                ['TestSorcerer', 'wildMagicDoubleRoll', false, 'campaign', true],
-                ['TestSorcerer', 'surgeUsedRound', { round: 1, activeCreature: 'TestSorcerer' }, 'campaign'],
-                ['TestSorcerer', 'wildMagicSurgeEffects', [
-                    { roll: 20, effect: 'Big surge!', duration: '1 round', timestamp: NOW },
-                ], 'campaign', true],
-            ]);
-            expect(logService.addEntry.mock.calls).toEqual([['campaign', {
-                type: 'ability_use',
-                characterName: 'TestSorcerer',
-                abilityName: 'Wild Magic Surge',
-                description: 'TestSorcerer triggered Wild Magic Surge (rolled 20): Big surge!...',
-                timestamp: NOW,
-            }]]);
         });
     });
 });

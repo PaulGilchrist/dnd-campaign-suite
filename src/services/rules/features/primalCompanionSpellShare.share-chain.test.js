@@ -3,7 +3,8 @@
 // 2024 Ranger/Beast Master Share Spells passive -> service-built action -> real handler propagating the
 // caster's self-spell targetEffect onto the companion (exact write order, full envelopes, disk-driven range).
 // Trigger gates (self/cantrip/AoE/companion-exists/throw paths) are owned by primalCompanionSpellShareService.test.js;
-// handler branches (guard popups, seeded dedupe, applySpellShare modal-confirm) are owned by
+// handler branches (guard popups, seeded dedupe — its applySpellShare modal-confirm branch
+// was DEAD-DELETED 2026-11-29, zero importers) are owned by
 // primalCompanionSpellShareHandler.test.js. No dice rolled here; no clocks stored (duration mirrors the
 // caster te verbatim). No cycle risk: propagation is one hop caster->companion and the caster-effect filter
 // (te.target === playerName) makes companion effects never re-chain.

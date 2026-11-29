@@ -11,11 +11,23 @@ import { registerTargetEffect } from '../../combat/conditions/targetEffectDefini
 // 1 minute it succeeds automatically. te marker carries the dc/save-type for
 // the turn-END repeat seam (frightfulPresenceService MA-0048 family) and the
 // generic strCheckDisadvantage field the roll-time consumers read (ray
-// chain). 1 minute = 10 rounds (CLA-334 minutes×10); the auto-success leg
-// lands in the weakening_breath_auto_success expiration handler.
+// chain).
+//
+// OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes the
+// 2026-10/16 Infinity-sentinel program): 1 round = 6 seconds. Every
+// weakening-breath disk row authors "After 1 minute" (all four gold dragons),
+// so the auto-success clock is the canonical FINITE count at that rate —
+// 1×10 = 10 rounds — carrying the until:'combat' sweep marker
+// (expirationQueue.js:7-22; sweepCombatScopedExpirations drains it at a new
+// initiative roll / short rest / long rest — maturity OR sweep, whichever
+// seam hits FIRST wins; counts tick only at round seams, never wall-clock).
+// `rounds: Infinity` is RETIRED — never emitted here. The count is DERIVED
+// from the transported authored minutes, never a laundered hardcode — and a
+// producer that loses the transport bytes mid-flight still throws LOUD
+// (no-fallbacks law). The auto-success leg lands in the
+// weakening_breath_auto_success expiration handler.
 
 export const WEAKENING_BREATH_TE = 'weakening_breath';
-const WEAKENING_BREATH_ROUNDS = 10;
 
 function lower(value) {
     return String(value ?? '').toLowerCase();
@@ -35,16 +47,44 @@ function findWeakeningBreathEffects(targetName, campaignName) {
     return effects.filter(te => te.effect === WEAKENING_BREATH_TE && te.target === targetName);
 }
 
+// #755 producer-contract guard (no-fallbacks law, fix#23 paralyzing mirror):
+// the SaveAttackAoeModal weakening transport is { until: 'combat',
+// autoSuccessMinutes } verbatim from parseWeakeningBreathClause — every
+// weakening-breath disk row authors ≥1 minute, so ≥1-minute ⇒ COMBAT-SCOPED
+// per the no-timers duration policy. A missing/invalid key is a producer
+// data hole: throw LOUD, never fabricate the retired 10-round countdown.
+// Sub-minute transports are also REFUSED here (loud, pinned): policy would
+// demand a finite round clock this ladder does not implement — if a
+// sub-minute weakening row is ever authored, this seam must grow that clock
+// deliberately, never by silent pass-through.
+function requireCombatScopedWeakening(transport) {
+    const autoSuccessMinutes = Number(transport.autoSuccessMinutes);
+    if (transport.until !== 'combat' || !Number.isFinite(autoSuccessMinutes) || autoSuccessMinutes < 1) {
+        console.error(`[weakeningBreathService] refusing to grant ${WEAKENING_BREATH_TE} without the combat-scoped transport { until: 'combat', autoSuccessMinutes >= 1 } — got`, transport);
+        throw new Error('grantWeakeningBreath requires { until: "combat", autoSuccessMinutes } — never a fabricated round clock');
+    }
+    return autoSuccessMinutes;
+}
+
 // Failed-save grant (cone picker NPC auto-leg and PC prompt leg both route
-// here): te + ONE merged 10-round clock + save_result + condition logs.
-export async function grantWeakeningBreath({ campaignName, attackerName, targetName, saveType, saveDc, roll, saveBonus, die }) {
+// here): te + ONE merged owner-law finite clock (authored minutes × 10 + the
+// until:'combat' sweep marker) + save_result + condition logs. The
+// combat-scoped transport is validated ONCE UP FRONT —
+// a refused grant leaves ZERO state behind (no te beside a missing clock).
+export async function grantWeakeningBreath({ campaignName, attackerName, targetName, saveType, saveDc, roll, saveBonus, die, autoSuccessMinutes, until }) {
     if (!campaignName || !attackerName || !targetName || saveDc == null) return;
+    const minutes = requireCombatScopedWeakening({ until, autoSuccessMinutes });
     const ability = saveType || 'Strength';
     // MA-0212: die is per-monster parsed (Ancient Gold 1d10); Adult default 1d6.
     const subtractDie = die || '1d6';
     registerTargetEffect(campaignName, targetName, WEAKENING_BREATH_TE, attackerName, {
-        duration: '1_minute',
-        rounds: WEAKENING_BREATH_ROUNDS,
+        // The duration byte carries the AUTHORED clause count (disk:
+        // "After 1 minute"); the auto-success clock arms the owner-law
+        // FINITE count at 1 round = 6 seconds (minutes × 10) with the
+        // until:'combat' sweep marker — never Infinity.
+        duration: `${minutes}_minute${minutes === 1 ? '' : 's'}`,
+        autoSuccessMinutes: minutes,
+        until: 'combat',
         dc: saveDc,
         saveType: ability,
         strCheckDisadvantage: true,
@@ -54,7 +94,8 @@ export async function grantWeakeningBreath({ campaignName, attackerName, targetN
         attackerName,
         targetName,
         campaignName,
-        rounds: WEAKENING_BREATH_ROUNDS,
+        rounds: minutes * 10,
+        until: 'combat',
         effects: [{ type: 'weakening_breath_auto_success', effectKey: WEAKENING_BREATH_TE, source: attackerName, target: targetName }],
     });
     const total = (roll ?? 0) + (saveBonus ?? 0);
@@ -79,7 +120,7 @@ export async function grantWeakeningBreath({ campaignName, attackerName, targetN
         condition: 'Weakened',
         sourceName: attackerName,
         sourceAbility: 'Weakening Breath',
-        description: `${targetName} failed the ${ability} save (DC ${saveDc}) in ${attackerName}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts ${subtractDie} from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — 10 rounds).`,
+        description: `${targetName} failed the ${ability} save (DC ${saveDc}) in ${attackerName}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts ${subtractDie} from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after ${minutes} minute${minutes === 1 ? '' : 's'} — lasts ${minutes * 10} rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[weakeningBreathService:granted]', e); });
 }
@@ -130,8 +171,10 @@ function removeWeakeningBreathTe(targetName, campaignName, source) {
 // the ladder is adjudicated PER SOURCE INSTANCE — each weakening_breath te on
 // the target repeats its own save at its own dc/saveType; success strips that
 // instance's own te (fix#93 AND-triple mirror at removeWeakeningBreathTe) and
-// logs its own source; failure keeps it (that source's 10-round clock still
-// auto-succeeds after 1 minute). Instances process sequentially in store order;
+// logs its own source; failure keeps it (that source's finite auto-success
+// count advances only at round seams, and its until:'combat' marker drains it
+// at the combat seams). Instances
+// process sequentially in store order;
 // a PC under two dragons gets two queued prompts, each waiting indefinitely
 // (turn-based, no-clock compliant).
 export async function applyWeakeningBreathTurnEnd(campaignName, targetName) {
@@ -146,6 +189,10 @@ export async function applyWeakeningBreathTurnEnd(campaignName, targetName) {
         const saveDc = te.dc ?? 21;
         const saveType = te.saveType || 'Strength';
         const attackerName = te.source;
+        // Authored minutes ride the te envelope (the producer always stamps
+        // them beside until:'combat'); the display copy reads them, never a
+        // fabricated round count.
+        const autoSuccessMinutes = te.autoSuccessMinutes;
 
         const { roll, saveBonus, success, mode } = await resolveWeakeningBreathRepeatSave(csCreature, targetName, saveType, saveDc, campaignName);
         const total = roll + saveBonus;
@@ -164,7 +211,7 @@ export async function applyWeakeningBreathTurnEnd(campaignName, targetName) {
             mode,
             description: success
                 ? `${targetName} succeeded its repeat ${saveType} save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}, disadvantage) — Weakening Breath ends.`
-                : `${targetName} failed its repeat ${saveType} save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}, disadvantage) — remains Weakened (auto-succeeds after 1 minute).`,
+                : `${targetName} failed its repeat ${saveType} save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}, disadvantage) — remains Weakened (auto-succeeds after ${autoSuccessMinutes} minute${autoSuccessMinutes === 1 ? '' : 's'} — lasts ${autoSuccessMinutes * 10} rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[weakeningBreathService:repeat-result]', e); });
 

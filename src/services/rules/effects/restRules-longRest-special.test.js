@@ -134,7 +134,7 @@ describe('restRules - long rest special features', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'cosmicOmen', 'cosmicOmenPendingBonus', null, CAMPAIGN, true,
       )
-      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN)
+      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'longRest')
 
       vi.mocked(rollD20).mockReturnValue(12)
       await applyLongRest(starsDruid(6, 4), CAMPAIGN)

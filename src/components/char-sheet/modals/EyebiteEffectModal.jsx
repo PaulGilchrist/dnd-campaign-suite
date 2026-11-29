@@ -19,7 +19,24 @@ const EFFECT_OPTIONS = [
     { key: 'sickened', label: 'Sickened', condition: 'poisoned', description: 'The target has the Poisoned condition.' },
 ];
 
-function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName, onClose, characters, featureName = 'Eyebite', rangeFeet = 60 }) {
+// OWNER DURATION LAW (fix#36 SetConditionModal additive-thread idiom): the
+// handler's resolved clock bytes (authored '1_minute' ⇒ FINITE 10 rounds at
+// 1 round = 6 seconds + the until:'combat' sweep marker) ride the entry — the
+// until key rides ONLY when a marker was threaded, and the RETIRED rounds-less
+// Infinity sentinel shape is gone. One builder for both emission lanes (NPC
+// instant-resolve and player save-result).
+function buildConditionExpiration({ attackerName, targetName, condition, campaignName, durationRounds, expirationUntil }) {
+    const expiration = {
+        attackerName, targetName,
+        effects: [{ type: condition, condition }],
+        campaignName,
+        rounds: durationRounds,
+    };
+    if (expirationUntil) expiration.until = expirationUntil;
+    return expiration;
+}
+
+function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName, onClose, characters, featureName = 'Eyebite', rangeFeet = 60, durationRounds, expirationUntil = null }) {
     const [selectedEffect, setSelectedEffect] = useState(null);
     const [pendingPrompts, setPendingPrompts] = useState([]);
     const [popup, setPopup] = useState(null);
@@ -32,6 +49,15 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
     }, []);
 
     const resolveSave = useCallback(async (targetName, effect, isNpc, saveBonus) => {
+        // OWNER DURATION LAW loud guard (fix#24/26 idiom, producer-contract
+        // mirror): the handler always threads a FINITE authored clock byte —
+        // a missing one here is a producer data hole, refused LOUD before ANY
+        // state write on either lane (this covers the NPC instant-resolve and
+        // the player save-prompt lanes, both of which flow through here).
+        if (!Number.isFinite(durationRounds)) {
+            console.error('[EyebiteEffectModal] Eyebite lane without a finite authored clock byte — refusing to fabricate one; got', durationRounds);
+            throw new Error('EyebiteEffectModal: durationRounds payload missing — refusing to arm a fabricated clock');
+        }
         storeSpellLastAttack(campaignName, {
             casterName: attackerName,
             spellName: featureName,
@@ -70,9 +96,9 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 const filtered = conditions.filter(c => String(c).toLowerCase() !== effect.condition);
                 setRuntimeValue(targetName, 'activeConditions', [...filtered, effect.condition], campaignName);
 
-                addExpiration({ attackerName, targetName, effects: [
-                    { type: effect.condition, condition: effect.condition },
-                ], campaignName });
+                // OWNER DURATION LAW: threaded FINITE authored count +
+                // until:'combat' marker via the shared builder.
+                addExpiration(buildConditionExpiration({ attackerName, targetName, condition: effect.condition, campaignName, durationRounds, expirationUntil }));
 
                 const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const effectKey = `eyebite_${effect.key}`;
@@ -176,7 +202,7 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 description: `${targetName} must make a WIS save (DC ${saveDc}) against Eyebite (${effectLabel})...`,
             }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
         }
-    }, [attackerName, campaignName, saveDc, featureName]);
+    }, [attackerName, campaignName, saveDc, featureName, durationRounds, expirationUntil]);
 
     const handleTargetSelected = useCallback(async (targetName) => {
         const effect = selectedEffect;
@@ -293,9 +319,10 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 const filtered = conditions.filter(c => String(c).toLowerCase() !== effect.condition);
                 setRuntimeValue(targetName, 'activeConditions', [...filtered, effect.condition], campaignName);
 
-                addExpiration({ attackerName, targetName, effects: [
-                    { type: effect.condition, condition: effect.condition },
-                ], campaignName });
+                // OWNER DURATION LAW: same threaded clock bytes as the instant-
+                // resolve NPC lane — FINITE authored count + until:'combat'
+                // marker; never the RETIRED rounds-less Infinity sentinel.
+                addExpiration(buildConditionExpiration({ attackerName, targetName, condition: effect.condition, campaignName, durationRounds, expirationUntil }));
 
                 const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const effectKey = `eyebite_${effect.key}`;
@@ -383,7 +410,7 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
         }
 
         setPendingPrompts(prev => prev.filter(p => p.promptId !== detail.promptId));
-    }, [pendingPrompts, attackerName, campaignName, saveDc, featureName, characters]);
+    }, [pendingPrompts, attackerName, campaignName, saveDc, featureName, characters, durationRounds, expirationUntil]);
 
     // Dismiss hygiene (save-dismissed sweep family, 2026-11-05, playbook §66):
     // the GM's un-rolled Dismiss never dispatches save-result, so a dismissed

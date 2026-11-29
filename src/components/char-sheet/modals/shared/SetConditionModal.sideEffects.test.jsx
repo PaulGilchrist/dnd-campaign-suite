@@ -288,6 +288,10 @@ describe('SetConditionModal - Side Effects', () => {
         rounds: 4,
         effects: expect.arrayContaining(applied.map(a => expect.objectContaining({ type: a.key }))),
       }));
+      // LANE 6 FACET 2 byte-parity leg: with NO expirationUntil threaded
+      // (saveAttackHandler / celestial Revelation producers), the emitted
+      // entry stays the plain finite L1–4 shape — the until key never rides.
+      expect(expirations.addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
       expect(expirations.addExpiration.mock.calls[0][0].effects).toHaveLength(applied.length);
       expect(conditionLogs).toHaveLength(1);
       expect(conditionLogs[0]).toEqual(expect.objectContaining({
@@ -301,5 +305,29 @@ describe('SetConditionModal - Side Effects', () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(conditionLogs).toHaveLength(0);
     }
+  });
+
+  // LANE 6 FACET 2 (2026-11-29) thread leg: the conditionHandler
+  // ('1_minute'→10 Turn Undead/Abjure Foes recipe) and grease (zone Prone)
+  // payloads thread expirationUntil:'combat' for ≥1-minute combat durations;
+  // the modal rides it onto the entry as the until:'combat' sweep marker
+  // (expirationQueue.js:7-22) so a new initiative roll / rest drains it
+  // early — producer-decided, so the no-thread byte-parity leg above holds
+  // for every other modal consumer.
+  it('rides a threaded expirationUntil onto the expiration entry as the until:combat sweep marker', () => {
+    diceRoller.rollD20.mockReturnValue(10); // Goblin A: bonus 0, 10 < DC 14 → fails, frightened lands
+
+    render(<SetConditionModal {...makeProps({ durationRounds: 10, expirationUntil: 'combat' })} />);
+    selectAndConfirm(0);
+
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration.mock.calls[0][0]).toEqual({
+      attackerName: 'Attacker',
+      targetName: 'Goblin A',
+      effects: [{ type: 'frightened', condition: 'frightened' }],
+      campaignName: 'test-campaign',
+      rounds: 10,
+      until: 'combat',
+    });
   });
 });

@@ -165,9 +165,19 @@ export async function applyConstellationOption(action, playerStats, campaignName
     const newTargetEffects = [...allTargetEffects.filter(te => te.effect !== 'starry_form' || te.source !== playerName), starryTargetEffect];
     setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName, true);
 
-    // CLA-368: '1_minute' stamp needs a clock — ONE merged addExpiration
-    // (playbook §37: 1 minute = 10 rounds), anchorless (§38: long buffs drop
-    // the anchor). Cleanup byte-shape matches the stamps written above.
+    // CLA-368 (clock converted 2026-11-29 OWNER-LAW reversion; the fix#28-era
+    // Infinity sentinel is RETIRED): disk RAW BY-name (2024 classes.json
+    // ~:4397, Circle of Stars): Starry Form "The form lasts for 10 minutes" —
+    // the Twinkling switch rides that same form duration ⇒ FINITE count at
+    // 1 round = 6 seconds ⇒ 100 rounds, carrying the until:'combat' sweep
+    // marker so sweepCombatScopedExpirations drains it at a new initiative
+    // roll, short rest, or long rest even before the count matures
+    // (expirationQueue.js:9-22; AGENTS.md Duration policy). ONE merged
+    // addExpiration (§38: anchorless for long buffs). NOTE: the display
+    // '1_minute' stamp bytes below are the starryFormHandler lane's authored
+    // shape (queue-flagged: disk says 10 minutes — display-data mismatch,
+    // owned there, not laundered here; the CLOCK uses the disk-true 10-minute
+    // conversion, disk wins).
     addExpiration({
         attackerName: playerName,
         targetName: playerName,
@@ -176,7 +186,8 @@ export async function applyConstellationOption(action, playerStats, campaignName
             { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
         ],
         campaignName,
-        rounds: 10,
+        rounds: 100,
+        until: 'combat',
     });
 
     const optionEffects = [];

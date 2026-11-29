@@ -14566,7 +14566,7 @@
         "save_type": "Constitution",
         "dc_success": "full",
         "staged_petrify": {
-          "petrified_hours": 24
+          "indefinite": true
         },
         "save_effect": "First Failure: The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the Petrified condition, instead of the Restrained condition, for 24 hours.",
         "damage_dice_primary": "1d4 + 1",
@@ -14661,7 +14661,7 @@
         "save_type": "Constitution",
         "dc_success": "full",
         "staged_petrify": {
-          "petrified_hours": 24
+          "indefinite": true
         },
         "save_effect": "First Failure: The target has the Restrained condition and repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the Petrified condition instead of the Restrained condition.",
         "damage_dice_primary": "2d8 + 4",
@@ -33942,7 +33942,7 @@
         "save_type": "Constitution",
         "range": "30-foot Cone",
         "staged_petrify": {
-          "petrified_hours": 24
+          "indefinite": true
         },
         "save_effect": "First Failure: The target has the Restrained condition and repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the Petrified condition instead of the Restrained condition.",
         "recharge": "5-6"

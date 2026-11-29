@@ -3,18 +3,50 @@ import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
+import { registerExpiryLegHandler } from '../effects/clearExpirationEffects.js';
 import { registerTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
 
 // MA-0048: Adult Blue Dracolich Frightful Presence. Failed save → Frightened
 // (MA-0017 damageless-save seam). This service carries the RAW residuals:
 // repeat save at the end of each frightened turn (success ends the effect),
 // and 24h immunity to THIS dracolich's FP after a success or effect-end.
-// 24h is beyond combat scale — encoded as 1440 minutes × 10 = 14400 rounds
-// (CLA-334 minutes×10 convention; same encoding as the MA-0030 1-hour gaze).
+//
+// FIX#27-FAMILY CONVERT → OWNER-LAW REVERSION (2026-11-29, weakeningBreathService
+// sibling): every frightful-presence disk row authors "frightened for 1
+// minute" with a turn-END repeat save (repeat_save.duration_minutes: 1 — Adult
+// Blue Dracolich, Adult White, Ancient Black, Adult Gold, Smaug, Tarrasque,
+// Tiamat ...). OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes
+// the 2026-10/16 Infinity-sentinel program): 1 round = 6 seconds, so the
+// frightened LADDER face is the canonical FINITE count at that rate —
+// 1×10 = 10 rounds — carrying the until:'combat' sweep marker
+// (expirationQueue.js:7-22; sweepCombatScopedExpirations drains it at a new
+// initiative roll / short rest / long rest — maturity OR sweep, whichever
+// hits first; the ladder itself still matures only at turn-END repeat saves).
+// `rounds: Infinity` is RETIRED — never emitted here; the immunity_grant leg
+// fires at whichever seam drains the clock ("or the effect ends for it").
+// The 24-hour IMMUNITY face is NOT combat-scoped either — RAW says "immune
+// ... for the next 24 hours", so it keeps its FINITE CLA-334 minutes×10 clock
+// (1440 × 10 = 14400 rounds — the same law-rate encoding as the MA-0030
+// 1-hour gaze, 600) and carries the DAY-SCALE sweep class until:'longRest'
+// (AGENTS.md Duration policy + save-granted-immunity ladder, restated
+// 2026-11-29: authored duration ≥ 24 hours ⇒ 'longRest' — cleared ONLY by a
+// long rest, a manual GM action, or count maturity; an initiative roll or a
+// short rest must NEVER drain it. Fix#29/#33-era marker-FREE posture
+// superseded by the fix#40 SWEEP_CLASS_SEAMS machinery, expirationQueue
+// .js:222-234: a NO-marker hold would wrongly make the immunity count the
+// sole drain when the day-scale class exists precisely for this duration).
 
 export const FP_TE_EFFECT = 'frightful_presence';
 export const FP_IMMUNITY_TE_EFFECT = 'frightful_presence_immunity';
 const FP_IMMUNITY_ROUNDS = 14400;
+
+// Authored frightened duration, verbatim from every FP disk row's
+// repeat_save.duration_minutes (1) / prose "for 1 minute". The producer seam
+// (saveProcessing armRepeatSaveClause) now forwards duration_minutes on every
+// call (F1 thread, fix#36 — saveProcessing.js:864, all seven FP disk rows
+// author duration_minutes:1), so this constant is the FALLBACK-ONLY disk
+// value for rows with no minutes byte, not a stopgap stamp.
+const FP_FRIGHTENED_MINUTES = 1;
 
 function lower(value) {
     return String(value ?? '').toLowerCase();
@@ -25,19 +57,44 @@ function findFrightfulPresenceEffect(targetName, campaignName) {
     return effects.find(te => te.effect === FP_TE_EFFECT && te.target === targetName) || null;
 }
 
+// OWNER-LAW producer-contract guard (no-fallbacks law, weakeningBreathService
+// fix#27 mirror): the frightened clause is authored ≥1 minute on every FP
+// disk row, so the ladder arms its FINITE count at 1 round = 6 seconds + the
+// until:'combat' sweep marker — a ≥1-minute authored duration is required
+// before ANY state write. A missing/invalid minutes value is a data hole:
+// throw LOUD, never fabricate a round count. Sub-minute transports are
+// REFUSED here too (loud, pinned): policy would demand a sub-minute clock
+// this ladder does not implement — if a sub-minute frightened row is ever
+// authored, this seam must grow that clock deliberately, never by silent
+// pass-through.
+function requireCombatScopedFright(autoSuccessMinutes) {
+    const minutes = Number(autoSuccessMinutes);
+    if (!Number.isFinite(minutes) || minutes < 1) {
+        console.error(`[frightfulPresenceService] refusing to arm ${FP_TE_EFFECT} without a ≥1-minute authored duration (finite count at 1 round = 6 seconds + until:combat marker) — got`, autoSuccessMinutes);
+        throw new Error('trackFrightfulPresence requires autoSuccessMinutes >= 1 — never a fabricated round clock');
+    }
+    return minutes;
+}
+
 // Failed-save tracker: te marker (dc + save type for the turn-end repeat)
-// + ONE merged expiration clock — 1 minute = 10 rounds (CLA-334) strips the
-// marker and the Frightened condition, then grants the 24h immunity (the RAW
+// + ONE merged owner-law clock — the authored 1-minute frightened
+// clause is ≥1 minute, so the auto-success seam arms the FINITE count
+// (minutes × 10 at 1 round = 6 seconds) carrying the until:'combat' sweep
+// marker, so a new initiative roll / short rest / long rest drains it even
+// before the count matures. Whichever seam hits first strips the marker and
+// the Frightened condition, then grants the 24h immunity (the RAW
 // "or the effect ends for it" clause lands here).
-export async function trackFrightfulPresence({ campaignName, attackerName, targetName, saveType, saveDc }) {
+export async function trackFrightfulPresence({ campaignName, attackerName, targetName, saveType, saveDc, autoSuccessMinutes = FP_FRIGHTENED_MINUTES }) {
     if (!campaignName || !attackerName || !targetName || saveDc == null) return;
+    const minutes = requireCombatScopedFright(autoSuccessMinutes);
     // #1368(c): re-arm dedup. registerTargetEffect dedups the te itself
     // (target+effect+source, fix#93 census) but addExpiration APPENDS — every
-    // repeat trigger stacked a second 10-round clock, and at expiry each twin
-    // fired its own frightful_presence_immunity_grant leg (duplicate immunity
-    // clocks + duplicate granted logs). A live same-source te means the clock
-    // and its immunity leg are already armed — skip all writes (dirty-guard
-    // shape, same as stripFrightened/removeFrightfulPresenceTe below).
+    // repeat trigger stacked a second clock, and at the sweep seam
+    // each twin fired its own frightful_presence_immunity_grant leg (duplicate
+    // immunity clocks + duplicate granted logs). A live same-source te means
+    // the clock and its immunity leg are already armed — skip all writes
+    // (dirty-guard shape, same as stripFrightened/removeFrightfulPresenceTe
+    // below).
     const liveEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const liveTe = liveEffects.find(te => te.effect === FP_TE_EFFECT && te.target === targetName && te.source === attackerName);
     if (liveTe) return;
@@ -45,18 +102,29 @@ export async function trackFrightfulPresence({ campaignName, attackerName, targe
         condition: 'frightened',
         saveType: saveType || 'WIS',
         dc: saveDc,
-        duration: '1_minute',
-        rounds: 10,
+        // The duration byte carries the AUTHORED clause count (disk:
+        // frightened for 1 minute); the auto-success clock arms the
+        // owner-law FINITE count at 1 round = 6 seconds (minutes × 10)
+        // with the until:'combat' sweep marker — never Infinity.
+        duration: `${minutes}_minute${minutes === 1 ? '' : 's'}`,
+        autoSuccessMinutes: minutes,
+        until: 'combat',
     });
     addExpiration({
         attackerName,
         targetName,
         campaignName,
-        rounds: 10,
+        rounds: minutes * 10,
+        until: 'combat',
         effects: [
             { type: 'remove_target_effect', effectKey: FP_TE_EFFECT, source: attackerName, target: targetName },
             { type: 'condition', condition: 'frightened' },
-            { type: 'frightful_presence_immunity_grant', immunityEffect: FP_IMMUNITY_TE_EFFECT },
+            // NB-1 (lane B 2026-11-29): the leg carries no payload bytes —
+            // it routes through grantFrightfulPresenceImmunity below (the
+            // single canonical immunity emitter); the former `immunityEffect`
+            // byte was an unread duplicate of the service's FP_IMMUNITY_TE
+            // constant and is deleted (no dead-shape authoring).
+            { type: 'frightful_presence_immunity_grant' },
         ],
     });
     await addEntry(campaignName, {
@@ -65,7 +133,7 @@ export async function trackFrightfulPresence({ campaignName, attackerName, targe
         characterName: targetName,
         sourceName: attackerName,
         abilityName: 'Frightful Presence',
-        description: `${targetName} is Frightened by ${attackerName}'s Frightful Presence (DC ${saveDc}) — repeats the save at the end of each of its turns; effect ends after 1 minute (10 rounds), then ${targetName} is immune to ${attackerName}'s Frightful Presence for 24 hours (14400 rounds).`,
+        description: `${targetName} is Frightened by ${attackerName}'s Frightful Presence (DC ${saveDc}) — repeats the save at the end of each of its turns (auto-succeeds after ${minutes} minute${minutes === 1 ? '' : 's'} — lasts ${minutes * 10} rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier), then ${targetName} is immune to ${attackerName}'s Frightful Presence for 24 hours (14400 rounds; a long rest ends it early).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[frightfulPresenceService:tracked]', e); });
 }
@@ -83,12 +151,14 @@ export async function grantFrightfulPresenceImmunity({ campaignName, attackerNam
     registerTargetEffect(campaignName, targetName, FP_IMMUNITY_TE_EFFECT, attackerName, {
         duration: '24_hours',
         rounds: FP_IMMUNITY_ROUNDS,
+        until: 'longRest',
     });
     addExpiration({
         attackerName,
         targetName,
         campaignName,
         rounds: FP_IMMUNITY_ROUNDS,
+        until: 'longRest',
         effects: [{ type: 'remove_target_effect', effectKey: FP_IMMUNITY_TE_EFFECT, source: attackerName, target: targetName }],
     });
     await addEntry(campaignName, {
@@ -97,7 +167,7 @@ export async function grantFrightfulPresenceImmunity({ campaignName, attackerNam
         characterName: targetName,
         sourceName: attackerName,
         abilityName: 'Frightful Presence',
-        description: `${targetName} is immune to ${attackerName}'s Frightful Presence for the next 24 hours (14400 rounds) — ${reason}.`,
+        description: `${targetName} is immune to ${attackerName}'s Frightful Presence for the next 24 hours (14400 rounds; a long rest ends it early) — ${reason}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[frightfulPresenceService:immunity-granted]', e); });
 }
@@ -151,7 +221,9 @@ async function resolveFrightfulPresenceRepeatSave(csCreature, targetName, saveTy
 // Turn-END consumer (navigationHandlers.applyOutgoingTurnEndPasses seam —
 // the registered applySleepTurnEnd family). Repeats the FP save at the end of
 // each frightened turn: success sheds Frightened + grants 24h immunity; failure
-// keeps Frightened (the 10-round clock ends the effect and grants immunity).
+// keeps Frightened (the finite auto-success count, carrying the until:'combat'
+// sweep marker, ends the effect at whichever seam hits first and grants
+// immunity).
 export async function applyFrightfulPresenceTurnEnd(campaignName, targetName) {
     const fpEffect = findFrightfulPresenceEffect(targetName, campaignName);
     if (!fpEffect) return { handled: false };
@@ -200,3 +272,22 @@ export async function applyFrightfulPresenceTurnEnd(campaignName, targetName) {
 
     return { handled: true, success: false, roll, total };
 }
+
+// NB-1 (lane B, 2026-11-29) — register the ladder clock's immunity-grant leg
+// with the expiration-clear switch at module init. DELEGATION (register →
+// call) rather than a static clearExpirationEffects → service import: this
+// module already reaches clearExpirationEffects through expirationQueue, and
+// closing that cycle statically breaks importActual-style queue mocks
+// (ma1577 witness). The leg routes here — the SINGLE canonical immunity
+// emitter — when the armed FP ladder clock matures or is swept, so the
+// 24-hour (DAY-SCALE, until:'longRest') immunity gets its real
+// 14400-round clock instead of the former clockless "stands until admin
+// clear" class-5 accident. Only this service's producers arm such legs, so
+// the registration is always loaded where the leg can fire.
+registerExpiryLegHandler('frightful_presence_immunity_grant', ({ campaignName, attackerName, targetName, reason }) => {
+    // grantFrightfulPresenceImmunity runs its te + clock writes synchronously
+    // before its first await (log only), so the queue's NB-1 reload-merge
+    // (expirationQueue mergeAfterDispatch) sees the late-armed immunity.
+    grantFrightfulPresenceImmunity({ campaignName, attackerName, targetName, reason })
+        .catch((e) => { console.error('[frightfulPresenceService:expiry-immunity-leg]', e); });
+});

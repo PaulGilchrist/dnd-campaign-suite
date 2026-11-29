@@ -216,7 +216,12 @@ describe('protectionFromPoisonHandler', () => {
                 ['campaign', 'targetEffects', [expectedTargetEffect(target)], CAMPAIGN_NAME],
             ]);
 
-            // Expiration: cleared by initiative roll / rest, never a clock.
+            // OWNER-LAW lane-5 (2026-11-29): disk authors 1 hour, no
+            // concentration ⇒ FINITE 600-round backstop at 1 round = 6 seconds
+            // + the until:'combat' sweep marker (new initiative roll / short
+            // rest / long rest drain it earlier; whichever seam hits first).
+            // The retired Infinity+anchor hold wrongly cleared the 1-hour ward
+            // at the target's next turn.
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: PLAYER_NAME,
                 targetName: target,
@@ -225,15 +230,15 @@ describe('protectionFromPoisonHandler', () => {
                     { type: 'remove_target_effect', effectKey: EFFECT_KEY, source: PLAYER_NAME },
                 ],
                 campaignName: CAMPAIGN_NAME,
-                rounds: Infinity,
-                expireOnCreatureName: target,
+                rounds: 600,
+                until: 'combat',
             });
 
             expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
                 type: 'ability_use',
                 characterName: PLAYER_NAME,
                 abilityName: SPELL_NAME,
-                description: `${PLAYER_NAME} cast ${SPELL_NAME} on ${target}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour, no concentration. Expires on initiative roll, short rest, or long rest.`,
+                description: `${PLAYER_NAME} cast ${SPELL_NAME} on ${target}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires on a new initiative roll, a short rest, or a long rest — or when the 600-round count matures, whichever seam hits first.`,
                 targetName: target,
                 timestamp: 1700000000000,
             });

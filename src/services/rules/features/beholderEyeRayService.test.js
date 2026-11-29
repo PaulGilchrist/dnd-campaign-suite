@@ -3,13 +3,19 @@
 // from monsters.json ray rows (Beholder d10 table, DC 16; Beholder Zombie d4
 // table, DC 14) — every expectation is derived from disk, never hand-transcribed.
 // One addExpiration clock per grant; the Paralyzed end-of-turn repeat ladder with
-// its rounds:10 auto-success clock; the Petrification Restrained→Petrified
-// two-stage; PC targets route through the queued save prompt.
+// its owner-law FINITE auto-success clock (2026-11-29 duration-law reversion:
+// disk "After 1 minute" ⇒ 10 rounds at 1 round = 6 seconds + the until:'combat'
+// sweep marker — `rounds: Infinity` RETIRED); the Petrification
+// Restrained→Petrified two-stage; PC targets route through the queued save
+// prompt.
 // d10/d4 dice selection and the saveProcessing dispatcher live in
 // saveProcessing.eye-rays.test.js / MonsterCardHelpers.eye-rays.test.js —
 // cited here, not re-run. Concentration boundary: neither ladder te is
 // concentration; neither touches it. No wall-clock timers: repeats resolve only
-// at the turn-end seam; the auto-success leg rides the rounds:10 clock.
+// at the turn-end seam; the auto-success leg rides the finite+marker clock, and
+// each ray clock's SWEEP CLASS is derived from its authored count (fix#40 producer
+// flip reversing fix#37's blanket 'combat'): clock_rounds:2 = plain finite, NO
+// marker; sleep (10 = 1 minute) = 'combat'; charm (600 = 1 hour) = 'rest'.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import monsters from '../../../../public/data/monsters.json';
 
@@ -47,6 +53,18 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 
 vi.mock('../effects/expirationQueue.js', () => ({
     addExpiration: (arg) => { expirations.push(arg); },
+    // Mirror of the real universal elapsed-time ladder classifier (lane C,
+    // expirationQueue.js sweepClassForRounds) — byte-identical to the
+    // fix#40-era local eyeRaySweepClass legs this suite pins (2 ⇒ null,
+    // 10 ⇒ 'combat', 600 ⇒ 'rest'); the exhaustive proof rides
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
 }));
 
 import { applyEyeRayFailedGrants, applyEyeRaysTurnEnd, EYE_RAY_PARALYZED_TE, EYE_RAY_PETRIFYING_TE } from './beholderEyeRayService.js';
@@ -111,7 +129,22 @@ async function assertRayGrant(row, ray, attacker) {
             source: attacker, dc: row.save_dc, saveType: 'CON', stage: 'paralyzed',
         });
         expect(expirations).toHaveLength(1);
-        expect(expirations[0]).toMatchObject({ attackerName: attacker, targetName: T, campaignName: C, rounds: 10 });
+        // 2026-11-29 owner-law reversion: disk "After 1 minute, it succeeds
+        // automatically" ⇒ FINITE 10 rounds (1 minute at 1 round = 6 seconds)
+        // + until:'combat' marker (fix#23 paralyzing sibling). Strongest form:
+        // full-payload toEqual with raw-arg capture (a missing until:'combat'
+        // byte can never slip through — toMatchObject let one before).
+        expect(expirations[0]).toEqual({
+            attackerName: attacker,
+            targetName: T,
+            campaignName: C,
+            rounds: 10,
+            until: 'combat',
+            effects: [
+                { type: 'condition', condition: 'paralyzed' },
+                { type: 'remove_target_effect', effectKey: EYE_RAY_PARALYZED_TE, source: attacker, target: T },
+            ],
+        });
         expect(effectKeys(expirations[0].effects)).toEqual(effectKeys([
             { type: 'condition', condition: 'paralyzed' },
             { type: 'remove_target_effect', effectKey: EYE_RAY_PARALYZED_TE },
@@ -134,7 +167,21 @@ async function assertRayGrant(row, ray, attacker) {
         const hasClock = Number(ray.clock_rounds) > 0;
         expect(expirations).toHaveLength(hasClock ? 1 : 0);
         if (hasClock) {
-            expect(expirations[0]).toMatchObject({ attackerName: attacker, targetName: T, campaignName: C, rounds: Number(ray.clock_rounds) });
+            // Law-true disk counts pass through UNCHANGED (charm 600 = 1 h ×
+            // 600, sleep 10 = 1 min × 10 at 1 round = 6 seconds) and the
+            // SWEEP CLASS is derived from the authored count (fix#40 producer
+            // flip — the fix#37-era blanket until:'combat' is REVERSED):
+            // clock_rounds:2 sub-minute rows ride PLAIN FINITE clocks with NO
+            // marker (expirationQueue.js:222 SWEEP_CLASS_SEAMS: no class =
+            // drains at no sweep seam); the 1-minute sleep row carries
+            // 'combat'; the 1-hour charm row carries 'rest' (≥1h <24h).
+            const rounds = Number(ray.clock_rounds);
+            const expectedUntil = rounds < 10 ? null : rounds < 600 ? 'combat' : rounds < 14400 ? 'rest' : 'longRest';
+            expect(expirations[0]).toMatchObject({ attackerName: attacker, targetName: T, campaignName: C, rounds, until: expectedUntil });
+            if (expectedUntil === null) {
+                expect('until' in expirations[0]).toBe(true); // caller passes the null verdict explicitly
+                expect(expirations[0].until).toBeNull();
+            }
             const expected = [
                 ...(ray.te_grants || []).map(effectKey => ({ type: 'remove_target_effect', effectKey })),
                 ...(ray.conditions || []).map(condition => ({ type: 'condition', condition })),
@@ -173,6 +220,29 @@ describe('MA-0383 Beholder Zombie d4 row rides the identical service', () => {
         for (const ray of ZOMBIE_ROW.rays) {
             reset();
             await assertRayGrant(ZOMBIE_ROW, ray, ZB);
+        }
+    });
+});
+
+describe('fix#40 sweep-class ladder on passthrough ray clocks (real SWEEP_CLASS_SEAMS)', () => {
+    it('charm (600 = 1 h ⇒ rest) survives newCombat and drains at a rest; sleep (10 = 1 min ⇒ combat) drains at all three seams; the clock_rounds:2 sub-minute rows drain at NO sweep seam (plain finite count only — fix#37 blanket marker REVERSED; expirationQueue.js:207-234)', async () => {
+        const { entryDrainsAtSweepSeam } = await vi.importActual('../effects/expirationQueue.js');
+        const seams = ['newCombat', 'shortRest', 'longRest'];
+        const arm = async (key) => {
+            reset();
+            await stage(pickRay(BH_ROW, key));
+            return expirations[0];
+        };
+        const charm = await arm('charm');
+        expect({ rounds: charm.rounds, until: charm.until }).toEqual({ rounds: 600, until: 'rest' });
+        expect(seams.map(s => entryDrainsAtSweepSeam(charm, s))).toEqual([false, true, true]);
+        const sleep = await arm('sleep');
+        expect({ rounds: sleep.rounds, until: sleep.until }).toEqual({ rounds: 10, until: 'combat' });
+        expect(seams.map(s => entryDrainsAtSweepSeam(sleep, s))).toEqual([true, true, true]);
+        for (const key of ['fear', 'slowing', 'enervation', 'telekinetic']) {
+            const entry = await arm(key);
+            expect({ rounds: entry.rounds, until: entry.until }).toEqual({ rounds: 2, until: null });
+            expect(seams.map(s => entryDrainsAtSweepSeam(entry, s))).toEqual([false, false, false]);
         }
     });
 });

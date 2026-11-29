@@ -207,14 +207,18 @@ describe('postCastRiderHandler.handle', () => {
             campaignName,
         );
 
-        // CLA-033: the rider's 1_minute duration must stamp a 10-round clock.
-        expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerStats.name, targetName: 'Enemy', effects: [{ type: 'condition', condition: 'frightened' }], campaignName, rounds: 10 });
+        // CLA-033 (owner duration law, 2026-11-29 reversion): the rider's
+        // authored '1_minute' duration is ≥1 minute ⇒ canonical FINITE
+        // minutes×10 clock (rounds: 10 at 1 round = 6 s) + until:'combat'
+        // sweep marker, never the retired `|| 10` fabrication NOR the
+        // retired 2026-10 Infinity sentinel. Raw-arg pin: finite bytes.
+        expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerStats.name, targetName: 'Enemy', effects: [{ type: 'condition', condition: 'frightened' }], campaignName, rounds: 10, until: 'combat' });
 
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'save_result',
             success: false,
             targetName: 'Enemy',
-            description: expect.stringContaining('Frightened'),
+            description: 'Enemy failed WIS save. Frightened for 10 rounds (1 minute; a new combat or a rest ends it earlier).',
             rollType: 'save-spell',
         }));
     });
@@ -440,5 +444,59 @@ describe('postCastRiderHandler.handle', () => {
             ['charmed'],
             campaignName,
         );
+    });
+
+    // 2026-11-29 CLUSTER convert (fix#24 dragonWings no-fallbacks twin): the
+    // clock verdict rides the canonical zoneDurationClock parsers on
+    // underscore-normalized text. Refusal legs throw BEFORE prompt creation
+    // or any write; the finite leg passes authored N_rounds through.
+    describe('duration contract', () => {
+        it.each([
+            ['missing', undefined],
+            ['empty', ''],
+            ['garbage', 'whenever the mood strikes'],
+            ['non-round unit', '2 fortnights'],
+        ])('unparseable duration (%s): throws LOUD with zero state behind', async (_label, duration) => {
+            if (duration === undefined) {
+                delete action.automation.duration;
+            } else {
+                action.automation.duration = duration;
+            }
+
+            await expect(handle(action, playerStats, campaignName)).rejects.toThrow(/unparseable duration/);
+
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('refusing to arm a fabricated clock'),
+            );
+            expect(buildSaveDc).not.toHaveBeenCalled();
+            expect(resolveTarget).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+        });
+
+        it('genuinely finite N_rounds duration arms a finite clock, no until marker', async () => {
+            action.automation.duration = '3_rounds';
+            action.automation.condition = 'Prone';
+
+            await handle(action, playerStats, campaignName);
+            dispatchSaveResult('test-prompt-id', false);
+            await Promise.resolve();
+
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: 'Caster',
+                targetName: 'Enemy',
+                effects: [{ type: 'condition', condition: 'prone' }],
+                campaignName,
+                rounds: 3,
+                until: null,
+            });
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'save_result',
+                success: false,
+                description: 'Enemy failed WIS save. Prone for 3 rounds.',
+            }));
+        });
     });
 });

@@ -203,8 +203,3 @@ export async function confirmAnimateDead(action, playerStats, campaignName, { zo
         }],
     };
 }
-
-const HANDLER_MODAL = 'animateDead';
-const HANDLER_CONFIRM = 'animate_dead_confirm';
-
-export { HANDLER_MODAL as modalName, HANDLER_CONFIRM as confirmType };

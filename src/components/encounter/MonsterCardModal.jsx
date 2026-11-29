@@ -294,24 +294,21 @@ function resolveBlockSaveDcSuccess(spellInfo, action) {
 
 // MA-0068: authored staged sleep row (Adult/Ancient Brass Dragon Sleep
 // Breath) — failed saves stage the sleep inside the picker (sleepService
-// SP-107 shape: Incapacitated → turn-END repeat save → Unconscious). #755
-// duration-owner adjudication (no-timers policy T3, AGENTS.md 2026-11-16:
-// "Anything ≥1 minute is combat-scoped — lasts the whole combat, cleared by
-// a new initiative roll, a short rest, or a long rest"): the disk authors
-// unconscious_minutes:10 (Adult+Ancient rows only — the wyrmling/young
-// 1-minute rows carry NO staged_sleep, so the sub-minute boundary never
-// reaches this producer) and the retired CLA-334 minutes×10 (100-round)
-// recipe is GONE, never a fabricated round countdown. Canonical
-// combat-scoped verdict { until: 'combat', unconsciousMinutes } mirrors the
-// stagedParalysisForAction twin below — the authored minutes ride VERBATIM
-// as display copy, never re-counted into rounds here, and the lenient
-// `|| 10` default is deleted (no-fallbacks law: a missing/invalid
-// unconscious_minutes byte rides as NaN and the SaveAttackAoeModal consumer
-// throws LOUD rather than inventing a clock). Downstream honors the
-// sentinel: sleepService escalateSleepTe arms rounds: Infinity +
-// until:'combat' (expirationQueue.js:9-26; sweepCombatScopedExpirations
-// drains at those seams) and wakeSleepOnDamage stays the real ender either
-// way. Byte-inert flag default.
+// SP-107 shape: Incapacitated → turn-END repeat save → Unconscious). OWNER
+// DURATION LAW (AGENTS.md restated 2026-11-29 — 1 round = 6 seconds): the
+// disk authors unconscious_minutes:10 (Adult+Ancient rows only — the
+// wyrmling/young 1-minute rows carry NO staged_sleep, so the spell-face
+// default never reaches this producer) and this transport NEVER counts rounds
+// here. Canonical combat-duration verdict { until: 'combat', unconsciousMinutes }
+// mirrors the stagedParalysisForAction twin below — the authored minutes ride
+// VERBATIM as display copy + the marker byte (the lenient `|| 10` default
+// stays deleted: no-fallbacks law — a missing/invalid unconscious_minutes
+// byte rides as NaN and the SaveAttackAoeModal consumer throws LOUD rather
+// than inventing a clock). Downstream honors the transport: sleepService
+// escalateSleepTe arms the FINITE count (10 authored minutes × 10 = 100
+// rounds at 1 round = 6 seconds) carrying the until:'combat' sweep marker
+// (expirationQueue.js:7-22; maturity OR sweep, whichever hits first) and
+// wakeSleepOnDamage stays the real ender either way. Byte-inert flag default.
 function sleepStagingForAction(spellInfo, action) {
   if (spellInfo || !action?.staged_sleep) return null;
   return { until: 'combat', unconsciousMinutes: Number(action.staged_sleep.unconscious_minutes) };
@@ -320,24 +317,19 @@ function sleepStagingForAction(spellInfo, action) {
 // MA-0248: authored staged paralysis row (Ancient Silver Dragon Paralyzing
 // Breath) — failed saves stage the ladder inside the picker (MA-0068 staged
 // shape: Incapacitated → turn-END repeat save → Paralyzed, repeating each
-// turn until a repeat save succeeds). #755 duration-owner adjudication: the
-// retired CLA-334 minutes×10 recipe is GONE from this producer — the disk
-// authors paralyzed_minutes:1 and ≥1 minute is COMBAT-SCOPED per the
-// no-timers duration policy: never a fabricated round countdown; the ladder
-// matures only at initiative seams (turn-END repeat saves) and the escalation
-// ends at the combat boundaries (new initiative roll / short rest / long
-// rest). Canonical combat-scoped verdict: until:'combat' (fix#127
-// execution/helpers.js:83 and fix#108 spiritualWeaponService.js:107 mirror;
-// zoneDurationClock.js:102) — expirationQueue honors the sentinel:
-// sweepCombatScopedExpirations drains until:'combat' entries at those seams,
-// entries without it are NEVER touched (expirationQueue.js:118). The
-// authored minutes ride verbatim as paralyzedMinutes — picker display copy,
-// never re-counted into rounds here. Downstream honor (lane-1, 2026-11-29,
-// DONE): SaveAttackAoeModal reads paralyzedMinutes/until for its transport +
-// display copy and paralyzingBreathService arms the canonical
-// `rounds: Infinity, until: 'combat'` sentinel (fix#127; expirationQueue
-// :9-26) — the old numeric `?? 10` te/expiry defaults are DELETED. This
-// producer never manufactures a clock. NOT sleep staging — paralysis never wakes on
+// turn until a repeat save succeeds). OWNER DURATION LAW (AGENTS.md restated
+// 2026-11-29 — 1 round = 6 seconds): the disk authors paralyzed_minutes:1 and
+// this producer NEVER counts rounds — it transports the combat-duration
+// verdict { until: 'combat', paralyzedMinutes } verbatim (the lenient
+// `|| 1` default above is the rules-defined 1-minute display fallback the
+// consumer re-validates loudly via stagedAuthoredMinutes). The ladder
+// matures only at initiative seams (turn-END repeat saves); downstream,
+// SaveAttackAoeModal reads paralyzedMinutes/until for its transport + display
+// copy and paralyzingBreathService arms the FINITE count (authored minutes ×
+// 10 = 10 rounds) carrying the until:'combat' sweep marker
+// (expirationQueue.js:7-22 — maturity OR sweep, whichever hits first;
+// `rounds: Infinity` RETIRED). This producer never manufactures a clock.
+// NOT sleep staging — paralysis never wakes on
 // damage, so it rides its own paralyzing_staged te (paralyzingBreathService,
 // MA-0102 sibling shape). Byte-inert flag default.
 function stagedParalysisForAction(spellInfo, action) {
@@ -1625,24 +1617,27 @@ function buildAttackChipSaveOptions(action) {
 
 // MA-0501: authored staged petrify ladder key (Cockatrice Petrifying Bite) —
 // structured-only arm (never prose-parsed, playbook §67): Restrained-first →
-// turn-END repeat save → Petrified. #755-style duration-owner adjudication
-// (no-timers policy T3, AGENTS.md 2026-11-16: "Anything ≥1 minute is
-// combat-scoped — lasts the whole combat, cleared by a new initiative roll,
-// a short rest, or a long rest"): the disk authors petrified_hours:24 — the
-// retired CLA-334 hours×600 (14400-round) recipe is GONE from this producer,
-// never a fabricated round countdown. Canonical combat-scoped verdict
-// { until: 'combat', petrifiedHours } mirrors the stagedParalysisForAction
-// twin above (:326-329) — the authored hours ride verbatim as display copy,
-// never re-counted into rounds here. The honored queue (downstream,
-// converted with this producer): cockatricePetrifyService escalateToPetrified
-// arms rounds: Infinity + until:'combat' (addExpiration :9-26;
-// zoneDurationClock.js:102 canonical) and SaveAttackAoeModal reads
-// petrifiedHours for its armed copy. Byte-inert null for every row without
-// the structured key.
+// turn-END repeat save → Petrified. OWNER PETRIFICATION RULING (2026-11-29,
+// lane B): textbook petrification is "until cured" — the app's invented
+// petrified_hours:24 was a book-violation and its disk bytes are MIGRATED to
+// the canonical INDETERMINATE shape { indefinite: true }. Petrified victims
+// are CLASS 5 (AGENTS.md INDETERMINATE DURATIONS): no expiration clock, no
+// sweep marker, drained by NO seam — cleared only by a manual GM action (or a
+// future stone-to-flesh cure lane). This producer carries the verdict
+// { indefinite: true } verbatim — there is no hours byte to ride as display
+// copy anymore, and cockatricePetrifyService escalateToPetrified arms NO
+// queue entry at all (SaveAttackAoeModal reads the flag for its class-5 copy).
+// A staged_petrify row that does not author the canonical byte is a data hole:
+// LOUD refusal, never a fabricated duration (no-fallbacks law). Byte-inert
+// null for every row without the structured key.
 // eslint-disable-next-line react-refresh/only-export-components
 export function parseStagedPetrifyClause(action) {
   if (!action?.staged_petrify) return null;
-  return { until: 'combat', petrifiedHours: Number(action.staged_petrify.petrified_hours) || 24 };
+  if (action.staged_petrify.indefinite !== true) {
+    console.error('[parseStagedPetrifyClause] staged_petrify row lacks the canonical `indefinite: true` byte — refusing to fabricate a petrification duration (class 5: until cured, GM-enforced); got', action.staged_petrify);
+    throw new Error('staged_petrify requires indefinite: true — the authored-hours shape no longer exists');
+  }
+  return { indefinite: true };
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -2125,8 +2120,31 @@ function saveRiderAttackDamageSnapshot(action, monsterName, targetName) {
 // to the fail-face consumer saveProcessing.grantSaveVariantClause (§511
 // fail-face te-grant precedent, MA-0595 zoneTe twin). Byte-inert null for
 // every chooserless row (§384 pin).
+// LANE 6 (2026-11-29) per-key producer adjudication:
+//  - key/label: chooser gate guarantees them (MonsterCardHelpers
+//    parseSaveVariantChooser filters v?.key && v?.label && …) — honest
+//    pass-through.
+//  - te: ABSENCE IS SHAPE-VALID (disk: Demogorgon beguiling/hypnotic and
+//    both Satyr variants grant conditions with no te; only confusing
+//    carries te) — `?? null` is honest normalization, kept.
+//  - conditions: ABSENCE IS SHAPE-VALID (disk: confusing is te-only) —
+//    `?? []` is honest normalization, kept.
+//  - rounds: absence is a PRODUCER BUG, not a shape — every disk save-
+//    variant row authors a finite rounds byte (Demogorgon ×3 rounds:2,
+//    Satyr ×2 rounds:10), and the fix#26 consumer refuses non-finite
+//    bytes. The lenient `?? null` stamp laundered the hole through
+//    transport (null is also the RETIRED Infinity serialization residue)
+//    — replaced by LOUD validation: console.error + throw BEFORE the
+//    context is built, so a broken variant never reaches the save. The
+//    consumer guard stays as the picker-lane sibling — this is producer
+//    honesty, not a second defense.
 function saveVariantTransportStamp(saveVariant) {
-  return saveVariant ? { key: saveVariant.key, label: saveVariant.label, te: saveVariant.te ?? null, conditions: saveVariant.conditions ?? [], rounds: saveVariant.rounds ?? null } : null;
+  if (!saveVariant) return null;
+  if (!Number.isFinite(saveVariant.rounds)) {
+    console.error('[MonsterCardModal] armed save variant without a finite authored rounds clock — refusing to stamp it into transport; got', saveVariant);
+    throw new Error('saveVariant requires a finite rounds clock byte');
+  }
+  return { key: saveVariant.key, label: saveVariant.label, te: saveVariant.te ?? null, conditions: saveVariant.conditions ?? [], rounds: saveVariant.rounds };
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

@@ -10,12 +10,14 @@
 // saveTotal (all bane/bless/omen folds already in saveTotal); lands at
 // margin >= failsBy, never below. ONE merged clock per grant carries both
 // legs, its expiry derived from the base clause's AUTHORED duration via the
-// canonical zoneDurationClock parsers (no-timers policy T3, AGENTS.md
-// 2026-11-16: sub-minute "N rounds" stays a finite clock; ≥1-minute
-// durations — and duration-less rows, replacing the retired 600-round
-// fallback ceiling — stamp the combat-scoped sentinel rounds: Infinity +
-// until:'combat'; the retired owner-ruling-2026-11-10 minutes×10/hours×600
-// recipe is superseded — never two racing clocks). Byte-inert for
+// canonical zoneDurationClock parsers (OWNER DURATION LAW, AGENTS.md restated
+// 2026-11-29 — 1 round = 6 seconds: sub-minute "N rounds" stays a plain
+// finite clock; ≥1-minute durations arm the FINITE count at that rate
+// ("1 minute" Thri-Kreen ⇒ 10, "1 hour" drow ⇒ 600) carrying the
+// until:'combat' sweep marker — maturity OR sweep, whichever hits first;
+// `rounds: Infinity` is RETIRED. A row with NO numeric authored duration
+// (Homunculus prose) rides a sweep-marker clock with NO fabricated count
+// (MA-1215) — never two racing clocks). Byte-inert for
 // every clauseless row. Genericity is proved on the Thri-Kreen Bite live row
 // (also: 'paralyzed', DC 11) — threshold AND rider condition come from data,
 // not the drow's 5/'unconscious'.
@@ -83,6 +85,23 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+    // Lane C (2026-11-29): mirrors of the real pure ladder exports
+    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
+    // the addExpiration bytes; the exhaustive ladder proof lives in
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
     addExpiration: (...args) => addExpiration(...args),
 }));
 
@@ -190,18 +209,24 @@ describe('save-margin-rider (generic)', () => {
         expect(uncons.sourceName).toBe(DROW);
         expect(uncons.sourceAbility).toBe('Hand Crossbow');
         // Parity pin: the drow-shaped grant-log copy is byte-locked — the
-        // data-driven template must keep emitting the canonical drow prose.
-        expect(uncons.description).toBe('Bandit 1 failed the save by 10 (DC 13, total 3) — also unconscious while poisoned (1 hour; waking on damage/shake is GM-enforced).');
+        // data-driven template must keep emitting the canonical drow prose,
+        // now with the finite owner-law round math (1 hour × 600 at 1 round
+        // = 6 seconds) + the CLASS-TRUE early-end copy (lane C ladder: an
+        // hour-scale rider reads 'a rest ends it earlier', never the
+        // initiative-roll claim) derived from the authored duration.
+        expect(uncons.description).toBe('Bandit 1 failed the save by 10 (DC 13, total 3) — also unconscious while poisoned (1 hour — lasts 600 rounds at 1 round = 6 seconds; a rest ends it earlier; waking on damage/shake is GM-enforced).');
         expect(addExpiration).toHaveBeenCalledTimes(1);
-        // Policy T3 flip (AGENTS.md 2026-11-16, supersedes the 2026-11-10
-        // hours×600 recipe + "drow shape byte-identical at 600" pin): the
-        // authored "1 hour" is ≥1 minute ⇒ combat-scoped sentinel bytes.
+        // Owner duration law (AGENTS.md restated 2026-11-29, lane C ladder):
+        // the authored "1 hour" is the FINITE count at 1 round = 6 seconds
+        // (hours × 600) carrying the class until:'rest' — ≥1h <24h drains at
+        // a short OR long rest ONLY, never an initiative roll; `rounds:
+        // Infinity` retired.
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
             attackerName: DROW,
             targetName: TARGET,
             campaignName,
-            rounds: Infinity,
-            until: 'combat',
+            rounds: 600,
+            until: 'rest',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
                 { type: 'condition', condition: 'unconscious' },
@@ -220,19 +245,20 @@ describe('save-margin-rider (generic)', () => {
     // Genericity pin (bug save-margin-rider-hardcoded-log-prose, was a
     // deliberate it.fails FIXME): deep fail at the Thri-Kreen's own threshold
     // proves threshold AND rider condition come from data, the merged clock
-    // follows the row's authored duration ("1 minute" ≥1 minute ⇒ the
-    // combat-scoped sentinel — policy T3 flip of the retired minutes×10
-    // rounds:10 pin, AGENTS.md 2026-11-16), and the grant-log prose is
-    // data-derived — naming margin.also (Paralyzed), the row's duration, and
-    // the row's release advisory (turn-END repeat save from the structured
+    // follows the row's authored duration ("1 minute" ⇒ the FINITE 10-round
+    // owner-law count + until:combat marker — 1 round = 6 seconds), and the
+    // grant-log prose is
+    // data-derived — naming margin.also (Paralyzed), the row's duration +
+    // derived round math, and the row's release advisory (turn-END repeat
+    // save from the structured
     // repeat_save key) — never the drow-specific facts.
-    it('deep fail at the data threshold: paralyzed + merged combat-scoped clock + data-derived prose', async () => {
+    it('deep fail at the data threshold: paralyzed + merged finite owner-law clock (10 rounds + marker) + data-derived prose', async () => {
         await resolveNpcSave(thriKreenContext(TK_ROW.save_dc - 5));
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'paralyzed']);
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            rounds: Infinity,
+            rounds: 10,
             until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
@@ -240,7 +266,7 @@ describe('save-margin-rider (generic)', () => {
             ],
         }));
         const log = appliedLogs().find(e => e.condition === 'Paralyzed');
-        expect(log.description).toBe('Bandit 1 failed the save by 5 (DC 11, total 6) — also paralyzed while poisoned (1 minute; the poisoned target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success).');
+        expect(log.description).toBe('Bandit 1 failed the save by 5 (DC 11, total 6) — also paralyzed while poisoned (1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier; the poisoned target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success).');
         expect(log.description).not.toMatch(/unconscious/i);
         expect(log.description).not.toMatch(/1 hour/i);
     });
@@ -253,16 +279,17 @@ describe('save-margin-rider (generic)', () => {
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    // Duration policy T3 (AGENTS.md 2026-11-16): a row that authors NO
-    // duration no longer inherits the retired 600-round (1-hour) fallback
-    // ceiling — the merged clock stamps the combat-scoped sentinel (the
-    // policy supersedes the old owner-ruling-2026-11-10 bytes). The drow
-    // context above already proves the "1 hour" ≥1-minute leg; this pins the
-    // duration-less fallback on one merged clock, armed through the REAL
+    // Duration policy (AGENTS.md owner law, restated 2026-11-29): a row that
+    // authors NO numeric duration has no count to convert — never a
+    // fabricated clock (MA-1215). The merged clock rides the until:'combat'
+    // sweep marker with NO finite count (the addExpiration design-hold: no
+    // authored duration; the sweeper owns the boundary). The drow
+    // context above already proves the "1 hour" finite+marker leg; this pins
+    // the duration-less fallback on one merged clock, armed through the REAL
     // parseSaveMarginClause transport (a synthetic
     // save_effect that authors no "for N" duration) rather than a hand-built
     // key clone.
-    it('margin with no authored duration falls back to the single combat-scoped clock (retired 600-round ceiling)', async () => {
+    it('margin with no authored duration falls back to the single sweep-owned clock (marker, no fabricated count)', async () => {
         const durationless = parseSaveMarginClause({
             save_margin: { fails_by: 5, also: 'Unconscious' },
             save_effect: 'Failure: be poisoned.',
@@ -272,7 +299,7 @@ describe('save-margin-rider (generic)', () => {
 
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            rounds: Infinity,
+            rounds: null, // no count to convert — never a laundered constant, never Infinity
             until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
@@ -301,37 +328,44 @@ describe('save-margin-rider (generic)', () => {
 
     // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
     // twin): route the PRODUCED stamp (addExpiration args captured above)
-    // through the REAL expirationQueue consumer — the combat-scoped sentinel
-    // must never mature at any round seam and must drain at the seam sweep.
-    it('combat-scoped rider clock never ticks at round 9999 and drains at the seam sweep', async () => {
+    // through the REAL expirationQueue consumer — the drow's FINITE 600-round
+    // owner-law clock does not mature BEFORE its count at round seams (no
+    // wall-clock advance) and drains EARLY at the seam sweep (the
+    // until:'combat' marker still wins the race whenever a new initiative
+    // roll / rest lands before appliedRound + 600).
+    it('finite+marker rider clock does not mature before its count and drains at the seam sweep', async () => {
         const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
 
         await resolveNpcSave(drowContext(3)); // drow row: authored "1 hour"
 
         const args = addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(Infinity);
-        expect(args.until).toBe('combat');
+        expect(args.rounds).toBe(600); // 1 hour × 600 at 1 round = 6 seconds — finite, never Infinity
+        expect(Number.isFinite(args.rounds)).toBe(true);
+        expect(args.until).toBe('rest'); // lane C ladder: hour-scale rider ⇒ 'rest'
 
         // Producer args feed the real queue (mocked runtime store backend).
         queue.addExpiration(args);
         const armed = runtimeStore[`${DROW}.pendingExpirations`];
         expect(armed).toHaveLength(1);
         expect(armed[0]).toMatchObject({
-            target: TARGET, expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+            target: TARGET, expiryRounds: 600, until: 'rest', expireOnCreatureName: null,
         });
 
-        // Round seam: Infinity never matures — retained SILENT, zero writes
-        // (the retired 600-round countdown leg is gone).
+        // Round seam BELOW the count (appliedRound 1 + 600 = 601): retained
+        // SILENT, zero writes — the clock ages only with round seams, never
+        // wall-clock, and never before its authored count matures.
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(queue.processExpirationList(armed, 9999, DROW, campaignName, TARGET))
+        expect(queue.processExpirationList(armed, 600, DROW, campaignName, TARGET))
             .toEqual({ processed: armed, expiredCount: 0, changed: false });
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
 
-        // Combat-boundary seam (rest sweeper; board clear / new initiative
-        // roll drain the same until:'combat' entries): both condition legs
-        // are cleared and the queue empties.
-        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: DROW })).toBe(1);
+        // Combat-boundary seam (lane C drain matrix): a NEW INITIATIVE ROLL
+        // must NOT drain the 'rest' class — the entry SURVIVES newCombat —
+        // then the short-rest sweeper clears it BEFORE maturity: both
+        // condition legs are cleared and the queue empties.
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: DROW })).toBe(0);
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: DROW, seam: 'shortRest' })).toBe(1);
         expect(runtimeStore[`${DROW}.pendingExpirations`]).toEqual([]);
         // The swept entry's clearExpirationEffects ran: the merged condition
         // write strips both legs (clearExpirationEffects.js:62 lane).

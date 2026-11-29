@@ -258,22 +258,26 @@ describe('animalFriendshipHandler', () => {
       });
     });
 
-    it('failed save: adds SP-002 expiration on the combat-scoped sentinel clock (24h ≥1min; retired 14,400-round pin flipped)', async () => {
+    it('failed save: adds SP-002 expiration on the finite 14,400-round DAY-SCALE clock (24h at 1 round = 6 sec + until:longRest)', async () => {
       await castFailedSave();
 
-      // Policy T3 flip (AGENTS.md 2026-11-16): disk '24 hours' both rulesets
-      // ⇒ rounds: Infinity + until:'combat' (zoneDurationClock.js:102
-      // canonical shape; expirationQueue resolveExpirationRound never matures
-      // Infinity, sweepCombatScopedExpirations drains at the seams). The
-      // retired SP-002 §5 hours×600 countdown could never mature at turn
-      // boundaries either — no adjudicated expiry is lost.
+      // OWNER-LAW reversion + fix#40 producer flip (AGENTS.md 2026-11-29):
+      // disk '24 hours' both rulesets ⇒ FINITE 14,400 rounds (24h × 60 min ×
+      // 10 rounds/hr) + the DAY-SCALE sweep marker until:'longRest'
+      // (AGENTS.md names Animal Friendship in the ≥24-hour class;
+      // expirationQueue.js:222-234 SWEEP_CLASS_SEAMS — cleared ONLY by a long
+      // rest, count maturity, or a manual GM action; NEVER by a new
+      // initiative roll or a short rest — the until:'combat' blanket wiped a
+      // RAW 24-hour charm at the next initiative roll). The fix#24-era
+      // rounds:Infinity sentinel is RETIRED. The count matures only at round
+      // seams; never wall-clock.
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCaster',
         targetName: 'Wolf',
         effects: expect.arrayContaining([expect.objectContaining({ type: 'charmed', condition: 'charmed' })]),
         campaignName,
-        rounds: Infinity,
-        until: 'combat',
+        rounds: 14400,
+        until: 'longRest',
       });
     });
 
@@ -526,12 +530,15 @@ describe('animalFriendshipHandler', () => {
 });
 
 // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
-// twin): feed the PRODUCED charm stamp through the REAL expirationQueue
-// consumer — it never matures at a round seam and drains at the seam sweep,
-// which now gives the 24h charm honest combat-boundary ends (the retired
-// 14,400-round clock never matured at turn boundaries in practice).
-describe('animalFriendship combat-scoped sentinel (policy T3 regression)', () => {
-  it('never ticks at round 9999 and drains at the seam sweep', async () => {
+// twin; 2026-11-29 OWNER-LAW reversion + fix#40 producer flip): feed the
+// PRODUCED charm stamp through the REAL expirationQueue consumer — the
+// finite 14,400-round clock (disk '24 hours' at 1 round = 6 seconds) does
+// not mature before its horizon, and the DAY-SCALE class ('longRest',
+// expirationQueue.js:222-234) drains it at a LONG rest ONLY — a new
+// initiative roll or a short rest must never wipe a RAW 24-hour charm
+// (the fix#24-era rounds:Infinity sentinel is RETIRED).
+describe('animalFriendship day-scale finite clock (policy regression)', () => {
+  it('never ticks at round 9999 (pre-14,400 horizon), survives newCombat + shortRest sweeps, drains at the longRest seam', async () => {
     vi.clearAllMocks();
     const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
     addEntry.mockResolvedValue({});
@@ -540,8 +547,8 @@ describe('animalFriendship combat-scoped sentinel (policy T3 regression)', () =>
     await castFailedSave();
 
     const args = addExpiration.mock.calls[0][0];
-    expect(args.rounds).toBe(Infinity);
-    expect(args.until).toBe('combat');
+    expect(args.rounds).toBe(14400);
+    expect(args.until).toBe('longRest');
 
     // Producer args feed the real queue (runtime store mocked).
     queue.addExpiration(args);
@@ -550,22 +557,28 @@ describe('animalFriendship combat-scoped sentinel (policy T3 regression)', () =>
       .at(-1)[2];
     expect(armed).toHaveLength(1);
     expect(armed[0]).toMatchObject({
-      target: 'Wolf', expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+      target: 'Wolf', expiryRounds: 14400, until: 'longRest', expireOnCreatureName: null,
     });
 
-    // Round seam: Infinity never matures — retained SILENT, zero writes
-    // (the retired 14,400-round leg is gone for good).
+    // Round seam below the finite horizon: 9999 < appliedRound + 14,400 —
+    // retained SILENT, zero writes (counts advance only at maturity or sweep).
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(queue.processExpirationList(armed, 9999, 'TestCaster', campaignName, 'Wolf'))
       .toEqual({ processed: armed, expiredCount: 0, changed: false });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
 
-    // Combat-boundary seam (rest sweeper; board clear drains the same
-    // entries): the charmed leg runs, the queue empties.
     getRuntimeValue.mockImplementation((name, key) =>
       (name === 'TestCaster' && key === 'pendingExpirations' ? armed : undefined));
-    expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster' })).toBe(1);
+    // Lower seams are CLASS-EXCLUDED (AGENTS.md: day-scale ≥24h clears ONLY
+    // at a long rest): zero swept, zero rewrites — the entry byte-survives.
+    expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'newCombat' })).toBe(0);
+    expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'shortRest' })).toBe(0);
+    expect(setRuntimeValue.mock.calls
+      .filter(c => c[1] === 'pendingExpirations')
+      .at(-1)[2]).toBe(armed);
+    // Long-rest seam: the charmed leg runs, the queue empties.
+    expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'longRest' })).toBe(1);
     expect(setRuntimeValue.mock.calls
       .filter(c => c[1] === 'pendingExpirations')
       .at(-1)[2]).toEqual([]);

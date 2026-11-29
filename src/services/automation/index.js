@@ -12,9 +12,9 @@ import { handle as handleTelekineticShove } from './handlers/feats/telekineticSh
 import { handle as handleSorcery } from './handlers/resources/sorceryHandler.js';
 import { handle as handleSpellCast } from './handlers/spells/spellCastHandler.js';
 import { handle as handleRegenerate, applyRegenerateEffect } from './handlers/spells/regenerateHandler.js';
-import { handle as handleAnimateDead, confirmAnimateDead as handleAnimateDeadConfirm } from './handlers/spells/animateDeadHandler.js';
-import { handle as handleCreateUndead, confirmCreateUndead as handleCreateUndeadConfirm } from './handlers/spells/createUndeadHandler.js';
-import { handle as handleSummonSpirit, confirmSummonSpirit as handleSummonSpiritConfirm } from './handlers/spells/summonSpiritHandler.js';
+import { handle as handleAnimateDead } from './handlers/spells/animateDeadHandler.js';
+import { handle as handleCreateUndead } from './handlers/spells/createUndeadHandler.js';
+import { handle as handleSummonSpirit } from './handlers/spells/summonSpiritHandler.js';
 import { handle as handleInitiative } from './handlers/combat/initiativeHandler.js';
 
 import { handle as handleResourcePool } from './handlers/resources/resourcePoolHandler.js';
@@ -77,7 +77,7 @@ import { handle as handleCosmicOmen } from './handlers/class-sorcerer/cosmicOmen
 import { handle as handleTwinklingConstellation } from './handlers/class-sorcerer/twinklingConstellationHandler.js';
 import { handle as handleTacticalMind } from './handlers/class-fighter-rogue/tacticalMindHandler.js';
 import { handle as handleCombatSuperiority } from './handlers/class-fighter-rogue/combatSuperiorityHandler.js';
-import { handleCombatSuperiorityBonusAction, handleCombatSuperiorityReaction, handleCombatSuperiorityGrantAttack, handleCombatSuperiorityMovement, handleCombatSuperioritySkillCheck, handleCombatSuperiorityCommandingPresenceReaction, handleCombatSuperioritySweepingAttack, handleAttackRiderPrompt, handleSkillCheckPrompt } from './handlers/class-fighter-rogue/combatSuperiorityHandler.js';
+import { handleCombatSuperiorityBonusAction, handleCombatSuperiorityReaction, handleCombatSuperiorityGrantAttack, handleCombatSuperiorityMovement, handleCombatSuperioritySkillCheck, handleCombatSuperiorityCommandingPresenceReaction, handleAttackRiderPrompt, handleSkillCheckPrompt } from './handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 import { handle as handleKnowEnemy } from './handlers/class-fighter-rogue/knowEnemyHandler.js';
 import { handle as handleWarBond } from './handlers/class-fighter-rogue/warBondHandler.js';
 import { handle as handleWarMagicCantrip } from './handlers/class-fighter-rogue/warMagicCantripHandler.js';
@@ -91,12 +91,11 @@ import { handle as handleTelekineticThrust } from './handlers/class-sorcerer/tel
 import { handle as handleGuardedMind } from './handlers/class-sorcerer/guardedMindHandler.js';
 import { handle as handleBulwarkOfForce } from './handlers/class-sorcerer/bulwarkOfForceHandler.js';
 import { handle as handleConcentrationBonusAttack } from './handlers/combat/concentrationBonusAttackHandler.js';
-import { handle as handleGiantAncestry, handleCloudsJauntDirect as handleCloudsJaunt, handleFiresBurnDirect as handleFiresBurn, handleFrostsChillDirect as handleFrostsChill, handleHillsTumbleDirect as handleHillsTumble, handleStonesEnduranceDirect as handleStonesEndurance, handleStormsThunderDirect as handleStormsThunder } from './handlers/class-other/giantAncestryHandler.js';
+import { handleCloudsJauntDirect as handleCloudsJaunt, handleFiresBurnDirect as handleFiresBurn, handleFrostsChillDirect as handleFrostsChill, handleHillsTumbleDirect as handleHillsTumble, handleStonesEnduranceDirect as handleStonesEndurance, handleStormsThunderDirect as handleStormsThunder } from './handlers/class-other/giantAncestryHandler.js';
 import { handle as handleDamageTypeModifier } from './handlers/combat/damageTypeModifierHandler.js';
 import { handle as handleSuperiorDefense } from './handlers/superiorDefenseHandler.js';
 import { handle as handleHandOfUltimateMercy } from './handlers/class-cleric-paladin/handOfUltimateMercyHandler.js';
 import { handle as handleCloakOfShadows } from './handlers/class-cleric-paladin/cloakOfShadowsHandler.js';
-import { handle as handleSacredWeapon } from './handlers/class-cleric-paladin/sacredWeaponHandler.js';
 import { handle as handleSmiteOfProtection } from './handlers/class-cleric-paladin/smiteOfProtectionHandler.js';
 import { handle as handleHolyNimbus } from './handlers/class-cleric-paladin/holyNimbusHandler.js';
 import { handle as handleInspiringSmite } from './handlers/class-cleric-paladin/inspiringSmiteHandler.js';
@@ -104,21 +103,18 @@ import { handle as handlePeerlessAthlete } from './handlers/class-cleric-paladin
 import { handle as handleGloriousDefense } from './handlers/class-cleric-paladin/gloriousDefenseHandler.js';
 import { handle as handleProtectionFromEnergy, applyProtectionFromEnergy as applyProtectionFromEnergyHandler } from './handlers/buffs/protectionFromEnergyHandler.js';
 import { handle as handleProtectionFromPoison, applyProtectionFromPoison as applyProtectionFromPoisonHandler, isProtectionFromPoisonActive } from './handlers/buffs/protectionFromPoisonHandler.js';
-import { handle as handleStoneSkin, applyStoneSkin as applyStoneSkinHandler, isStoneSkinActive, getStoneSkinDamageTypes } from './handlers/buffs/stoneSkinHandler.js';
+import { applyStoneSkin as applyStoneSkinHandler, isStoneSkinActive, getStoneSkinDamageTypes } from './handlers/buffs/stoneSkinHandler.js';
 import { handle as handleLivingLegend } from './handlers/class-cleric-paladin/livingLegendHandler.js';
-import { handle as handleUndyingSentinel } from './handlers/class-cleric-paladin/undyingSentinelHandler.js';
 import { handle as handleElderChampion } from './handlers/class-cleric-paladin/elderChampionHandler.js';
-import { handle as handleVowOfEnmity } from './handlers/class-cleric-paladin/vowOfEnmityHandler.js';
 import { handle as handleRelentlessAvenger } from './handlers/class-cleric-paladin/relentlessAvengerHandler.js';
-import { handle as handleRelentlessEndurance } from './handlers/class-cleric-paladin/relentlessEnduranceHandler.js';
 import { handle as handleSoulOfVengeance } from './handlers/class-cleric-paladin/soulOfVengeanceHandler.js';
 import { handle as handleAvengingAngel } from './handlers/class-cleric-paladin/avengingAngelHandler.js';
 import { handle as handleRadianceOfDawn } from './handlers/class-cleric-paladin/radianceOfDawnHandler.js';
-import { handle as handlePrimalCompanionSummon, confirmPrimalCompanionSummon as handlePrimalCompanionSummonConfirm, handleCommand as handlePrimalCompanionCommand, handleRestore as handlePrimalCompanionRestore, handleBonusActionCommand as handlePrimalCompanionBonusActionCommand, applyBonusActionCommand as applyPrimalCompanionBonusActionCommand } from './handlers/class-ranger/primalCompanionHandler.js';
-import { handle as handlePrimalCompanionSpellShare, applySpellShare as applyPrimalCompanionSpellShare } from './handlers/class-ranger/primalCompanionSpellShareHandler.js';
+import { handle as handlePrimalCompanionSummon, handleCommand as handlePrimalCompanionCommand, handleRestore as handlePrimalCompanionRestore, handleBonusActionCommand as handlePrimalCompanionBonusActionCommand } from './handlers/class-ranger/primalCompanionHandler.js';
+import { handle as handlePrimalCompanionSpellShare } from './handlers/class-ranger/primalCompanionSpellShareHandler.js';
 import { handle as handleBeguilingTwist } from './handlers/class-ranger/beguilingTwistHandler.js';
-import { handle as handleFeyReinforcements, confirmFeyReinforcement as handleFeyReinforcementsConfirm } from './handlers/class-warlock/feyReinforcementsHandler.js';
-import { handle as handleMistyWanderer, confirmMistyWanderer as handleMistyWandererConfirm } from './handlers/class-warlock/mistyWandererHandler.js';
+import { handle as handleFeyReinforcements } from './handlers/class-warlock/feyReinforcementsHandler.js';
+import { handle as handleMistyWanderer } from './handlers/class-warlock/mistyWandererHandler.js';
 import { handle as handleShadowyDodge } from './handlers/class-ranger/shadowyDodgeHandler.js';
 import { handle as handleMistyEscape } from './handlers/class-warlock/mistyEscapeHandler.js';
 import { handle as handleHunterPrey } from './handlers/class-ranger/hunterPreyHandler.js';
@@ -151,8 +147,8 @@ import { handle as handleTranceOfOrder } from './handlers/class-cleric-paladin/t
 import { handle as handleClockworkCavalcade } from './handlers/class-sorcerer/clockworkCavalcadeHandler.js';
 import { handle as handleElementalAffinity } from './handlers/class-sorcerer/elementalAffinityHandler.js';
 import { handle as handleDragonWings } from './handlers/class-sorcerer/dragonWingsHandler.js';
-import { handle as handleDragonCompanion, confirmDragonCompanion as handleDragonCompanionConfirm } from './handlers/class-sorcerer/dragonCompanionHandler.js';
-import { handle as handleWildMagicSurge, handleTamedSurge as handleWildMagicTamed, handleFeatsOfChaos as handleFeatsOfChaosAdvantage, onTamedSurgeSelected as onWildMagicTamedSelected, onDoubleRollSelected } from './handlers/class-sorcerer/wildMagicSurgeHandler.js';
+import { handle as handleDragonCompanion } from './handlers/class-sorcerer/dragonCompanionHandler.js';
+import { handle as handleWildMagicSurge, handleTamedSurge as handleWildMagicTamed, handleFeatsOfChaos as handleFeatsOfChaosAdvantage } from './handlers/class-sorcerer/wildMagicSurgeHandler.js';
 import { handle as handleMagicalCunning } from './handlers/class-wizard/magicalCunningHandler.js';
 import { handle as handleContactPatron } from './handlers/class-warlock/contactPatronHandler.js';
 import { handle as handleBeguilingDefenses } from './handlers/class-warlock/beguilingDefensesHandler.js';
@@ -161,7 +157,6 @@ import { handle as handleStepsOfTheFey } from './handlers/class-warlock/stepsOfT
 import { handle as handleCelestialResilience } from './handlers/class-warlock/celestialResilienceHandler.js';
 import { handle as handleSearingVengeance } from './handlers/class-warlock/searingVengeanceHandler.js';
 import { handle as handleDarkOnesLuck } from './handlers/class-warlock/darkOnesLuckHandler.js';
-import { handle as handleFiendishResilience } from './handlers/class-warlock/fiendishResilienceHandler.js';
 import { handle as handleHurlThroughHell } from './handlers/class-warlock/hurlThroughHellHandler.js';
 import { handle as handleClairvoyantCombatant } from './handlers/class-warlock/clairvoyantCombatantHandler.js';
 import { handle as handlePsychicSpells } from './handlers/class-warlock/psychicSpellsHandler.js';
@@ -176,9 +171,8 @@ import { handle as handleExpertDivination } from './handlers/class-wizard/expert
 import { handle as handleThirdEye } from './handlers/class-wizard/thirdEyeHandler.js';
 import { handle as handleSoulstitchSpells } from './handlers/class-wizard/soulstitchSpellsHandler.js';
 import { handle as handleOverchannel } from './handlers/class-wizard/overchannelHandler.js';
-import { handle as handlePhantasmalCreatures, confirmPhantasmalCreatures as handlePhantasmalCreaturesConfirm } from './handlers/class-wizard/phantasmalCreaturesHandler.js';
 import { handle as handleIllusorySelf } from './handlers/class-wizard/illusorySelfHandler.js';
-import { handle as handleIllusoryReality, confirmIllusoryReality as handleIllusoryRealityConfirm } from './handlers/class-wizard/illusoryRealityHandler.js';
+import { handle as handleIllusoryReality } from './handlers/class-wizard/illusoryRealityHandler.js';
 import { handle as handleCelestialRevelation } from './handlers/class-sorcerer/celestialRevelationHandler.js';
 import { handle as handleStonecunning } from './handlers/class-other/stonecunningHandler.js';
 import { handle as handleElfisLineage } from './handlers/class-other/elfishLineageHandler.js';
@@ -209,7 +203,7 @@ import { handle as handleBanishment } from './handlers/spells/banishmentHandler.
 import { handle as handlePolymorph } from './handlers/spells/polymorphHandler.js';
 import { handle as handleTruePolymorph } from './handlers/spells/truePolymorphHandler.js';
 import { handle as handleShapechange } from './handlers/spells/shapechangeHandler.js';
-import { handle as handleMaze, handleEscape as handleMazeEscape, removeMazeEffect } from './handlers/spells/mazeHandler.js';
+import { handle as handleMaze } from './handlers/spells/mazeHandler.js';
 import { handle as handleFriends } from './handlers/spells/friendsHandler.js';
 import { handle as handleForesight } from './handlers/spells/foresightHandler.js';
 import { handle as handleCharmPerson } from './handlers/spells/charmPersonHandler.js';
@@ -234,7 +228,7 @@ import { handle as handleSpareTheDying, applySpareTheDying as applySpareTheDying
 import { handle as handleFeatherFall } from './handlers/spells/featherFallHandler.js';
 import { handle as handleMageArmor, applyMageArmor as applyMageArmorEffect } from './handlers/buffs/mageArmorHandler.js';
 import { handle as handleHeroesFeast, applyHeroesFeast as applyHeroesFeastEffect } from './handlers/buffs/heroesFeastHandler.js';
-import { handle as handleHypnoticPatternShake, handleConfirm as handleHypnoticPatternShakeConfirm } from './handlers/spells/hypnoticPatternShake.js';
+import { handle as handleHypnoticPatternShake } from './handlers/spells/hypnoticPatternShake.js';
 import { handle as handleHypnoticPattern } from './handlers/spells/hypnoticPatternHandler.js';
 import { handle as handleMassSuggestion } from './handlers/spells/massSuggestionHandler.js';
 import { handle as handleSuggestion } from './handlers/spells/suggestionHandler.js';
@@ -269,7 +263,7 @@ import { handle as handleWebAreaSave } from './handlers/spells/webAreaSaveHandle
 import { handle as handleEnhanceAbility, applyEnhanceAbility as applyEnhanceAbilityEffect } from './handlers/spells/enhanceAbilityHandler.js';
 import { handle as handleSavant } from './handlers/class-wizard/SavantHandler.js';
 import { handle as handleFaerieFire } from './handlers/spells/faerieFireHandler.js';
-import { handle as handleForcecage, handleEscape as handleForcecageEscape } from './handlers/spells/forcecageHandler.js';
+import { handle as handleForcecage } from './handlers/spells/forcecageHandler.js';
 import { handle as handleSleetStorm } from './handlers/spells/sleetStormHandler.js';
 
 const SAVANT_SCHOOLS = {
@@ -378,7 +372,9 @@ const HANDLER_MAP = {
             combat_superiority_movement: handleCombatSuperiorityMovement,
              combat_superiority_skill_check: handleCombatSuperioritySkillCheck,
               combat_superiority_commanding_presence_reaction: handleCombatSuperiorityCommandingPresenceReaction,
-               combat_superiority_sweeping_attack: handleCombatSuperioritySweepingAttack,
+               // 2026-11-29 dead-token-purge audit: the next two keys are LIVE —
+               // sole producer is useCombatSuperiorityModal.js (pending-prompt
+               // re-arm dispatches handlerType straight into executeHandler).
                combat_superiority_attack_rider: handleAttackRiderPrompt,
                combat_superiority_prompt_skill_check: handleSkillCheckPrompt,
             know_enemy: handleKnowEnemy,
@@ -387,7 +383,6 @@ const HANDLER_MAP = {
         war_magic_spell: handleWarMagicSpell,
         arcane_charge: handleArcaneCharge,
         psionic_strike: handlePsionicStrike,
-        protective_field: handleProtectiveField,
         telekinetic_movement: handleTelekineticMovement,
         telekinetic_leap: handleTelekineticLeap,
         telekinetic_thrust: handleTelekineticThrust,
@@ -395,37 +390,27 @@ const HANDLER_MAP = {
         bulwark_of_force: handleBulwarkOfForce,
         concentration_bonus_attack: handleConcentrationBonusAttack,
         damage_type_modifier: handleDamageTypeModifier,
-        superior_defense: handleSuperiorDefense,
         hand_of_ultimate_mercy: handleHandOfUltimateMercy,
         cloak_of_shadows: handleCloakOfShadows,
-        sacred_weapon: handleSacredWeapon,
         post_cast_smite_cover: handleSmiteOfProtection,
         holy_nimbus: handleHolyNimbus,
         post_cast_inspiring_smite: handleInspiringSmite,
         peerless_athlete: handlePeerlessAthlete,
         glorious_defense: handleGloriousDefense,
         living_legend: handleLivingLegend,
-        undying_sentinel: handleUndyingSentinel,
         elder_champion: handleElderChampion,
-        vow_of_enmity: handleVowOfEnmity,
         relentless_avenger: handleRelentlessAvenger,
-        relentless_endurance: handleRelentlessEndurance,
         soul_of_vengeance: handleSoulOfVengeance,
         avenging_angel: handleAvengingAngel,
         radiance_of_dawn: handleRadianceOfDawn,
         primal_companion_summon: handlePrimalCompanionSummon,
-        primal_companion_summon_confirm: handlePrimalCompanionSummonConfirm,
         primal_companion_command: handlePrimalCompanionCommand,
         primal_companion_restore: handlePrimalCompanionRestore,
         primal_companion_bonus_action_command: handlePrimalCompanionBonusActionCommand,
-        primal_companion_bonus_action_command_apply: applyPrimalCompanionBonusActionCommand,
         primal_companion_spell_share: handlePrimalCompanionSpellShare,
-        primal_companion_spell_share_apply: applyPrimalCompanionSpellShare,
         reaction_save: handleBeguilingTwist,
         fey_reinforcements: handleFeyReinforcements,
-        fey_reinforcements_confirm: handleFeyReinforcementsConfirm,
         misty_wanderer: handleMistyWanderer,
-        misty_wanderer_confirm: handleMistyWandererConfirm,
         shadowy_dodge: handleShadowyDodge,
         misty_escape: handleMistyEscape,
         beguiling_defenses: handleBeguilingDefenses,
@@ -450,26 +435,20 @@ const HANDLER_MAP = {
         steady_aim: handleSteadyAim,
         mage_hand_control: handleMageHandControl,
         spell_thief: handleSpellThief,
-        psychic_teleportation: handlePsychicTeleportation,
         fast_hands: handleFastHands,
         stealth_attack: handleStealthAttack,
         use_magic_device: handleUseMagicDevice,
         revelation_in_flesh: handleRevelationInFlesh,
-        warping_implosion: handleWarpingImplosion,
          restore_balance: handleRestoreBalance,
          bastion_of_law: handleBastionOfLaw,
          bastion_of_law_spend: handleBastionOfLawSpend,
          trance_of_order: handleTranceOfOrder,
           clockwork_cavalcade: handleClockworkCavalcade,
-          elemental_affinity: handleElementalAffinity,
             dragon_wings: handleDragonWings,
             dragon_companion: handleDragonCompanion,
-            dragon_companion_confirm: handleDragonCompanionConfirm,
             wild_magic_surge: handleWildMagicSurge,
             wild_magic_tamed: handleWildMagicTamed,
             feats_of_chaos: handleFeatsOfChaosAdvantage,
-            wild_magic_tamed_selected: onWildMagicTamedSelected,
-             wild_magic_double_roll_selected: onDoubleRollSelected,
               elemental_attunement: handleElementalAttunement,
               elemental_burst: handleElementalBurst,
               magical_cunning: handleMagicalCunning,
@@ -478,7 +457,6 @@ const HANDLER_MAP = {
              celestial_resilience: handleCelestialResilience,
             searing_vengeance: handleSearingVengeance,
             dark_ones_luck: handleDarkOnesLuck,
-            fiendish_resilience: handleFiendishResilience,
                 hurl_through_hell: handleHurlThroughHell,
                 clairvoyant_combatant: handleClairvoyantCombatant,
                 psychic_spells: handlePsychicSpells,
@@ -490,18 +468,14 @@ const HANDLER_MAP = {
                  third_eye: handleThirdEye,
                   soulstitch_spells: handleSoulstitchSpells,
                    overchannel: handleOverchannel,
-                   phantasmal_creatures: handlePhantasmalCreatures,
-                    phantasmal_creatures_confirm: handlePhantasmalCreaturesConfirm,
                      illusory_self: handleIllusorySelf,
                      illusory_reality: handleIllusoryReality,
-                     illusory_reality_confirm: handleIllusoryRealityConfirm,
                     celestial_revelation: handleCelestialRevelation,
                     stonecunning: handleStonecunning,
                     elfish_lineage: handleElfisLineage,
                      gnomish_lineage: handleGnomishLineage,
                     large_form: handleLargeForm,
                     fiendish_legacy: handleFiendishLegacy,
-    giant_ancestry: handleGiantAncestry,
     clouds_jaunt: handleCloudsJaunt,
     teleport: handleCloudsJaunt,
     fire_burn: handleFiresBurn,
@@ -535,8 +509,6 @@ const HANDLER_MAP = {
         true_polymorph: handleTruePolymorph,
         shapechange: handleShapechange,
         maze: handleMaze,
-        maze_escape: handleMazeEscape,
-        remove_maze: removeMazeEffect,
         friends: handleFriends,
         foresight: handleForesight,
         charm_person: handleCharmPerson,
@@ -557,17 +529,12 @@ const HANDLER_MAP = {
         lesser_restoration: handleLesserRestoration,
         remove_curse: handleRemoveCurse,
         longstrider: handleLongstrider,
-        longstrider_apply: applyLongstriderEffect,
         spare_the_dying: handleSpareTheDying,
-        spare_the_dying_apply: applySpareTheDyingEffect,
         feather_fall: handleFeatherFall,
         mage_armor: handleMageArmor,
-        mage_armor_apply: applyMageArmorEffect,
         heroes_feast: handleHeroesFeast,
-        heroes_feast_apply: handleHeroesFeast,
         hypnotic_pattern: handleHypnoticPattern,
         hypnotic_pattern_shake: handleHypnoticPatternShake,
-        hypnotic_pattern_shake_confirm: handleHypnoticPatternShakeConfirm,
         mass_suggestion: handleMassSuggestion,
         suggestion: handleSuggestion,
         command: handleCommand,
@@ -581,7 +548,6 @@ const HANDLER_MAP = {
         sleet_storm: handleSleetStorm,
         faerie_fire: handleFaerieFire,
         forcecage: handleForcecage,
-        forcecage_escape: handleForcecageEscape,
         confusion: handleConfusion,
         tashas_laughter: handleTashasLaughter,
         imprisonment: handleImprisonment,
@@ -590,7 +556,6 @@ const HANDLER_MAP = {
         protection_from_energy: handleProtectionFromEnergy,
         protection_from_evil_and_good: handleProtectionFromEvilAndGood,
         protection_from_poison: handleProtectionFromPoison,
-        stone_skin: handleStoneSkin,
         resistance: handleResistance,
         boon_of_energy_resistance: handleBoonOfEnergyResistance,
         modify_d20_roll: handleBoonOfFate,
@@ -609,11 +574,8 @@ const HANDLER_MAP = {
         greater_invisibility: handleGreaterInvisibility,
         regenerate: handleRegenerate,
         animate_dead: handleAnimateDead,
-        animate_dead_confirm: handleAnimateDeadConfirm,
         create_undead: handleCreateUndead,
-        create_undead_confirm: handleCreateUndeadConfirm,
         summon_spirit: handleSummonSpirit,
-        summon_spirit_confirm: handleSummonSpiritConfirm,
         lucky_point: handleLuckyPoint,
         telekinetic_shove: handleTelekineticShove,
         sentinel_guardian: handleSentinelGuardian,

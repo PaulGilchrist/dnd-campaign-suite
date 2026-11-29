@@ -86,9 +86,13 @@ describe('CLA-099 dragonWingsService', () => {
   });
 
   it('formats every enum branch and passes non-enums through untouched', () => {
-    expect(formatWingsDuration('1_hour')).toBe('1 hour');       // CLA-099 F6 raw-enum fix
-    expect(formatWingsDuration('2_hours')).toBe('2 hours');
-    expect(formatWingsDuration('10_minutes')).toBe('10 minutes');
+    // OWNER duration law display copy (lane-5/L1-2 + lane C class-aware):
+    // ≥1-minute strings carry the finite round math + the CLASS-TRUE
+    // earlier-drain note (minutes 'combat' wording, hours 'rest' wording);
+    // 'N_rounds' stays plain.
+    expect(formatWingsDuration('1_hour')).toBe('1 hour (600 rounds at 1 round = 6 seconds; a rest ends it earlier)');       // CLA-099 F6 raw-enum fix
+    expect(formatWingsDuration('2_hours')).toBe('2 hours (1200 rounds at 1 round = 6 seconds; a rest ends it earlier)');
+    expect(formatWingsDuration('10_minutes')).toBe('10 minutes (100 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier)');
     expect(formatWingsDuration('3_rounds')).toBe('3 rounds');
     expect(formatWingsDuration('concentration')).toBe('concentration');
     expect(formatWingsDuration('')).toBe('');

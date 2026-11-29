@@ -232,7 +232,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'frightful_presence_immunity',
     label: 'FP Immunity',
-    description: 'Immune to the source creature\u2019s Frightful Presence for 24 hours (granted on a successful save or when the effect ends).',
+    description: 'Immune to the source creature\u2019s Frightful Presence for 24 hours (14,400 rounds at 1 round = 6 seconds; granted on a successful save or when the effect ends \u2014 a RAW out-of-combat immunity that persists across combats until rest adjudication).',
     icon: 'fa-shield-halved',
     cls: 'effect-buff',
     group: 'Defensive',
@@ -241,7 +241,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'frightful_presence',
     label: 'Frightful Presence',
-    description: 'Frightened by the source\u2019s Frightful Presence — repeats the save at the end of each of its turns; a success ends the effect (Adult Blue Dracolich — 1 minute).',
+    description: 'Frightened by the source\u2019s Frightful Presence — repeats the save at the end of each of its turns; a success ends the effect (Adult Blue Dracolich — authored 1 minute = 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).',
     icon: 'fa-skull',
     cls: 'effect-debuff',
     group: 'Defensive',
@@ -442,12 +442,14 @@ const TARGET_EFFECT_DEFINITIONS = [
     // MA-0102: Adult Gold Dragon Weakening Breath failed-save clause —
     // Disadvantage on Strength-based D20 Tests and 1d6 subtracted from its
     // damage rolls; repeats the save at the end of each of its turns (ends
-    // on a success), auto-succeeds after 1 minute. strCheckDisadvantage is
+    // on a success), auto-succeeds after the authored 1 minute — a finite
+    // 10-round clock (1 round = 6 seconds) drained earlier by a new combat
+    // or a rest (owner duration law 2026-11-29). strCheckDisadvantage is
     // the generic te field the STR-test roll consumers read (ray chain);
     // damageSubtractDie feeds the damage-roll consumer in handlePlainDamage.
     effect: 'weakening_breath',
     label: 'Weakening Breath',
-    description: 'Disadvantage on Strength-based d20 tests and 1d6 subtracted from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute).',
+    description: 'Disadvantage on Strength-based d20 tests and 1d6 subtracted from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after the authored 1 minute = 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).',
     icon: 'fa-hand-fist',
     cls: 'effect-disadvantage',
     group: 'Saves & Checks',
@@ -545,12 +547,14 @@ const TARGET_EFFECT_DEFINITIONS = [
     // first failed CON save stages Incapacitated until the end of the
     // target's next turn (repeat save); second failed save Paralyzes, the
     // target repeats the save at the end of each of its turns ending on a
-    // success, and auto-succeeds after 1 minute (10-round clock, CLA-334).
+    // success, and auto-succeeds after the authored 1 minute — a finite
+    // 10-round clock (1 round = 6 seconds, owner duration law 2026-11-29)
+    // drained earlier by a new initiative roll, short rest, or long rest.
     // Own te key (NOT sleep_staged): paralysis never wakes on damage, so
     // sleepService.wakeSleepOnDamage stays out of this ladder.
     effect: 'paralyzing_staged',
     label: 'Paralyzing Breath',
-    description: 'Staged by Paralyzing Breath (MA-0248): Incapacitated until the end of the target\'s next turn, when it repeats the CON save. On a failed repeat save the target becomes Paralyzed, repeating the save at the end of each of its turns and ending on a success; after 1 minute it succeeds automatically.',
+    description: 'Staged by Paralyzing Breath (MA-0248): Incapacitated until the end of the target\'s next turn, when it repeats the CON save. On a failed repeat save the target becomes Paralyzed, repeating the save at the end of each of its turns and ending on a success; after the authored 1 minute (= 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier) it succeeds automatically.',
     icon: 'fa-bolt',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -560,14 +564,19 @@ const TARGET_EFFECT_DEFINITIONS = [
     // MA-0501: Cockatrice Petrifying Bite staged ladder — first failed CON
     // save Restrains, a repeat save at the end of the target's next turn ends
     // it on a success; a second failure (repeat save or a fresh bite while
-    // Restrained) Petrifies instead, for 24 hours (petrified_hours×600 round
-    // clock, CLA-334). Own te key (NOT eye_ray_petrifying — MA-0374's
-    // Beholder ladder has no petrification expiry). MA-0904 reuses this key
-    // for Gorgon Petrifying Breath (cone picker, same ladder, per-source DC
-    // 15); the te instance label carries the cone-vs-bite discriminator.
+    // Restrained) Petrifies instead. OWNER PETRIFICATION RULING (lane B,
+    // 2026-11-29): textbook petrification is "until cured" — CLASS 5
+    // INDETERMINATE (AGENTS.md Duration policy): no clock, no sweep marker,
+    // drained by NO seam; cleared only by a manual GM action or a future
+    // stone-to-flesh cure (the invented petrified_hours:24 disk bytes are
+    // migrated to { indefinite: true }). Own te key (NOT eye_ray_petrifying —
+    // MA-0374's Beholder ladder has no petrification expiry). MA-0904 reuses
+    // this key for Gorgon Petrifying Breath (cone picker, same ladder,
+    // per-source DC 15); the te instance label carries the cone-vs-bite
+    // discriminator.
     effect: 'petrifying_bite_staged',
     label: 'Petrifying Bite',
-    description: 'Staged by Petrifying Bite (MA-0501): first failed CON save — Restrained, repeats the CON save (DC indicated) at the end of its next turn, ending the effect on itself on a success; a second failure Petrifies it instead of Restrained, for 24 hours.',
+    description: 'Staged by Petrifying Bite (MA-0501): first failed CON save — Restrained, repeats the CON save (DC indicated) at the end of its next turn, ending the effect on itself on a success; a second failure Petrifies it instead of Restrained — the petrification persists until cured (GM-enforced; no rest or new combat ends it).',
     icon: 'fa-diamond',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -907,12 +916,14 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     // MA-0374: Beholder Paralyzing Ray ladder — failed CON save Paralyzes,
     // the target repeats the save at the end of each of its turns ending on
-    // a success; auto-succeeds after 1 minute (10-round clock, CLA-334).
+    // a success; auto-succeeds after the authored 1 minute — a finite
+    // 10-round clock (1 round = 6 seconds, owner duration law 2026-11-29)
+    // drained earlier by a new initiative roll, short rest, or long rest.
     // Own te key (NOT paralyzing_staged — MA-0248's Silver Dragon ladder
     // stages Incapacitated first; the ray Paralyzes immediately).
     effect: 'eye_ray_paralyzed',
     label: 'Eye Ray: Paralyzed',
-    description: 'Beholder Paralyzing Ray (MA-0374): Paralyzed — repeats the CON save (DC indicated) at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically.',
+    description: 'Beholder Paralyzing Ray (MA-0374): Paralyzed — repeats the CON save (DC indicated) at the end of each of its turns, ending the effect on itself on a success; after the authored 1 minute (= 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier) it succeeds automatically.',
     icon: 'fa-bolt',
     cls: 'effect-debuff',
     group: 'Spells',

@@ -204,7 +204,7 @@ describe('applyShortRest', () => {
 
       // Standalone post-batch housekeeping.
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'resistanceUsedThisTurn', null, CAMPAIGN)
-      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN)
+      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'shortRest')
       expect(clearAllConcentrations).toHaveBeenCalledWith(CAMPAIGN, 'Test Hero')
       expect(endInvisibility).not.toHaveBeenCalled()
       expect(endGreaterInvisibility).not.toHaveBeenCalled()
@@ -489,7 +489,7 @@ describe('applyShortRest', () => {
       vi.mocked(addEntry).mockRejectedValue(new Error('Log failed'))
       const resilient = await applyShortRest(celestialStats(), CAMPAIGN)
       expect(batchUpdates().tempHp).toBe(10)
-      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN)
+      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'shortRest')
       expect(resilient.celestialResilienceAllies).toBeNull()
     })
 

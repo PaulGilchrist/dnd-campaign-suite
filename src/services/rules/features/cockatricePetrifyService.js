@@ -2,7 +2,6 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
-import { addExpiration } from '../effects/expirationQueue.js';
 
 // MA-0501: Cockatrice Petrifying Bite. A composite attack+save row — the
 // 1d4+1 Piercing damage rides the ATTACK HIT (dc_success:"full" so a
@@ -10,17 +9,21 @@ import { addExpiration } from '../effects/expirationQueue.js';
 // (DC 11) gates only the petrify ladder. First failed save → Restrained +
 // staged te; the target repeats the save at the end of its next turn while
 // Restrained (success ends it); a SECOND failure — repeat save OR a fresh
-// bite on an already-Restrained target — Petrifies. Duration policy T3
-// (AGENTS.md 2026-11-16: "Anything ≥1 minute is combat-scoped — lasts the
-// whole combat, cleared by a new initiative roll, a short rest, or a long
-// rest"): the disk authors petrified_hours:24, so the escalation arms the
-// canonical combat-scoped sentinel rounds: Infinity + until:'combat'
-// (addExpiration :9-26; zoneDurationClock.js:102 canonical —
-// webAreaSaveHandler/wardingBondHandler SP-125 mirror) — expirationQueue
-// never matures an Infinity clock (resolveExpirationRound) and
-// sweepCombatScopedExpirations drains until:'combat' at the seams. The
-// retired CLA-334 hours×600 (14400-round) countdown is gone: a finite
-// 24-hour countdown could never mature at turn boundaries anyway.
+// bite on an already-Restrained target — Petrifies. OWNER PETRIFICATION
+// RULING (2026-11-29, lane B; AGENTS.md Data Authority + INDETERMINATE
+// DURATIONS clause): textbook petrification is "until cured" — the app's
+// invented petrified_hours:24 CONTRADICTED the books, so the disk rows
+// migrated to the canonical { indefinite: true } shape and the victim is
+// CLASS 5 (AGENTS.md Duration policy): NO expiration clock, NO sweep marker.
+// The queue drains it at NO seam — the Petrified condition survives a new
+// initiative roll, a short rest, AND a long rest, and is cleared ONLY by a
+// manual GM action (the GM badge/condition remove-effect lanes; a future
+// stone-to-flesh cure lane rides the same seam). `rounds: Infinity` clocks
+// and the until:'combat' / 'longRest' markers are both RETIRED here — an
+// escalation that arms nothing IS the class-5 shape (expirationQueue.js
+// SWEEP_CLASS_SEAMS: unmarked entries drain nowhere by construction). The
+// Restrained-stage save ladder is untouched: repeat saves still adjudicate
+// at turn-END seams exactly as before.
 //
 // paralyzingBreathService (MA-0248) / beholderEyeRayService petrification
 // ladder (MA-0374) shapes — own registered te key so the Silver Dragon and
@@ -28,7 +31,6 @@ import { addExpiration } from '../effects/expirationQueue.js';
 // authored structured staged_petrify key.
 
 export const PETRIFYING_BITE_STAGED_TE = 'petrifying_bite_staged';
-const DEFAULT_PETRIFIED_HOURS = 24; // authored disk display copy (petrified_hours:24), never re-counted into rounds
 
 function lower(value) {
     return String(value ?? '').toLowerCase();
@@ -70,15 +72,17 @@ function stageEffect(targetName, casterName, saveDc, options) {
         saveType: String(options.saveType || 'CON').toUpperCase(),
         duration: 'ladder_until_second_failure',
         label: options.label || 'Petrifying Bite',
-        petrifiedHours: options.petrifiedHours ?? DEFAULT_PETRIFIED_HOURS,
+        // Class-5 verdict byte (lane B ruling 2026-11-29): the second failure
+        // petrifies INDEFINITELY ("until cured") — no hours byte exists.
+        indefinite: true,
     };
 }
 
-// Second failure: Restrained → Petrified for petrified_hours (ONE clock,
-// playbook §5), te retired so no further repeat saves fire. Combat-scoped
-// per policy T3: rounds Infinity + until:'combat' — swept at a board clear/
-// new initiative roll or a rest (playbook §70: no rescue-engine consumer;
-// the sweep seams own the boundary, never a 14400-round countdown).
+// Second failure: Restrained → Petrified INDEFINITELY ("until cured", the
+// textbook duration; lane B ruling 2026-11-29). NO expiration queue entry is
+// armed — no clock, no sweep marker (class 5: drained by NO seam, cleared
+// only by a manual GM action or a future cure lane). te retired so no further
+// repeat saves fire.
 // ATOMIC Restrained→Petrified swap (MA-0904): one authoritative
 // activeConditions write instead of the MA-0501 remove→apply pair — two
 // fire-and-forget setRuntimeValue POSTs to the same key can reach the
@@ -91,13 +95,10 @@ function swapRestrainedForPetrified(targetName, campaignName, skipSync) {
     setRuntimeValue(targetName, 'activeConditions', [...filtered, 'petrified'], campaignName, skipSync);
 }
 
-function escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label, petrifiedHours }) {
+function escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label }) {
     if (idx >= 0) effects.splice(idx, 1);
     setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
     swapRestrainedForPetrified(targetName, campaignName, skipSync);
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'condition', condition: 'petrified' },
-    ], campaignName, rounds: Infinity, until: 'combat' });
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
@@ -105,14 +106,15 @@ function escalateToPetrified({ effects, idx, targetName, casterName, campaignNam
         condition: 'Petrified',
         reason: `${label} (second failed save)`,
         sourceName: casterName,
-        note: `Second failure — Petrified instead of Restrained, for ${petrifiedHours ?? DEFAULT_PETRIFIED_HOURS} hours (combat-scoped: swept at the next initiative roll or a rest).`,
+        note: 'Second failure — Petrified instead of Restrained. The petrification persists until cured (GM-enforced): no initiative roll, short rest, or long rest ends it — only a manual GM removal (or a stone-to-flesh cure) frees the target.',
     }).catch((e) => { console.error('[cockatricePetrifyService] Error logging petrified condition:', e); });
 }
 
 // Failed rider-save grant (NPC inline seam handleNpcSaveDamage + PC prompt
 // seam saveProcessing both route here). No staged te → first failure:
 // Restrained + ladder armed. Already Restrained-staged → second failure:
-// Petrified 24 hours. Byte-inert unless context.stagedPetrify authored.
+// Petrified indefinitely (class 5 — until cured, GM-enforced). Byte-inert
+// unless context.stagedPetrify authored.
 export async function stagePetrifyingBiteTargets({ campaignName, casterName, targetNames, saveDc, options = {}, skipSync = false }) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const label = options.label || 'Petrifying Bite';
@@ -123,7 +125,7 @@ export async function stagePetrifyingBiteTargets({ campaignName, casterName, tar
         const alreadyPetrified = (getRuntimeValue(targetName, 'activeConditions', campaignName) || []).some(c => lower(c) === 'petrified');
         if (alreadyPetrified) continue;
         if (idx >= 0) {
-            escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label, petrifiedHours: options.petrifiedHours });
+            escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label });
             staged.push(targetName);
             continue;
         }
@@ -137,7 +139,7 @@ export async function stagePetrifyingBiteTargets({ campaignName, casterName, tar
             condition: 'Restrained',
             reason: `${label} (failed save)`,
             sourceName: casterName,
-            note: 'First failure — Restrained; repeats the CON save at the end of its next turn, ending the effect on itself on a success; a second failure Petrifies it for 24 hours.',
+            note: 'First failure — Restrained; repeats the CON save at the end of its next turn, ending the effect on itself on a success; a second failure Petrifies it — the petrification persists until cured (GM-enforced).',
         }).catch((e) => { console.error('[cockatricePetrifyService] Error logging restrained condition:', e); });
     }
 
@@ -178,9 +180,11 @@ async function resolveRepeatSave({ csCreature, targetName, casterName, saveDc, c
 // beside applyParalyzingBreathTurnEnd). Only the Restrained stage repeats the
 // save ("repeats the save at the end of its next turn if it is still
 // Restrained"); success sheds Restrained + retires the ladder, a failure is
-// the second failure → Petrified 24 hours (combat-scoped clock). Petrified
-// stage never repeats — it ends at the policy-T3 sweep seams (a board clear/
-// new initiative roll, a short rest, or a long rest), never a round tick.
+// the second failure → Petrified indefinitely (class 5 — the textbook
+// "until cured": NO clock armed, NO sweep marker; no initiative roll, short
+// rest, or long rest ends it — manual GM removal only; the ladder itself
+// still adjudicates only at turn seams, never wall-clock). Petrified stage
+// never repeats.
 export async function applyPetrifyingBiteTurnEnd(campaignName, targetName, options = {}) {
     const stagedEffect = findStagedEffect(targetName, campaignName);
     if (!stagedEffect || stagedEffect.stage !== 'restrained') {
@@ -213,7 +217,7 @@ export async function applyPetrifyingBiteTurnEnd(campaignName, targetName, optio
         saveBonus,
         description: success
             ? `${targetName} succeeded on its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — ${label} ends.`
-            : `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — becomes Petrified for 24 hours.`,
+            : `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — becomes Petrified (persists until cured, GM-enforced).`,
     }).catch((e) => { console.error('[cockatricePetrifyService] Error logging repeat save result:', e); });
 
     if (success) {
@@ -231,6 +235,6 @@ export async function applyPetrifyingBiteTurnEnd(campaignName, targetName, optio
         return { handled: true, success: true, roll, total };
     }
 
-    escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label, petrifiedHours: stagedEffect.petrifiedHours });
+    escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label });
     return { handled: true, success: false, roll, total };
 }

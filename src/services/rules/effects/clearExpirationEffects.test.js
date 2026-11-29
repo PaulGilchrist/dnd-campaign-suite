@@ -1,12 +1,17 @@
 // @maintained-by-ai 2026-10-21
 /**
  * Lane: MAIN per-type clear dispatch, pinned through the PUBLIC wrapper
- * clearAllExpirationEffects (rest/initiative seam): queue read → dispatch-all
- * → exact store writes. Per-type sibling lanes call clearExpirationEffects
- * directly; this file proves those same handlers fire when reached through
- * the wrapper. No round/maturity arithmetic lives on this entry —
- * clearAllExpirationEffects dispatches every queued entry unconditionally
- * (maturity math is expireStaleEffects.test.js / the expirationQueue lane).
+ * clearAllExpirationEffects (rest/initiative seam): queue read → class
+ * dispatch → exact store writes. Per-type sibling lanes call
+ * clearExpirationEffects directly; this file proves those same handlers fire
+ * when reached through the wrapper. No round/maturity arithmetic lives on
+ * this entry. OWNER DURATION LAW (AGENTS.md, restated 2026-11-29): the seam
+ * now dispatches only entries whose `until` marker class drains at that seam
+ * (the class matrix is pinned in clearAllExpirationEffects_additional.test.js
+ * and the expirationQueue lane) — this harness seeds its fixtures with the
+ * 'combat' marker (they model combat-duration clocks) so every seam call
+ * reaches the per-type handlers; maturity math is expireStaleEffects.test.js
+ * / the expirationQueue lane.
  *
  * Owned elsewhere — do not duplicate here:
  *   - unknown-type no-op, shape-family, charmed/dominated, break_concentration,
@@ -115,10 +120,14 @@ function stubUtilsNameIdentity() {
 }
 
 // emptyRuntime baseline: Goblin owns the only queued list; every other read is
-// inert. `staged` maps 'Name::key' to the values a handler must see.
+// inert. `staged` maps 'Name::key' to the values a handler must see. Fixtures
+// model combat-duration clocks, so the harness stamps the 'combat' sweep
+// class (2026-11-29 ladder) — an unmarked entry would (correctly) survive the
+// seam and never reach the handlers this file pins.
 function emptyRuntime(myList = [], staged = {}) {
+  const dispatched = myList.map((e) => (e && e.until === undefined ? { ...e, until: 'combat' } : e));
   getRuntimeValue.mockImplementation((name, key) => {
-    if (key === KEY) return name === 'Goblin' ? myList : [];
+    if (key === KEY) return name === 'Goblin' ? dispatched : [];
     const composite = `${name}::${key}`;
     if (composite in staged) return staged[composite];
     if (key === 'activeConditions' || key.startsWith('_advantageOn_')) return [];
@@ -462,7 +471,9 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
   describe('remove_feign_death_buff effect type', () => {
     it('removes the buff and exactly blinded+incapacitated+speed_zero, converging to the surviving bytes', () => {
       const myList = [
-        { target: 'Human', effects: [{ type: 'remove_feign_death_buff', buffName: 'FeignDeath' }], appliedRound: 1 },
+        // until:'combat' — class-marked so the seam dispatches it (2026-11-29
+        // ladder); see emptyRuntime above for the harness-wide stamp.
+        { target: 'Human', effects: [{ type: 'remove_feign_death_buff', buffName: 'FeignDeath' }], appliedRound: 1, until: 'combat' },
       ];
       // Stateful store: each sequential condition removal READS the previous
       // write, so the final bytes prove the cumulative behavior — a static

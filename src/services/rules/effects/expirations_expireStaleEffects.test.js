@@ -50,6 +50,8 @@ vi.mock('../../ui/logService.js', () => ({
 // clearExpirationEffects*.test.js lanes.
 vi.mock('./clearExpirationEffects.js', () => ({
   clearExpirationEffects: vi.fn(),
+  // §15 mock-surface: NB-1 registerExpiryLegHandler (lane B 2026-11-29).
+  registerExpiryLegHandler: vi.fn(),
 }));
 
 vi.mock('../../automation/handlers/spells/sleetStormHandler.js', () => ({

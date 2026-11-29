@@ -13,7 +13,9 @@
 // - Arcane Ward absorption through applyDamageToTarget: applyDamage.buffs.test.js :209 — a
 //   ward-absorbed hit never reaches 0, so the Sentinel silently passes on the same above-zero
 //   guard covered in the falsifier lane below.
-// - Manual-activation handler lane: automation/handlers/class-cleric-paladin/undyingSentinelHandler.test.js.
+// - Manual-activation handler lane: DEAD-DELETED 2026-11-29 (undyingSentinelHandler.js + suite —
+//   no disk row or programmatic producer ever declared type 'undying_sentinel'); this lane and
+//   features/undyingSentinelService.merged-intercept-write.test.js are the sole behavior homes.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

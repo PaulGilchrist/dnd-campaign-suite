@@ -98,16 +98,9 @@ export async function handle(action, playerStats, campaignName) {
         // and never false, so the old `=== false` gate never armed — an unknown-alive companion (null/
         // undefined) kept this handler live and shared casts onto a possibly-dead companion. Anything not
         // explicitly true is NOT alive: decline with the handler-local infoPopup vocabulary
-        // (sibling declines: 'No primal companion summoned.' at :91, applySpellShare at :109).
+        // (sibling declines: 'No primal companion summoned.' at :91, applyShareEffects'
+        // 'No primal companion to share spell with.' at :29).
         return infoPopup(action, 'Primal companion is not alive.');
-    }
-
-    return applyShareEffects(action, playerStats, campaignName);
-}
-
-export async function applySpellShare(action, playerStats, campaignName, share) {
-    if (!share) {
-        return infoPopup(action, 'Spell not shared with primal companion.');
     }
 
     return applyShareEffects(action, playerStats, campaignName);

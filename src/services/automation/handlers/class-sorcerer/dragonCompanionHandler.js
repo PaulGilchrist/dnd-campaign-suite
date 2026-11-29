@@ -1,7 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const HANDLER_MODAL = 'dragonCompanion';
-const HANDLER_CONFIRM = 'dragon_companion_confirm';
 
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
@@ -72,5 +71,3 @@ export async function confirmDragonCompanion(action, playerStats, campaignName, 
         },
     };
 }
-
-export { HANDLER_MODAL as modalName, HANDLER_CONFIRM as confirmType };

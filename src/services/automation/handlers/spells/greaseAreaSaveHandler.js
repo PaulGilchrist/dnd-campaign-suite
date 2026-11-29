@@ -2,6 +2,7 @@ import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/expirationQueue.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import * as mapsService from '../../../maps/mapsService.js';
@@ -19,6 +20,38 @@ function getAreaRadius(auto) {
 
 function getGreaseTrackingKey(casterName) {
     return `_grease_${casterName.replace(/\s+/g, '_')}`;
+}
+
+// OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
+// the '1_minute' → 10-round recipe is the canonical FINITE count for the
+// authored 1-minute zone; sub-minute 'N_round' counts parse straight
+// through. Both arms live OUTSIDE handle() (complexity cap) — see
+// zoneExpirationUntil for the sweep-marker split.
+function zoneDurationRounds(auto) {
+    const lower = (auto.duration || '').toLowerCase();
+    if (lower.startsWith('1_minute')) return 10;
+    const match = lower.match(/(\d+)_round/);
+    if (match) return parseInt(match[1], 10);
+    return undefined;
+}
+
+// The grease zone is a COMBAT-duration surface (SP-126 stinking-family
+// zone — swept re-saves ride turn starts, NOT a B2 out-of-combat
+// persistence shape), so the class derivation routes through the UNIVERSAL
+// ELAPSED-TIME LADDER single source sweepClassForRounds (expirationQueue.js;
+// lane C dedupe of this fix#36-era local ladder — equivalence: this parser
+// emits 10 or N_round, and 10–599 rounds class to 'combat' exactly as the
+// old ≥10 blanket): the authored '1_minute' ⇒ 10 rounds ⇒ the 'combat'
+// marker (expirationQueue.js SWEEP_CLASS_SEAMS): maturity OR sweep (new
+// initiative roll / short rest / long rest), whichever seam hits first.
+// Sub-minute counts stay plain finite L1–4 clocks (null —
+// clauseDurationRounds precedent, zoneDurationClock.js) and unparsed
+// durations never fabricate a boundary (MA-1215). Q7 disk fix (owner ruling
+// 2026-11-29): both Grease rows now author '1_minute' (the snake format this
+// parser accepts), so the zone clock ARMS — the '1 minute' (space)
+// parser-dormant defect is closed at the data, no repair branch here.
+function zoneExpirationUntil(durationRounds) {
+    return sweepClassForRounds(durationRounds) ?? null;
 }
 
 // Zone marker te for every creature in the area (SP-126 web
@@ -102,19 +135,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         stampGreaseZoneEffects(campaignName, playerStats.name, resolveSelectedSpellTargets(cs, action), saveDc, auto.duration || '1 minute');
     }
 
-    // Set expiration for the grease area
-    const durationRounds = (() => {
-        const lower = (auto.duration || '').toLowerCase();
-        if (lower.startsWith('1_minute')) return 10;
-        const match = lower.match(/(\d+)_round/);
-        if (match) return parseInt(match[1], 10);
-        return undefined;
-    })();
+    // Set expiration for the grease area — finite count + owner-law sweep
+    // marker split per zoneDurationRounds/zoneExpirationUntil above.
+    const durationRounds = zoneDurationRounds(auto);
 
     if (durationRounds) {
         addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
             { type: 'remove_grease_area', greaseKey: trackingKey }
-        ], campaignName, rounds: durationRounds });
+        ], campaignName, rounds: durationRounds, until: zoneExpirationUntil(durationRounds) });
     }
 
     return {
@@ -132,6 +160,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             saveType,
             rangeFeet,
             durationRounds,
+            expirationUntil: zoneExpirationUntil(durationRounds),
         },
     };
 }

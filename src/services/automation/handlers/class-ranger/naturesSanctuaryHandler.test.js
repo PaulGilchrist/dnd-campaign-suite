@@ -157,7 +157,7 @@ describe("Nature's Sanctuary Handler", () => {
       ['Polar', 'Cold'],
       ['Tropical', 'Poison'],
     ])(
-      'resolves %s land resistance to %s and enqueues a finite 10-round expiry (CLA-235)',
+      'resolves %s land resistance to %s and arms the finite owner-law expiry (CLA-235 converted)',
       async (landType, expectedResistance) => {
         useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
           if (key === 'wildShapeUses') return 3;
@@ -178,16 +178,60 @@ describe("Nature's Sanctuary Handler", () => {
           expectedResistance,
           campaignName,
         );
-        // Rounds MUST be present — Infinity means the sanctuary never expires
+        // Disk RAW (2024 classes.json Circle of the Land 14): "Lasts 1
+        // minute" / duration '1_minute' — ≥1 minute ⇒ FINITE minutes×10 =
+        // 10 rounds at 1 round = 6 seconds + until:'combat' (owner duration
+        // law 2026-11-29; a new initiative roll / short rest / long rest
+        // sweeps it earlier). CLA-235's finite-10 returns as the
+        // parser-riding count; a no-rounds entry WITHOUT the until marker
+        // would be designed-immortal — the marker is pinned.
         expect(expirations.addExpiration).toHaveBeenCalledWith({
           attackerName: 'Druid',
           targetName: 'Druid',
           effects: [{ type: 'remove_natures_sanctuary' }],
           campaignName,
           rounds: 10,
+          until: 'combat',
         });
       },
     );
+
+    it('throws LOUD on a missing/unparseable duration before any state write (no-fallbacks law)', async () => {
+      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
+        if (key === 'wildShapeUses') return 3;
+        return null;
+      });
+
+      for (const duration of [undefined, '', 'whenever', '2 fortnights']) {
+        await expect(
+          handle(makeAction({ automation: { duration } }), makePlayerStats(), campaignName, null),
+        ).rejects.toThrow(/unparseable duration/);
+      }
+
+      // Refusal legs leave ZERO state behind: no resistance write, no clock.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+    });
+
+    it('passes a genuinely finite sub-minute N_rounds duration through as a finite clock', async () => {
+      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
+        if (key === 'wildShapeUses') return 3;
+        return null;
+      });
+
+      await handle(makeAction({ automation: { duration: '3_rounds' } }), makePlayerStats(), campaignName, null);
+
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: 'Druid',
+        targetName: 'Druid',
+        effects: [{ type: 'remove_natures_sanctuary' }],
+        campaignName,
+        rounds: 3,
+        until: null,
+      });
+      // Plain finite clocks never carry the sweep marker.
+      expect(expirations.addExpiration.mock.calls[0][0]).not.toHaveProperty('until', 'combat');
+    });
   });
 
   describe('handleMove', () => {

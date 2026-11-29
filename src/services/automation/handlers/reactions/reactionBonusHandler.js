@@ -6,7 +6,7 @@ import { spendSorceryPoints, getCurrentSorceryPoints } from '../../../../hooks/c
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getClassFeatures } from '../../../../services/character/classFeatures.js';
 import { executeHandler } from '../../index.js';
-import { parseDurationRounds } from '../../../rules/effects/durationParser.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 import { infoPopup } from '../../common/infoPopup.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
@@ -448,6 +448,30 @@ async function handleAcBonus(action, playerStats, campaignName) {
     return infoPopup(buffName, description, auto);
 }
 
+// OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
+// the live producer is the Unbreakable Majesty class row (2024 classes.json,
+// Bard/College of Glamour): "duration": "1_minute" — ≥1 MINUTE ⇒ the canonical
+// FINITE minutes×10 count (1×10 = 10 rounds) carrying the until:'combat' sweep
+// marker (expirationQueue.js:7-22; clauseCombatScopedDuration,
+// zoneDurationClock.js:75-80), so a new initiative roll, short rest, or long
+// rest drains it even before the count matures. The CLA-033
+// parseDurationRounds() || 10 recipe is GONE IN BOTH HALVES: the minute-token-0
+// laundering AND the illegal `|| 10` fabrication (postCastRiderHandler.
+// riderDurationToExpiry twin, fix#31) — the authored byte is always present on
+// the disk row, so an unparseable/missing duration is a producer data hole:
+// LOUD throw BEFORE any state write (saveProcessing:561-566 idiom). A pure
+// sub-minute 'N_rounds' authored duration still arms a plain finite clock
+// (passthrough leg).
+function majestyDurationToExpiry(duration) {
+    const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
+    console.error(`[unbreakableMajesty] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
+    throw new Error(`reactionBonusHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);
+}
+
 async function handleUnbreakableMajesty(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -474,6 +498,10 @@ async function handleUnbreakableMajesty(action, playerStats, campaignName) {
         };
     }
 
+    // Clock verdict resolved UP FRONT — before the flag/DC writes below (the
+    // no-fallbacks law: a data-hole duration can never half-activate).
+    const expiry = majestyDurationToExpiry(auto.duration);
+
     const chaBonus = playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
     const prof = playerStats.proficiency || 0;
     const saveDc = 8 + chaBonus + prof;
@@ -481,10 +509,9 @@ async function handleUnbreakableMajesty(action, playerStats, campaignName) {
     setRuntimeValue(playerName, activeKey, true, campaignName);
     setRuntimeValue(playerName, 'unbreakableMajestySaveDc', saveDc, campaignName);
 
-    const durationRounds = parseDurationRounds(auto.duration) || 10;
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'unbreakable_majesty' }
-    ], campaignName, rounds: durationRounds });
+    ], campaignName, rounds: expiry.rounds, until: expiry.until });
 
     addEntry(campaignName, {
         type: 'ability_use',

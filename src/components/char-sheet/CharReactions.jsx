@@ -27,7 +27,7 @@ import { executeHandler, confirmSearingVengeance, skipSearingVengeance } from '.
 import { createSaveListener } from '../../services/automation/common/savePrompt.js'
 import { addEntry } from '../../services/ui/logService.js'
 import { addExpiration } from '../../services/rules/effects/expirations.js'
-import { parseDurationRounds } from '../../services/rules/effects/durationParser.js'
+import { twistDurationToExpiry } from '../../services/automation/handlers/class-ranger/beguilingTwistHandler.js'
 import { applyWarCasterReaction } from '../../services/automation/handlers/reactions/reactionSpellHandler.js'
 import { applyInspiringMovement } from '../../services/automation/handlers/reactions/reactionBonusHandler.js'
 import { normalizeAutoDamage, resolveAttackDamageStandalone } from './useAttackDamageResolution.js'
@@ -477,6 +477,11 @@ function buildOpportunityAttackRollOptions(attackRoll, speedyTargetName = null) 
     };
 }
 
+// OWNER DURATION LAW (AGENTS.md, restated 2026-11-29): Beguiling Twist's
+// redirect-condition clock resolves through twistDurationToExpiry (owned by
+// beguilingTwistHandler.js, fix#31 family) at the top of
+// handleBeguilingTwistConfirm — BEFORE the save listener and any state write.
+
 function CharReactions({ playerStats, campaignName, cannotAct, mapName, characters }) {
     const { setPopupHtml } = useDiceRollPopup();
     const { rollAttack, rollDamage } = useLoggedDiceRoll(playerStats.name, campaignName, { characters, autoDamageSource: 'char-reactions', autoDamageRoll: async (autoDamage, isCrit) => {
@@ -896,6 +901,24 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         setModalState({ beguilingTwistModal: null });
         if (!targetName) return;
 
+        // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6
+        // seconds): Beguiling Twist's redirect condition is authored ≥1 MINUTE
+        // (2024 classes.json, Ranger/Fey Wanderer — the reaction_save row
+        // "duration": "1_minute" that executeHandler flattens out of the
+        // feature's automation array; the log prose says "for 1 minute"). That
+        // is a COMBAT duration ⇒ the canonical FINITE minutes×10 count (10
+        // rounds) carrying the until:'combat' sweep marker (expirationQueue.js:
+        // 7-22; clauseCombatScopedDuration, zoneDurationClock.js:75-80;
+        // postCastRiderHandler.riderDurationToExpiry twin, fix#31) — a new
+        // initiative roll, short rest, or long rest drains it before the count
+        // matures. The CLA-033 parseDurationRounds() || 10 recipe is GONE IN
+        // BOTH HALVES (the minute-token-0 laundering AND the illegal `|| 10`
+        // fabrication): the authored byte is always present on the disk row, so
+        // a missing/unparseable one is a producer data hole — LOUD throw BEFORE
+        // the save listener is created and long before any state write (fix#24;
+        // saveProcessing:561-566 idiom).
+        const expiry = twistDurationToExpiry(btAction?.automation?.duration);
+
         const { promptId } = createSaveListener(btCampaignName, {
             targetName,
             saveType: 'WIS',
@@ -922,12 +945,12 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                 const filtered = (Array.isArray(conditions) ? conditions : []).filter(c => String(c).toLowerCase() !== conditionKey);
                 setRuntimeValue(targetName, 'activeConditions', [...filtered, conditionKey], btCampaignName);
 
-                // CLA-034: "for 1 minute" = 10 rounds (CLA-033(a) clock family;
-                // parseDurationRounds marks minute tokens 0 → floor to 10).
-                const durationRounds = parseDurationRounds(btAction?.automation?.duration) || 10;
+                // OWNER DURATION LAW: the 10-round FINITE count armed above at
+                // 1 round = 6 seconds rides with the until:'combat' sweep
+                // marker — maturity or the seam sweep, whichever hits first.
                 addExpiration({ attackerName: btPlayerStats.name, targetName, effects: [
                     { type: 'condition', condition: conditionKey }
-                ], campaignName: btCampaignName, rounds: durationRounds });
+                ], campaignName: btCampaignName, rounds: expiry.rounds, until: expiry.until });
 
                 addEntry(btCampaignName, {
                     type: 'save_result',

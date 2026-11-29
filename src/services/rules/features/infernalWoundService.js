@@ -10,16 +10,27 @@ import storage from '../../ui/storage.js';
 // MA-0367: Bearded Devil Infernal Glaive — failed DC 12 CON save (attack hit,
 // target without an existing wound) inflicts the INFERNAL WOUND: the target
 // loses 1d10 Hit Points at the start of each of its turns. The wound closes
-// after 1 minute (CLA-334 minutes×10 = ONE rounds:10 remove_target_effect
-// clock, MA-0102/MA-0073 recipe), after ANY Hit Points are restored to the
-// target (RAW says "a spell restores Hit Points"; any-heal implemented — the
-// spell-only nuance is the documented residual), or after a DC 12 Wisdom
-// (Medicine) action (GM-advisory §7 — removed via the removable badge).
+// after 1 minute — OWNER DURATION LAW (AGENTS.md restated 2026-11-29 —
+// supersedes the 2026-10/16 Infinity-sentinel program): the disk row authors
+// "The wound closes after 1 minute" / wound_expires_minutes: 1, so the close
+// clock is the canonical FINITE count at 1 round = 6 seconds — 1×10 = 10
+// rounds — carrying the until:'combat' sweep marker (expirationQueue.js:7-22;
+// sweepCombatScopedExpirations drains it at a new initiative roll, short rest,
+// or long rest — maturity OR sweep, whichever hits first; the start-of-turn
+// bleed ladder itself still matures only at turn seams). `rounds: Infinity`
+// is RETIRED — never emitted here. It closes early after ANY Hit Points are
+// restored to the target (RAW says "a spell restores Hit Points"; any-heal
+// implemented — the spell-only nuance is the documented residual), or after a
+// DC 12 Wisdom (Medicine) action (GM-advisory §7 — removed via the removable
+// badge).
 // Damage is untyped: computeDamageAfterResistances throws on empty damageTypes,
 // so the tick lands through the direct HP-write shape grapple_damage uses.
 
 const WOUND_TE = 'infernal_wound';
 const PENDING_KEY = 'pendingExpirations';
+// Disk canon: the authored wound_expires_minutes: 1 (Bearded Devil Infernal
+// Glaive — the sole infernal_wound row) at 1 round = 6 seconds.
+const WOUND_CLOSE_ROUNDS = 10;
 
 function woundFor(campaignName, targetName) {
     return getActiveTargetEffect(campaignName, targetName, WOUND_TE);
@@ -34,9 +45,9 @@ function stripWoundTe(campaignName, targetName) {
 }
 
 // Cancel every pending remove_target_effect clock this attacker (or any store)
-// holds for this target's wound — heal-closes-the-wound must stop the 1-minute
-// clock from firing later against an already-stripped te (expireForTarget scan
-// shape, expirationQueue.js).
+// holds for this target's wound — heal-closes-the-wound must stop the
+// combat-scoped close clock from firing later against an already-stripped
+// te (expireForTarget scan shape, expirationQueue.js).
 async function cancelWoundClocks(campaignName, targetName) {
     for (const key of getAllStoreKeys()) {
         if (typeof key !== 'string') continue;
@@ -52,10 +63,13 @@ async function cancelWoundClocks(campaignName, targetName) {
     }
 }
 
-// Failed-save grant (MA-0073 grant shape): RAW only inflicts the wound on a
-// creature that "doesn't already have an infernal wound" — a re-fire against an
-// already-wounded target records NO second wound (no double bleed, no clock
-// refresh), only an advisory log. te + ONE rounds:10 clock + named grant log.
+// Failed-save grant (MA-0073 grant shape, clock converted 2026-11-29): RAW
+// only inflicts the wound on a creature that "doesn't already have an infernal
+// wound" — a re-fire against an already-wounded target records NO second wound
+// (no double bleed, no clock refresh), only an advisory log. te (authored
+// 'until_1_minute' prose rides verbatim for display/provenance) + ONE merged
+// owner-law close clock (10 finite rounds + the until:'combat' sweep marker)
+// + named grant log.
 export async function grantInfernalWound({ campaignName, attackerName, targetName, actionName, bleedDie }) {
     const die = String(bleedDie || '1d10').toLowerCase();
     const label = actionName || 'Infernal Glaive';
@@ -66,7 +80,7 @@ export async function grantInfernalWound({ campaignName, attackerName, targetNam
             characterName: targetName,
             sourceName: attackerName,
             abilityName: label,
-            description: `${targetName} failed ${attackerName}'s ${label} save but already has an Infernal Wound — RAW inflicts no second wound (the recurring 1d10 bleed continues under the original clock).`,
+            description: `${targetName} failed ${attackerName}'s ${label} save but already has an Infernal Wound — RAW inflicts no second wound (the recurring 1d10 bleed continues under the original close clock).`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[infernalWoundService:refused]', e); });
         return { granted: false, alreadyWounded: true };
@@ -80,7 +94,8 @@ export async function grantInfernalWound({ campaignName, attackerName, targetNam
         attackerName,
         targetName,
         campaignName,
-        rounds: 10,
+        rounds: WOUND_CLOSE_ROUNDS,
+        until: 'combat',
         effects: [{ type: 'remove_target_effect', effectKey: WOUND_TE, source: attackerName, target: targetName }],
     });
     const granted = woundFor(campaignName, targetName);
@@ -90,7 +105,7 @@ export async function grantInfernalWound({ campaignName, attackerName, targetNam
         characterName: targetName,
         sourceName: attackerName,
         abilityName: label,
-        description: `${targetName} failed ${attackerName}'s ${label} save (DC 12) — Infernal Wound: loses ${die} Hit Points at the start of each of its turns (10-round clock = 1 minute). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×).${granted ? '' : ' (te write unconfirmed)'}`,
+        description: `${targetName} failed ${attackerName}'s ${label} save (DC 12) — Infernal Wound: loses ${die} Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×).${granted ? '' : ' (te write unconfirmed)'}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[infernalWoundService:granted]', e); });
     return { granted: true, alreadyWounded: false };
@@ -179,7 +194,7 @@ export async function removeInfernalWoundOnHeal(targetName, campaignName) {
         automationType: 'infernal_wound_closed',
         characterName: targetName,
         abilityName: 'Infernal Wound',
-        description: `${targetName} regained Hit Points — the Infernal Wound closes and its 1-minute clock is cancelled (RAW: "after a spell restores Hit Points"; any-heal implemented — spell-only nuance GM-adjudicated).`,
+        description: `${targetName} regained Hit Points — the Infernal Wound closes and its close clock is cancelled (RAW: "after a spell restores Hit Points"; any-heal implemented — spell-only nuance GM-adjudicated).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[infernalWoundService:heal-closed]', e); });
     return true;

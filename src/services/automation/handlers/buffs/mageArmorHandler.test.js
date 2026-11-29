@@ -1,15 +1,21 @@
 // @maintained-by-ai 2026-10-15: 2026-10-15
-// Handler-contract lane for SP-074 Mage Armor (registry keys mage_armor /
-// mage_armor_apply in automation/index.js). Pins the exact popup payloads of
+// Handler-contract lane for SP-074 Mage Armor (registry key mage_armor in
+// automation/index.js; the dead mage_armor_apply key was purged 2026-11-29 —
+// applyMageArmorEffect is live via the useSimpleSpellHandlers direct import).
+// Pins the exact popup payloads of
 // handle() and the exact activeBuffs stamp / addExpiration clock
 // / log rows of applyMageArmor(). Eligibility gate lives in spellGates.mageArmor
 // lane; donning-strip in mageArmorService lane; AC math in rules-armorClass lane —
 // deliberately not asserted here.
 // DURATION POLICY (owner-approved 2026-11-16, AGENTS.md no-timers plan T3):
-// the disk authors '8 hours' BOTH rulesets — ≥1 minute ⇒ COMBAT-SCOPED
-// sentinel rounds: Infinity + until:'combat' (zoneDurationClock.js:102
-// canonical, wardingBondHandler SP-125 / barkskinHandler twins); the retired
-// SP-074 §38 hours×600 rounds:4800 pins are flipped. Sub-minute "N rounds"
+// the disk authors '8 hours' BOTH rulesets — ≥1 minute ⇒ FINITE hours×600
+// rounds: 4800 at 1 round = 6 seconds, carrying the UNIVERSAL ELAPSED-TIME
+// LADDER class until:'rest' (lane C: ≥1h <24h — drains at a short OR long
+// rest only, never at an initiative roll)
+// sweep marker (zoneDurationClock.js clauseCombatScopedDuration canonical,
+// wardingBondHandler SP-125 / barkskinHandler twins); the 2026-10 rounds:
+// Infinity sentinel is RETIRED and the SP-074 §38 hours×600 rounds:4800
+// pins return as parser-riding finite counts. Sub-minute "N rounds"
 // stays finite; unparseable stays rounds:undefined (designed-immortal).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -328,7 +334,7 @@ describe('mageArmorHandler.applyMageArmor', () => {
         );
     });
 
-    it('SP-074 D3: registers ONE combat-scoped addExpiration clock (Infinity + until:combat — 8 hours ≥1min, policy-T3 flip of the retired rounds=4800) per stamped target', async () => {
+    it('SP-074 D3: registers ONE owner-law addExpiration clock (4800 + until:rest — 8 hours × 600 rounds/hour at 1 round = 6 s, ≥24h? no: 8 h ⇒ ladder class rest) per stamped target', async () => {
         emptyBuffsOnRead();
 
         await applyMageArmor(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
@@ -339,20 +345,20 @@ describe('mageArmorHandler.applyMageArmor', () => {
             targetName: 'Ally1',
             effects: [{ type: 'remove_active_buff', buffName: 'Mage Armor' }],
             campaignName: CAMPAIGN_NAME,
-            rounds: Infinity,
-            until: 'combat',
+            rounds: 4800,
+            until: 'rest',
         });
     });
 
-    it('SP-074 D3: custom durations encode ≥1min ⇒ combat-scoped / sub-minute rounds:N / unparseable stays undefined (policy-T3 flip)', async () => {
+    it('SP-074 D3: custom durations encode ≥1min ⇒ finite+ladder-class / sub-minute rounds:N / unparseable stays undefined (duration-law flip)', async () => {
         emptyBuffsOnRead();
 
         await applyMageArmor(makeAction({ spell: { duration: '1 hour' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-        expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(Infinity);
-        expect(expirations.addExpiration.mock.calls[0][0].until).toBe('combat');
+        expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(600);
+        expect(expirations.addExpiration.mock.calls[0][0].until).toBe('rest');
 
         await applyMageArmor(makeAction({ spell: { duration: '10 minutes' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally2']);
-        expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(Infinity);
+        expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(100);
         expect(expirations.addExpiration.mock.calls[1][0].until).toBe('combat');
 
         await applyMageArmor(makeAction({ spell: { duration: '2 rounds' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally3']);
@@ -393,10 +399,11 @@ describe('mageArmorHandler.applyMageArmor', () => {
 
 // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
 // twin): feed the PRODUCED stamp through the REAL expirationQueue consumer —
-// the combat-scoped remove_active_buff clock never matures at a round seam
-// and drains at the seam sweep.
-describe('mageArmor combat-scoped sentinel (policy T3 regression)', () => {
-    it('never ticks at round 9999 and drains at the seam sweep', async () => {
+// the owner-law remove_active_buff clock (1 round = 6 seconds: '8 hours' ⇒
+// 4800 rounds) matures exactly at appliedRound + 4800 and ALSO drains at the
+// sweep seam (whichever hits first wins).
+describe('mageArmor owner-law finite+marker clock (duration-law regression)', () => {
+    it('matures at appliedRound + 4800 (not before), SURVIVES newCombat, and drains at the short-rest seam', async () => {
         vi.clearAllMocks();
         const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
         emptyBuffsOnRead();
@@ -404,8 +411,8 @@ describe('mageArmor combat-scoped sentinel (policy T3 regression)', () => {
         await applyMageArmor(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
 
         const args = expirations.addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(Infinity);
-        expect(args.until).toBe('combat');
+        expect(args.rounds).toBe(4800);
+        expect(args.until).toBe('rest');
 
         queue.addExpiration(args);
         const armed = runtimeState.setRuntimeValue.mock.calls
@@ -413,18 +420,31 @@ describe('mageArmor combat-scoped sentinel (policy T3 regression)', () => {
             .at(-1)[2];
         expect(armed).toHaveLength(1);
         expect(armed[0]).toMatchObject({
-            target: 'Ally1', expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+            target: 'Ally1', expiryRounds: 4800, until: 'rest', expireOnCreatureName: null,
         });
+        // The real combatData.getCurrentCombatRound falls back to round 1
+        // with no combat summary (getCombatSummary is mocked here).
+        expect(armed[0].appliedRound).toBe(1);
 
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(queue.processExpirationList(armed, 9999, PLAYER_NAME, CAMPAIGN_NAME, 'Ally1'))
+        expect(queue.processExpirationList(armed, 4800, PLAYER_NAME, CAMPAIGN_NAME, 'Ally1'))
             .toEqual({ processed: armed, expiredCount: 0, changed: false });
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
 
+        const matured = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Ally1');
+        expect(matured.expiredCount).toBe(1);
+        expect(matured.changed).toBe(true);
+        expect(matured.processed).toEqual([]);
+
         runtimeState.getRuntimeValue.mockImplementation((name, key) =>
             (name === PLAYER_NAME && key === 'pendingExpirations' ? armed : []));
-        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME })).toBe(1);
+        // Drain matrix (universal elapsed-time ladder, lane C): 8 h ⇒ 'rest'
+        // class SURVIVES a new initiative roll / board clear, drains at a
+        // rest (short or long — shortRest leg shown).
+        expect(queue.entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
+        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME })).toBe(0);
+        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME, seam: 'shortRest' })).toBe(1);
         expect(runtimeState.setRuntimeValue.mock.calls
             .filter(c => c[1] === 'pendingExpirations')
             .at(-1)[2]).toEqual([]);

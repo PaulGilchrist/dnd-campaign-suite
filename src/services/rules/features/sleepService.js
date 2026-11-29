@@ -109,26 +109,28 @@ function saveTypeWord(saveType) {
 }
 
 // MA-0068: options parameterize monster Sleep Breath staging (CON save, no
-// caster concentration). #755 duration-owner adjudication (no-timers policy
-// T3, AGENTS.md 2026-11-16: "Anything ≥1 minute is combat-scoped — lasts the
-// whole combat, cleared by a new initiative roll, a short rest, or a long
-// rest"): BOTH faces author ≥1 minute — the Sleep spell disk duration is
-// "Concentration, up to 1 minute" and the breath disk rows author
-// unconscious_minutes:10 — so the escalation clock is ALWAYS the canonical
-// combat-scoped sentinel `rounds: Infinity, until: 'combat'`
-// (expirationQueue.js:9-26; zoneDurationClock.js:102 canonical;
-// sweepCombatScopedExpirations drains it at those seams). The retired
-// CLA-334 minutes×10 recipe is GONE — never a fabricated backstop countdown
-// (Spiritual Weapon fix#108 precedent: the sentinel never pre-empts the
-// spell's concentration break, it only removes the invented clock;
-// wakeSleepOnDamage stays the real ender for both faces either way).
+// caster concentration). OWNER DURATION LAW (AGENTS.md restated 2026-11-29 —
+// supersedes the 2026-10/16 Infinity-sentinel program): 1 round = 6 seconds,
+// every authored duration stores a FINITE count at that rate carrying the
+// until:'combat' sweep marker. BOTH faces author ≥1 minute — the Sleep spell
+// disk duration is "Concentration, up to 1 minute" (spell face: 1 minute ⇒
+// 10 rounds; the absent-key default keeps that face) and the breath disk
+// rows author unconscious_minutes:10 (Adult+Ancient Brass: 10 minutes ⇒ 100
+// rounds) — so each face escalates on its OWN finite count + marker
+// (expirationQueue.js:7-22; sweepCombatScopedExpirations drains at a new
+// initiative roll, short rest, or long rest — maturity OR sweep, whichever
+// hits first; `rounds: Infinity` is RETIRED, never emitted here). The count
+// is DERIVED from the transported authored minutes × 10, never a laundered
+// hardcode (Spiritual Weapon fix#108 precedent: the clock is only the
+// auto-success backstop — it never pre-empts the spell's concentration
+// break; wakeSleepOnDamage stays the real ender for both faces either way).
 // unconsciousMinutes is DISPLAY/PROVENANCE copy riding the te verbatim; its
 // absent-key default (1) is the RULES-DEFINED Sleep-spell duration (the
 // fix#343-C sparse-te census: a te missing these keys IS the spell face —
 // the GM adder field set for sleep_staged is ['source','dc']
 // (targetEffectDefinitions.js:533) under label 'Sleep'). An explicitly
 // passed byte that is not a finite ≥1 minute is a PRODUCER BUG: throw LOUD
-// (no-fallbacks law), never silently re-arm a countdown.
+// (no-fallbacks law), never silently substitute another count.
 function sleepStageSpec(options = {}) { // demoted #1420 census: ZERO external importers — callers stageSleepTargets :141 / applySleepTurnEnd per-instance loop only; test pins ride the public stageSleepTargets surface (#82-class twin of fix#297's getInspiringSmitePassives)
     // Retired ×10 transport bytes are producer bugs, never silently ignored:
     // a caller still handing unconsciousRounds/wrong-until would otherwise
@@ -143,7 +145,7 @@ function sleepStageSpec(options = {}) { // demoted #1420 census: ZERO external i
     }
     if (options.unconsciousMinutes !== undefined && (!Number.isFinite(Number(options.unconsciousMinutes)) || Number(options.unconsciousMinutes) < 1)) {
         console.error('[sleepService] refusing to stage sleep with a non-combat-scoped unconsciousMinutes byte — never a fabricated round clock; got', options.unconsciousMinutes);
-        throw new Error('sleep staging requires unconsciousMinutes >= 1 (combat-scoped sentinel)');
+        throw new Error('sleep staging requires unconsciousMinutes >= 1 (finite count at 1 round = 6 seconds + until:combat marker)');
     }
     const concentrate = options.concentrate !== false;
     return {
@@ -169,8 +171,9 @@ function stageSleepEffect(targetName, casterName, saveDc, spec) {
         duration: spec.duration,
         label: spec.label,
         logLabel: spec.logLabel,
-        // Authored minutes ride verbatim (display/provenance); the escalation
-        // clock is the until:'combat' sentinel, never a rounds countdown.
+        // Authored minutes ride verbatim (display/provenance AND the
+        // escalation clock counts them at 1 round = 6 seconds); until:'combat'
+        // is the sweep marker — finite count + marker, never Infinity.
         unconsciousMinutes: spec.unconsciousMinutes,
         until: spec.until,
     };
@@ -266,8 +269,8 @@ function endSleepOnSaveSuccess({ targetName, casterName, campaignName, skipSync,
 }
 
 // Failed stage-1 repeat save: escalate THIS source's te to Unconscious on the
-// combat-scoped sentinel clock + logs (fix#343: triple-match so a sibling
-// dragon's te on the
+// owner-law finite clock (authored minutes × 10) + until:'combat' sweep
+// marker + logs (fix#343: triple-match so a sibling dragon's te on the
 // same target is never the row edited).
 function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec }) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
@@ -283,10 +286,12 @@ function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'unconscious' },
         { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: casterName, target: targetName },
-    // Both faces are ≥1 minute ⇒ canonical combat-scoped sentinel (fix#127;
-    // zoneDurationClock.js:102 canonical) — the retired 10/100-round
-    // backstops are never re-armed. wakeSleepOnDamage stays the real ender.
-    ], campaignName, rounds: Infinity, until: 'combat' });
+    // Both faces author ≥1 minute ⇒ each arms its OWN owner-law FINITE
+    // count — authored minutes × 10 at 1 round = 6 seconds (spell face 1 min
+    // ⇒ 10; brass breath face 10 min ⇒ 100) — carrying the until:'combat'
+    // sweep marker (expirationQueue.js:7-22; maturity OR sweep, whichever
+    // hits first). wakeSleepOnDamage stays the real ender.
+    ], campaignName, rounds: spec.unconsciousMinutes * 10, until: 'combat' });
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',

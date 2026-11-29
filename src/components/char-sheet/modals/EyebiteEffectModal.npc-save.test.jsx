@@ -184,6 +184,10 @@ function makeProps(overrides = {}) {
         characters: [],
         featureName: 'Eyebite',
         rangeFeet: 60,
+        // Owner duration law (2026-11-29): the handler threads the authored '1_minute'
+        // clock bytes (FINITE 10 rounds at 1 round = 6 s + until:'combat' marker).
+        durationRounds: 10,
+        expirationUntil: 'combat',
         ...overrides,
     };
 }
@@ -374,6 +378,7 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
                 }]);
                 expect(expirations.addExpiration).toHaveBeenCalledWith({
                     attackerName: CASTER, targetName: NPC, effects: [{ type: condition, condition }], campaignName: CAMPAIGN,
+                    rounds: 10, until: 'combat',
                 });
                 expect(await screen.findByText(failPopup(condLabel))).toBeInTheDocument();
             }

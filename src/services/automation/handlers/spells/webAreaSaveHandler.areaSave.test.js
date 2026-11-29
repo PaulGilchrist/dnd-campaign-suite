@@ -66,8 +66,8 @@
 //     apply + activeConditionMeta, expiration registrations, storeSpellLastAttack.
 //   #1993 .zone      — handle() zone registration/tracking store: exact
 //     `_web_<caster>` key content (incl. the saveType:'DEX' byte this lane
-//     contradicts), web zone te for EVERY target, ONE merged combat-scoped
-//     (Infinity + until:combat) zone expiration, registry 'web' definition,
+//     contradicts), web zone te for EVERY target, ONE merged finite+marker
+//     (600 + until:combat) zone expiration, registry 'web' definition,
 //     no-racing double-write guard.
 //     Also owns the handle-lane 2-arg getRuntimeValue('campaign',
 //     'targetEffects') read (:55).
@@ -86,10 +86,10 @@
 //   .duration/.timestamp/.mapName/.campaignName/.caster are carried in the
 //   fixtures below and never forwarded (request objects pin the exact 3-key
 //   shape). handle-lane parseWebDurationExpiry re-uses the canonical
-//   zoneDurationClock clause helpers (fixed #1906 family): "1 hour" arms the
-//   combat-scoped sentinel (Infinity + until:'combat'), "N rounds" arms a
-//   finite clock; the RETIRED hours×600 (:80) and minutes×10 branches are
-//   gone — handle-lane content owned by #1992/#1993.
+//   zoneDurationClock clause helpers (owner law 2026-11-29): "1 hour" arms
+//   the finite hours×600 count (600 rounds) + until:'combat' sweep marker,
+//   "N rounds" arms a plain finite clock; the 2026-10 Infinity sentinel is
+//   RETIRED — handle-lane content owned by #1992/#1993.
 // No timers (guard:no-timers compliant): this lane has zero setTimeout/
 //   setInterval/Date.now — recurring log rows carry NO timestamp field, so no
 //   Date.now freeze is needed (handle-lane Date.now lives at :129/:179).

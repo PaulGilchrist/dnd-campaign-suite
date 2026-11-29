@@ -2,7 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
-import { addExpiration } from '../effects/expirationQueue.js';
+import { addExpiration, sweepClassForRounds } from '../effects/expirationQueue.js';
 import { registerTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
 
 // MA-0374: Beholder Eye Rays — per-ray failed-save grants + the two
@@ -11,12 +11,51 @@ import { registerTargetEffect } from '../../combat/conditions/targetEffectDefini
 // paralyzingBreathService (MA-0248) / frightfulPresenceService (MA-0048)
 // shapes; distinct te keys so the Silver Dragon breath ladders stay inert.
 // One addExpiration clock per ray grant (playbook §5 — never two racing
-// clocks). Expiry rounds: minutes×10 / hours×600 (CLA-334).
+// clocks).
+//
+// OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes the
+// 2026-10/16 Infinity-sentinel program): 1 round = 6 seconds. The Paralyzing
+// Ray disk rows (monsters.json Beholder/Death Tyrant ray tables) author
+// "After 1 minute, it succeeds automatically" — the auto-success clock is the
+// canonical FINITE count at that rate: 1×10 = 10 rounds — carrying the
+// until:'combat' sweep marker (expirationQueue.js:7-22;
+// sweepCombatScopedExpirations drains it at a new initiative roll, short
+// rest, or long rest — maturity OR sweep, whichever hits first; the ladder
+// itself still matures only at turn-END repeat saves). `rounds: Infinity` is
+// RETIRED — never emitted here. Non-ladder rays pass their AUTHORED finite
+// ray.clock_rounds bytes through UNCHANGED — the charm (600) and sleep (10)
+// disk rows are law-true counts (1 hour × 600 / 1 minute × 10 at 1 round = 6
+// seconds; disk audit 2026-11-29 vs each row's own save_effect text: Beholder
+// + Death Tyrant Charm Ray "Charmed condition for 1 hour", Sleep Ray
+// "Unconscious condition for 1 minute", the rounds:2 rows "until the end of
+// its next turn") — and each ray clock's SWEEP CLASS is set by the owner
+// duration ladder on its AUTHORED count (fix#40 producer flip; the fix#37-era
+// blanket until:'combat' is REVERSED): sub-minute counts (the clock_rounds:2
+// rows) ride PLAIN FINITE clocks with NO marker — the count matures inside
+// the round cadence, no sweep seam may drain it early; ≥1-minute <1-hour
+// counts carry 'combat'; ≥1-hour <24-hour counts carry 'rest'; ≥24-hour carry
+// 'longRest' (expirationQueue.js:222-234). Never defaulted, never
+// count-altered here.
 
 export const EYE_RAY_PARALYZED_TE = 'eye_ray_paralyzed';
 export const EYE_RAY_PETRIFYING_TE = 'eye_ray_petrifying';
 
 const TE_VALUE_DEFAULTS = { telekinetic_movement: 30 };
+
+// Authored ray clock (rounds at 1 round = 6 seconds) → owner-law sweep class
+// (AGENTS.md Duration policy, restated 2026-11-29; machinery single source
+// expirationQueue.js SWEEP_CLASS_SEAMS): sub-minute (<10 rounds) ⇒ NO marker
+// (plain finite count — never swept); ≥1 minute <1 hour (<600) ⇒ 'combat';
+// ≥1 hour <24 hours (<14400) ⇒ 'rest' (a new initiative roll must NEVER
+// drain an hour-scale ray effect); ≥24 hours ⇒ 'longRest'. LANE C DEDUPE
+// (2026-11-29): the fix#41-era local ladder body is replaced by the shared
+// sweepClassForRounds — BYTE-IDENTICAL for every ray value the disk authors:
+// 2 ⇒ null (undefined normalised), 10 ⇒ 'combat', 600 ⇒ 'rest' — proof legs
+// pinned in beholderEyeRayService.test.js. null (not undefined) is this
+// service's payload contract.
+function eyeRaySweepClass(rounds) {
+    return sweepClassForRounds(rounds) ?? null;
+}
 
 function lower(value) {
     return String(value ?? '').toLowerCase();
@@ -70,12 +109,21 @@ export async function applyEyeRayFailedGrants({ campaignName, attackerName, targ
         registerTargetEffect(campaignName, targetName, effectKey, attackerName, extra);
     }
     const rounds = Number(ray.clock_rounds);
+    // Finite passthrough leg (owner duration law 2026-11-29): the authored
+    // ray.clock_rounds byte arms its own count UNCHANGED — never defaulted,
+    // never count-altered in the service. The charm (600 = 1 hour × 600) and
+    // sleep (10 = 1 minute × 10) disk rows are law-true counts at 1 round = 6
+    // seconds; the SWEEP CLASS is derived from the count (eyeRaySweepClass):
+    // the clock_rounds:2 sub-minute rows ride PLAIN FINITE clocks with NO
+    // marker (fix#37's blanket 'combat' REVERSED per the Q9-amended law
+    // corollary), the 1-minute sleep row carries 'combat', the 1-hour charm
+    // row carries 'rest' (expirationQueue.js:222-234).
     if (Number.isFinite(rounds) && rounds > 0) {
         const effects = teGrants.map(effectKey => ({ type: 'remove_target_effect', effectKey, source: attackerName, target: targetName }));
         for (const cond of (ray.conditions || [])) {
             effects.push({ type: 'condition', condition: cond });
         }
-        addExpiration({ attackerName, targetName, effects, campaignName, rounds });
+        addExpiration({ attackerName, targetName, effects, campaignName, rounds, until: eyeRaySweepClass(rounds) });
     }
 }
 
@@ -87,7 +135,13 @@ async function stageParalyzedRay({ campaignName, attackerName, targetName, ray }
         stage: 'paralyzed',
         duration: 'repeat_save_each_turn_end',
     });
-    addExpiration({ attackerName, targetName, campaignName, rounds: 10, effects: [
+    // Auto-success clock: the disk authors "After 1 minute" (its
+    // duration_note "(10-round clock)" is the same law-true count) ⇒ the
+    // owner-law FINITE 10 rounds at 1 round = 6 seconds. 1 minute is ≥1
+    // minute and <1 hour, so the ladder class is until:'combat'
+    // (eyeRaySweepClass parity — maturity OR sweep, whichever seam hits
+    // first; expirationQueue.js:222-234).
+    addExpiration({ attackerName, targetName, campaignName, rounds: 10, until: 'combat', effects: [
         { type: 'condition', condition: 'paralyzed' },
         { type: 'remove_target_effect', effectKey: EYE_RAY_PARALYZED_TE, source: attackerName, target: targetName },
     ] });
@@ -98,7 +152,7 @@ async function stageParalyzedRay({ campaignName, attackerName, targetName, ray }
         condition: 'Paralyzed',
         sourceName: attackerName,
         sourceAbility: 'Paralyzing Ray (Eye Rays)',
-        note: 'Repeats the CON save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically.',
+        note: 'Repeats the CON save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically (lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).',
         timestamp: Date.now(),
     }).catch(e => console.error('[beholderEyeRayService:paralyzed-granted]', e));
 }
@@ -125,7 +179,8 @@ async function stagePetrificationRay({ campaignName, attackerName, targetName, r
 
 // Turn-END repeat-save consumer (navigationHandlers.applyOutgoingTurnEndPasses
 // seam): Paralyzing Ray ladder repeats the CON save at the end of each of the
-// target's turns (auto-success rides the rounds:10 expiration clock);
+// target's turns (auto-success rides the finite 10-round owner-law clock +
+// until:'combat' sweep marker);
 // Petrification ladder resolves at the end of the next turn — success sheds
 // Restrained, a second failure becomes Petrified.
 export async function applyEyeRaysTurnEnd(campaignName, targetName, options = {}) {
@@ -196,7 +251,7 @@ function describeRepeatSave({ te, targetName, roll, saveBonus, total, success, s
     if (te.effect === EYE_RAY_PETRIFYING_TE) {
         return `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — becomes Petrified.`;
     }
-    return `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — remains Paralyzed (auto-succeeds after 1 minute).`;
+    return `${targetName} failed its repeat Constitution save (DC ${saveDc}, rolled ${roll} + ${saveBonus} = ${total}) — remains Paralyzed (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`;
 }
 
 // PC targets get the queued save prompt; NPC/monster targets auto-roll their

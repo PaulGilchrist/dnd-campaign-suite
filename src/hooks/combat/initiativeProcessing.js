@@ -64,7 +64,11 @@ export async function processInitiativeRoll({ characterName, campaignName, conte
             storage.set('combatSummary', combatSummary, campaignName);
         }
     }
-    clearAllExpirationEffects(characterName, campaignName);
+    // Seam class (owner duration law 2026-11-29): an individual initiative
+    // roll is a 'newCombat' seam — it drains only 'combat'-class clocks for
+    // this creature; 'rest'/'longRest'/unmarked/indeterminate entries
+    // (day-scale immunities, creature-anchored holds) survive it.
+    clearAllExpirationEffects(characterName, campaignName, 'newCombat');
     // CLA-372: do NOT clear uncannyMetabolismUsed here — it is a once-per-Long-Rest
     // latch; Long Rest (restRules-longRest.js) is its only legitimate reset.
 

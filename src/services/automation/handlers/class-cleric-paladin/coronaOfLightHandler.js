@@ -20,12 +20,17 @@ export async function activateCoronaOfLight(action, playerStats, campaignName, s
     // Store selected enemies list on the caster's character key
     await setRuntimeValue(playerName, CORONA_ENEMIES_KEY, selectedEnemies, campaignName);
 
-    // Set up expiration for 1 minute — CLA-063: explicit rounds clock
-    // (minutes×10, playbook §37); omitting rounds stamped expiryRounds:null
-    // (Infinity) so the buff never expired on the round counter.
+    // Set up expiration — 2026-11-29 OWNER-LAW reversion (CLA-063 clock; the
+    // fix#24-era Infinity sentinel is RETIRED): disk RAW (2024 classes.json,
+    // Light Domain 17): "you cause yourself to emit an aura of sunlight that
+    // lasts for 1 minute" / automation.duration '1_minute' — FINITE count at
+    // 1 round = 6 seconds ⇒ 10 rounds, carrying the until:'combat' sweep
+    // marker so a new initiative roll, short rest, or long rest drains it
+    // even before the count matures (expirationQueue.js:9-22; AGENTS.md
+    // Duration policy). Whichever seam hits first wins; never wall-clock.
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'remove_active_buff', buffName: action.name }
-    ], campaignName, rounds: 10 });
+    ], campaignName, rounds: 10, until: 'combat' });
 
     // Log the ability use
     await addEntry(campaignName, {

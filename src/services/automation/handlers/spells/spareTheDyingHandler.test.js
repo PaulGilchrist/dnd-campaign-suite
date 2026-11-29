@@ -1,9 +1,11 @@
 // @maintained-by-ai 2026-10-16: 2026-10-16
 //
 // SP-110 spareTheDyingHandler EXECUTION lane — automation/index.js registry
-// `spare_the_dying` (handle → automation_info picker) and `spare_the_dying_apply`,
-// dispatched live via spellCastService triggerSpells.js and the
-// useSpellMetamagicFlow pending-confirm flow. Rules checked against spells.json
+// `spare_the_dying` (handle → automation_info picker). The dead
+// `spare_the_dying_apply` key was purged 2026-11-29 — applySpareTheDyingEffect
+// is live via the useSimpleSpellHandlers direct import (the spellCastService
+// triggerSpells.js and useSpellMetamagicFlow pending-confirm flows never
+// dispatched the *_apply type). Rules checked against spells.json
 // (5e + 2024): "You touch a living creature that has 0 hit points... has no
 // effect on undead or constructs." Stabilization model: target STAYS at 0 HP
 // and gains 3 successful death saves — it is never healed to 1 HP.

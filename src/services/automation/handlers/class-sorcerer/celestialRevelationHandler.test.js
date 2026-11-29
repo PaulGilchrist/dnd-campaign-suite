@@ -262,13 +262,17 @@ describe('celestialRevelationHandler', () => {
             );
         });
 
-        it('CLA-048: adds expiration with rounds:10 for the 1-minute buff', async () => {
+        it('CLA-048 (2026-11-29 OWNER-LAW reversion): arms the finite 10-round combat-scoped clock for the 1-minute transformation', async () => {
             runtimeState.getRuntimeValue.mockReturnValue(1);
 
             await confirmCelestialRevelation(makePlayerStats(), 'Necrotic Shroud', campaignName);
 
-            // rounds must be 10 (1 minute) — omitted rounds => Infinity clock, buff never expires.
-            expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'remove_active_buff', buffName: 'Necrotic Shroud' }], campaignName, rounds: 10 });
+            // Disk RAW (2024 races.json): "lasts for 1 minute" — finite at
+            // 1 round = 6 seconds ⇒ rounds: 10 + until:'combat' sweep marker
+            // (drained early at initiative/rest; the fix#24-era
+            // rounds:Infinity sentinel is RETIRED). Full-payload pin: a
+            // missing until key or a bare Infinity round would fail this.
+            expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'remove_active_buff', buffName: 'Necrotic Shroud' }], campaignName, rounds: 10, until: 'combat' });
         });
 
         it('calls toggleBuff with correct effect for each transformation option', async () => {
@@ -413,7 +417,7 @@ describe('celestialRevelationHandler', () => {
                 'Heavenly Wings',
                 campaignName
             );
-            expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'CustomSorcerer', targetName: 'CustomSorcerer', effects: expect.any(Array), campaignName, rounds: 10 });
+            expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'CustomSorcerer', targetName: 'CustomSorcerer', effects: expect.any(Array), campaignName, rounds: 10, until: 'combat' });
             expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
                 'CustomSorcerer',
                 'Heavenly Wings',

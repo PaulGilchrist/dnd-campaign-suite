@@ -125,7 +125,7 @@ describe('wardingBondHandler.handle', () => {
     it('removes existing warding bond from target before reapplying (siblings kept), logging the recast-break', async () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'pendingExpirations') return [
-                { target: targetName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: null, until: 'combat' },
+                { target: targetName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
             ];
             if (name === targetName) return [{ effect: 'warding_bond' }, { effect: 'bless' }];
             return [];
@@ -172,8 +172,8 @@ describe('wardingBondHandler.handle', () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'pendingExpirations') {
                 return [
-                    { target: targetName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: null, until: 'combat' },
-                    { target: casterName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: null, until: 'combat' },
+                    { target: targetName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+                    { target: casterName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
                     { target: 'Other', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 10, expireOnCreatureName: null },
                 ];
             }
@@ -195,7 +195,7 @@ describe('wardingBondHandler.handle', () => {
         expect(entries.every(e => !(e.effects || []).some(ef => ef.buffName === 'Warding Bond' && e.appliedRound === 1))).toBe(true);
         expect(entries.some(e => e.target === 'Other')).toBe(true);
         expect(entries.filter(e => e.target === targetName || e.target === casterName)
-            .every(e => e.expiryRounds === Infinity && e.until === 'combat' && e.appliedRound === 2)).toBe(true);
+            .every(e => e.expiryRounds === 600 && e.until === 'combat' && e.appliedRound === 2)).toBe(true);
     });
 
     it('writes the exact linked buff payloads: target gets bonuses + sourceCharacter, caster gets bondTarget', async () => {
@@ -226,7 +226,7 @@ describe('wardingBondHandler.handle', () => {
         }]);
     });
 
-    it('SP-125: registers combat-scoped clocks (Infinity + until:combat, never a round countdown) for target and caster WITHOUT a caster-turn anchor', async () => {
+    it('SP-125 / owner law 2026-11-29: registers FINITE backstop clocks (600 rounds ⇒ authored "1 hour" at 1 round = 6 seconds, + until:combat marker) for target and caster WITHOUT a caster-turn anchor', async () => {
         getRuntimeValue.mockReturnValue([]);
 
         await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
@@ -236,10 +236,13 @@ describe('wardingBondHandler.handle', () => {
         expect(keyWrites[0][2]).toHaveLength(2);
         expect(keyWrites[0][2].map(e => e.target)).toEqual([targetName, casterName]);
         keyWrites[0][2].forEach(e => {
-            // no-timers policy T3: "1 hour" ≥1 minute ⇒ COMBAT-SCOPED — exact
-            // sentinel bytes. A round seam can never mature Infinity; the
-            // initiative/rest seam sweepers own the boundary.
-            expect(e.expiryRounds).toBe(Infinity);
+            // Owner duration law (AGENTS.md 2026-11-29): both disk rows author
+            // "1 hour" (concentration: false) — FINITE at 1 round = 6 seconds
+            // ⇒ 600 rounds — PLUS the until:'combat' sweep marker; whichever
+            // seam hits first wins. The retired Infinity sentinel is never
+            // emitted; the RAW enders (0 HP / >60 ft / recast) live in the
+            // wardingBondService lanes, untouched.
+            expect(e.expiryRounds).toBe(600);
             expect(e.until).toBe('combat');
             expect(e.expireOnCreatureName).toBeNull();
             expect(e.appliedRound).toBe(1);
@@ -247,7 +250,7 @@ describe('wardingBondHandler.handle', () => {
         });
     });
 
-    it('DURATION POLICY regression: the armed ward clocks never tick at a round seam and are swept at the combat-boundary seam', async () => {
+    it('DURATION POLICY regression: the armed ward clocks are SILENT through appliedRound+599, mature exactly at appliedRound+600, and the until:combat marker sweeps EARLY', async () => {
         getRuntimeValue.mockReturnValue([]);
 
         await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
@@ -255,20 +258,28 @@ describe('wardingBondHandler.handle', () => {
         const armed = expirationWrites()[0][2];
         expect(armed).toHaveLength(2);
 
-        // Round seam: appliedRound + Infinity never matures — retained
-        // SILENT, zero writes (the old 600-step countdown leg is gone).
+        // Round seam: appliedRound 1 + 600 ⇒ maturity round 601. Through 600
+        // the queue MUST retain both clocks untouched and SILENT (finite
+        // owner-law counts — the retired Infinity sentinel never ticks, but
+        // these DO age).
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(processExpirationList(armed, 9999, casterName, campaignName, casterName))
+        expect(processExpirationList(armed, 600, casterName, campaignName, 'Nobody'))
             .toEqual({ processed: armed, expiredCount: 0, changed: false });
         spy.mockRestore();
         expect(spy).not.toHaveBeenCalled();
 
+        getRuntimeValue.mockReturnValue([]);
+        expect(processExpirationList(armed, 601, casterName, campaignName, 'Nobody'))
+            .toEqual({ processed: [], expiredCount: 2, changed: true });
+
         // Combat-boundary seam (rest sweeper; a new initiative roll drains
         // the same until:'combat' entries unconditionally via
-        // clearAllExpirationEffects): the sweep runs each entry's
-        // remove_active_buff effect and empties the queue.
+        // clearAllExpirationEffects): re-armed clocks sweep BEFORE the 600-
+        // round count matures — whichever seam hits first wins.
+        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
+        const armed2 = expirationWrites().at(-1)[2];
         getRuntimeValue.mockImplementation((name, key) =>
-            (name === casterName && key === 'pendingExpirations' ? armed : []));
+            (name === casterName && key === 'pendingExpirations' ? armed2 : []));
         expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName })).toBe(2);
         expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
     });

@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-10-15
-// Owner of the Stone Skin automation handler contract: target-selection popup shape,
-// activeBuffs/stoneSkinDamageTypes runtime writes, buff replace/append semantics,
-// expiry registration, concentration save-DC sourcing, and logging. Fully mocked and
-// deterministic. Two-stage flow wiring lives in useSpellMetamagicFlow suites (which
-// mock this handler); concentration clearing lives in cleanupConcentrationEffects;
-// CharSummary resistance merging reads the real getter but owns display-side dedup.
+// @maintained-by-ai 2026-11-29
+// Owner of the Stone Skin automation handler contract: activeBuffs/stoneSkinDamageTypes
+// runtime writes, buff replace/append semantics, expiry registration, concentration
+// save-DC sourcing, and logging. Fully mocked and deterministic. Two-stage flow wiring
+// lives in useSpellMetamagicFlow suites (which mock this handler); concentration
+// clearing lives in cleanupConcentrationEffects; CharSummary resistance merging reads
+// the real getter but owns display-side dedup.
+// (2026-11-29 dead-purge: the unregistered handle() export — no HANDLER_MAP key, no
+// producer ever declaring type 'stone_skin' — and its target-selection-popup legs were
+// DEAD-DELETED; the live lane is useCustomHandlers -> applyStoneSkin via the
+// automation/index.js barrel.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports (hoisted by vitest) ─────────────────────
@@ -22,10 +26,6 @@ vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../../../rules/combat/damageUtils.js', () => ({
-  getCombatContext: vi.fn(),
-}));
-
 vi.mock('../../../combat/concentration/concentrationService.js', () => ({
   addConcentration: vi.fn(),
 }));
@@ -36,12 +36,11 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 // ── Imports (Vite returns mocked versions) ───────────────────────
 
-import { handle, applyStoneSkin, isStoneSkinActive, getStoneSkinDamageTypes } from './stoneSkinHandler.js';
+import { applyStoneSkin, isStoneSkinActive, getStoneSkinDamageTypes } from './stoneSkinHandler.js';
 
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as logService from '../../../ui/logService.js';
-import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as combatData from '../../../encounters/combatData.js';
 
@@ -96,61 +95,6 @@ function stubApplyReads(storedBuffs = []) {
 describe('stoneSkinHandler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  describe('handle', () => {
-    it('returns target selection popup listing every creature (caster included) with automation passthrough', async () => {
-      const action = makeAction();
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([TARGET_NAME, PLAYER_NAME])
-      );
-
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'TestMap');
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'stoneSkin_target_selection',
-          name: 'Stone Skin',
-          creatureTargets: [TARGET_NAME, PLAYER_NAME],
-          automation: action.automation,
-        },
-      });
-    });
-
-    it('returns empty creatureTargets when combat context has no creatures', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([]));
-
-      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, 'TestMap');
-
-      expect(result.payload.creatureTargets).toEqual([]);
-    });
-
-    it('defaults automation to empty object when missing from action', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([TARGET_NAME]));
-
-      const result = await handle({ name: 'Stone Skin' }, makePlayerStats(), CAMPAIGN_NAME, 'TestMap');
-
-      expect(result.payload.type).toBe('stoneSkin_target_selection');
-      expect(result.payload.automation).toEqual({});
-    });
-
-    it('returns info popup when no combat context', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(null);
-
-      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, 'TestMap');
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Stone Skin',
-          description: 'No combat context found. Cannot apply Stone Skin.',
-          automation: makeAction().automation,
-        },
-      });
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
   });
 
   describe('applyStoneSkin', () => {

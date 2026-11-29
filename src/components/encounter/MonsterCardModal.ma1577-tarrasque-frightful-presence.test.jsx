@@ -120,16 +120,31 @@ describe('MA-1577 tarrasque FP disk row', () => {
 });
 
 describe('MA-1577 row-driven repeat-save lane (arm → EOT)', () => {
-  it('arm from row arms DC 17 WIS frightened te + ONE 10-round clock ending with immunity-grant leg; PC turn-end save success sheds Frightened, strips te, grants 24h immunity (14400 rounds)', async () => {
+  it('arm from row arms DC 17 WIS frightened te + ONE finite owner-law clock (rounds: 10, until:combat marker) ending with immunity-grant leg; PC turn-end save success sheds Frightened, strips te, grants 24h immunity (14400 rounds)', async () => {
     setCombatSummaryCache({ round: 1, creatures: [{ name: TARGET, type: 'player' }] }, CAMPAIGN);
     await armFromRow();
 
+    // Owner duration law reversion (2026-11-29): the authored 1-minute
+    // frightened clause arms the FINITE count at 1 round = 6 seconds (10
+    // rounds) carrying the until:'combat' sweep marker — swept early by a new
+    // initiative roll / short rest / long rest, or maturing at +10. Ladder te
+    // carries no rounds byte; the immunity face stays finite and carries the
+    // DAY-SCALE until:'longRest' class (fix#40 producer flip: authored 24 h ⇒
+    // long rest ONLY — never initiative/short rest; AGENTS.md immunity ladder,
+    // expirationQueue.js:222 SWEEP_CLASS_SEAMS).
+    // Raw-arg capture (vi.fn pushes the entry untouched).
     expect(fpTe()).toEqual({
-      target: TARGET, effect: FP_TE_EFFECT, source: ATTACKER, duration: '1_minute',
-      condition: 'frightened', saveType: 'Wisdom', dc: 17, rounds: 10,
+      target: TARGET, effect: FP_TE_EFFECT, source: ATTACKER, condition: 'frightened',
+      saveType: 'Wisdom', dc: 17, duration: '1_minute', autoSuccessMinutes: 1, until: 'combat',
     });
-    expect(CLOCKS).toEqual([expect.objectContaining({ rounds: 10, targetName: TARGET, attackerName: ATTACKER })]);
-    expect(CLOCKS[0].effects.map((e) => e.type)).toEqual(['remove_target_effect', 'condition', 'frightful_presence_immunity_grant']);
+    expect(CLOCKS).toEqual([{
+      attackerName: ATTACKER, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, until: 'combat',
+      effects: [
+        { type: 'remove_target_effect', effectKey: FP_TE_EFFECT, source: ATTACKER, target: TARGET },
+        { type: 'condition', condition: 'frightened' },
+        { type: 'frightful_presence_immunity_grant' },
+      ],
+    }]);
     expect(LOGS.some((l) => l.automationType === 'frightful_presence_tracked' && l.sourceName === ATTACKER && l.characterName === TARGET)).toBe(true);
 
     const res = await applyFrightfulPresenceTurnEnd(CAMPAIGN, TARGET);
@@ -138,11 +153,17 @@ describe('MA-1577 row-driven repeat-save lane (arm → EOT)', () => {
     expect(runtime.store[`${TARGET}.activeConditions`]).toEqual([]);
     expect(fpTe()).toBeUndefined();
     const immunity = (runtime.store['campaign.targetEffects'] || []).find((e) => e.effect === FP_IMMUNITY_TE_EFFECT && e.target === TARGET);
-    expect(immunity).toEqual({ target: TARGET, effect: FP_IMMUNITY_TE_EFFECT, source: ATTACKER, duration: '24_hours', rounds: 14400 });
+    expect(immunity).toEqual({ target: TARGET, effect: FP_IMMUNITY_TE_EFFECT, source: ATTACKER, duration: '24_hours', rounds: 14400, until: 'longRest' });
     expect(CLOCKS).toEqual([
-      expect.objectContaining({ rounds: 10 }),
+      expect.objectContaining({ rounds: 10, until: 'combat' }),
       expect.objectContaining({ rounds: 14400, targetName: TARGET, attackerName: ATTACKER }),
     ]);
+    expect(Number.isFinite(CLOCKS[1].rounds)).toBe(true); // immunity face stays FINITE — over-conversion tripwire
+    // Day-scale class (fix#40 flipped from the fix#29b marker-FREE posture):
+    // the 24h immunity drains ONLY at a longRest seam (or maturity / manual
+    // GM action). AGENTS.md save-granted-immunity ladder: authored ≥24 h ⇒
+    // 'longRest'; expirationQueue.js SWEEP_CLASS_SEAMS longRest: ['longRest'].
+    expect(CLOCKS[1].until).toBe('longRest');
     expect(LOGS.some((l) => l.rollType === 'save-fp-repeat' && l.success === true && l.saveDc === 17)).toBe(true);
     expect(LOGS.some((l) => l.action === 'removed' && l.condition === 'Frightened')).toBe(true);
     expect(LOGS.some((l) => l.automationType === 'frightful_presence_immunity_granted' && l.description.includes('14400'))).toBe(true);

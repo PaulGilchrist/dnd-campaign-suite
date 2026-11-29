@@ -554,6 +554,23 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
         setRuntimeValue(playerStats.name, 'elementalAttunementActive', true, campaignName);
         setRuntimeValue(playerStats.name, 'elementalAttunementElement', chosenElement, campaignName);
 
+        // OWNER-LAW lane-5 REVIEW (2026-11-29): rounds: Infinity here is NOT the
+        // retired duration sentinel — it is the expirationQueue.js:16-19
+        // shape-(a) creature-anchor design-hold, and this entry is a RELEASE ARM
+        // by design: Elemental Attunement in this app is a once-per-turn
+        // manifestation whose boundary is the monk's own creature seam (this
+        // entry drains the attunement flags/buffs when the MONK next becomes
+        // active — processExpirationList's expireOnCreatureName rule; modal log
+        // copy below: "expires on their next turn"), with Initiative.jsx
+        // clearPlayerRoundFlags re-clearing the flags at a new initiative roll.
+        // Tension documented, not laundered: the 2024 classes.json row carries
+        // an authored duration that CONTRADICTS ITSELF — description "The
+        // effects last for 1 minute" vs automation.duration "10_minutes" — and
+        // neither value matches the implemented next-turn release; flipping to
+        // finite+marker would silently lengthen the manifestation (no
+        // concentration/other real ender exists to make the clock a backstop).
+        // Conservative hold kept; owner adjudication queued (NEW QUEUE): RAW
+        // finite+marker conversion vs design-hold ratification.
         addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: 'elementalAttunementActive' },
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: 'elementalAttunementElement' },

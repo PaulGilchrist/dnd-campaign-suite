@@ -10,7 +10,8 @@
 // (computeDamageAfterResistances :53-86, computeDamageAfterSave :88-104,
 // rollSaveForCreature :106-166, hasEvasionForSave :168-182,
 // computeDamageAfterEvasion :184-196) — not re-driven here.
-// Handler-lane coverage lives in automation/handlers/class-cleric-paladin/relentlessEnduranceHandler.test.js — not duplicated here.
+// Handler-lane coverage retired 2026-11-29 (dead manual-activation handler + its suite deleted):
+// this lane is the sole home of the drop-to-1 behavior proof (ZERO_HP_INTERCEPTORS chain).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

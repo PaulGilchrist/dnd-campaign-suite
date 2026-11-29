@@ -218,8 +218,8 @@ beforeEach(() => {
     createSaveListener.mockImplementation(() => {
         throw new Error('[test-fake] unexpected save prompt — the PC-prompt face lives in the breath twin');
     });
-    // Raw reference (NOT jclone): the combat-scoped sentinel carries
-    // rounds: Infinity, which JSON would silently flatten to null.
+    // Raw reference (NOT jclone): the escalation clock rides a raw-arg
+    // capture, so a missing until:'combat' byte can never slip through.
     addExpiration.mockImplementation((entry) => { expirations.push(entry); });
     executeHandler.mockImplementation((action, playerStats, campaign, mapName, characters) => {
         if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on executeHandler`);
@@ -404,7 +404,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(consulted).toEqual([]); // the player branch returns before getMonsterData
     });
 
-    it('stageSleepTargets with NO options (live sleepHandler.js:191 shape) writes the byte-exact SPELL te disk-canonical to the 2024 row (WIS + concentration-derived duration, #755 combat-scoped spell-face default: authored 1 minute + until:combat-scoped, never a rounds countdown) per target in order, appends Incapacitated without clobbering pre-existing conditions, registers caster concentration at the real DC, and its single te write is the 4-arg broadcast (#1341)', async () => {
+    it('stageSleepTargets with NO options (live sleepHandler.js:191 shape) writes the byte-exact SPELL te disk-canonical to the 2024 row (WIS + concentration-derived duration, owner-law spell-face default: authored 1 minute + until:combat marker — the escalation counts it at 1 round = 6 seconds, never a laundered constant) per target in order, appends Incapacitated without clobbering pre-existing conditions, registers caster concentration at the real DC, and its single te write is the 4-arg broadcast (#1341)', async () => {
         // 2024 disk canaries: concentration:true, dc WIS — the shape service defaults mirror.
         expect(sleep2024.level).toBe(1);
         expect(sleep2024.school).toBe('Enchantment');
@@ -644,8 +644,8 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
     // staging transport throws LOUD with ZERO state written — the retired
     // `?? 10`/`?? 100` backstops are dead. (ABSENT bytes stay legal: the
     // fix#343-C sparse-te census reads a keyless te as the rule-defined SPELL
-    // face — concentration, up to 1 minute — hence the until:'combat'
-    // sentinel default, not a fabricated countdown.)
+    // face — concentration, up to 1 minute — hence the until:'combat' marker
+    // + rule-defined 1-minute default, not a fabricated countdown.)
     it.each([
         ['the retired numeric rounds byte (silently defaulting would stage the 1-minute SPELL face while the caller believes it armed the breath)', { unconsciousRounds: 100 }, /never unconsciousRounds/],
         ['a wrong until marker', { until: 'day', unconsciousMinutes: 10 }, /until: "combat" only/],

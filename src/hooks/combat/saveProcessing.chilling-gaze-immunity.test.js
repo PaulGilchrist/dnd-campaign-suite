@@ -64,6 +64,21 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
     addExpiration: (...args) => addExpiration(...args),
+    // Mirror of the real universal-ladder classifier (lane C); the class
+    // proof below rides the REAL importActual table.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
 }));
 
 import { processSaveRoll } from './saveProcessing.js';
@@ -119,7 +134,7 @@ beforeEach(() => {
 // MonsterCardHelpers.gaze-immunity.test.js null arms make grantSuccessImmunity's
 // early return the only possible outcome — no need to re-pin it at this seam.
 describe('MA-0030 Chilling Gaze dc_success:none + 1h gaze immunity', () => {
-    it('successful save: ZERO damage, gaze_immunity te sourced from yeti, 600-round expiry clock, granted log', async () => {
+    it('successful save: ZERO damage, gaze_immunity te sourced from yeti, 600-round expiry clock + the SAVE-GRANTED-IMMUNITY sweep class (disk row authors duration_minutes:60 ⇒ exactly 1 hour ⇒ ladder class until:\'rest\' — AGENTS.md restated 2026-11-29: ≥1h <24h immunities drain at a short OR long rest ONLY, NEVER at a new initiative roll; expirationQueue.js:222 SWEEP_CLASS_SEAMS), granted log', async () => {
         await resolveSave({ ...gazeContext }, true, 24);
 
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
@@ -127,7 +142,7 @@ describe('MA-0030 Chilling Gaze dc_success:none + 1h gaze immunity', () => {
 
         const tes = runtimeStore['campaign.targetEffects'] || [];
         expect(tes).toHaveLength(1);
-        expect(tes[0]).toMatchObject({ target: TARGET, effect: 'gaze_immunity', source: YETI, duration: '1_hour', rounds: 600 });
+        expect(tes[0]).toMatchObject({ target: TARGET, effect: 'gaze_immunity', source: YETI, duration: '1_hour', rounds: 600, until: 'rest' });
 
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration.mock.calls[0][0]).toMatchObject({
@@ -135,11 +150,20 @@ describe('MA-0030 Chilling Gaze dc_success:none + 1h gaze immunity', () => {
             targetName: TARGET,
             campaignName,
             rounds: 600,
+            until: 'rest',
             effects: [{ type: 'remove_target_effect', effectKey: 'gaze_immunity', source: YETI, target: TARGET }],
         });
 
         expect(addEntryLogs.some(e => e.automationType === 'gaze_immunity_granted')).toBe(true);
         expect(runtimeStore[`${TARGET}.activeConditions`]).toBeUndefined();
+        // Class proof on the REAL seam table: a 60-minute immunity must
+        // survive a new initiative roll and die at a short OR long rest —
+        // whichever hits first (AGENTS.md immunity ladder ≥1h <24h ⇒ 'rest').
+        const { entryDrainsAtSweepSeam } = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+        const entry = addExpiration.mock.calls[0][0];
+        expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(false);
+        expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
+        expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
     });
 
     it('gaze fail pays FULL damage + Paralyzed with no immunity grant (success-gate: the clause never fires on a failed save)', async () => {

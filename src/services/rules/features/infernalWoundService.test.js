@@ -8,8 +8,12 @@
 // die structure + exact arithmetic (never real rolls, never in-range-only). Write
 // budgets are exact full tuples incl skipSync POSITION (arity 4 = broadcasts live
 // HP; arity 5 true = SSE-echo suppression). Logs asserted byte-exact, survivors
-// never logged. No clocks: the rounds:10 counter lives in expirationQueue (matured
-// at initiative seams by the clear lanes); the only Date.now() here is log metadata.
+// never logged. No clocks: the close clock (owner duration law 2026-11-29:
+// FINITE 10 rounds = the authored 1 minute at 1 round = 6 seconds + the
+// until:'combat' sweep marker, swept at a new initiative roll / short rest /
+// long rest — maturity OR sweep, whichever hits first) lives in
+// expirationQueue; the only
+// Date.now() here is log metadata.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const CAMPAIGN = 'test-campaign';
@@ -87,7 +91,7 @@ vi.mock('../effects/expirationQueue.js', () => ({
     addExpiration: (payload) => {
         clockWrites.push(payload);
         const k = skey(payload.attackerName, 'pendingExpirations', CAMPAIGN);
-        seedStore(payload.attackerName, 'pendingExpirations', [...(store.get(k) || []), { target: payload.targetName, effects: payload.effects, appliedRound: 1, expiryRounds: payload.rounds }]);
+        seedStore(payload.attackerName, 'pendingExpirations', [...(store.get(k) || []), { target: payload.targetName, effects: payload.effects, appliedRound: 1, expiryRounds: payload.rounds ?? Infinity, ...(payload.until ? { until: payload.until } : {}) }]);
     },
 }));
 
@@ -124,15 +128,19 @@ afterEach(() => {
 });
 
 describe('MA-0367 grantInfernalWound', () => {
-    it('grant: exact te bytes (extraProps duration overwrites concentration default), ONE rounds:10 clock, byte-exact grant log, skipSync=true write', async () => {
+    it('grant: exact te bytes (extraProps duration overwrites concentration default), ONE finite owner-law close clock (rounds: 10 + until:combat marker), byte-exact grant log, skipSync=true write', async () => {
         expect(await grantWound()).toEqual({ granted: true, alreadyWounded: false });
 
         const te = { target: 'Hero', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', bleedDie: '1d10', actionName: 'Infernal Glaive' };
         expect(teList()).toEqual([te]);
         expect(writes).toEqual([['campaign', 'targetEffects', [te], CAMPAIGN, true]]);
 
-        expect(clockWrites).toEqual([{ attackerName: DEVIL, targetName: 'Hero', campaignName: CAMPAIGN, rounds: 10, effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Hero' }] }]);
-        expect(pendingOf(DEVIL)).toEqual([{ target: 'Hero', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Hero' }], appliedRound: 1, expiryRounds: 10 }]);
+        // Disk RAW (monsters.json Bearded Devil): "The wound closes after 1
+        // minute" / wound_expires_minutes: 1 — owner law ⇒ 1×10 = 10 FINITE
+        // rounds at 1 round = 6 seconds + the until:'combat' sweep marker
+        // (raw-arg capture).
+        expect(clockWrites).toEqual([{ attackerName: DEVIL, targetName: 'Hero', campaignName: CAMPAIGN, rounds: 10, until: 'combat', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Hero' }] }]);
+        expect(pendingOf(DEVIL)).toEqual([{ target: 'Hero', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Hero' }], appliedRound: 1, expiryRounds: 10, until: 'combat' }]);
 
         const kiraTe = { target: 'Kira', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', bleedDie: '1d10', actionName: 'Infernal Glaive' };
         expect(await grantWound({ targetName: 'Kira', bleedDie: undefined, actionName: undefined })).toEqual({ granted: true, alreadyWounded: false });
@@ -140,10 +148,11 @@ describe('MA-0367 grantInfernalWound', () => {
         expect(writes[1]).toEqual(['campaign', 'targetEffects', [te, kiraTe], CAMPAIGN, true]);
         expect(clockWrites[1].targetName).toBe('Kira');
         expect(clockWrites[1].rounds).toBe(10);
+        expect(clockWrites[1].until).toBe('combat');
 
         expect(addEntryLogs.map(stripTs)).toEqual([
-            { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Hero', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Hero failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (10-round clock = 1 minute). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
-            { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Kira', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Kira failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (10-round clock = 1 minute). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
+            { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Hero', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Hero failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
+            { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Kira', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Kira failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
         ]);
 
         expect(getEffectDefinition('infernal_wound')).toMatchObject({ label: 'Infernal Wound', icon: 'fa-droplet', cls: 'effect-debuff', fields: ['source', 'dc', 'bleedDie'], defaults: { bleedDie: '1d10' } });
@@ -162,7 +171,7 @@ describe('MA-0367 grantInfernalWound', () => {
         expect(writes).toEqual(writesSnapshot);
         expect(clockWrites).toHaveLength(1);
         expect(addEntryLogs.map(stripTs)).toEqual([
-            { type: 'automation', automationType: 'infernal_wound_refused', characterName: 'Hero', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Hero failed Bearded Devil 1's Infernal Glaive save but already has an Infernal Wound — RAW inflicts no second wound (the recurring 1d10 bleed continues under the original clock)." },
+            { type: 'automation', automationType: 'infernal_wound_refused', characterName: 'Hero', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Hero failed Bearded Devil 1's Infernal Glaive save but already has an Infernal Wound — RAW inflicts no second wound (the recurring 1d10 bleed continues under the original close clock)." },
         ]);
 
         expect(await grantWound({ attackerName: DEVIL2 })).toEqual({ granted: false, alreadyWounded: true });
@@ -280,7 +289,7 @@ describe('MA-0367 close seams', () => {
         const kiraTe = { target: 'Kira', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', bleedDie: '1d10', actionName: 'Infernal Glaive' };
         const inkTe = { target: 'Hero', effect: 'ink_cloud', source: 'Giant Octopus 1' };
         seedStore('campaign', 'targetEffects', [kiraTe, inkTe]);
-        const kiraClock = { target: 'Kira', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Kira' }], appliedRound: 1, expiryRounds: 10 };
+        const kiraClock = { target: 'Kira', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Kira' }], appliedRound: 1, expiryRounds: 10, until: 'combat' };
         const proneClock = { target: 'Hero', effects: [{ type: 'remove_condition', effectKey: 'prone' }], appliedRound: 1, expiryRounds: 5 };
         seedStore(DEVIL, 'pendingExpirations', [kiraClock]);
         seedStore('Hero', 'pendingExpirations', [proneClock]);
@@ -297,7 +306,7 @@ describe('MA-0367 close seams', () => {
             [DEVIL, 'pendingExpirations', [kiraClock], CAMPAIGN, true],
         ]);
         expect(addEntryLogs.slice(logBase).map(stripTs)).toEqual([
-            { type: 'automation', automationType: 'infernal_wound_closed', characterName: 'Hero', abilityName: 'Infernal Wound', description: 'Hero regained Hit Points — the Infernal Wound closes and its 1-minute clock is cancelled (RAW: "after a spell restores Hit Points"; any-heal implemented — spell-only nuance GM-adjudicated).' },
+            { type: 'automation', automationType: 'infernal_wound_closed', characterName: 'Hero', abilityName: 'Infernal Wound', description: 'Hero regained Hit Points — the Infernal Wound closes and its close clock is cancelled (RAW: "after a spell restores Hit Points"; any-heal implemented — spell-only nuance GM-adjudicated).' },
         ]);
     });
 

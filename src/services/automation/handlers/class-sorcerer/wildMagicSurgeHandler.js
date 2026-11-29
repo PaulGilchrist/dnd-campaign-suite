@@ -198,69 +198,6 @@ export async function onSurgeSelected(featureName, playerStats, campaignName, se
     };
 }
 
-export async function onDoubleRollSelected(action, playerStats, campaignName, selectedRoll) {
-    const playerName = playerStats.name;
-    const auto = action.automation || { type: 'wild_magic_surge' };
-
-    await setRuntimeValue(playerName, 'wildMagicDoubleRoll', false, campaignName, true);
-
-    const surgeTable = action.surgeTable || [];
-    if (!surgeTable || surgeTable.length === 0) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.featureName,
-                description: `${action.featureName}: No Wild Magic Surge table data available.`,
-                automation: auto,
-            },
-        };
-    }
-
-    const surgeEntry = surgeTable.find(e => selectedRoll >= e.min && selectedRoll <= e.max);
-    if (!surgeEntry) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.featureName,
-                description: `${action.featureName}: Selected roll ${selectedRoll} has no matching surge effect.`,
-                automation: auto,
-            },
-        };
-    }
-
-    const effectText = surgeEntry.effect;
-
-    await markOncePerTurn(action.name, 'surgeUsedRound', playerStats, campaignName);
-
-    const surgeEffect = {
-        roll: selectedRoll,
-        effect: effectText,
-        duration: surgeEntry.duration || null,
-        timestamp: Date.now(),
-    };
-    await addSurgeEffect(playerName, campaignName, surgeEffect);
-
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: action.featureName,
-        description: `${playerName} triggered Wild Magic Surge (rolled ${selectedRoll}): ${effectText.substring(0, 120)}...`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[wildMagicSurge] Error:", e); });
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: action.featureName,
-            description: `<b>${action.featureName}: SURGE! (Rolled ${selectedRoll})</b><br/><br/>${effectText}`,
-            automation: auto,
-        },
-    };
-}
-
 export async function onTamedSurgeSelected(action, playerStats, campaignName, selectedSurge) {
     const playerName = playerStats.name;
     const auto = action.automation || { type: 'wild_magic_tamed' };

@@ -4,15 +4,17 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 
-// SP-125 / no-timers policy T3: Warding Bond is authored "1 hour" — ≥1
-// minute durations are COMBAT-SCOPED, never round countdowns (the retired
-// CLA-334 minutes×10 → 600-round clock is gone). Clocks stamp the canonical
-// combat-scoped sentinel expiryRounds: Infinity + until: 'combat' (same
-// shape addExpiration :9-26 arms; direct-write twin: MonsterCardModal
-// paralyzing-breath producer) — no round seam matures Infinity
-// (expirationQueue.js resolveExpirationRound) and
-// sweepCombatScopedExpirations / clearAllExpirationEffects drain them at a
-// board clear, a new initiative roll, or a rest. No expireOnCreatureName
+// OWNER DURATION LAW (2026-11-29, AGENTS.md Duration policy + expirationQueue.js
+// :7-22 — supersedes the 2026-10/16 SP-125/T3 "≥1 minute ⇒ combat-scoped
+// Infinity sentinel" program): the disk authors a real duration — 5e AND 2024
+// spells.json Warding Bond "1 hour" (concentration: false) — so the backstop
+// clock is FINITE at 1 round = 6 seconds: 1 hour → 600 rounds, and it ALSO
+// carries the until:'combat' sweep marker (a new initiative roll, short rest,
+// or long rest drains it earlier — whichever seam hits first wins). The clock
+// is only the authored backstop: the RAW enders from the disk prose — "ends
+// if you drop to 0 hit points or if you and the target become separated by
+// more than 60 feet", plus cast-again-on-either and the dismiss action — live
+// in the wardingBondService lanes and are untouched. No expireOnCreatureName
 // anchor (CLA-345 anchor-first-turn drain warning): an anchor drains the
 // bond at the anchor's NEXT turn-start (round+1).
 
@@ -100,11 +102,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     await setRuntimeValue(targetName, 'activeBuffs', finalTargetBuffs, campaignName);
     await setRuntimeValue(casterName, 'activeBuffs', finalCasterBuffs, campaignName);
 
-    // SP-125: combat-scoped clocks (expiryRounds: Infinity + until:'combat')
-    // for BOTH bonded buffs, with NO expireOnCreatureName anchor (CLA-345
-    // anchor-first-turn drain: an anchor strips the ward at the caster's
-    // NEXT turn-start, round+1). Swept by the initiative/rest seams — never
-    // a round countdown.
+    // Owner duration law (2026-11-29): FINITE 600-round authored backstop
+    // (1 hour at 1 round = 6 seconds) + until:'combat' sweep marker for BOTH
+    // bonded buffs, with NO expireOnCreatureName anchor (CLA-345 anchor-
+    // first-turn drain: an anchor strips the ward at the caster's NEXT
+    // turn-start, round+1). Matures at round seams OR drains earlier at the
+    // initiative/rest sweeps — whichever hits first wins.
     // Registered in ONE merged write (§6-#18: sequential addExpiration calls race —
     // each POST wholesale-replaces the char store, so only one clock survived live).
     // Keeps any non-warding-bond expirations so stale ward clocks cannot strip
@@ -117,7 +120,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         target,
         effects: [{ type: 'remove_active_buff', buffName: action.name }],
         appliedRound,
-        expiryRounds: Infinity,
+        expiryRounds: 600,
         expireOnCreatureName: null,
         until: 'combat',
     });

@@ -16,25 +16,30 @@
 //     setRuntimeValue('campaign','targetEffects', tes, campaignName) —
 //     campaignName LAST, no skipSync (skipSync belongs to setRuntimeObject
 //     SSE-echo paths; handle() uses neither API — arity verified at source).
-//   • ONE merged zone expiration, COMBAT-SCOPED (expiryRounds Infinity +
-//     until:'combat') (:197-202 region) and ONE Restrained condition
+//   • ONE merged zone expiration, OWNER-LAW finite+marker (expiryRounds 600 =
+//     '1 hour' × 600 rounds/hour at 1 round = 6 seconds + universal-ladder
+//     class until:'rest')
+//     (:197-202 region) and ONE Restrained condition
 //     expiration per failed target (:118-120) — canonical homes of
 //     the old weak main-lane pins (main header SHED list).
 //   • registry 'web' definition (targetEffectDefinitions.js:1180 — re-verified
 //     2026-10-16). Cross-pin: handler :186-188 console.error guard is
 //     UNREACHABLE while this definition exists (.errors lane header:17-19
 //     'no test written' — this test is the existence pin it points at).
-// DURATION POLICY (fixed 2026-11-28, #1906 family): parseWebDurationExpiry
+// DURATION POLICY (owner law, AGENTS.md restated 2026-11-29 — supersedes the
+// 2026-11-28 #1906 Infinity program): parseWebDurationExpiry
 //   re-uses the canonical zoneDurationClock.js clause helpers — '1 hour' is
-//   authored ≥1 minute ⇒ COMBAT-SCOPED: addExpiration (expirationQueue.js,
-//   imported via the expirations.js barrel) stamps expiryRounds:Infinity +
-//   until:'combat' (armDurationClockIfEnforced :102 canonical shape). No
-//   round seam ever matures it (resolveExpirationRound Infinity → immortal,
-//   SILENT) and sweepCombatScopedExpirations drains it at the initiative/
-//   rest seams. The RETIRED hours×600 countdown (old :80) is gone; the
-//   shapechange #1954 / wardingBond 600-round live-countdown family is
-//   migrated with this lane. AGENTS.md no-timers: ≥1-minute durations are
-//   combat-scoped, NEVER round countdowns; concentration stays
+//   authored ≥1 HOUR ⇒ FINITE hours×600: addExpiration (expirationQueue.js,
+//   imported via the expirations.js barrel) stamps expiryRounds:600 +
+//   until:'rest' (lane C universal ladder via clauseCombatScopedDuration —
+//   the fix#31-era blanket until:'combat' is REVERSED: ≥1h <24h drains at a
+//   short OR long rest ONLY, an initiative roll must NEVER drain it). The
+//   count matures at a round seam exactly at appliedRound + 600 AND
+//   sweepCombatScopedExpirations drains it EARLIER at the REST seams —
+//   whichever seam hits first wins. The 2026-10 rounds:Infinity
+//   sentinel is RETIRED; the shapechange #1954 / wardingBond 600-round
+//   live-countdown family is the same finite+marker shape. AGENTS.md
+//   duration law: finite count + sweep marker; concentration stays
 //   concentration (the duration:'concentration' te sweep owns that break).
 //   Timestamp contrast (stinkingCloud #1974 precedent): the tracking-store
 //   `timestamp: Date.now()` :179 and log-row timestamp :129 are
@@ -245,15 +250,15 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
     ]);
   });
 
-  it('registers ONE merged zone expiration (tracking clear + web te removal), combat-scoped (Infinity + until:combat — never a round countdown)', async () => {
+  it('registers ONE merged zone expiration (tracking clear + web te removal), owner-law finite+marker (600 rounds + until:rest)', async () => {
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    // DURATION POLICY pin (fixed #1906 family): 'Concentration, up to 1
-    // hour' is authored ≥1 minute ⇒ COMBAT-SCOPED — exact sentinel bytes
-    // expiryRounds:Infinity + until:'combat' (canonical arm shape
-    // zoneDurationClock.js:102). The retired hours×600 countdown is gone;
-    // no round seam matures this entry, sweepCombatScopedExpirations /
-    // clearAllExpirationEffects own its boundaries.
+    // DURATION POLICY pin (owner law 2026-11-29, lane C ladder):
+    // 'Concentration, up to 1 hour' is authored ≥1 HOUR ⇒ FINITE hours×600 —
+    // exact bytes expiryRounds:600 + until:'rest' (canonical arm shape
+    // zoneDurationClock.js clauseCombatScopedDuration + sweepClassForRounds).
+    // The round seams mature the count; the REST sweeps can drain it
+    // earlier — whichever hits first wins.
     const zoneEntry = {
       target: 'TestCaster',
       effects: [
@@ -261,9 +266,9 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
         { type: 'remove_target_effect', effectKey: 'web', source: 'TestCaster' },
       ],
       appliedRound: 1, // getCurrentCombatRound mocked → 1
-      expiryRounds: Infinity,
+      expiryRounds: 600,
       expireOnCreatureName: null,
-      until: 'combat',
+      until: 'rest',
     };
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'TestCaster', KEY, [zoneEntry], campaignName,
@@ -275,7 +280,7 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
       .toEqual([zoneEntry]);
   });
 
-  it('registers ONE Restrained condition expiration per failed target, combat-scoped (no racing double write)', async () => {
+  it('registers ONE Restrained condition expiration per failed target, finite+marker (no racing double write)', async () => {
     stubFailingDex();
 
     await handle(
@@ -285,16 +290,16 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
       null,
     );
 
-    // restrainWebTarget :118 — ONE condition expiration per failed target
+    // restrainWebTarget — ONE condition expiration per failed target
     // (two sequential addExpiration calls race server-side, playbook 42ab).
-    // Same combat-scoped sentinel as the zone entry above — exact bytes.
+    // Same finite 600 + until:'rest' ladder class as the zone entry above.
     const restrainedEntry = {
       target: 'Zombie 1',
       effects: [{ type: 'condition', condition: 'restrained' }],
       appliedRound: 1,
-      expiryRounds: Infinity,
+      expiryRounds: 600,
       expireOnCreatureName: null,
-      until: 'combat',
+      until: 'rest',
     };
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'TestCaster', KEY, [restrainedEntry], campaignName,
@@ -321,7 +326,7 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
     expect(def.fields).toEqual(['source', 'dc']);
   });
 
-  it('DURATION POLICY regression: the armed combat-scoped clocks never mature at a round seam and are swept by the combat-boundary sweeper', async () => {
+  it('DURATION POLICY regression: the armed finite+marker clocks mature at appliedRound + 600 (not before) and drain early at the sweeper', async () => {
     await handle(
       { ...makeAction(), metaCtx: { targets: ['Zombie 1'] } },
       makePlayerStats(),
@@ -330,29 +335,38 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
     );
     const armed = keyWrites().flat();
     expect(armed).toHaveLength(2); // zone clock + ONE restrained clock
-    expect(armed.every(e => e.expiryRounds === Infinity && e.until === 'combat')).toBe(true);
+    expect(armed.every(e => e.expiryRounds === 600 && e.until === 'rest')).toBe(true);
 
-    // Round seam (expirationQueue consumer contract): even at round 9999 the
-    // sentinel NEVER ticks (appliedRound + Infinity is never due) and stays
-    // SILENT — no console.error, no rewrite. This is the exact leg that
-    // previously matured the retired hours×600 countdown as a live clock.
+    // Round seam (expirationQueue consumer contract): '1 hour' ⇒ 600 rounds
+    // from appliedRound 1 — at round 600 the clocks are still armed and stay
+    // SILENT (no console.error, no rewrite)…
     const writesBefore = useRuntimeState.setRuntimeValue.mock.calls.length;
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const r = processExpirationList(armed, 9999, 'TestCaster', campaignName, 'TestCaster');
+    const r = processExpirationList(armed, 600, 'TestCaster', campaignName, 'TestCaster');
     expect(r).toEqual({ processed: armed, expiredCount: 0, changed: false });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
     expect(useRuntimeState.setRuntimeValue.mock.calls.length).toBe(writesBefore);
 
-    // Combat-boundary seam: the rest sweep (sweepRestClocks → this sweeper,
-    // scoped to the owner store; new initiative roll drains it unconditionally
-    // via clearAllExpirationEffects) runs each swept entry's clear effects and
-    // rewrites the queue EMPTY — Restrained, the web te and the tracking key
-    // all end there. This is the seam-clearing the policy mandates instead of
-    // a 600-step countdown.
+    // …and mature exactly at 1 + 600 = 601 — the finite owner-law count IS a
+    // live clock again (the retired 2026-10 Infinity sentinel never ticks).
+    const matured = processExpirationList(armed, 601, 'TestCaster', campaignName, 'TestCaster');
+    expect(matured.expiredCount).toBe(2);
+    expect(matured.changed).toBe(true);
+    expect(matured.processed).toEqual([]);
+
+    // Combat-boundary seam (lane C universal ladder): the REST sweeps drain
+    // the 'rest' class (sweepRestClocks → this sweeper, scoped to the owner
+    // store); a NEW INITIATIVE ROLL / board clear must NEVER drain an
+    // hour-scale web — the entry survives it. Each drained entry runs its
+    // clear effects and rewrites the queue EMPTY — Restrained, the web te and
+    // the tracking key all end there WITHOUT waiting for the 600-round
+    // maturity (earlier seam wins). The entries above are unmutated list
+    // bytes, so the same armed rows drive all legs.
     useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
       (name === 'TestCaster' && key === KEY ? armed : null));
-    expect(sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster' })).toBe(2);
+    expect(sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster' })).toBe(0); // newCombat: SURVIVES
+    expect(sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'shortRest' })).toBe(2);
     const sweepWrites = useRuntimeState.setRuntimeValue.mock.calls
       .slice(writesBefore)
       .filter(c => c[0] === 'TestCaster' && c[1] === KEY);

@@ -21,10 +21,11 @@ const FLY_SPEED_EFFECT = 'fly_speed_equals_walk_speed';
 
 // CLA-096: the generic temp_buff lane never registered an expiration clock,
 // so the 10-minute wings stood until a Long Rest. These helpers consume the
-// automation JSON truth generically: duration→expiry-clock (Lane-2 fix 2026-11-29:
-// the retired CLA-334 minutes×10/hours×600 recipe is GONE — authored ≥1-minute
-// durations are COMBAT-SCOPED per the no-timers duration policy, stamped with the
-// canonical sentinel rounds: Infinity + until:'combat' like the fix#20 siblings
+// automation JSON truth generically: duration→expiry-clock (owner duration law,
+// AGENTS.md restated 2026-11-29 — supersedes the 2026-10 Infinity sentinel:
+// authored ≥1-minute durations store the canonical FINITE count at 1 round = 6
+// seconds (minutes×10 / hours×600) carrying the until:'combat' sweep marker,
+// exactly what clauseCombatScopedDuration returns — like the siblings
 // barkskinHandler/webAreaSaveHandler) and a long-rest-recharged used flag that
 // survives early expiry/retract so the once-per-LR gate holds even after the buff
 // is gone (the flag is re-armed via LONG_REST_RESOURCES).
@@ -42,16 +43,19 @@ function longRestBuffUsedKey(actionName) {
 // webAreaSaveHandler.parseWebDurationExpiry twin). Underscore enums normalize to
 // spaces before the canonical zoneDurationClock parsers run ('10_minutes' →
 // '10 minutes'). Pure sub-minute `N_rounds` values keep arming finite clocks;
-// the disk flight durations (Aasimar "Heavenly Wings" `1_minute`, Dragonborn
-// "Draconic Flight" `10_minutes`) and any ≥1-minute text stamp the canonical
-// combat-scoped sentinel rounds: Infinity + until:'combat' — swept ONLY by
-// sweepCombatScopedExpirations at a new initiative roll, short rest, or long
-// rest. Indefinite/unparseable ⇒ null (no clock — MA-1215: never invent one).
+// the disk flight durations (Aasimar "Heavenly Wings" `1_minute` → 10 rounds,
+// Dragonborn "Draconic Flight" `10_minutes` → 100 rounds) and any ≥1-minute text
+// ride clauseCombatScopedDuration's canonical owner-law shape — FINITE
+// minutes×10 / hours×600 count + until:'combat' sweep marker (a new initiative
+// roll, short rest, or long rest drains it even before the count matures;
+// rounds: Infinity is RETIRED — never emitted or shadowed here).
+// Indefinite/unparseable ⇒ null (no clock — MA-1215: never invent one).
 function buffDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
     return null;
 }
 
@@ -318,10 +322,11 @@ async function applyGenericBuffSideEffects({ action, auto, playerStats, targetNa
 
 // CLA-096: activation stamps the long-rest use flag first (awaited, then
 // the clock — full-store snapshots supersede so no §39 un-awaited race),
-// registers the ONE expiry clock (Lane-2 fix 2026-11-29: disk durations
-// '1_minute'/'10_minutes' are ≥1 minute ⇒ COMBAT-SCOPED sentinel
-// rounds: Infinity + until:'combat', swept at a new initiative roll, short
-// rest, or long rest — the retired minutes×10 countdown never arms here),
+// registers the ONE expiry clock (owner duration law 2026-11-29: disk
+// durations '1_minute'/'10_minutes' arm the canonical FINITE count at
+// 1 round = 6 seconds — 10 / 100 rounds — carrying the until:'combat'
+// sweep marker, so a new initiative roll, short rest, or long rest drains
+// it even before the count matures; rounds: Infinity is RETIRED),
 // and logs the activation (project rule: every automation logs).
 async function applyLongRestFlightActivation(action, auto, playerStats, campaignName) {
     const name = playerStats.name;

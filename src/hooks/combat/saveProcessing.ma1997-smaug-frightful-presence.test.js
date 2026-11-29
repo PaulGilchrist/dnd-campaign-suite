@@ -11,7 +11,8 @@
 // between save_type and save_effect — booleans kill it, MA-0147). dc_success
 // stays ABSENT — damageless row, half-default never computes damage (§63 moot,
 // zero hp_change live-verified). Live post-fix: fail-face grants frightened +
-// grant log + frightful_presence tracked te with merged 10-round clock; success
+// grant log + frightful_presence tracked te with merged finite owner-law clock
+// (2026-11-29 duration-law reversion: rounds: 10 + until:'combat' marker); success
 // face grants frightful_presence_immunity te (24h = 14400 rounds) and the
 // MA-0030 refusal gate refuses re-fires (`frightful_presence_refused (immunity)`).
 // Authority per saveProcessing.frightful-presence.test.js ownership map: this
@@ -121,6 +122,23 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+    // Lane C (2026-11-29): mirrors of the real pure ladder exports
+    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
+    // the addExpiration bytes; the exhaustive ladder proof lives in
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
   addExpiration: (...args) => addExpiration(...args),
 }));
 
@@ -175,20 +193,29 @@ describe('MA-1997 live-lane: Frightened now lands on the failed save (was FAIL(a
     expect(addEntryLogs.some(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Frightened' && e.sourceName === SMAUG_NAME)).toBe(true);
 
     const tes = runtimeStore['campaign.targetEffects'] || [];
-    expect(tes).toEqual([expect.objectContaining({
-      target: TARGET, effect: 'frightful_presence', source: SMAUG_NAME, dc: 22, condition: 'frightened', rounds: 10,
-    })]);
+    // Exact finite+marker envelope (2026-11-29 duration-law reversion):
+    // authored minutes + until:'combat' on the te, NO rounds byte.
+    expect(tes).toEqual([{
+      target: TARGET, effect: 'frightful_presence', source: SMAUG_NAME, dc: 22, condition: 'frightened',
+      saveType: 'Wisdom', duration: '1_minute', autoSuccessMinutes: 1, until: 'combat',
+    }]);
     expect(addExpiration).toHaveBeenCalledTimes(1);
-    const clock = addExpiration.mock.calls[0][0];
-    expect(clock.rounds).toBe(10);
-    expect(clock.effects.map(e => e.type)).toEqual(expect.arrayContaining(['remove_target_effect', 'condition', 'frightful_presence_immunity_grant']));
+    expect(addExpiration.mock.calls[0][0]).toEqual({
+      attackerName: SMAUG_NAME, targetName: TARGET, campaignName,
+      rounds: 10, until: 'combat',
+      effects: [
+        { type: 'remove_target_effect', effectKey: 'frightful_presence', source: SMAUG_NAME, target: TARGET },
+        { type: 'condition', condition: 'frightened' },
+        { type: 'frightful_presence_immunity_grant' },
+      ],
+    });
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(true);
     // success-immunity must NOT fire on the fail face
     expect(tes.some(te => te.effect === 'frightful_presence_immunity')).toBe(false);
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_immunity_granted')).toBe(false);
   });
 
-  it('successful save (+21 rig, MA-211/§163 deterministic face): zero grant, frightful_presence_immunity te 24h=14400 rounds, no FP track', async () => {
+  it('successful save (+21 rig, MA-211/§163 deterministic face): zero grant, frightful_presence_immunity te 24h=14400 rounds + until:longRest day-scale class, no FP track', async () => {
     const { saveSuccess } = await rollNpcInline({ targetName: 'Bandit 2', effectiveD20: 19, bonus: 21 });
     expect(saveSuccess).toBe(true);
 
@@ -196,10 +223,14 @@ describe('MA-1997 live-lane: Frightened now lands on the failed save (was FAIL(a
     expect(runtimeStore['Bandit 2.activeConditions']).toBeUndefined();
     const tes = runtimeStore['campaign.targetEffects'] || [];
     expect(tes).toEqual([expect.objectContaining({
-      target: 'Bandit 2', effect: 'frightful_presence_immunity', source: SMAUG_NAME, duration: '24_hours', rounds: 14400,
+      target: 'Bandit 2', effect: 'frightful_presence_immunity', source: SMAUG_NAME, duration: '24_hours', rounds: 14400, until: 'longRest',
     })]);
     expect(addExpiration).toHaveBeenCalledTimes(1);
     expect(addExpiration.mock.calls[0][0].rounds).toBe(14400);
+    // Disk row success_immunity authors duration_minutes:1440 (24 h) ⇒ the
+    // save-granted-immunity ladder class is until:'longRest' (AGENTS.md
+    // 2026-11-29 — long rest only; never initiative/short rest).
+    expect(addExpiration.mock.calls[0][0].until).toBe('longRest');
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_immunity_granted')).toBe(true);
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);
   });

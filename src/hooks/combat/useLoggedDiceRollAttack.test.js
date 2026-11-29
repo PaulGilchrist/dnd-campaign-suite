@@ -349,7 +349,7 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
                 name: 'Initiative',
             }));
             expect(setRuntimeValue).toHaveBeenCalledWith(defaultCharacterName, 'tandemFootworkBonus', 0, defaultCampaignName);
-            expect(clearAllExpirationEffects).toHaveBeenCalledWith(defaultCharacterName, defaultCampaignName);
+            expect(clearAllExpirationEffects).toHaveBeenCalledWith(defaultCharacterName, defaultCampaignName, 'newCombat');
         });
 
         it('does not crash when context is undefined or null (MN-001 regression)', async () => {

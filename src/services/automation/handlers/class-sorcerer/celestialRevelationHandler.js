@@ -144,11 +144,18 @@ export async function confirmCelestialRevelation(playerStats, chosenOption, camp
     // Store the chosen transformation option
     await setRuntimeValue(playerStats.name, '_celestialRevelationOption', chosenOption, campaignName);
 
-    // CLA-048: 1 minute = 10 rounds. Without rounds the clock is Infinity
-    // (expirationQueue rounds ?? Infinity) and the buff never auto-expires.
+    // 2026-11-29 OWNER-LAW reversion (CLA-048 clock; the fix#24-era Infinity
+    // sentinel is RETIRED): disk RAW (2024 races.json, Celestial Revelation):
+    // "The transformation lasts for 1 minute or until you end it" — FINITE
+    // count at 1 round = 6 seconds ⇒ 10 rounds, carrying the until:'combat'
+    // sweep marker so sweepCombatScopedExpirations drains it at a new
+    // initiative roll, short rest, or long rest even before the count
+    // matures (expirationQueue.js:9-22; AGENTS.md Duration policy). The RAW
+    // popup copy below stands (the transformation still ends when the player
+    // ends it — the earliest seam wins).
     addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
         { type: 'remove_active_buff', buffName: chosenOption }
-    ], campaignName, rounds: 10 });
+    ], campaignName, rounds: 10, until: 'combat' });
 
     // Apply the chosen transformation's buff with the correct effect type
     const effectConfig = TRANSFORMATION_EFFECTS[chosenOption] || { buffEffect: chosenOption, description: '' };

@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { parseDurationRounds } from '../../../rules/effects/durationParser.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -10,7 +10,32 @@ const SANCTUARY_RANGE_KEY = 'naturesSanctuaryRange';
 const SANCTUARY_RESISTANCE_KEY = 'naturesSanctuaryResistance';
 const SANCTUARY_CREATURES_KEY = 'naturesSanctuaryCreatures';
 const SANCTUARY_MOVES_KEY = 'naturesSanctuaryMoves';
-const DEFAULT_DURATION_ROUNDS = 10; // 1 minute = 10 rounds
+
+// Duration → expiry-clock verdict (owner duration law, AGENTS.md restated
+// 2026-11-29 — supersedes policy T3; dragonWingsHandler.wingsDurationToExpiry
+// twin, fix#24): the canonical parsers in zoneDurationClock.js run on
+// underscore-normalized text — the disk duration (2024 classes.json, Circle
+// of the Land 14: "Lasts 1 minute", automation.duration '1_minute') is ≥1
+// MINUTE ⇒ the canonical FINITE count at 1 round = 6 seconds: 1×10 = 10
+// rounds carrying the until:'combat' sweep marker (expirationQueue.js:9-26;
+// a new initiative roll, short rest, or long rest drains it even before the
+// count matures). The 2026-10 rounds: Infinity sentinel is RETIRED — never
+// emitted or shadowed here. Pure sub-minute 'N_rounds' keeps arming a finite
+// clock (CLA-235: a finite duration MUST carry rounds, a bare no-rounds entry
+// is designed-immortal and never swept). The retired DEFAULT_DURATION_ROUNDS
+// = 10 (1-minute laundering) and the lenient parseDurationRounds() || DEFAULT
+// fallback are GONE — an unparseable or missing authored duration is a DATA
+// DEFECT: console.error + throw, resolved BEFORE any state write
+// (no-fallbacks law).
+function sanctuaryDurationToExpiry(duration) {
+    const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
+    console.error(`[naturesSanctuary] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
+    throw new Error(`naturesSanctuaryHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);
+}
 
 function getMovesUsed(playerName, campaignName) {
     return Number(getRuntimeValue(playerName, SANCTUARY_MOVES_KEY, campaignName) ?? 0);
@@ -60,6 +85,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
+    // Clock verdict resolved BEFORE any state write (no-fallbacks law): an
+    // unparseable authored duration throws here and can never leave a
+    // half-activated sanctuary (resistance key written, no clock).
+    const expiry = sanctuaryDurationToExpiry(auto.duration);
+
     // Resolve the druid's land-based resistance for sanctuary
     const classData = playerStats.class || {};
     const landType = (classData.major?.type || classData.subclass?.type || '').toLowerCase().trim();
@@ -73,12 +103,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await getCombatContext(campaignName);
     const creatureTargets = buildCreatureTargets(combatSummary);
 
-    // Set up expiration for 1 minute (10 rounds) — rounds MUST be passed or
-    // the queue treats it as Infinity and the sanctuary never expires (CLA-235).
-    const durationRounds = parseDurationRounds(auto.duration) || DEFAULT_DURATION_ROUNDS;
+    // Set up expiration (CLA-235 converted 2026-11-29): the disk '1_minute'
+    // is ≥1 minute ⇒ canonical finite 10 rounds + until:'combat' sweep marker
+    // — rounds MUST carry the verdict (a bare no-rounds entry without
+    // until:'combat' is designed-immortal and never
+    // swept, which is exactly the CLA-235 never-expires bug).
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'remove_natures_sanctuary' }
-    ], campaignName, rounds: durationRounds });
+    ], campaignName, rounds: expiry.rounds, until: expiry.until });
 
     return {
         type: 'modal',

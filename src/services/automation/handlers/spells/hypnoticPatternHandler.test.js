@@ -10,9 +10,10 @@
  *   event), the aoe lastAttack rollback feed (real damageRollback over the mocked
  *   runtime store), and popup summary composition.
  * - SIBLING #1926 — hypnoticPatternShake.js (SEPARATE module, registered as
- *   hypnotic_pattern_shake / hypnotic_pattern_shake_confirm): owns the "shake it free"
- *   action — handle() eligible-target picking, modalName 'hypnoticPatternShake',
- *   and handleConfirm() trio removal. Not re-tested here.
+ *   hypnotic_pattern_shake; its unregistered handleConfirm export + trio-removal
+ *   suite were DEAD-DELETED 2026-11-29): owns the "shake it free" action —
+ *   handle() eligible-target picking, modalName 'hypnoticPatternShake'.
+ *   Not re-tested here.
  * - hypnoticPatternService.js — distinct module, already covered by its own suite
  *   (hypnoticPatternService.test.js, applyDamage.hypnotic-break.test.js,
  *   createCreatureHandlers.sp069.test.js): triggerHypnoticPattern dispatch and

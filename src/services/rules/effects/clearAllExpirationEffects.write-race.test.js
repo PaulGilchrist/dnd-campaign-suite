@@ -107,7 +107,11 @@ const KEY = 'pendingExpirations';
 const DIAL_BUFF = { name: 'Warding Bond', effect: 'warding_bond', saveBonus: -25, sourceCharacter: 'ElderPaladin' };
 
 // The live repro bytes: one finite-round rider clock carrying BOTH conditions,
-// meta stamped at grant, and the warding_bond dial buff in activeBuffs.
+// meta stamped at grant, and the warding_bond dial buff in activeBuffs. The
+// clock carries the until:'combat' class marker (owner duration law
+// 2026-11-29: combat-duration rider clocks are finite count + marker) — the
+// seam dispatches exactly its class; the §5 write-order law this file owns is
+// unchanged.
 function seedReproState() {
     harness.seed(VICTIM, {
         activeConditions: ['poisoned', 'paralyzed'],
@@ -122,6 +126,7 @@ function seedReproState() {
             appliedRound: 1,
             expiryRounds: 10,
             expireOnCreatureName: null,
+            until: 'combat',
         }],
     });
 }
@@ -163,6 +168,7 @@ describe('clearAllExpirationEffects — same-endpoint snapshot race (§5 MA-0809
                 effects: [{ type: 'condition', condition: 'poisoned' }, { type: 'condition', condition: 'paralyzed' }],
                 appliedRound: 1,
                 expiryRounds: 10,
+                until: 'combat',
             }],
         });
 

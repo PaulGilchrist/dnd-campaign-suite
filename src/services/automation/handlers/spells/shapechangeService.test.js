@@ -30,16 +30,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *   read targetEffects directly.
  * The ./shapechangeHandler.js mock stays as a load-guard until those exports die.
  *
- * DURATION POLICY (AGENTS.md no-timers mandate; #1906 family) — FIXED
- * 2026-11-28: service.js arms the combat-scoped sentinel for
- * "Concentration, up to 1 hour" — pendingExpirations entries carry
- * expiryRounds: Infinity + until: 'combat' (canonical shape
- * zoneDurationClock.js:102). The RETIRED hours×600 live countdown is gone:
- * expirationQueue.resolveExpirationRound never matures Infinity at a round
- * seam, and clearExpirationEffects (still routed → revertShapechange) runs
- * when sweepCombatScopedExpirations / clearAllExpirationEffects sweep the
- * entry at the initiative/rest seams. The POLICY pins below assert the
- * fixed behavior in exact bytes.
+ * DURATION POLICY (AGENTS.md Duration policy, 2026-11-29 owner-law reversion) —
+ * service.js arms "Concentration, up to 1 hour" (5e spells.json "Up to 1 hour";
+ * 2024 "Concentration, up to 1 hour") as a FINITE clock at 1 round = 6 seconds:
+ * expiryRounds: 600 + until: 'combat' sweep marker — whichever seam hits first
+ * wins. The 2026-10/16 Infinity sentinel AND the pre-policy hours×600 laundering
+ * are both gone: the count matures at round seams via processExpirationList, and
+ * clearExpirationEffects (still routed → revertShapechange) also runs when
+ * sweepCombatScopedExpirations / clearAllExpirationEffects drain the marker at
+ * the initiative/rest seams EARLIER. The POLICY pins below assert the fixed
+ * behavior in exact bytes.
  *
  * Clobber comparison vs polymorphService #1937 (recast-snapshot-clobber PROD BUG):
  * shapechangeService does NOT clobber — isFormChange guards on creature.shapechangeOriginal
@@ -124,7 +124,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { processExpirationList } from '../../../rules/effects/expirationQueue.js';
+import { processExpirationList, sweepCombatScopedExpirations } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -298,42 +298,55 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     expect(addConcentration).not.toHaveBeenCalled();
   });
 
-  it('DURATION POLICY (fixed): "Concentration, up to 1 hour" arms the combat-scoped sentinel — expiryRounds Infinity + until:combat, never a round countdown', async () => {
-    // AGENTS.md no-timers mandate: ≥1-minute durations are combat-scoped,
-    // cleared at the initiative/rest seams — NEVER stored as round
-    // countdowns; concentration stays concentration. The retired §37
-    // hours×600 live countdown (service.js:135, consumed at
-    // expirationQueue.js and routed → revertShapechange) is replaced by the
-    // canonical sentinel (zoneDurationClock.js:102 arm shape; fix#127
-    // execution/helpers.js and fix#108 spiritualWeaponService.js mirrors).
+  it('DURATION POLICY (owner-law 2026-11-29): "Concentration, up to 1 hour" arms the FINITE backstop — expiryRounds 600 (1 hour at 1 round = 6 seconds) + until:combat marker', async () => {
+    // AGENTS.md Duration policy: authored durations store as a finite round
+    // count converted at 1 round = 6 seconds PLUS the until:'combat' sweep
+    // marker (a new initiative roll, short rest, or long rest drains it even
+    // before the count matures — whichever seam hits first wins). The retired
+    // Infinity sentinel and the pre-policy hours×600 laundering are both
+    // gone; concentration stays concentration (the break machinery in
+    // stampShapechangeConcentration is the real ender, MA-1215).
     await confirmShapechangeTransform(confirmArgs());
     expect(getCurrentCombatRound).toHaveBeenCalledWith(campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [{
       target: targetName,
       effects: [{ type: 'shapechange' }],
       appliedRound: 5,
-      expiryRounds: Infinity,
+      expiryRounds: 600,
       expireOnCreatureName: null,
       until: 'combat',
     }], campaignName);
   });
 
-  it('DURATION POLICY regression: the armed sentinel clock never matures at a round seam (never-tick, silent)', async () => {
-    // The retired 600-step countdown leg lived here: expirationQueue matured
-    // `currentRound >= appliedRound + expiryRounds` — at round 605 the form
-    // reverted mid-combat. With the combat-scoped sentinel the queue MUST
-    // retain the entry untouched at ANY round (the real initiative/rest
-    // sweeper seam owns the boundary — swept-class behavior pinned in
-    // expirationQueue.test.js and zoneDurationClock.test.js).
+  it('DURATION POLICY legs: the armed clock is SILENT through appliedRound+599, matures exactly at appliedRound+600, and the until:combat marker sweeps EARLY', async () => {
+    // appliedRound 5 ⇒ maturity at round 605. Through 604 the queue MUST
+    // retain the entry untouched and silent (no loud corrupt-entry warning).
     await confirmShapechangeTransform(confirmArgs());
     const armed = vi.mocked(setRuntimeValue).mock.calls
       .filter(c => c[1] === 'pendingExpirations').pop()[2];
     expect(armed).toHaveLength(1);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(processExpirationList(armed, 10_000, casterName, campaignName, casterName))
+    expect(processExpirationList(armed, 604, casterName, campaignName, 'Nobody'))
       .toEqual({ processed: armed, expiredCount: 0, changed: false });
-    spy.mockRestore();
     expect(spy).not.toHaveBeenCalled();
+
+    // Maturity seam: the round clock drains the entry (anchor left unmatched
+    // — expireOnCreatureName is null, so only the COUNT can expire it).
+    getRuntimeValue.mockImplementation((key, subKey) =>
+      (key === casterName && subKey === 'pendingExpirations' ? armed : undefined));
+    expect(processExpirationList(armed, 605, casterName, campaignName, 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
+    spy.mockRestore();
+
+    // Sweep-early leg: a re-armed clock drains at the initiative/rest marker
+    // sweep long before 600 rounds elapse.
+    await confirmShapechangeTransform(confirmArgs());
+    const armed2 = vi.mocked(setRuntimeValue).mock.calls
+      .filter(c => c[1] === 'pendingExpirations').pop()[2];
+    getRuntimeValue.mockImplementation((key, subKey) =>
+      (key === casterName && subKey === 'pendingExpirations' ? armed2 : undefined));
+    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName })).toBe(1);
+    expect(setRuntimeValue).toHaveBeenLastCalledWith(casterName, 'pendingExpirations', [], campaignName);
   });
 
   it('replaces only the target\'s own shapechange expiration; other targets/types untouched', async () => {
@@ -349,7 +362,7 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     const orc = { target: 'Orc', effects: [{ type: 'polymorph' }], expiryRounds: 5 };
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
       orc,
-      { target: targetName, effects: [{ type: 'shapechange' }], appliedRound: 5, expiryRounds: Infinity, expireOnCreatureName: null, until: 'combat' },
+      { target: targetName, effects: [{ type: 'shapechange' }], appliedRound: 5, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
     ], campaignName);
   });
 
@@ -396,7 +409,7 @@ describe('shapechangeService.confirmShapechangeTransform — SP-103 form change'
     getCombatContext.mockResolvedValue(tcs);
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [{ target: targetName, source: casterName, effect: 'shapechange', formName: 'Elephant' }];
-      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'shapechange' }], appliedRound: 2, expiryRounds: Infinity, until: 'combat' }];
+      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'shapechange' }], appliedRound: 2, expiryRounds: 600, until: 'combat' }];
       return undefined;
     });
   }
@@ -491,7 +504,7 @@ describe('shapechangeService.revertShapechange', () => {
       if (key === 'campaign' && subKey === 'targetEffects') return [{ target: targetName, source: casterName, effect: 'shapechange', formName: 'Elephant' }];
       if (key === targetName && subKey === 'shapechangeTempHp') return 59;
       if (key === targetName && subKey === 'tempHp') return 59;
-      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'shapechange' }], expiryRounds: Infinity }];
+      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'shapechange' }], expiryRounds: 600, until: 'combat' }];
       return undefined;
     });
   });
@@ -617,7 +630,7 @@ describe('shapechangeService.revertShapechange', () => {
     getCombatSummary.mockReturnValue({ creatures: [{ name: targetName, currentHp: 5, maxHp: 59, ac: 12, speed: '40 ft.' }] });
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [{ target: targetName, source: casterName, effect: 'shapechange' }];
-      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'shapechange' }], expiryRounds: Infinity }];
+      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'shapechange' }], expiryRounds: 600, until: 'combat' }];
       return undefined;
     });
     expect(revertShapechange(targetName, campaignName)).toBe(false);

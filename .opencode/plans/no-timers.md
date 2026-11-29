@@ -17,17 +17,20 @@ The only things that move the game forward are player/GM actions: clicking an
 action, clicking End Turn, rolling initiative, resting. A "clock" in this codebase
 means **a round-count integer matured at initiative seams** — nothing else.
 
-Author-duration conversion policy:
+Author-duration conversion policy (owner law, restated 2026-11-29):
+
+**1 round = 6 seconds. Every authored duration stores as a FINITE round count at that rate.**
 
 | Authored duration | Engine representation |
 |---|---|
 | "1 round", "until end of your/next turn", etc. | round clock (`expiryRounds`), matured at turn/round boundaries |
-| **≥ 1 minute** (1 min, 10 min, 1 hour, "until dispelled"…) | **combat-scoped flag** — `expiryRounds: Infinity` + `until: 'combat'`; cleared by a **new initiative roll (new combat)**, **short rest**, or **long rest** |
+| **≥ 1 minute** (1 min = 10 rounds, 10 min = 100, 1 hour = 600, 24 hr = 14,400) | **finite round countdown at the 6-sec rate**, matured at round seams AND additionally cleared by a **new initiative roll (new combat)**, **short rest**, or **long rest** (`until: 'combat'` sweep marker + finite `expiryRounds` — never `Infinity`) |
+| RAW out-of-combat success-immunities (FP 24-hr, gaze 1-hr) | finite countdown that persists across combats until rest adjudication (B2 carve-out, pending explicit owner veto) |
 | concentration | concentration machinery (never a fabricated clock — MA-1215 discipline, unchanged) |
 
-The old CLA-334 recipe (`minutes×10 / hours×600` round countdowns) is **retired**
-for ≥1-minute durations: a 10-minute zone no longer counts 100 rounds, it lasts
-the whole combat and sweeps at the next combat/rest boundary.
+The 2026-10 interim program (`expiryRounds: Infinity` sentinel replacing minutes×10 / hours×600) is **retired**: a 1-minute
+effect lasts exactly 10 rounds again — but the combat/rest sweep introduced by that
+program REMAINS, so counts never leak between fights and rests still clear everything.
 
 ## 1. Audit — every time-related machine in the app (2026-10-13)
 
@@ -63,9 +66,9 @@ event-driven).
 ### 1d. Duration-semantics gaps — FIX per D-T2
 | Gap | Today | Target |
 |---|---|---|
-| ≥1-minute authored durations | `zoneDurationClock.js` parser converts minutes×10 / hours×600 into round countdowns (turn-based, but a 600-round fiction) | combat-scoped: `expiryRounds: Infinity` + `until:'combat'` marker on the expiration entry |
-| Short/long rest sweep | `restRules-longRest` / `-shortRest` clear `activeBuffs`, **never** `pendingExpirations` | both rests sweep `pendingExpirations` (and any `until:'combat'` markers) |
-| New initiative roll (new combat) | round resets to 1; stale `pendingExpirations` from the previous combat linger until they happen to mature | combat start sweeps `pendingExpirations` across all stores + clears `until:'combat'` flags + cover stamps |
+| ≥1-minute authored durations | `zoneDurationClock.js` parser converts minutes×10 / hours×600 into round countdowns (turn-based, but a 600-round fiction) | **OWNER LAW 2026-11-29: finite round countdown at 6-sec/round (1 min = 10 … 24 hr = 14,400) + `until:'combat'` sweep marker — the 2026-10 `expiryRounds: Infinity` interim shape is retired** |
+| Short/long rest sweep | `restRules-longRest` / `-shortRest` clear `activeBuffs`, **never** `pendingExpirations` | both rests sweep `pendingExpirations` (any `until:'combat'`-marked entry, finite counts included) |
+| New initiative roll (new combat) | round resets to 1; stale `pendingExpirations` from the previous combat linger until they happen to mature | combat start sweeps `pendingExpirations` across all stores + clears `until:'combat'` entries (finite counts included) + cover stamps |
 
 ## 2. Remediation slices (execute in order, commit between)
 

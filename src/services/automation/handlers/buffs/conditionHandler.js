@@ -6,6 +6,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { buildSaveDc } from '../../../automation/common/savePrompt.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
+import { sweepClassForRounds } from '../../../rules/effects/expirationQueue.js';
 
 function buildConditionAutoDefaults(auto) {
     const isChannelDivinity = auto.resourceCost === 'channel_divinity' || /channel divinity/i.test(String(auto.cost || ''));
@@ -65,6 +66,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const cs = await getCombatContext(campaignName);
+    const durationRounds = resolveDurationRounds(auto);
 
     const { mapData, attackerPos } = await resolveAttackerMapPosition(campaignName, _mapName, playerStats.name);
 
@@ -98,7 +100,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             saveType,
             rangeFeet,
             maxTargets,
-            durationRounds: resolveDurationRounds(auto),
+            durationRounds,
+            expirationUntil: resolveExpirationUntil(durationRounds),
          },
      };
 }
@@ -117,4 +120,25 @@ function resolveDurationRounds(auto) {
     const match = lower.match(/(\d+)_round/);
     if (match) return parseInt(match[1], 10);
     return undefined;
+}
+
+// OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
+// the class derivation routes through the UNIVERSAL ELAPSED-TIME LADDER
+// single source sweepClassForRounds (expirationQueue.js; lane C dedupe of
+// this fix#36-era local ladder — equivalence: every count this parser emits
+// is 2, 10, or N_round): '1_minute' → 10 rounds is a ≥1-MINUTE <1-hour
+// authored duration ⇒ 'combat' (Turn Undead/Abjure Foes frightened — disk
+// 2024/classes.json author exactly '1_minute') — the expiration entry
+// SetConditionModal adds from these payload bytes carries the marker, so a
+// new initiative roll, short rest, or long rest drains it even before the
+// count matures. CONVERGENCE NOTE (lane C): a hypothetical ≥600-round count
+// ('600_round'-style authored row) now classes to 'rest'/'longRest' instead
+// of the old blanket 'combat' — law-true, no such disk row exists today.
+// Sub-minute counts ('until_end_of_next_turn' → 2, 'N_round' < 10) stay
+// plain finite L1–4 clocks with NO marker (clauseDurationRounds precedent,
+// zoneDurationClock.js), and rows with NO parsed count (Nature's Wrath
+// restrained — no authored duration byte at all) never fabricate a
+// boundary: the payload normalizes the ladder's undefined to null.
+function resolveExpirationUntil(durationRounds) {
+    return sweepClassForRounds(durationRounds) ?? null;
 }

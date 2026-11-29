@@ -212,8 +212,3 @@ export async function confirmCreateUndead(action, playerStats, campaignName, { g
         }],
     };
 }
-
-const HANDLER_MODAL = 'createUndead';
-const HANDLER_CONFIRM = 'create_undead_confirm';
-
-export { HANDLER_MODAL as modalName, HANDLER_CONFIRM as confirmType };

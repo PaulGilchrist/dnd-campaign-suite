@@ -152,7 +152,13 @@ describe('MA-0102 Adult Gold Weakening Breath picker', () => {
 
     const copy = document.querySelector('.sp-note-copy').textContent;
     expect(copy).toMatch(/Disadvantage on Strength-based D20 Tests and subtracts 1d6 from its damage rolls/);
+    // Owner-law reversion (2026-11-29): the authored minute + its FINITE
+    // round math ride the picker copy — 1 minute at 1 round = 6 seconds =
+    // 10 rounds (derived, not the retired laundering-hardcoded constant),
+    // and the sentinel-era "combat-scoped: swept by..." prose is gone.
     expect(copy).toMatch(/auto-succeeds after 1 minute/i);
+    expect(copy).toMatch(/lasts 10 rounds at 1 round = 6 seconds/i);
+    expect(copy).not.toMatch(/combat-scoped: swept/i);
     expect(document.querySelector('.sp-desc').textContent).toContain('Strength');
     expect(document.querySelector('.sp-desc').textContent).toContain('DC 21');
     expect(document.querySelector('.sp-overlay').textContent).not.toMatch(/null/i);
@@ -195,17 +201,23 @@ describe.each([
     fireEvent.click(getByText('Confirm'));
     await waitFor(() => expect(addTargetResult).toHaveBeenCalledTimes(2));
     // FAIL leg — Thug 1: exactly one grant, full-lowercase 'strength' save
-    // bonus consulted from the creature row, clause forwards its parsed die.
+    // bonus consulted from the creature row, clause forwards its parsed die,
+    // and the combat-duration transport { until: 'combat', autoSuccessMinutes }
+    // rides VERBATIM from the parse (fix#23 threading — no rounds byte ever
+    // leaves this seam; the service derives the finite count). Full-set pin:
+    // a dropped marker byte fails here.
     expect(grants.current).toHaveLength(1);
-    expect(grants.current[0]).toMatchObject({
-      campaignName: 'test-campaign',
-      attackerName: attacker,
-      targetName: 'Thug 1',
-      saveType: 'Strength',
-      saveDc,
-      roll: 1,
-      saveBonus: 1,
-      die,
+    expect(grants.current[0]).toEqual({
+        campaignName: 'test-campaign',
+        attackerName: attacker,
+        targetName: 'Thug 1',
+        saveType: 'Strength',
+        saveDc,
+        roll: 1,
+        saveBonus: 1,
+        die,
+        autoSuccessMinutes: 1,
+        until: 'combat',
     });
     // SUCCESS leg — Acolyte 2: resolved as a success row, no grant.
     expect(saveRows()).toEqual([

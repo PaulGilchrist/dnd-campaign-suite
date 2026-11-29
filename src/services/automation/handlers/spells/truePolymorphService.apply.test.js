@@ -12,8 +12,8 @@
  *   (truePolymorph merges stat blocks RAW; this engine replaces maxHp/ac/speed +
  *   polymorph* bookkeeping in place, carries currentHp/name/initiative/size/senses/
  *   equipment untouched), polymorphOriginal snapshot shape, tempHp policy + recast THP
- *   re-anchor, concentration DC math (:88), targetEffects stamp (:122), Infinity-compliant
- *   pendingExpirations (:171). LIVE via CharSheet.jsx:268.
+ *   re-anchor, concentration DC math (:88), targetEffects stamp (:122), owner-law
+ *   finite-clock pendingExpirations (:171: 1 hour ⇒ 600 rounds + until:'combat'). LIVE via CharSheet.jsx:268.
  *
  * Differentiated vs #1986 (.transforms), which already pins basic transform writes
  * (first-transform stat swap, te add/replace-by-source, any(Number) conc DC, capacity
@@ -43,8 +43,10 @@
  * Seam note (#1986/final report): CharSheet passes spellLevel; confirm reads spell.level —
  * the spellLevel key is ignored outside the summon branch's slotLevel fallback.
  *
- * Turn-based only: no timers here or in the source lane; expiry is the Infinity-rounds
- * pendingExpirations marker cleared at seams — no clock, per no-timers policy.
+ * Turn-based only: no timers here or in the source lane; expiry is the owner-law
+ * FINITE 600-round backstop (authored "Concentration, up to 1 hour" at 1 round =
+ * 6 seconds) + the until:'combat' sweep marker, whichever seam hits first — no
+ * wall-clock, per the 2026-11-29 duration policy.
  * Arity note (#1980 map): getRuntimeValue is really 2-arg; the prod 3rd campaignName arg
  * is silently ignored — mock implementations here depend on (key, subKey) only.
  */
@@ -425,12 +427,12 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     );
   });
 
-  it('pendingExpirations: Infinity-rounds marker (no clock), replace-not-duplicate, appliedRound from cs.round with 1 fallback', async () => {
+  it('pendingExpirations: owner-law FINITE clock (1 hour ⇒ 600 rounds + until:combat, never the retired Infinity sentinel), replace-not-duplicate, appliedRound from cs.round with 1 fallback', async () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [];
       if (key === casterName && subKey === 'pendingExpirations') {
         return [
-          { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 2, expiryRounds: Infinity },
+          { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 2, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
           { target: 'Other', effects: [{ type: 'hex' }] },
           { target: targetName, effects: [{ type: 'blessing' }] },
         ];
@@ -444,7 +446,7 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(written).toEqual([
       { target: 'Other', effects: [{ type: 'hex' }] },
       { target: targetName, effects: [{ type: 'blessing' }] },
-      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: Infinity, expireOnCreatureName: null },
+      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
     ]);
 
     // recast: replaced again, never duplicated
@@ -471,5 +473,49 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
       success: false,
       description: "Goblin is transformed into Bear (CR 1) by TestCaster's True Polymorph.",
     });
+  });
+
+  // OWNER DURATION LAW (2026-11-29): the authored "Concentration, up to 1
+  // hour" backstop is a FINITE 600-round count (1 round = 6 seconds) + the
+  // until:'combat' sweep marker — whichever seam hits first wins. The
+  // concentration break machinery is the real ender and stays untouched; the
+  // clock/sweep only drains THIS expiration entry. Legs drive the REAL queue.
+  it('owner-law FINITE clock legs: SILENT through appliedRound+599, matures at appliedRound+600, and the until:combat marker sweeps EARLY', async () => {
+    const { processExpirationList, sweepCombatScopedExpirations } =
+      await vi.importActual('../../../rules/effects/expirationQueue.js');
+    getRuntimeValue.mockImplementation((key, subKey) => {
+      if (key === 'campaign' && subKey === 'targetEffects') return [];
+      if (key === casterName && subKey === 'pendingExpirations') return [];
+      return undefined;
+    });
+    await confirm();
+
+    const armed = lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2];
+    expect(armed).toEqual([
+      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+    ]);
+
+    // appliedRound 7 ⇒ maturity round 607. Silent + retained through 606.
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(processExpirationList(armed, 606, casterName, campaignName, 'Nobody'))
+      .toEqual({ processed: armed, expiredCount: 0, changed: false });
+    expect(spy).not.toHaveBeenCalled();
+
+    // Maturity seam (anchor left unmatched — the COUNT alone expires it).
+    getRuntimeValue.mockImplementation((key, subKey) =>
+      (key === casterName && subKey === 'pendingExpirations' ? armed : undefined));
+    getCombatSummary.mockReturnValue(undefined);
+    expect(processExpirationList(armed, 607, casterName, campaignName, 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
+    spy.mockRestore();
+
+    // Sweep leg: the until:'combat' marker drains a freshly-armed clock at
+    // the initiative/rest seam long before the 600 count matures.
+    await confirm();
+    const armed2 = lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2];
+    getRuntimeValue.mockImplementation((key, subKey) =>
+      (key === casterName && subKey === 'pendingExpirations' ? armed2 : undefined));
+    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName })).toBe(1);
+    expect(lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2]).toEqual([]);
   });
 });

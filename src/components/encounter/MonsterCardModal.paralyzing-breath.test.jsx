@@ -97,6 +97,9 @@ const cleared = vi.hoisted(() => []);
 
 vi.mock('../../services/rules/effects/clearExpirationEffects.js', () => ({
   clearExpirationEffects: (...args) => { cleared.push(args); },
+  // §15 mock-surface: NB-1 (lane B 2026-11-29) added registerExpiryLegHandler
+  // (FP service registers its immunity-grant leg at module init).
+  registerExpiryLegHandler: vi.fn(),
 }));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -273,9 +276,10 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
  * (≥1 minute ⇒ COMBAT-SCOPED). The producer publishes ONLY the
  * { until: 'combat', paralyzedMinutes: 1 } verdict (pinned by the exact
  * armed-contract toEqual above — the retired CLA-334 paralyzedRounds:10
- * shape cannot slip through). Round-seam maturity semantics for that shape
- * (Infinity never matures; numeric clocks mature at appliedRound+n, the
- * retired x10 contrast) are owned by expirationQueue.test.js and
+ * shape cannot slip through). Round-seam maturity semantics (finite clocks
+ * mature at appliedRound+n; RETIRED-shape Infinity/null residues stay
+ * silently retained) are owned by
+ * expirationQueue.test.js and
  * expirations_expireStaleEffects.test.js. What only THIS lane executes is
  * the combat-boundary sweeper against the REAL expirationQueue:
  * sweepCombatScopedExpirations (expirationQueue.js:202) drains
@@ -283,8 +287,10 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
  * the initiative clearAllExpirationEffects/sweepNewCombatClocks lane,
  * short/long rest via sweepRestClocks — #1348 combat-end clear); entries
  * without the marker are NEVER touched (the filter at expirationQueue.js:214).
- * Downstream stamping of rounds:Infinity + until:'combat' at the escalation
- * (SaveAttackAoeModal transport + paralyzingBreathService.addExpiration) is
+ * Downstream stamping of the FINITE escalation clock (authored 1 minute × 10
+ * = 10 rounds at 1 round = 6 seconds) + the until:'combat' marker at the
+ * escalation (SaveAttackAoeModal transport + paralyzingBreathService
+ * .addExpiration) is
  * DONE (lane-1, 2026-11-29): the te/expiry `?? 10` numeric defaults are
  * deleted, so no vestigial producer-made clock survives downstream.
  */
@@ -292,7 +298,9 @@ describe('#755 until:combat sweeper seam (owned here)', () => {
   it('combat-end clear (#1348 seams): sweepCombatScopedExpirations drains until:combat entries at a new initiative roll; unmarked legacy clocks are never swept', () => {
     const caster = 'Ancient Silver Dragon 1';
     const effects = [{ type: 'condition', condition: 'paralyzed' }];
-    const sweptEntry = { target: 'ElderPaladin', effects, appliedRound: 3, expiryRounds: Infinity, until: 'combat' };
+    // Canonical owner-law shape: FINITE count + marker — the sweep drains it
+    // at the combat boundary, proving the marker still wins before maturity.
+    const sweptEntry = { target: 'ElderPaladin', effects, appliedRound: 3, expiryRounds: 10, until: 'combat' };
     runtime.store[`${caster}.pendingExpirations`] = [sweptEntry];
     expect(sweepCombatScopedExpirations({ campaignName: 'test-campaign', ownerName: caster })).toBe(1);
     // The swept entry rides along as the 5th dispatch arg (clock-provenance

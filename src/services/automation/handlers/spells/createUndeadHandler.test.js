@@ -40,10 +40,11 @@
  * spread overrides AFTER the automation merge, silently dropping type, which broke
  * the registry-dispatch contract automation.type === 'create_undead').
  *
- * Dead-export flag: HANDLER_MODAL/HANDLER_CONFIRM (exported as modalName/confirmType)
- * have NO production importer — index.js imports handle/confirmCreateUndead directly
- * and registers them under create_undead/create_undead_confirm; CharActionModals
- * imports confirmCreateUndead. Kept as convention constants, pinned once.
+ * (2026-11-29 dead-token purge: the dead HANDLER_CONFIRM/confirmType alias, the
+ * HANDLER_MODAL/modalName alias export (zero importers app-wide; the live router
+ * contract is the envelope modalName pinned below), and the create_undead_confirm
+ * HANDLER_MAP key were removed — confirmCreateUndead is live
+ * via the direct CharActionModals import.)
  *
  * Deterministic: every external seam mocked, no timers (dispatch is turn-based),
  * full-string and exact-key pins intentional per house style.
@@ -81,7 +82,7 @@ vi.mock('../../../encounters/encounterToInitiative.js', () => ({
     getNextUniqueMonsterName: vi.fn(),
 }));
 
-import { handle, modalName, confirmType } from './createUndeadHandler.js';
+import { handle } from './createUndeadHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
@@ -235,19 +236,5 @@ describe('createUndeadHandler.handle - getMaxTargets upcast table', () => {
             expect(result.type, `slot ${slotLevel}`).toBe('modal');
             expect(result.payload.maxTargets, `slot ${slotLevel}`).toBe(expectedMax);
         }
-    });
-});
-
-describe('createUndeadHandler - convention exports', () => {
-    it('re-exports modalName/confirmType matching the dispatch and registry literals', () => {
-        // Dead-export flag: no production importer of these constants — index.js
-        // registers handle/confirmCreateUndead directly under create_undead /
-        // create_undead_confirm; CharActionModals imports confirmCreateUndead.
-        // Pinned once as a convention flag; the live router contract is the
-        // envelope modalName pinned above.
-        expect({ modalName, confirmType }).toEqual({
-            modalName: 'createUndead',
-            confirmType: 'create_undead_confirm',
-        });
     });
 });

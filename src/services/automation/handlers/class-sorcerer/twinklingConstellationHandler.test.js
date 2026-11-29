@@ -4,7 +4,7 @@
 // Deterministic seam: handle() → level gate → Starry Form prerequisite gate (buff stamp OR
 // campaign target-effect) → turn-owner gate → once-per-turn press latch → chooser modal;
 // applyConstellationOption() → validation, buff replacement (exact array pin), te mirror
-// (skipSync), one merged rounds:10 expiration clock, exactly one ability_use log.
+// (skipSync), one merged combat-scoped sentinel expiration clock, exactly one ability_use log.
 // targetEffectDefinitions.test.js owns registry internals; automationService.interactive.
 // twinkling.test.js owns isInteractive dispatch; component suites mock this handler.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -353,8 +353,11 @@ describe('twinklingConstellationHandler', () => {
       );
     });
 
-    // CLA-368: the '1_minute' stamp gets a rounds:10 expiry clock.
-    it('registers one merged rounds:10 expiration clock matching the stamps', async () => {
+    // CLA-368 (2026-11-29 OWNER-LAW reversion): disk BY-name 2024 classes.json
+    // Starry Form "lasts for 10 minutes" — the switch rides that duration ⇒
+    // finite 100 rounds at 1 round = 6 seconds + until:'combat' sweep marker
+    // (the fix#28-era rounds:Infinity sentinel is RETIRED).
+    it('registers one merged combat-scoped 100-round expiration clock matching the stamps', async () => {
       await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Dragon');
 
       expect(addExpiration).toHaveBeenCalledTimes(1);
@@ -366,7 +369,8 @@ describe('twinklingConstellationHandler', () => {
           { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
         ],
         campaignName,
-        rounds: 10,
+        rounds: 100,
+        until: 'combat',
       });
     });
 

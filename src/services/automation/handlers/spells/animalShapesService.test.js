@@ -58,6 +58,7 @@ import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/com
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
+import { processExpirationList, sweepCombatScopedExpirations } from '../../../rules/effects/expirationQueue.js';
 import { applyAnimalShapes, revertAnimalShapes, getActiveAnimalShapes, getAnimalShapesCaster, confirmAnimalShapesTransform } from './animalShapesService.js';
 
 const campaignName = 'TestCampaign';
@@ -186,9 +187,9 @@ describe('animalShapesService', () => {
       expect(setRuntimeObject).toHaveBeenCalledWith('Rogue2', { tempHp: 1, animalShapesTempHp: 1 }, campaignName);
     });
 
-    it('writes pendingExpirations exactly: drops stale same-target animal_shapes, preserves others, appends exact new entry', async () => {
+    it('writes pendingExpirations exactly: drops stale same-target animal_shapes, preserves others, appends exact owner-law finite clock (24h ⇒ 14400 + until:longRest day-scale class, never the retired Infinity sentinel)', async () => {
       const creature = makeCreature();
-      const staleExp = { target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: targetName };
+      const staleExp = { target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: targetName, until: 'combat' };
       const otherAnimalExp = { target: 'OtherTarget', effects: [{ type: 'animal_shapes' }], appliedRound: 2, expiryRounds: 3, expireOnCreatureName: 'OtherTarget' };
       const sameTargetHasteExp = { target: targetName, effects: [{ type: 'haste' }], appliedRound: 1, expiryRounds: 5, expireOnCreatureName: targetName };
       mockState({ creatures: [creature], pendingExpirations: [staleExp, otherAnimalExp, sameTargetHasteExp] });
@@ -198,8 +199,62 @@ describe('animalShapesService', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
         otherAnimalExp,
         sameTargetHasteExp,
-        { target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: targetName },
+        { target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: targetName, until: 'longRest' },
       ], campaignName);
+    });
+  });
+
+  // OWNER DURATION LAW (2026-11-29 + fix#40 producer flip): animal shapes arms
+  // the authored 24-hour backstop as a FINITE 14,400-round count (1 round = 6
+  // seconds) + the DAY-SCALE sweep marker until:'longRest' (AGENTS.md names
+  // Animal Shapes in the ≥24-hour class — cleared ONLY by a long rest, count
+  // maturity, or a manual GM action; NEVER a new initiative roll or a short
+  // rest), and keeps the expireOnCreatureName(target) anchor for death-revert.
+  // The retired Infinity sentinel is never emitted. These legs drive the REAL
+  // queue (expirationQueue.js:222-234 SWEEP_CLASS_SEAMS).
+  describe('owner-law finite clock (24h ⇒ 14400 + until:longRest day-scale, anchor kept)', () => {
+    async function armClock() {
+      mockState({ creatures: [makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, campaignName });
+      return setRuntimeValue.mock.calls.filter(c => c[1] === 'pendingExpirations').at(-1)[2];
+    }
+
+    function storeBacked(armed) {
+      getRuntimeValue.mockImplementation((name, key) =>
+        (name === casterName && key === 'pendingExpirations' ? armed : []));
+    }
+
+    it('is SILENT and retained through round appliedRound+14399, then matures exactly at appliedRound+14400', async () => {
+      const armed = await armClock();
+      expect(armed[0]).toEqual({ target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: targetName, until: 'longRest' });
+      storeBacked(armed);
+
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(processExpirationList(armed, 14400, casterName, campaignName, 'Nobody'))
+        .toEqual({ processed: armed, expiredCount: 0, changed: false });
+      expect(spy).not.toHaveBeenCalled();
+
+      // Maturity seam: the round clock drains the entry (activeName kept off
+      // the anchor so only the COUNT can expire it here).
+      expect(processExpirationList(armed, 14401, casterName, campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
+      spy.mockRestore();
+    });
+
+    it('anchor leg: the expireOnCreatureName(target) event clears the entry at the anchor turn (currentRound > appliedRound), never a wall-clock', async () => {
+      const armed = await armClock();
+      storeBacked(armed);
+      expect(processExpirationList(armed, 2, casterName, campaignName, targetName))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
+    });
+
+    it('marker leg (day-scale class): the entry SURVIVES the newCombat and shortRest sweeps untouched (byte-parity, zero rewrites) and drains EARLY only at the longRest seam, long before the 14400 count matures (AGENTS.md ≥24h class; expirationQueue.js:222-234)', async () => {
+      const armed = await armClock();
+      storeBacked(armed);
+      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
+      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(0);
+      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'longRest' })).toBe(1);
+      expect(setRuntimeValue).toHaveBeenLastCalledWith(casterName, 'pendingExpirations', [], campaignName);
     });
   });
 
@@ -370,7 +425,7 @@ describe('animalShapesService', () => {
         beastName: 'Wolf',
       });
       const sameTargetHasteExp = { target: targetName, effects: [{ type: 'haste' }], appliedRound: 1, expiryRounds: 5, expireOnCreatureName: targetName };
-      const otherAnimalExp = { target: 'OtherTarget', effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: 'OtherTarget' };
+      const otherAnimalExp = { target: 'OtherTarget', effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: 'OtherTarget', until: 'combat' };
       mockState({ creatures: [creature], pendingExpirations: [sameTargetHasteExp, otherAnimalExp] });
 
       revertAnimalShapes(targetName, campaignName);

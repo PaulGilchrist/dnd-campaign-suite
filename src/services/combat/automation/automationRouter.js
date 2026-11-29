@@ -182,11 +182,11 @@ function assign(map, handler, types) {
 const ROUTES = {}
 
 assign(ROUTES, routeSaveStyle, [
-    'save_attack', 'save_only', 'charm_person', 'elemental_burst', 'wrath_of_the_sea',
-    'oceanic_gift', 'flesh_to_stone', 'hold_monster', 'banishment', 'maze',
-    'hypnotic_pattern', 'power_word_stun', 'sleep', 'resilient_sphere', 'mass_suggestion',
-    'suggestion', 'ottos_dance', 'stinking_cloud', 'sleet_storm', 'confusion',
-    'tashas_laughter', 'imprisonment', 'forcecage', 'prismatic_spray', 'slow',
+    'save_attack', 'save_only', 'charm_person', 'elemental_burst',
+    'flesh_to_stone', 'hold_monster', 'banishment',
+    'power_word_stun', 'sleep', 'resilient_sphere',
+    'ottos_dance', 'stinking_cloud', 'sleet_storm', 'confusion',
+    'tashas_laughter', 'imprisonment', 'forcecage', 'prismatic_spray',
     'healing', 'healing_pool', 'self_healing', 'damage_bonus',
 ])
 
@@ -195,7 +195,10 @@ assign(ROUTES, routeCtPassiveBonusOrAction, [
     // FT-104: Dual Wielder off-hand bonus attack row (casting_time '1 bonus action').
     'dual_wielder_attack',
     // SP-128: Expeditious Retreat Dash grant row (casting_time '1 bonus action').
-    'expeditious_retreat_dash',
+    // 2026-11-29: its ROUTES token died — the collector can never route it
+    // (automationInfoBuilder DISPATCH has no expeditious_retreat_dash builder,
+    // so buildAttackInfo returns null before routing); the live grant row is
+    // constructed directly in CharBonusActions.jsx.
     'bonus_action_attack', 'free_spell', 'fey_reinforcements', 'divine_intervention',
 ])
 
@@ -216,7 +219,7 @@ assign(ROUTES, routeFireBurn, ['fire_burn', 'frosts_chill', 'hills_tumble'])
 
 assign(ROUTES, pushTo('reactions'), [
     'stones_endurance', 'storms_thunder', 'reaction_damage', 'reaction_bonus',
-    'bardic_inspiration_offense', 'piercer_puncture', 'combat_superiority_reaction',
+    'bardic_inspiration_offense', 'piercer_puncture',
     'combat_superiority_commanding_presence_reaction', 'telekinetic_thrust', 'glorious_defense',
     'relentless_avenger', 'soul_of_vengeance', 'sentinel_guardian', 'reaction_save',
     'reaction_spell', 'shadowy_dodge', 'interception', 'protection', 'misty_escape',
@@ -249,12 +252,12 @@ assign(ROUTES, pushTo('specialActions'), [
     // mirroring the MN-002 movement/skill_check rows — previously routed to the
     // data-only actions bucket so it was never offered as a clickable row.
     'combat_superiority_grant_attack', 'living_legend',
-    'cloak_of_shadows', 'holy_nimbus', 'holy_aura', 'avenging_angel', 'magical_cunning',
+    'cloak_of_shadows', 'holy_nimbus', 'holy_aura', 'avenging_angel',
     'elder_champion', 'large_form', 'celestial_resilience', 'hunter_prey',
     'revelation_in_flesh', 'peerless_athlete', 'dragon_wings', 'clairvoyant_combatant',
     'create_thrall', 'celestial_revelation', 'elfish_lineage', 'gnomish_lineage',
     'fiendish_legacy', 'memorize_spell', 'signature_spells', 'spell_mastery', 'portent',
-    'web_area_save', 'sleet_storm_area_save', 'faerie_fire', 'brew_poison',
+    'brew_poison',
     'minor_telekinesis_spell',
 ])
 
@@ -263,10 +266,9 @@ assign(ROUTES, pushTo('passives'), [
     'primal_companion_double_strike_damage', 'primal_companion_spell_share',
     'primal_companion_dodge', 'holy_nimbus_radiant_damage', 'umbral_sight',
     'naturally_stealthy', 'cantrip_spellcasting_ability', 'dark_ones_blessing',
-    'dark_ones_luck', 'superior_hunter_prey', 'magical_ambush', 'versatile_trickster',
+    'dark_ones_luck', 'superior_hunter_prey',
     'stroke_of_luck', 'supreme_sneak', 'save_proficiency', 'expert_divination',
-    'radiant_soul', 'hurl_through_hell', 'create_thrall_temp_hp', 'divination_savant',
-    'evocation_savant', 'illusion_savant', 'arcane_ward',
+    'radiant_soul', 'hurl_through_hell', 'create_thrall_temp_hp', 'arcane_ward',
     'potent_cantrip', 'soulstitch_spells', 'empowered_evocation', 'improved_illusions',
     'overchannel', 'pass_without_trace', 'wild_magic_surge', 'wild_magic_tamed',
     'feats_of_chaos', 'phantasmal_creatures', 'shadow_arts',

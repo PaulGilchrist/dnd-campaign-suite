@@ -7,15 +7,18 @@
 // ("unconscious WHILE poisoned"). Context is derived through the SAME live
 // transport the modal arms (parseSaveMarginClause +
 // extractConditionsFromSaveEffect over the monsters.json Sting row). The
-// merged clock follows the owner-approved duration policy (AGENTS.md
-// 2026-11-16, no-timers plan T3): the base clause authors "for 1 hour" —
-// ≥1 minute ⇒ COMBAT-SCOPED rounds: Infinity + until:'combat' (the retired
-// owner-ruling-2026-11-10 hours×600 rounds:600 pin is flipped with #1822).
+// merged clock follows the owner duration law (AGENTS.md restated 2026-11-29):
+// the base clause authors "for 1 hour" —
+// ≥1 HOUR ⇒ the FINITE count at 1 round = 6 seconds + the universal-ladder
+// class until:'rest' (lane C: ≥1h <24h drains at a short OR long rest only;
+// 2026-11-29 owner-law reversion; the retired
+// owner-ruling-2026-11-10 hours×600 pin stays byte-identical at 600, and the
+// 2026-10 Infinity sentinel is retired).
 // Lane fingerprints (pre-fix guards):
 // - shallow fail (margin < failsBy): POISONED only + FULL pool, no clock —
 //   no ungated unconscious over-grant;
 // - deep fail at the boundary: rider fires THROUGH the damage leg — both
-//   conditions on ONE merged combat-scoped clock AND the full 2d4 still pays
+//   conditions on ONE merged finite+marker clock AND the full 2d4 still pays
 //   (inert rider = deep-band lost when the :1705 wiring regresses to the
 //   rider-only fork);
 // - success: dc_success "none" (fix#172 family, Failure:-only prose) pays
@@ -81,6 +84,23 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+    // Lane C (2026-11-29): mirrors of the real pure ladder exports
+    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
+    // the addExpiration bytes; the exhaustive ladder proof lives in
+    // expirationQueue.test.js.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
     addExpiration: (...args) => addExpiration(...args),
 }));
 
@@ -146,7 +166,7 @@ describe('MA-1351 Pseudodragon Sting margin bands (damage-bearing save leg)', ()
         expect(SAVE_TYPE).toBe('CON');
         expect(SAVE_CONDITIONS).toEqual(['poisoned']);
         // Real-parser anchor: shallow band ends at Poisoned ("for 1 hour" —
-        // the authored duration feeding the merged combat-scoped clock);
+        // the authored duration feeding the merged owner-law clock);
         // deep-band rider is the structured save_margin key.
         expect(MARGIN).toEqual({ failsBy: 5, also: 'unconscious', duration: '1 hour' });
         // The damage-bearing fork vs the MA-1000 rider-only twin: this row
@@ -171,7 +191,7 @@ describe('MA-1351 Pseudodragon Sting margin bands (damage-bearing save leg)', ()
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(5);
     });
 
-    it(`deep fail at the boundary, margin exactly ${MARGIN.failsBy} (total ${SAVE_DC - MARGIN.failsBy}): both legs grant AND the full pool still pays, ONE merged combat-scoped clock`, async () => {
+    it(`deep fail at the boundary, margin exactly ${MARGIN.failsBy} (total ${SAVE_DC - MARGIN.failsBy}): both legs grant AND the full pool still pays, ONE merged owner-law clock`, async () => {
         await resolveNpcSave(SAVE_DC - MARGIN.failsBy);
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'unconscious']);
@@ -183,15 +203,17 @@ describe('MA-1351 Pseudodragon Sting margin bands (damage-bearing save leg)', ()
         expect(uncons.sourceAbility).toBe(stingRow.name);
         expect(uncons.description).toMatch(new RegExp(`failed the save by ${MARGIN.failsBy}`));
         // Rider fires THROUGH the damage leg: a single merged clock carries
-        // both condition legs; the authored "1 hour" is ≥1 minute ⇒
-        // combat-scoped sentinel (policy T3 flip of the hours×600 pin)...
+        // both condition legs; the authored "1 hour" arms the FINITE count at
+        // 1 round = 6 seconds (600 rounds) + the ladder class until:'rest'
+        // (lane C; 2026-11-29 owner-law reversion; `rounds: Infinity`
+        // retired)...
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
             attackerName: ATTACKER,
             targetName: TARGET,
             campaignName,
-            rounds: Infinity,
-            until: 'combat',
+            rounds: 600,
+            until: 'rest',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
                 { type: 'condition', condition: MARGIN.also },

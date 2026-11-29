@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CharReactions from './CharReactions.jsx';
+import { twistDurationToExpiry } from '../../services/automation/handlers/class-ranger/beguilingTwistHandler.js';
 import { executeHandler } from '../../services/automation/index.js';
 import { createSaveListener } from '../../services/automation/common/savePrompt.js';
 import { addEntry } from '../../services/ui/logService.js';
@@ -80,6 +81,8 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     useRuntimeValue: vi.fn(() => []),
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    // Read by the real-queue regression (stripConditionsMerged's merged write).
+    setRuntimeObject: vi.fn(),
 }));
 vi.mock('../../services/automation/index.js', () => ({
     executeHandler: vi.fn(),
@@ -94,6 +97,12 @@ vi.mock('../../services/ui/logService.js', () => ({
 }));
 vi.mock('../../services/rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
+}));
+// Read by the real-queue seam regression below (the real addExpiration anchors
+// appliedRound at the current round).
+vi.mock('../../services/encounters/combatData.js', () => ({
+    getCombatSummary: vi.fn(),
+    getCurrentCombatRound: vi.fn(() => 1),
 }));
 vi.mock('../../services/automation/handlers/reactions/reactionSpellHandler.js', () => ({
     applyWarCasterReaction: vi.fn(),
@@ -230,7 +239,7 @@ describe('CharReactions — CLA-034 Beguiling Twist confirm', () => {
         expect(entry.description).toContain('Bandit 1');
     });
 
-    it('failed save merges frightened into existing conditions and stamps a 10-round (1 minute) clock', async () => {
+    it('failed save merges frightened into existing conditions and stamps the owner-law 1-minute clock (FINITE 10 rounds + until:combat sweep marker)', async () => {
         getRuntimeValue.mockImplementation((_name, key) => (key === 'activeConditions' ? ['poisoned'] : null));
         renderSheet();
         await openPicker();
@@ -242,6 +251,7 @@ describe('CharReactions — CLA-034 Beguiling Twist confirm', () => {
             targetName: 'Bandit 1',
             campaignName,
             rounds: 10,
+            until: 'combat',
             effects: [{ type: 'condition', condition: 'frightened' }],
         })));
         expect(setRuntimeValue).toHaveBeenCalledWith('Bandit 1', 'activeConditions', ['poisoned', 'frightened'], campaignName);
@@ -257,5 +267,112 @@ describe('CharReactions — CLA-034 Beguiling Twist confirm', () => {
         await waitFor(() => expect(logEntryByType('save_result')).toMatchObject({ targetName: 'Bandit 1', success: true }));
         expect(addExpiration).not.toHaveBeenCalled();
         expect(setRuntimeValue.mock.calls.some(c => c[1] === 'activeConditions')).toBe(false);
+    });
+});
+
+// OWNER DURATION LAW (2026-11-29) completion lane (fix#31 family): the old
+// CLA-033 parseDurationRounds() || 10 recipe always fabricated 10 from a
+// non-reading array-path access masked by the fallback. The recipe is gone:
+// the authored reaction_save byte resolves through clauseCombatScopedDuration
+// (above: FINITE 10 + until:'combat'), and a missing/unparseable byte throws
+// LOUD (fix#24; saveProcessing:561-566 idiom). The resolver runs at the top of
+// handleBeguilingTwistConfirm — BEFORE createSaveListener/addEntry/
+// addExpiration/setRuntimeValue — so a data hole never creates a dangling
+// listener nor touches the store.
+describe('CharReactions — Beguiling Twist duration-law guard', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useLoggedDiceRoll.mockReturnValue({ rollAttack: vi.fn(), rollDamage: vi.fn() });
+        useRuntimeValue.mockReturnValue([]);
+        getRuntimeValue.mockReturnValue(null);
+        executeHandler.mockResolvedValue(modalPayload());
+        createSaveListener.mockReturnValue({ promptId: 'cla034-prompt' });
+    });
+
+    it('resolves the authored 1_minute byte to the canonical FINITE 10 + until:combat marker', () => {
+        expect(twistDurationToExpiry('1_minute')).toEqual({ rounds: 10, until: 'combat' });
+    });
+
+    it('passes a genuine sub-minute N_rounds through as a plain finite clock (no marker)', () => {
+        expect(twistDurationToExpiry('3_rounds')).toEqual({ rounds: 3, until: null });
+    });
+
+    it('throws LOUD on an unparseable authored duration (no fabricated clock)', () => {
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(() => twistDurationToExpiry('whenever')).toThrow(/unparseable duration/);
+        expect(spy).toHaveBeenCalledWith(expect.stringContaining('[beguilingTwist] Unparseable authored duration'));
+        spy.mockRestore();
+    });
+
+    it('throws LOUD on a missing authored duration (undefined — the || 10 hole is gone)', () => {
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(() => twistDurationToExpiry(undefined)).toThrow(/unparseable duration/);
+        expect(spy).toHaveBeenCalled();
+        spy.mockRestore();
+    });
+
+    // The throw-abort integration is ORDER-PINNED by design: the resolver runs
+    // at the top of handleBeguilingTwistConfirm, BEFORE createSaveListener /
+    // addEntry / the save-result listener (whose addExpiration is the only
+    // clock write on this lane). The failed-save lane above proves the armed
+    // bytes; the four resolver pins above prove the refusal. (React defers a
+    // listener throw out of fireEvent's stack, so an uncaught-error click leg
+    // would only add vitest noise, not signal.)
+});
+
+// DURATION POLICY regression (fix#9 pattern, barkskinHandler.test.js twin):
+// feed the PRODUCED stamp through the REAL expirationQueue consumer — the
+// owner-law Beguiling Twist clock (FINITE 10 rounds at 1 round = 6 seconds)
+// matures exactly at appliedRound + 10 (not before) AND drains at the seam
+// sweep (whichever hits first wins).
+describe('beguilingTwist owner-law finite+marker clock (duration-law regression)', () => {
+    it('matures at appliedRound + 10 (not before) and drains at the seam sweep', async () => {
+        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+        useLoggedDiceRoll.mockReturnValue({ rollAttack: vi.fn(), rollDamage: vi.fn() });
+        useRuntimeValue.mockReturnValue([]);
+        // Store-backed (empty arrays) so the real condition-clear on the
+        // maturity leg walks cleanly.
+        getRuntimeValue.mockReturnValue([]);
+        executeHandler.mockResolvedValue(modalPayload());
+        createSaveListener.mockReturnValue({ promptId: 'cla034-prompt' });
+        renderSheet();
+        await openPicker();
+        fireEvent.click(screen.getByTestId('confirm-btn'));
+        window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'cla034-prompt', success: false } }));
+        await waitFor(() => expect(addExpiration).toHaveBeenCalled());
+
+        const args = addExpiration.mock.calls[0][0];
+        expect(args.rounds).toBe(10);
+        expect(args.until).toBe('combat');
+
+        // Producer args feed the real queue (runtime store mocked; the
+        // getCurrentCombatRound mock anchors appliedRound at 1).
+        queue.addExpiration(args);
+        const armed = setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({
+            target: 'Bandit 1', appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null,
+        });
+
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // 1 + 10 = 11 is the maturity seam: round 10 is still armed.
+        expect(queue.processExpirationList(armed, 10, 'FeyRanger', campaignName, 'Bandit 1'))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        spy.mockRestore();
+
+        // The round seam matures the finite clock exactly at 11.
+        const matured = queue.processExpirationList(armed, 11, 'FeyRanger', campaignName, 'Bandit 1');
+        expect(matured.expiredCount).toBe(1);
+        expect(matured.changed).toBe(true);
+        expect(matured.processed).toEqual([]);
+
+        getRuntimeValue.mockImplementation((name, key) =>
+            (name === 'FeyRanger' && key === 'pendingExpirations' ? armed : []));
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'FeyRanger' })).toBe(1);
+        expect(setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2]).toEqual([]);
     });
 });

@@ -1,8 +1,10 @@
 // @maintained-by-ai 2026-10-15
-// BUG CLA-096 locks: activation registers the combat-scoped sentinel clock
-// (Lane-2 fix 2026-11-29: no-timers policy T3 — '10_minutes' is ≥1 minute ⇒
-// rounds Infinity + until:'combat', swept at new initiative/short/long rest;
-// the CLA-334 minutes×10 rounds:100 encoding is retired) + LR use
+// BUG CLA-096 locks: activation registers the canonical owner-law clock
+// (Lane 1 ×10 flip 2026-11-29: owner duration law, AGENTS.md restated
+// 2026-11-29 — '10_minutes' is ≥1 minute ⇒ FINITE minutes×10 rounds:100 at
+// 1 round = 6 seconds, carrying the until:'combat' sweep marker drained at
+// new initiative/short/long rest; the 2026-10 rounds: Infinity sentinel is
+// RETIRED) + LR use
 // flag + logs; re-click while used-and-active RETRACTS (no refusal); used-and-
 // inactive refuses (with log); the verified no-flag buff-active refusal stays
 // byte-identical (Celestial Revelation lane).
@@ -120,7 +122,7 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     buffToggle.isBuffActive.mockReturnValue(false);
   });
 
-  it('activation stamps the LR use flag, registers ONE combat-scoped sentinel clock, and logs ability_use', async () => {
+  it('activation stamps the LR use flag, registers ONE owner-law finite+marker clock, and logs ability_use', async () => {
     stubRuntime({ buffs: [], flag: null });
 
     const result = await handle(makeDraconicFlightAction(), makePlayerStats(), campaignName, null);
@@ -128,17 +130,17 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     expect(result.payload.description).toBe('Draconic Flight activated on yourself (10_minutes)');
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('DragonbornTest', 'draconicFlightUsed', true, campaignName);
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-    // Lane-2 fix 2026-11-29 (no-timers policy T3): the disk '10_minutes'
-    // duration is ≥1 minute ⇒ COMBAT-SCOPED sentinel — rounds Infinity +
-    // until:'combat' (expirationQueue.js:9-26, swept at a new initiative
-    // roll / short rest / long rest). The retired CLA-334 minutes×10
-    // rounds:100 countdown is GONE.
+    // Lane 1 ×10 flip 2026-11-29 (owner duration law): the disk '10_minutes'
+    // duration is ≥1 minute ⇒ FINITE minutes×10 — 10×10 = 100 rounds at
+    // 1 round = 6 seconds — carrying until:'combat' (expirationQueue.js:9-26,
+    // swept at a new initiative roll / short rest / long rest even before the
+    // count matures). STRONGEST-FORM raw finite comparison (no Infinity mock).
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'DragonbornTest',
       targetName: 'DragonbornTest',
       effects: [{ type: 'fly_speed_equals_walk_speed' }],
       campaignName,
-      rounds: Infinity,
+      rounds: 100,
       until: 'combat',
     });
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
@@ -149,19 +151,21 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     }));
   });
 
-  it('stamps the combat-scoped sentinel for hour durations too (JSON duration is truth, ×600 retired)', async () => {
+  it('stamps the finite hours×600 clock + marker for hour durations too (JSON duration is truth)', async () => {
     stubRuntime({ buffs: [], flag: null });
 
     await handle(makeDraconicFlightAction({ duration: '2_hours' }), makePlayerStats(), campaignName, null);
 
-    // STRONGEST-FORM exact sentinel (was rounds:1200 via hours×600 — deleted).
+    // STRONGEST-FORM exact finite (2 hours × 600 rounds/hour = 1200 at
+    // 1 round = 6 seconds) + the ladder class until:'rest' (lane C: ≥1h
+    // <24h drains at a short OR long rest only, never an initiative roll).
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'DragonbornTest',
       targetName: 'DragonbornTest',
       effects: [{ type: 'fly_speed_equals_walk_speed' }],
       campaignName,
-      rounds: Infinity,
-      until: 'combat',
+      rounds: 1200,
+      until: 'rest',
     });
   });
 

@@ -13,7 +13,7 @@
 // Registry lookup of gaze_immunity is cited-skipped: targetEffectDefinitions
 // .test.js:41-68 shape-loops and :416-421 lookup-loops every definition,
 // including gaze_immunity (targetEffectDefinitions.js:243).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { parseSuccessImmunity, gazeImmunityActive, buildGazeImmunityRefusalLog } from './MonsterCardHelpers.js';
 import monsters from '../../../public/data/monsters.json';
 
@@ -30,11 +30,20 @@ const gate = (over = {}) => gazeImmunityActive({
 });
 
 describe('MA-0030 authored success_immunity parsing', () => {
-  it('Abominable Yeti Chilling Gaze row (sole JSON lock) + defaults/null branches', () => {
+  it('Abominable Yeti Chilling Gaze row (sole JSON lock) + null branches', () => {
     expect(parseSuccessImmunity(gazeRow)).toEqual({ effect: 'gaze_immunity', duration: '1_hour', durationMinutes: 60 });
-    expect(parseSuccessImmunity({ success_immunity: { effect: 'x' } })).toEqual({ effect: 'x', duration: '1_hour', durationMinutes: 60 });
     expect(parseSuccessImmunity(coldBreathRow)).toBeNull();
     expect(parseSuccessImmunity({})).toBeNull();
+    expect(parseSuccessImmunity(undefined)).toBeNull();
+  });
+  it('OWNER-LAW guard (fix#26 idiom, no-fallbacks): an effect-only row WITHOUT a finite authored duration_minutes throws LOUD — the retired `|| 60` fabricated a 1-hour immunity + a 600-round clock nobody wrote; disk census 2026-11-29 proves all 9 monsters.json success_immunity rows author the field (gaze 60 ×2, FP 1440 ×7), so the throw is unreachable from live data', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const bad of [undefined, null, '60 minutes', NaN, {}]) {
+      expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: bad } }))
+        .toThrow('parseSuccessImmunity requires an authored finite duration_minutes — never a fabricated immunity duration');
+    }
+    expect(errSpy).toHaveBeenCalledWith('[MonsterCardHelpers] refusing a success_immunity row without a finite authored duration_minutes (owner duration law 2026-11-29 — the clock is the authored count at 1 round = 6 seconds, never a fabricated default) — got', undefined, 'on effect', 'x');
+    errSpy.mockRestore();
   });
 });
 

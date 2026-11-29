@@ -62,6 +62,8 @@ vi.mock('./combatData.js', () => ({
 // The eviction leg — stubbed as a spy so swept entries are observable.
 vi.mock('../rules/effects/clearExpirationEffects.js', () => ({
   clearExpirationEffects: vi.fn(),
+  // §15 mock-surface: NB-1 registerExpiryLegHandler (lane B 2026-11-29).
+  registerExpiryLegHandler: vi.fn(),
 }));
 vi.mock('../rules/effects/turnStartEffects.js', () => ({ KEY: 'pendingExpirations' }));
 

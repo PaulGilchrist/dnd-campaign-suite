@@ -257,9 +257,10 @@ const sleetTe = (overrides = {}) => ({
   ...overrides,
 });
 
-// Lane-2 fix 2026-11-29 (no-timers policy T3): ≥1-minute durations are
-// COMBAT-SCOPED — rounds Infinity + until:'combat' (expirationQueue.js:9-26),
-// never the retired CLA-334 1_minute→10 minutes×10 countdown. Sub-minute
+// Owner duration law (AGENTS.md restated 2026-11-29): ≥1-minute durations
+// arm the FINITE count at 1 round = 6 seconds (minutes×10 / hours×600) +
+// until:'combat' sweep marker (expirationQueue.js:9-26) — the 2026-10
+// Infinity sentinel is RETIRED. Sub-minute
 // N_round stays a FINITE passthrough with an explicit until: null.
 const zoneExpiration = (rounds, caster = casterName, sleetKey = TRACKING_KEY, until = null) => ({
   attackerName: caster,
@@ -569,15 +570,13 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
   });
 
   describe('duration parsing and expiration', () => {
-    it("stamps the sleet '1_minute' duration with the combat-scoped sentinel (×10 retired)", async () => {
-      // Lane-2 fix 2026-11-29 (owner-approved): the honest-bytes pin of
-      // owner-pending divergence #1822 (carried via #1891 → #1892/#1902) is
-      // FLIPPED — sleetStormHandler no longer encodes '1_minute' as
-      // minutes×10 rounds:10. Repo canon (AGENTS.md no-timers policy T3):
-      // ≥1-minute durations are combat-scoped — rounds Infinity +
-      // until:'combat' (expirationQueue.js:9-26), swept at a new initiative
-      // roll / short rest / long rest. The stinkingCloud twin converted in
-      // the same change.
+    it("stamps the sleet '1_minute' duration with the finite owner-law count + marker (×10 canonical)", async () => {
+      // Owner duration law (AGENTS.md restated 2026-11-29): the honest-bytes
+      // pin of #1822 returns — '1_minute' converts STRICTLY at 1 round =
+      // 6 seconds: minutes×10 rounds:10, carrying until:'combat' so a new
+      // initiative roll / short rest / long rest sweeps it early
+      // (expirationQueue.js:9-26). The 2026-10 Infinity sentinel is RETIRED.
+      // The stinkingCloud twin carries the same shape.
       await castOnGoblin({ duration: '1_minute' });
 
       // Full addExpiration census: the WIRED remove_sleet_storm_area entry
@@ -585,7 +584,7 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       // ties to the tracking write). Success save → prone-condition entry
       // never queued, so this is the ONLY expiration.
       expect(expirations.addExpiration.mock.calls).toEqual([
-        [zoneExpiration(Infinity, casterName, TRACKING_KEY, 'combat')],
+        [zoneExpiration(10, casterName, TRACKING_KEY, 'combat')],
       ]);
       // Verbatim passthrough leg: tracking stores the automation string as-is.
       const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(

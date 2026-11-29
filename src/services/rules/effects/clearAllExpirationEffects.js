@@ -5,6 +5,7 @@ import { getCombatSummary, setCombatSummaryCache } from '../../encounters/combat
 import { removeSummonedCreatures } from '../../combat/summons/summonedCreatureService.js';
 import { addEntry } from '../../ui/logService.js';
 import { clearExpirationEffects } from './clearExpirationEffects.js';
+import { entryDrainsAtSweepSeam, mergeAfterDispatch } from './expirationQueue.js';
 import { KEY } from './turnStartEffects.js';
 
 // Clear all active buffs (Innate Sorcery, Reckless Attack, etc.)
@@ -43,20 +44,31 @@ function buildSelfBuffClearUpdates(characterName) {
 }
 
 // --- "From me": resolve all effects I have on other targets ---
-// Only dispatches each entry's cleanup legs (which write the TARGET stores);
-// the empty-list stamp for MY queue is folded into the seam's merged own-bucket
-// write so this bucket receives exactly one snapshot — issued AFTER every
-// condition strip.
-function clearMyOutgoingExpirations(characterName, campaignName) {
+// Only dispatches each DRAINED entry's cleanup legs (which write the TARGET
+// stores); the surviving-class stamp for MY queue is folded into the seam's
+// merged own-bucket write so this bucket receives exactly one snapshot —
+// issued AFTER every condition strip. Returns the entries the seam's class
+// ladder does NOT drain, in original order (they stay armed).
+function clearMyOutgoingExpirations(characterName, campaignName, seam) {
     const myList = getRuntimeValue(characterName, KEY);
-    if (!Array.isArray(myList)) return;
-    for (const entry of myList) {
+    if (!Array.isArray(myList)) return [];
+    const doomed = myList.filter((e) => entryDrainsAtSweepSeam(e, seam));
+    for (const entry of doomed) {
         clearExpirationEffects(entry.effects, entry.target, characterName, campaignName, entry);
     }
+    // NB-1 reload-merge (lane B, 2026-11-29): a drain leg that arms a NEW
+    // clock on my own store mid-dispatch (the FP frightful_presence_immunity
+    // grant) must survive this seam's merged own-bucket write — re-read and
+    // drop only the swept entries by identity; byte-parity with zero nested
+    // writes (expirationQueue mergeAfterDispatch).
+    return mergeAfterDispatch(getRuntimeValue(characterName, KEY), myList.filter((e) => !doomed.includes(e)), doomed);
 }
 
 // --- Scan all runtime stores for "to me" entries ---
-function clearIncomingExpirations(charLower, campaignName) {
+// Class-aware (AGENTS.md ladder 2026-11-29): only 'to me' entries whose
+// marker class drains at this seam are cleared; unmarked/indeterminate and
+// higher classes at lower seams survive untouched.
+function clearIncomingExpirations(charLower, campaignName, seam) {
     const allKeys = getAllStoreKeys();
     for (const key of allKeys) {
         if (typeof key !== 'string') continue;
@@ -67,19 +79,25 @@ function clearIncomingExpirations(charLower, campaignName) {
         if (!list.length) continue;
 
         const kept = [];
+        const doomed = [];
         for (const entry of list) {
             const targetLower = utils.getName(entry.target).toLowerCase();
 
-            // Clear if the effect targets me
-            if (targetLower === charLower) {
+            // Clear if the effect targets me AND the seam's class drains it
+            if (targetLower === charLower && entryDrainsAtSweepSeam(entry, seam)) {
                 clearExpirationEffects(entry.effects, entry.target, key, campaignName, entry);
+                doomed.push(entry);
                 continue;
             }
 
             kept.push(entry);
         }
 
-        setRuntimeValue(key, KEY, kept, campaignName);
+        // NB-1 reload-merge (lane B, 2026-11-29): a drained leg may arm a
+        // fresh clock on THIS store mid-dispatch (immunity granted by the FP
+        // clock's grant leg); re-read and drop only the swept entries by
+        // identity so the late arrival survives the kept-rewrite.
+        setRuntimeValue(key, KEY, mergeAfterDispatch(getRuntimeValue(key, KEY), kept, doomed), campaignName);
     }
 }
 
@@ -213,7 +231,23 @@ function revertObjectTransforms(characterName, campaignName) {
 }
 
 /**
- * Clear all expiration effects for a creature (called on rest / initiative roll).
+ * Clear the sweep-class-drained expiration effects for a creature (called on
+ * rest / initiative roll).
+ *
+ * SEAM = the boundary being crossed ('newCombat' | 'shortRest' | 'longRest',
+ * default 'newCombat' — the most conservative class set). OWNER DURATION LAW
+ * (AGENTS.md ladder, restated 2026-11-29): the pendingExpirations lanes here
+ * (own outgoing queue + incoming 'to me' entries in every other store) drain
+ * ONLY entries whose marker class includes the seam — 'combat' at all three,
+ * 'rest' at rests only, 'longRest' at a long rest only, and UNMARKED /
+ * INDETERMINATE entries at NO seam (day-scale immunities like the 14400-round
+ * gaze/Frightful-Presence clocks and creature-anchored holds persist across
+ * combats precisely because no seam nukes them; manual GM action owns them).
+ * Entries the seam does not class-match stay armed and ride back into the
+ * merged self write. The non-queue purges below (self buffs/flags, rest
+ * tracking, Otto's, Sanctuary, summons, object transforms) are the separate
+ * per-creature-seam owner ruling (2026-11-10) and are unchanged by the
+ * duration ladder.
  *
  * Write-order law (§5 / MA-0809, bug-sheet-initiative-seam-resurrects-rider-conditions):
  * every setRuntimeValue/setRuntimeObject POSTs a full REPLACE snapshot of the
@@ -226,20 +260,20 @@ function revertObjectTransforms(characterName, campaignName) {
  * while the settled bucket kept them). Mirrors the clean Short Rest lane,
  * where the atomic batch already strips conditions before this seam's writes.
  * All remaining OWN-bucket changes (8-hour-preserved buffs, cover/majesty/
- * sanctuary flags, emptied outgoing queue) ride ONE merged setRuntimeObject
- * as this bucket's FINAL write.
+ * sanctuary flags, the class-survivor queue remainder) ride ONE merged
+ * setRuntimeObject as this bucket's FINAL write.
  */
-export function clearAllExpirationEffects(characterName, campaignName) {
+export function clearAllExpirationEffects(characterName, campaignName, seam = 'newCombat') {
     if (!characterName || !campaignName) return;
 
     const charLower = characterName.toLowerCase();
 
-    clearMyOutgoingExpirations(characterName, campaignName);
-    clearIncomingExpirations(charLower, campaignName);
+    const survivingExpirations = clearMyOutgoingExpirations(characterName, campaignName, seam);
+    clearIncomingExpirations(charLower, campaignName, seam);
 
     setRuntimeObject(characterName, {
         ...buildSelfBuffClearUpdates(characterName),
-        [KEY]: [],
+        [KEY]: survivingExpirations,
     }, campaignName);
 
     // Force cover badge refresh on all clients

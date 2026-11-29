@@ -146,7 +146,7 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
     expect(seenPicker.current.note).toContain('Incapacitated until the end of its next turn');
     expect(seenPicker.current.note).toContain('Second failure: Paralyzed');
     expect(seenPicker.current.note).toContain('automatically succeeds after 1 minute');
-    expect(seenPicker.current.note).toContain('combat-scoped');
+    expect(seenPicker.current.note).toContain('lasts 10 rounds at 1 round = 6 seconds');
     // Paralysis-vs-sleep and staged-vs-flat discriminators (the shared
     // never-half-damage copy discipline is pinned by the staged-sleep and
     // staged-petrify siblings): never the flat both-conditions grant text,
@@ -180,7 +180,8 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
 
     // One condition grant only (the flat ['incapacitated','paralyzed'] spray
     // never ran): Incapacitated with the repeat-save ladder prose, and the
-    // authored 1-minute auto-success clock spelled out as combat-scoped.
+    // authored 1-minute auto-success clock spelled out with the finite
+    // owner-law round math (1 round = 6 seconds + the early-sweep note).
     const conds = conditionLogs();
     expect(conds).toHaveLength(1);
     expect(conds[0]).toMatchObject({ condition: 'Incapacitated', characterName: 'Thug 1' });

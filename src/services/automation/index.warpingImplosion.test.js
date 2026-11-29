@@ -204,10 +204,11 @@ describe('executeHandler — save_attack sorcery_points+restoreCost fingerprint 
         expect(result.payload.name).toBe('GENERIC');
     });
 
-    it('registration symmetry L462: zero prod rows declare type warping_implosion; the map row shares the route branch handler identity', async () => {
-        // Symmetry honesty: warping_implosion: handleWarpingImplosion (L462)
-        // has ZERO direct producers — the fingerprint route is the only live
-        // path in prod — but both land on the SAME handler binding.
+    it('2026-11-29 dead-purge: zero prod rows declare type warping_implosion — the redundant HANDLER_MAP row was removed, only the fingerprint route is live', async () => {
+        // Symmetry retired honestly: warping_implosion: handleWarpingImplosion
+        // had ZERO direct producers (the CLA-384 fingerprint route is the only
+        // live path in prod), so the dead map row was deleted. The synthetic
+        // type now falls through the table lookup to null.
         for (const doc of [classes2024, classes5e]) {
             expect(automationRows(doc).filter(a => a.type === 'warping_implosion')).toEqual([]);
         }
@@ -215,8 +216,8 @@ describe('executeHandler — save_attack sorcery_points+restoreCost fingerprint 
         const synthetic = { name: 'Warping Implosion', automation: { type: 'warping_implosion', casting_time: '1 action' } };
         const result = await executeHandler(synthetic, playerStats, 'test-campaign', null);
 
-        expect(handleWarpingImplosion).toHaveBeenCalledTimes(1);
+        expect(result).toBeNull();
+        expect(handleWarpingImplosion).not.toHaveBeenCalled();
         expect(handleSaveAttack).not.toHaveBeenCalled();
-        expect(result.modalName).toBe('warpingImplosion');
     });
 });

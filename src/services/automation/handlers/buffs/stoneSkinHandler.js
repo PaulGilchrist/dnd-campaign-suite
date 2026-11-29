@@ -2,39 +2,9 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
-import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 
 const STONE_SKIN_KEY = 'stoneSkinDamageTypes';
-
-export async function handle(action, playerStats, campaignName, _mapName) {
-    const auto = action.automation || {};
-
-    const combatSummary = await getCombatContext(campaignName);
-    if (!combatSummary) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `No combat context found. Cannot apply ${action.name}.`,
-                automation: auto,
-            },
-        };
-    }
-
-    const creatureTargets = combatSummary.creatures.map(c => c.name);
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'stoneSkin_target_selection',
-            name: action.name,
-            creatureTargets,
-            automation: auto,
-        },
-    };
-}
 
 export async function applyStoneSkin(action, playerStats, campaignName, targetName) {
     if (!targetName) {

@@ -99,18 +99,33 @@ export async function applyProtectionFromPoison(action, playerStats, campaignNam
     // SP-095: no concentration registered — spell data says concentration:false
     // (RAW 2024 Protection from Poison does not require concentration).
 
-    // Register expiration: expires on initiative roll, short rest, long rest
+    // Register expiration — 2026-11-29 OWNER-LAW lane-5 conversion (the
+    // Infinity+creature-anchor hold is RETIRED here): disk spells.json (BOTH
+    // rulesets) authors "1 hour" with concentration: false — an authored
+    // duration, so the law's shape-(a) design-hold does not apply. FINITE count
+    // at 1 round = 6 seconds ⇒ 1 hour → 600 rounds, carrying the until:'combat'
+    // sweep marker so a new initiative roll, short rest, or long rest drains it
+    // even before the count matures (expirationQueue.js:9-22; AGENTS.md
+    // Duration policy); whichever seam hits first wins, never a wall clock.
+    // A re-cast on the same target first retires the stale clock (animalShapes
+    // purge idiom) so the old count can never mature onto the new ward early.
+    const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
+    const expList = Array.isArray(expirations) ? expirations : [];
+    const staleRemoved = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === 'remove_active_buff' && ef.buffName === SPELL_NAME)));
+    if (staleRemoved.length !== expList.length) {
+        setRuntimeValue(casterName, 'pendingExpirations', staleRemoved, campaignName);
+    }
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_active_buff', buffName: SPELL_NAME },
         { type: 'remove_target_effect', effectKey: EFFECT_KEY, source: casterName },
-    ], campaignName, rounds: Infinity, expireOnCreatureName: targetName });
+    ], campaignName, rounds: 600, until: 'combat' });
 
     // Log to campaign
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: casterName,
         abilityName: SPELL_NAME,
-        description: `${casterName} cast ${SPELL_NAME} on ${targetName}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour, no concentration. Expires on initiative roll, short rest, or long rest.`,
+        description: `${casterName} cast ${SPELL_NAME} on ${targetName}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires on a new initiative roll, a short rest, or a long rest — or when the 600-round count matures, whichever seam hits first.`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[protectionFromPoisonHandler] Error:", e); });
