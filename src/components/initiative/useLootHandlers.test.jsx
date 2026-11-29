@@ -1,28 +1,15 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /**
  * useLootHandlers — handler-seam contract for the Initiative loot UI.
  *
- * Lane: user-driven loot generate / award / clear handlers (renderHook).
+ * Lane: user-driven loot generate / award / clear handlers (renderHook) plus
+ * the campaign-bucket 'loot-draft' scratch-key lifecycle (debounced persist,
+ * unmount flush, DELETE-lane wipe, cross-tab echo adoption).
  * Generator internals are owned by src/services/items/lootGenerator*.test.js
- * (mocked here at the boundary); campaign log + runtime-store writes are
- * boundary-mocked and asserted as exact payload bytes, exact-once.
- * Auto-award encounter entries are owned by autoRewardService.test.js — no overlap.
- *
- * Old -> new map (12 -> 7):
- *  initial-state defaults ................ removed (vacuous useState defaults;
- *                                              failure/clear tests re-pin the same bytes)
- *  "returns all functions" toBeDefined . removed (API-surface noise)
- *  generate success ...................... kept + pending-flag & exact-once call
- *  generate null / generate reject ..... null flipped to lawful zero-loot arms
- *                                          (#875 fix: guard short-circuits, catch
- *                                          never entered); reject kept separately
- *  award success ......................... kept + floor split, XP accumulation,
- *                                          exact log bytes, full state reset
- *  award all-no-loot / mixed items ... consolidated into "No loot filtering"
- *  award null characters ................. kept (zero-write guard battery)
- *  award log write fails ............... kept + state-preserved & no-XP assertions
- *  clear resets state .................. kept + zero-write assertion
- *  clear when already cleared .......... removed (near-vacuous)
+ * (mocked here at the boundary); log ROW RENDERING is owned by the Log*.test
+ * files; auto-award encounter entries by autoRewardService.test.js — no overlap.
+ * Campaign-log + runtime-store writes are boundary-mocked and asserted as
+ * exact payload bytes, exact-once.
  */
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -153,14 +140,14 @@ describe('useLootHandlers', () => {
 
         // Lawful-shape pin (flipped from the old honest-crash-through-catch pin,
         // #875): the handler normalizes the producer result once, so null and
-        // absent-lootEntries resolve to the producer's own zero-loot constant
-        // (lootGenerator.js:335/:380) WITHOUT throwing — the catch (whose sole
-        // statement is console.error) must never be entered on these arms.
+        // absent-key shapes resolve to honest zero-loot values WITHOUT throwing —
+        // the catch (whose sole statement is console.error) must never be entered
+        // on these arms. Two shapes cover every branch outcome of the
+        // `lootResult?.field || fallback` normalization: null (both fields fall
+        // back) and a partial shape (entries falls back while xp passes through).
         it.each([
-            ['[] zero-loot verbatim', { lootEntries: [], totalEncounterXp: 0 }, EMPTY, ''],
             ['null', null, EMPTY, ''],
-            ['absent lootEntries key (#1348)', { totalEncounterXp: 120 }, { lootEntries: [], totalEncounterXp: 120 }, ''],
-            ['absent both keys (#1348)', {}, EMPTY, ''],
+            ['a partial shape with absent lootEntries (#1348)', { totalEncounterXp: 120 }, { lootEntries: [], totalEncounterXp: 120 }, ''],
         ])('populates honest zero-loot state and never enters the catch when the generator resolves %s', async (_label, resolution, expectedData, expectedText) => {
             generateLootFromCombatSummary.mockResolvedValueOnce(resolution);
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
@@ -247,6 +234,10 @@ describe('useLootHandlers', () => {
             expect(result.current.lootTextValue).toBe('');
             expect(result.current.showAwardLoot).toBe(false);
             expect(result.current.awardingLoot).toBe(false);
+            // Non-currency item lines must never touch the party ledger
+            // (also pins the no-currency-lines branch of the deposit guard).
+            expect(adjustCurrency).not.toHaveBeenCalled();
+            expect(depositCalls).toEqual([]);
         });
 
         it('skips the loot log entry when every item is "No loot", and logs only real items when mixed', async () => {
@@ -414,26 +405,6 @@ describe('useLootHandlers', () => {
             expect(result.current.showAwardLoot).toBe(false);
         });
 
-        it('writes zero currency change and no deposit log when loot text has no currency lines', async () => {
-            const { result } = renderHook(() =>
-                useLootHandlers(campaignName, characters, combatSummary));
-
-            await act(async () => {
-                result.current.setLootData({ lootEntries: ['"Ring of Feather Falling" (Rare, Ring)'], totalEncounterXp: 100 });
-                result.current.setLootTextValue('"Ring of Feather Falling" (Rare, Ring)\nNo loot for these monsters');
-                result.current.setShowAwardLoot(true);
-            });
-
-            await act(async () => {
-                await result.current.handleAwardLoot();
-            });
-
-            expect(adjustCurrency).not.toHaveBeenCalled();
-            expect(addEntry).toHaveBeenCalledTimes(2);
-            expect(setRuntimeValue).toHaveBeenCalledTimes(2);
-            expect(result.current.lootTextValue).toBe('');
-        });
-
         it('completes the award and clears the panel when the deposit route fails', async () => {
             adjustCurrency.mockRejectedValueOnce(new Error('deposit down'));
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
@@ -565,20 +536,17 @@ describe('useLootHandlers', () => {
             expect(remount.result.current.lootTextValue).toBe('Switching views mid-debounce');
         });
 
-        it('generated suggestions + XP persist and re-display after an unmount/remount', async () => {
+        // Remount-hydration of these fields is owned by the two tests above;
+        // this one pins that a COMMIT carries the full generated shape (text +
+        // entries + xp), not just the typed text.
+        it('a generated haul commits text + lootEntries + xp to the persisted draft', async () => {
             generateLootFromCombatSummary.mockResolvedValueOnce({ lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
-            const { result, unmount } = renderHook(() =>
+            const { result } = renderHook(() =>
                 useLootHandlers(campaignName, characters, combatSummary));
 
             await act(async () => { await result.current.handleGenerateLoot(); });
             act(() => { vi.advanceTimersByTime(500); });
             expect(campaignStore.get('loot-draft')).toEqual({ text: 'Pearl necklace', lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
-
-            unmount();
-            const remount = renderHook(() =>
-                useLootHandlers(campaignName, characters, combatSummary));
-            expect(remount.result.current.lootTextValue).toBe('Pearl necklace');
-            expect(remount.result.current.lootData).toEqual({ lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
         });
 
         it('clear-× wipes the persisted draft via store-key removal + per-key DELETE, and a fresh mount shows empty', () => {
@@ -632,7 +600,7 @@ describe('useLootHandlers', () => {
     describe('cross-tab stale draft mirror', () => {
         const DRAFT = { text: 'No loot for these monsters', lootEntries: ['No loot for these monsters'], totalEncounterXp: 50 };
 
-        it('live-retires the armed award stage when another client removes the draft key', () => {
+        it('live-retires the armed award stage when another client removes the draft key', async () => {
             campaignStore.set('loot-draft', DRAFT);
             const fetchSpy = vi.spyOn(globalThis, 'fetch');
             const { result } = renderHook(() =>
@@ -658,8 +626,14 @@ describe('useLootHandlers', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(fetchSpy).not.toHaveBeenCalled();
 
-            // The retired panel cannot re-grant: an award pass on empty state
-            // touches nobody's XP (the double-award lane is dead).
+            // The retired panel cannot re-grant the vanished 50-XP draft: an
+            // award pass on the emptied state moves each character by exactly
+            // 0 XP (the double-award lane is dead).
+            await act(async () => { await result.current.handleAwardLoot(); });
+            expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'xp')).toEqual([
+                ['Alice', 'xp', 0, campaignName],
+                ['Bob', 'xp', 0, campaignName],
+            ]);
             fetchSpy.mockRestore();
         });
 

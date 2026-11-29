@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-0436: Bugbear Javelin "melee or ranged" dual-mode (monsters.json
 // damage_dice_ranged + range "30/120") — GM-adjudicated damage-dice choice on
 // the monster attack HIT popup (MA-0325 two-handed mirror, MA-0007
@@ -250,6 +250,10 @@ describe('MA-0436 buildRangedVariantOffer arming', () => {
     // MA-0529/MA-0589: dice-identical rows arm with formula === baseFormula.
     ['Cult Fanatic Dagger (MA-0529)', diskRow('Cult Fanatic', 'Dagger'), { formula: '1d4 + 2', baseFormula: '1d4 + 2', damageType: 'Piercing', label: 'Ranged: 1d4 + 2 Piercing?', attackName: 'Dagger', range: '20/60', normalFt: 20, longFt: 60 }],
     ['Demilich Necrotic Burst (MA-0589)', diskRow('Demilich', 'Necrotic Burst'), { formula: '7d6', baseFormula: '7d6', damageType: 'Necrotic', label: 'Ranged: 7d6 Necrotic?', attackName: 'Necrotic Burst', range: '5/120', normalFt: 5, longFt: 120 }],
+    // Mirror of the band-alone ratchet below: differing variant dice arm with
+    // NO authored band — the offer carries null range/band fields so logs and
+    // the chooser degrade honestly instead of inventing feet.
+    ['differing variant dice with no authored band', { name: 'Javelin', attack_bonus: 4, reach: '5 ft.', description: 'Melee or Ranged Weapon Attack.', damage_dice_primary: '2d6 + 2', damage_dice_ranged: '1d6 + 2', damage_type_primary: 'Piercing' }, { formula: '1d6 + 2', baseFormula: '2d6 + 2', damageType: 'Piercing', label: 'Ranged: 1d6 + 2 Piercing?', attackName: 'Javelin', range: null, normalFt: null, longFt: null }],
   ])('builds the exact offer for %s', (_case, action, expected) => {
     expect(buildRangedVariantOffer(action, action.name)).toEqual(expected);
   });
@@ -299,21 +303,20 @@ describe('MA-0539 buildRangedBandAdvisory', () => {
 describe('MA-0436 offer forwarding at the chip press', () => {
   // Chip render folded into press: clicking the dice chip is what proves the
   // chip armed; rollAttack args pinned BY NAME with the exact forwarded offer.
-  it.each([
-    ['Bugbear', 'Bugbear 1', 'Javelin', '+4', 4, JAVELIN_OFFER],
-    ['Bugbear Chief', 'Bugbear Chief 1', 'Javelin', '+5', 5, CHIEF_JAVELIN_OFFER],
-  ])('%s chip press forwards the exact rangedVariantOffer to the roll context', (name, instance, attackName, chip, bonus, expectedOffer) => {
+  // Bugbear Chief rides this identical forwarding seam; its exact bytes and
+  // bonus 5 are pinned by the disk lock + arming tables, so one row proves it.
+  it('chip press forwards the exact rangedVariantOffer to the roll context', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     _setPopupHtml(null);
-    const m = makeMonster({ name, actions: [diskRow(name, attackName)] });
-    damageUtils.__setFindCreatureReturn({ name: instance, targetName: 'AasimarTest', conditions: [] });
-    render(<MonsterCardModal {...makeProps(m, { creatures: [{ name: instance, targetName: 'AasimarTest' }, { name: 'AasimarTest', type: 'player' }], creatureName: instance })} />);
-    clickChipLink(chip);
+    const m = makeMonster({ name: 'Bugbear', actions: [BUGBEAR_JAVELIN_ACTION] });
+    damageUtils.__setFindCreatureReturn({ name: 'Bugbear 1', targetName: 'AasimarTest', conditions: [] });
+    render(<MonsterCardModal {...makeProps(m, { creatures: [{ name: 'Bugbear 1', targetName: 'AasimarTest' }, { name: 'AasimarTest', type: 'player' }], creatureName: 'Bugbear 1' })} />);
+    clickChipLink('+4');
     expect(rollAttack).toHaveBeenCalledTimes(1);
     const [rolledName, rolledBonus, ctx] = rollAttack.mock.calls[0];
-    expect(rolledName).toBe(attackName);
-    expect(rolledBonus).toBe(bonus);
-    expect(ctx.rangedVariantOffer).toEqual(expectedOffer);
+    expect(rolledName).toBe('Javelin');
+    expect(rolledBonus).toBe(4);
+    expect(ctx.rangedVariantOffer).toEqual(JAVELIN_OFFER);
     expect(consoleError).not.toHaveBeenCalled();
   });
 

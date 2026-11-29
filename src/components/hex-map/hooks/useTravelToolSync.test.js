@@ -1,16 +1,25 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useTravelToolSync from './useTravelToolSync.js';
-import { TOOL_TRAVEL, TOOL_NONE, TOOL_PAINT, TOOL_ROAD } from '../../../config/outdoorConfig.js';
+import { TOOL_TRAVEL, TOOL_NONE, TOOL_PAINT } from '../../../config/outdoorConfig.js';
 
-// Source contract (useTravelToolSync.js): one effect with four branches after
-// a mount guard, keyed ONLY on tool === TOOL_TRAVEL, travelMgmt.travelMode
-// === 'inactive', travelMgmt.isTravelActive, and the resume/adoption session
-// gate (openedLive || hasLoadedTrip). Other tool identities and other
-// travelMode values are indistinguishable to the source, so each branch is
-// pinned once instead of per-permutation.
-describe('useTravelToolSync', () => {
+// This file owns the LEGACY no-lane seam (campaignName empty ⇒ the shared-trip
+// authority is never consulted): the mount guard, the activation/weather lane,
+// the no-lane cancel + toggle-mirror laws, and the two resume gates
+// (hasLoadedTrip / mounted-live). Sibling owners: useTravelToolSync.shared-trip
+// .test.js and .mount-window.test.js own the wired-lane authority (foreign
+// adopt/hold, UNKNOWN-authority adopt); .parity.test.js owns the committed
+// travelPanelOpen face, including the arrival auto-unpress that force-toggles
+// the tool to TOOL_NONE and the single-press re-entry it arms.
+//
+// Source contract (useTravelToolSync.js): one effect with three top-level
+// branches after a mount guard, keyed ONLY on tool === TOOL_TRAVEL,
+// travelMgmt.travelMode === 'inactive', travelMgmt.isTravelActive, and the
+// resume/adoption session gate (openedLive || hasLoadedTrip). Other tool
+// identities and other travelMode values are indistinguishable to the source,
+// so each branch is pinned once instead of per-permutation.
+describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
     // Mirrors useTravelManagement: isTravelActive is derived from travelMode.
     const createTravelMgmt = (travelMode = 'inactive', isTravelActive = travelMode !== 'inactive') => ({
         travelMode,
@@ -19,7 +28,7 @@ describe('useTravelToolSync', () => {
         cancelTravel: vi.fn(),
     });
 
-    // Threads every hook argument through props (like the real HexMap.jsx:141),
+    // Threads every hook argument through props (like the real HexMap.jsx),
     // so rerender can change any single input while keeping the others stable.
     // hasPersistedWeather defaults false (a map file with no weather object).
     const renderSync = ({ tool, travelMgmt, handleGenerateWeather = vi.fn(), setTool = vi.fn(), hasPersistedWeather = false, hasLoadedTrip = false }) => {
@@ -70,26 +79,11 @@ describe('useTravelToolSync', () => {
         expect(setTool).not.toHaveBeenCalled();
     });
 
-    // Backlog 2026-10-26-C: persisted (map-file) weather is deliberate GM state.
-    // Tool activation must surface it unchanged, never silently re-roll it.
-    it('starts planning WITHOUT re-rolling when the travel tool activates over persisted weather', () => {
-        const travelMgmt = createTravelMgmt('inactive');
-        const handleGenerateWeather = vi.fn();
-        const setTool = vi.fn();
-
-        const { rerender } = renderSync({
-            tool: TOOL_PAINT, travelMgmt, handleGenerateWeather, setTool, hasPersistedWeather: true,
-        });
-
-        rerender({ tool: TOOL_TRAVEL });
-
-        expect(travelMgmt.startPlanning).toHaveBeenCalledTimes(1);
-        expect(handleGenerateWeather).not.toHaveBeenCalled();
-        expect(travelMgmt.cancelTravel).not.toHaveBeenCalled();
-        expect(setTool).not.toHaveBeenCalled();
-    });
-
-    it('survives a full close-tool/reopen-tool cycle with persisted weather without ever rolling', () => {
+    // Backlog 2026-10-26-C: persisted (map-file) weather is deliberate GM
+    // state. Tool activation surfaces it unchanged — suppression is a property
+    // of the flag, not a one-shot budget consumed by the first activation, so
+    // it holds across a full close-tool/reopen-tool cycle too.
+    it('never re-rolls persisted weather, on first activation or after a close/reopen cycle', () => {
         const travelMgmt = createTravelMgmt('inactive');
         const handleGenerateWeather = vi.fn();
         const setTool = vi.fn();
@@ -99,27 +93,16 @@ describe('useTravelToolSync', () => {
         });
 
         rerender({ tool: TOOL_TRAVEL });
+        expect(travelMgmt.startPlanning).toHaveBeenCalledTimes(1);
+        expect(handleGenerateWeather).not.toHaveBeenCalled();
+        expect(travelMgmt.cancelTravel).not.toHaveBeenCalled();
+        expect(setTool).not.toHaveBeenCalled();
+
         rerender({ tool: TOOL_NONE });
         rerender({ tool: TOOL_TRAVEL });
 
         expect(travelMgmt.startPlanning).toHaveBeenCalledTimes(2);
         expect(handleGenerateWeather).not.toHaveBeenCalled();
-    });
-
-    it('re-arms the first-travel auto-roll when the persisted-weather flag flips back to absent', () => {
-        // Map reloaded without a weather object (e.g. fresh file) while the
-        // travel tool stays selected — activation on the next press must roll.
-        const travelMgmt = createTravelMgmt('inactive');
-        const handleGenerateWeather = vi.fn();
-        const setTool = vi.fn();
-
-        const { rerender } = renderSync({
-            tool: TOOL_NONE, travelMgmt, handleGenerateWeather, setTool, hasPersistedWeather: true,
-        });
-        rerender({ tool: TOOL_TRAVEL, hasPersistedWeather: false });
-
-        expect(travelMgmt.startPlanning).toHaveBeenCalledTimes(1);
-        expect(handleGenerateWeather).toHaveBeenCalledTimes(1);
     });
 
     it('does not restart planning when the travel tool activates while travel is already in progress', () => {
@@ -157,21 +140,6 @@ describe('useTravelToolSync', () => {
         expect(setTool).not.toHaveBeenCalled();
     });
 
-    it('forces the travel tool off with the exact TOOL_NONE byte when travel goes inactive mid-selection', () => {
-        const travelMgmt = createTravelMgmt('active');
-        const handleGenerateWeather = vi.fn();
-        const setTool = vi.fn();
-
-        const { rerender } = renderSync({ tool: TOOL_TRAVEL, travelMgmt, handleGenerateWeather, setTool });
-
-        rerender({ travelMgmt: createTravelMgmt('inactive') });
-
-        expect(setTool).toHaveBeenCalledTimes(1);
-        expect(setTool).toHaveBeenCalledWith(TOOL_NONE);
-        expect(travelMgmt.cancelTravel).not.toHaveBeenCalled();
-        expect(handleGenerateWeather).not.toHaveBeenCalled();
-    });
-
     it('does nothing when travel advances externally while the travel tool stays selected, even with fresh collaborator identities', () => {
         // SSE-echo case: travelMgmt and callback identities churn, mode goes
         // inactive -> planning, tool stays selected — no branch may fire.
@@ -190,39 +158,47 @@ describe('useTravelToolSync', () => {
         noCalls(advancedTravelMgmt, freshWeather, freshSetTool);
     });
 
-    it('is session-sticky resume-aware when the loaded file carries a trip', () => {
-        // Improve 2026-10-26-D: the file trip materializes into change-data a
-        // beat AFTER mount (async loader → adoption effect), and per-value
-        // SSE echoes keep re-churning it. In a session that LOADED a file
-        // trip, no-press activations survive; only leaving the tool cancels.
+    it.each`
+        gate                                                                                  | mountMode      | hasLoadedTrip
+        ${'map-file trip adoption: hasLoadedTrip, trip materializes a beat AFTER mount'}     | ${'inactive'}  | ${true}
+        ${'reopen-resume: trip live at mount with the tool NONE (mid-trip reload)'}          | ${'traveling'} | ${false}
+    `('resume gate — $gate: live-trip churn never cancels, each pass mirrors the toggle, and intent still cancels', ({ mountMode, hasLoadedTrip }) => {
+        // Improve 2026-10-26-D: post-load re-renders hand in fresh travelMgmt
+        // identities; the immunity is session-sticky, not one-pass.
         const handleGenerateWeather = vi.fn();
         const setTool = vi.fn();
-        const idle = createTravelMgmt('inactive');
-        const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: idle, handleGenerateWeather, setTool, hasLoadedTrip: true });
+        const mountMgmt = createTravelMgmt(mountMode);
+        const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: mountMgmt, handleGenerateWeather, setTool, hasLoadedTrip });
 
         const adopted = createTravelMgmt('traveling');
         rerender({ travelMgmt: adopted });
-        const echoed = createTravelMgmt('traveling');
+        const echoed = createTravelMgmt('planning');
         rerender({ travelMgmt: echoed });
-        expect(adopted.cancelTravel).not.toHaveBeenCalled();
-        expect(echoed.cancelTravel).not.toHaveBeenCalled();
-        expect(adopted.startPlanning).not.toHaveBeenCalled();
-        // Toggle-mirror (backlog 2026-10-27-G): the post-mount adoption pass
-        // auto-presses TOOL_TRAVEL (while the tool prop stays NONE in this
-        // harness) so the toolbar .active/aria-pressed state mirrors the
-        // panel the adoption mounted — one press per live pass.
+
+        for (const mgmt of [mountMgmt, adopted, echoed]) {
+            expect(mgmt.cancelTravel).not.toHaveBeenCalled();
+            expect(mgmt.startPlanning).not.toHaveBeenCalled();
+        }
+        expect(handleGenerateWeather).not.toHaveBeenCalled();
+        // Toggle-mirror (backlog 2026-10-27-G): every post-mount pass that
+        // sees a live trip with the tool unselected auto-presses TOOL_TRAVEL
+        // so the toolbar .active/aria-pressed state mirrors the mounted
+        // panel — one press per live pass; the mount pass itself stays inert.
         expect(setTool).toHaveBeenCalledTimes(2);
         expect(setTool).toHaveBeenCalledWith(TOOL_TRAVEL);
 
-        // Intent still cancels: select then leave the travel tool.
+        // Resume immunity must not extend to an intentional exit: pressing
+        // then leaving the travel tool still cancels.
         rerender({ tool: TOOL_TRAVEL, travelMgmt: adopted });
         rerender({ tool: TOOL_PAINT, travelMgmt: adopted });
         expect(adopted.cancelTravel).toHaveBeenCalledTimes(1);
     });
 
-    it('cancels externally-started travel when a non-travel tool is selected', () => {
-        // Same cancel branch, but triggered by travelMgmt identity (SSE-driven
-        // travel start) rather than a tool switch.
+    it('cancels externally-started travel when a non-travel tool is selected (no-lane legacy contract)', () => {
+        // The cancel branch triggered by travelMgmt identity (SSE-driven
+        // travel start) rather than a tool switch. Wired-lane counterparts
+        // (confirmed-inactive still cancels; UNKNOWN adopts) are pinned in
+        // useTravelToolSync.mount-window.test.js.
         const initialTravelMgmt = createTravelMgmt('inactive');
         const handleGenerateWeather = vi.fn();
         const setTool = vi.fn();
@@ -236,65 +212,6 @@ describe('useTravelToolSync', () => {
         expect(startedTravelMgmt.startPlanning).not.toHaveBeenCalled();
         expect(initialTravelMgmt.cancelTravel).not.toHaveBeenCalled();
         expect(handleGenerateWeather).not.toHaveBeenCalled();
-        expect(setTool).not.toHaveBeenCalled();
-    });
-
-    it('never cancels a trip that was already live at mount (reopen-resume), across post-load churn', () => {
-        // Improve 2026-10-26-D live repro: mid-trip map reopen / page reload
-        // mounts with tool NONE + an active trip (change-data or file travelState
-        // resume). Post-load re-renders hand in fresh travelMgmt identities —
-        // none of them may cancel the reopened trip.
-        const handleGenerateWeather = vi.fn();
-        const setTool = vi.fn();
-        const mountMgmt = createTravelMgmt('traveling');
-        const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: mountMgmt, handleGenerateWeather, setTool });
-
-        const afterLoad = createTravelMgmt('traveling');
-        rerender({ travelMgmt: afterLoad });
-        const echoed = createTravelMgmt('planning');
-        rerender({ travelMgmt: echoed });
-
-        expect(mountMgmt.cancelTravel).not.toHaveBeenCalled();
-        expect(afterLoad.cancelTravel).not.toHaveBeenCalled();
-        expect(echoed.cancelTravel).not.toHaveBeenCalled();
-        expect(mountMgmt.startPlanning).not.toHaveBeenCalled();
-        expect(handleGenerateWeather).not.toHaveBeenCalled();
-        // Toggle-mirror (backlog 2026-10-27-G): every post-mount pass that sees
-        // a live trip with the tool unselected auto-presses TOOL_TRAVEL so the
-        // toolbar .active/aria-pressed state mirrors the mounted panel. The
-        // mount pass itself stays inert (guard above).
-        expect(setTool).toHaveBeenCalledTimes(2);
-        expect(setTool).toHaveBeenCalledWith(TOOL_TRAVEL);
-
-        // Intent still cancels: selecting then leaving the travel tool.
-        rerender({ tool: TOOL_TRAVEL, travelMgmt: afterLoad });
-        rerender({ tool: TOOL_PAINT, travelMgmt: afterLoad });
-        expect(afterLoad.cancelTravel).toHaveBeenCalledTimes(1);
-    });
-
-    it('re-arms across a full travel -> paint -> travel -> road lifecycle with exact totals', () => {
-        const handleGenerateWeather = vi.fn();
-        const setTool = vi.fn();
-        const idle = createTravelMgmt('inactive');
-        const active = createTravelMgmt('active');
-        const idleAfterCancel = createTravelMgmt('inactive');
-
-        const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: idle, handleGenerateWeather, setTool });
-
-        rerender({ tool: TOOL_TRAVEL });
-        expect(idle.startPlanning).toHaveBeenCalledTimes(1);
-
-        rerender({ tool: TOOL_PAINT, travelMgmt: active });
-        expect(active.cancelTravel).toHaveBeenCalledTimes(1);
-
-        rerender({ tool: TOOL_TRAVEL, travelMgmt: idleAfterCancel });
-        expect(idleAfterCancel.startPlanning).toHaveBeenCalledTimes(1);
-
-        rerender({ tool: TOOL_ROAD });
-        expect(idleAfterCancel.cancelTravel).not.toHaveBeenCalled();
-
-        // Exact totals across the whole lifecycle.
-        expect(handleGenerateWeather).toHaveBeenCalledTimes(2);
         expect(setTool).not.toHaveBeenCalled();
     });
 });

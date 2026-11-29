@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /**
  * LANE: canTakeAction.js — the PURE gate decision table (L5-001, #815 hand-derived).
  * Every bucket × state edge falsifiable in one row (#842), exact verdict bytes
@@ -14,9 +14,13 @@
  *  - classifyBucket.test.js (#984): bucket CLASSIFICATION — this table feeds
  *    bucket strings in; it never tests how an action got its bucket.
  *  - chargeEconomy.test.js: chargeSlot persistence + queue-NEXT.
+ *  - canTakeAction.away.test.js: the isAway gate (incl. away>condition
+ *    precedence and the master-switch exemption) — no away rows here.
+ *  - canTakeAction.second-turn.test.js: the CLA-360 activeHolderName seam —
+ *    no twin/holder rows here.
  *
  * OLD → NEW MAP (consolidations):
- *  master-off it.each 4→3 rows (undefined/null hit one `!enforcement` branch)
+ *  master-off it.each 4→2 rows (garbage-shape branch left to resolveEnforcement)
  *  'cannotAct denies every bucket…' + 'cannotActActions blocks…' → rows 14-18
  *  turn-lock 3 tests → rows 19-20 (+ off-flag row 9)
  *  economy 4 tests → rows 21-23 (+ off-flag row 10, no-checker row 11)
@@ -43,6 +47,8 @@ const ctx = (over = {}) => ({
     cannotAct: false,
     cannotActActions: false,
     cannotActReason: null,
+    isAway: false,            // away deltas owned by canTakeAction.away.test.js
+    activeHolderName: null,   // ST seam owned by canTakeAction.second-turn.test.js
     hasBudget,
     ...over,
 });
@@ -52,9 +58,10 @@ const spent = (name, bucket, state = {}) => spend(state, name, bucket).turnState
 const allSpent = spent('Rakan', 'action', spent('Rakan', 'bonusAction', spent('Rakan', 'reaction')));
 
 describe('canTakeAction master switch (L1–4 guarantee)', () => {
+    // garbage-shape → defaults is pinned by resolveEnforcement below; at the
+    // gate every non-'on' mode travels the one `flags.mode !== 'on'` return.
     it.each([
         ['null enforcement', null],
-        ['garbage enforcement (non-object)', 'nonsense'],
         ['mode off with loud denial context', { mode: 'off', turnLock: true, actionEconomy: true }],
     ])('%s ⇒ allow everything, reason null', (_name, enforcement) => {
         const r = canTakeAction(ctx({
@@ -128,8 +135,8 @@ describe('canTakeAction gate decision table (§6.2 order, bucket × state)', () 
         ['§18 D1: exhausted reaction at default cap — exact bytes',
             { bucket: 'reaction', turnState: spent('Rakan', 'reaction') },
             DENY('No reaction left this turn.', 'actionEconomy')],
-        ['economy charges by name: exhausted owner denied, same turn as its companion',
-            { creatureName: 'FeyRanger', activeCreatureName: 'FeyRanger', turnState: spent('FeyRanger', 'action') },
+        ['§18 D2: economy charges by name — exhausted companion denied on its active owner\'s turn',
+            { creatureName: 'Wolf 1', activeCreatureName: 'FeyRanger', turnState: spent('Wolf 1', 'action', registerCompanion({}, 'Wolf 1', 'FeyRanger')) },
             DENY('No action left this turn.', 'actionEconomy')],
         ['§18 D2: companion denied on a stranger\'s turn',
             { creatureName: 'Wolf 1', activeCreatureName: 'HexWarlock', turnState: registerCompanion({}, 'Wolf 1', 'FeyRanger') },

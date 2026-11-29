@@ -1,37 +1,46 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Canonical owner of the generic removeAction:'target_effect' click→store
-// removal dispatch (jsx:20-27 removeTargetEffect via REMOVE_HANDLERS:537).
-// Cited here by pass-without-trace.test.jsx:13-14, banished-demiplane:15,
-// common:9, disadvantage-next-attack:7, no-oa-speedy:8, save-ability:12,
-// spell-effects:14.
-// Face per case: exactly ONE badge rendered, × click writes the campaign
-// store EXACTLY once with the byte-exact survivor payload — the removal te,
-// a wrong-target decoy sharing the effect, and a wrong-effect decoy sharing
-// the creature (payload asserted as fixture literals, never recomputed
-// filters #786; survivors prove it removed the right one — anti-vacuous
-// #825; exact counts #744). Fresh fixture built inside every case (#771);
-// mocks pinned per render (#827).
+// removal dispatch + its audit row (jsx removeTargetEffect via
+// REMOVE_HANDLERS.target_effect). Cited here by pass-without-trace.test.jsx,
+// banished-demiplane.test.jsx, ma1012-frozen-grip.test.jsx, common.test.jsx,
+// disadvantage-next-attack.test.jsx, no-oa-speedy.test.jsx, save-ability.test
+// .jsx, spell-effects.test.jsx. The composite/derived lanes (remove_derived,
+// remove_buff, remove_haste/barkskin, remove_pfeag, taunting_step,
+// stealth_attack) and their AUDIT-SILENCE contract are owned by
+// ConditionEffectBadges.effect-removal.test.jsx; per-badge payload pins for
+// banished_demiplane and frozen_grip live in their own files; isLocalhost
+// remove-gating is owned by auras.test.jsx and generic-registry-badge.test.jsx
+// (all rows here render localhost-only — no gating law is claimed).
 //
-// Path representatives only (#825) — each row earns its slot by a distinct
-// code path, not a distinct string:
-//   sanctuary                  → findDirect + isLocalhost gating (canonical)
-//   banishment               → findDirect control/debuff family rep
-//   forcecage                → findResolved array-target resolution (te.target
-//                              is an array here; removal filters target[0])
-//   pass_without_trace_bonus → findDirect + live-registry getEffectDefinition
-//                              build (#828, this badge's removal cited :13-14)
-//   slasher_enhanced_critical→ compute-guard override (badge exists with no
-//                              find match; effectType is builder-constant)
-// Dropped keys, each byte-shaped identical to sanctuary's spec
-// (findDirect + removeAction:'target_effect', only the effect string varies):
-// regenerate, aura_of_life, aura_of_purity, circle_of_power, heroism,
-// holy_aura, maze, imprisonment, confusion.
-// protection_from_poison was EXCLUDED pre-#820: the builder (jsx:142)
-// deferred ctx.te into a lazy onClick while the specs loop (jsx:617)
-// reassigned ctx.te, so its badge's deferred callbacks read undefined after
-// render. Fixed at source with an eager poisonDc capture — now enumerated
-// below via its findResolved array-target path; click→CON-save payload is
-// pinned in auras.test.jsx (#820).
+// Face per row: exactly ONE badge rendered (anti-duplicate), the × click
+// writes the campaign store EXACTLY once with the byte-exact survivor
+// payload — the removal te, a wrong-target decoy sharing the effect, and a
+// wrong-effect decoy sharing the creature (survivors prove the filter evicted
+// the right row — anti-vacuous; payload asserted as fixture literals, never
+// recomputed filters; exact count times(1)). The same click logs EXACTLY ONE
+// 'target-effect-removed' audit row naming creature + label. Fresh fixture
+// built inside every case; mocks pinned per render.
+//
+// Path representatives only — each row earns its slot by a distinct
+// removeTargetEffect / audit-label branch, not a distinct string:
+//   sanctuary                  → findDirect spec (canonical plain-string target)
+//   forcecage                  → array-target row: filter resolves target[0];
+//                                also proves the audit label comes from the
+//                                registry ('Forcecage'), not the badge face
+//                                ('Forcecaged')
+//   slasher_enhanced_critical  → compute-guard-emitted badge: removal key is
+//                                the builder-constant effectType with no
+//                                find-matched te backing the spec itself
+//   disadvantage_on_next_save  → unregistered key (module mock below makes
+//                                getEffectDefinition miss): audit label falls
+//                                back to the raw key, never 'undefined'
+// Dropped keys, each byte-shaped identical to sanctuary's spec (same
+// findDirect + target_effect + shared audit arm, only the string varies):
+// banishment, pass_without_trace_bonus, regenerate, aura_of_life,
+// aura_of_purity, circle_of_power, heroism, holy_aura, maze, imprisonment,
+// confusion. protection_from_poison additionally shares forcecage's
+// findResolved array-target filter and its click lane is pinned in
+// auras.test.jsx (#820 eager-capture + CON-save roll).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -57,12 +66,15 @@ vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
 
 // Manual badge-× removal must log exactly one symmetric audit row
 // (action:'target-effect-removed', creature + registry label). Pinned via
-// mock; the fallback leg mocks getEffectDefinition to simulate an
-// unregistered key without touching the real registry.
+// mock.
 vi.mock('../../services/encounters/combatLoggingService.js', () => ({
     logConditionEvent: vi.fn(),
 }));
 
+// Simulate an unregistered te key without touching the real registry: the
+// riderSaveDisadvantage spec hard-codes this effectType as a builder constant,
+// so its badge exists even though the lookup misses — the audit row must name
+// the raw key via the def?.label || effectType fallback.
 const UNREGISTERED_KEY = 'disadvantage_on_next_save';
 vi.mock('../../services/combat/conditions/targetEffectDefinitions.js', async (importOriginal) => {
     const actual = await importOriginal();
@@ -104,16 +116,14 @@ describe('ConditionEffectBadges - generic target_effect removal', () => {
     }
 
     const pathRepresentatives = [
-        { key: 'sanctuary', label: 'Sanctuary', path: 'findDirect + isLocalhost gating (canonical)' },
-        { key: 'banishment', label: 'Banishment', path: 'findDirect control/debuff family' },
-        { key: 'forcecage', label: 'Forcecage', target: ['Alice', 'Bob'], path: 'findResolved array-target resolution' },
-        { key: 'protection_from_poison', label: 'Protection from Poison', target: ['Alice', 'Bob'], path: 'findResolved post-#820 eager-capture fix' },
-        { key: 'pass_without_trace_bonus', label: 'Pass Without Trace', path: 'findDirect + live-registry build' },
-        { key: 'slasher_enhanced_critical', label: 'Slasher Crit: Attacks Disadv', compute: { targetAttackDisadvantageCount: 1 }, path: 'compute-guard override, no find' },
+        { key: 'sanctuary', label: 'Sanctuary', path: 'findDirect spec, plain-string target' },
+        { key: 'forcecage', label: 'Forcecage', target: ['Alice', 'Bob'], path: 'array target resolves via target[0]; audit label from registry, not badge face' },
+        { key: 'slasher_enhanced_critical', label: 'Slasher Crit: Attacks Disadv', compute: { targetAttackDisadvantageCount: 1 }, path: 'compute-guard-emitted badge, builder-constant effectType' },
+        { key: UNREGISTERED_KEY, label: UNREGISTERED_KEY, compute: { riderSaveDisadvantage: true }, path: 'unregistered key falls back to raw key in the audit row' },
     ];
 
     it.each(pathRepresentatives)(
-        'removes $key via one byte-exact campaign write — $path',
+        'removes $key via one byte-exact campaign write and one audit row — $path',
         ({ key, label, target = CREATURE, compute }) => {
             const { wrongTargetDecoy, wrongEffectDecoy } = renderBadgeFace(key, target, compute);
 
@@ -131,9 +141,9 @@ describe('ConditionEffectBadges - generic target_effect removal', () => {
             );
 
             // Audit symmetry (FT 2026-11-09 backlog): the eviction logs ONE
-            // condition row naming creature + registry label, mirroring the
-            // 'broken'/'removed' sibling end-lanes and the apply lane's
-            // 'target-effect-applied'.
+            // condition row naming creature + registry label (raw key when
+            // unregistered), mirroring the 'broken'/'removed' sibling
+            // end-lanes and the apply lane's 'target-effect-applied'.
             expect(logConditionEvent).toHaveBeenCalledTimes(1);
             expect(logConditionEvent).toHaveBeenCalledWith({
                 campaignName: CAMPAIGN,
@@ -143,25 +153,4 @@ describe('ConditionEffectBadges - generic target_effect removal', () => {
             });
         }
     );
-
-    it('falls back to the effect key when the registry has no definition', () => {
-        // The riderSaveDisadvantage compute-guard badge hard-codes
-        // effectType 'disadvantage_on_next_save' without a registry lookup;
-        // the module mock above makes getEffectDefinition miss for that key
-        // so the removal row must name the raw key, never 'undefined'.
-        renderBadgeFace(UNREGISTERED_KEY, CREATURE, { riderSaveDisadvantage: true });
-
-        const removeBtns = screen.getAllByTitle('Remove effect');
-        expect(removeBtns).toHaveLength(1);
-        fireEvent.click(removeBtns[0]);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(logConditionEvent).toHaveBeenCalledTimes(1);
-        expect(logConditionEvent).toHaveBeenCalledWith({
-            campaignName: CAMPAIGN,
-            action: 'target-effect-removed',
-            creatureName: CREATURE,
-            conditionLabel: UNREGISTERED_KEY,
-        });
-    });
 });

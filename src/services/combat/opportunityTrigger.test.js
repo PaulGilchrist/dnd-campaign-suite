@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // L5-003 §8.4 — opportunity-attack trigger engine tests.
 // Lane: trigger predicate + per-defender reaction consumption. Defender-detection internals are
 // OWNED HERE — consumer hooks (usePlayerDragging/useSelectMove/useItemDragging) mock this module
@@ -10,13 +10,15 @@
 // default-only (no production caller overrides), so no override leg is authored.
 // Reach edge math (from the cited 5 ft default): 1 cell of separation is the inside edge
 // (5 <= 5), 2 cells is the just-outside edge (10 > 5) — both legs exercised, hand-derived once.
-// Old→new map: away-triggers→1 · within-reach / never-in-reach→2(it.each) · NPC-mover→3
-// (strengthened: adjacent NPC never provokes) · player↔player→4 · enforcement-off→5(it.each,
-// guards folded + fast-path read census) · no-move→6(it.each, invalid-cell guards folded) ·
-// enforced-charge + actionEconomy-off→7(it.each folded, exact log/popup bytes) · spent-reaction→8
-// (exact bytes, no-advisory asserted) · no_opportunity_attacks→9(it.each incl. default reason) ·
-// NEW: te-other-creature falsifier→10 · multi-defender loop + joined toast→11 ·
-// NEW: multi-defender join phrasing (3-name/economy-off/mixed-denials/all-denied)→nested describe.
+// Coverage map: away-triggers · within/never-in-reach(it.each) · NPC-mover(adjacent NPC never
+// provokes) · player↔player legacy split · enforcement-off(it.each, fast-path read census) ·
+// cell guards(it.each) · enforced-charge + actionEconomy-off(it.each, exact bytes) ·
+// spent-reaction(exact bytes, no joined advisory) · no_opportunity_attacks(it.each incl.
+// default reason) · te-other-creature falsifier · multi-defender loop + joined toast ·
+// join phrasing(3-name / economy-off / mixed-denials) · pendingOAs arm seam ·
+// betrayal ally-list flip. Trimmed 2026-11-28: all-denied leg (its no-join branch is pinned by
+// the spent-reaction test, per-defender denial popups by mixed-faces) and the marker-preservation
+// leg (spread-clone merge is owned by pendingOpportunityAttacks.test.js) as cross-covered.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -339,25 +341,9 @@ describe('onTokenMoveLanded', () => {
                 'enforcement_triggered',
             ]);
         });
-
-        it('all defenders denied ⇒ zero joined advisory (denial popups only, as before)', async () => {
-            mockCampaignStore();
-            chargeSlot.mockReturnValue(false);
-            const setPopupHtml = vi.fn();
-            await onTokenMoveLanded({
-                ...base,
-                mapData: {
-                    players: [{ name: 'Hero', gridX: 4, gridY: 4 }],
-                    placedItems: [npc('Goblin 1', 5, 4), npc('Ogre', 4, 5)],
-                },
-                setPopupHtml,
-            });
-            expect(setPopupHtml).toHaveBeenCalledTimes(2); // one per denial, no join
-            expect(setPopupHtml.mock.calls.map(c => c[0])).toEqual([
-                "Goblin 1's reaction is already used — no opportunity attack on Hero.",
-                "Ogre's reaction is already used — no opportunity attack on Hero.",
-            ]);
-        });
+        // All-denied (no joined advisory) needs no leg: the spent-reaction test
+        // above already pins one denied defender ⇒ exactly one popup, no join;
+        // mixed-faces pins per-defender denial popups in multi runs.
     });
 
     // Pending-resolution markers (bug-monster-oa-resolution-auto-missed-by-
@@ -422,18 +408,9 @@ describe('onTokenMoveLanded', () => {
             expect(map.Ogre.promptId).not.toBe(map.Bugbear.promptId);
         });
 
-        it('existing markers for other defenders survive the arm (spread-clone, no in-place mutation)', async () => {
-            mockCampaignStore();
-            getRuntimeValue.mockImplementation((store, key) => {
-                if (store === 'campaign' && key === 'enforcement') return ON;
-                if (store === 'campaign' && key === 'pendingOAs') return { Hobgoblin: { defender: 'Hobgoblin', mover: 'OldMover', promptId: 'p-old' } };
-                return null;
-            });
-            await onTokenMoveLanded(base);
-            const map = oaWrites()[0][2];
-            expect(map.Hobgoblin.promptId).toBe('p-old');
-            expect(map['Goblin 1'].mover).toBe('Hero');
-        });
+        // Marker MERGE/preservation (spread-clone over existing rows) is
+        // armPendingOas's own write semantics — owned and pinned by
+        // pendingOpportunityAttacks.test.js; not re-pinned at the seam.
     });
 });
 
@@ -454,19 +431,19 @@ describe('findOpportunityDefenders — betrayal ally-list flip', () => {
             (key === 'selectedAllies' && store === 'Hero') ? list : null);
     }
 
-    it('defector (self-only list) retreating past a former ally PC ⇒ that PC provokes', () => {
+    it('defector (self-only list) retreating past a former ally PC ⇒ exactly that PC provokes', () => {
         editedAllies(['Hero']);
         const defenders = findOpportunityDefenders({
             mapData: pvpMap,
             moverName: 'Hero',
             moverIsPlayer: true,
             fromCell: { gridX: 4, gridY: 4 },
-            toCell: { gridX: 8, gridY: 4 },
+            toCell: { gridX: 8, gridY: 4 }, // Goblin 1 sits 2 cells from BOTH cells — never in reach
         });
-        expect(defenders.map(d => d.name)).toContain('Mia');
+        expect(defenders.map(d => d.name)).toEqual(['Mia']);
     });
 
-    it('edited party list keeps the ally covered but the excluded NPC subset provokes', () => {
+    it('edited list that still includes the adjacent PC ⇒ that ally never provokes', () => {
         editedAllies(['Hero', 'Mia']);
         const defenders = findOpportunityDefenders({
             mapData: pvpMap,
@@ -475,18 +452,10 @@ describe('findOpportunityDefenders — betrayal ally-list flip', () => {
             fromCell: { gridX: 4, gridY: 4 }, // Mia adjacent; Goblin 1 is 2 cells (out of reach at start)
             toCell: { gridX: 1, gridY: 4 },
         });
-        expect(defenders.map(d => d.name)).toEqual([]); // no one was in reach at the START except Mia (ally)
+        expect(defenders).toEqual([]);
     });
-
-    it('unedited mover keeps the legacy split (former ally PC never provokes)', () => {
-        getRuntimeValue.mockReturnValue(null);
-        const defenders = findOpportunityDefenders({
-            mapData: pvpMap,
-            moverName: 'Hero',
-            moverIsPlayer: true,
-            fromCell: { gridX: 4, gridY: 4 },
-            toCell: { gridX: 8, gridY: 4 },
-        });
-        expect(defenders.map(d => d.name)).toEqual([]);
-    });
+    // Unedited-mover leg needs no re-pin: with `selectedAllies` null (the
+    // beforeEach default every describe above runs under), the legacy
+    // players-vs-NPC split is already pinned by the pure predicate's
+    // NPC-mover and player-token tests.
 });

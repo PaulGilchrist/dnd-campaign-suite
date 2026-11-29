@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: ROUTING DECISIONS of buildPipelineForAction (index.js) ONLY — which builder is
 // assembled for which action shape, and the no-write pin for the removed SSE
 // milestone lane.
@@ -42,7 +42,7 @@
 //            with the module — re-adding a generic lane requires re-adding a routed
 //            producer plus fresh falsifiable rows here, not a resurrected empty arm.
 //
-// old→new map (old 9 tests → new 3):
+// old→new map (old 9 tests → new 2):
 //   :5-11 toHaveProperty smoke + :13-16/:18-21/:23-26/:75-81 expect(run).toBeDefined()
 //   (assert nothing about registration #1048) + :28-31/:83-90/:92-98 (toBeDefined proves
 //   nothing) → routing table test below (each old weapon-shape fixture is a distinct
@@ -54,6 +54,11 @@
 //   all 6 spell steps, spellFeatureRiders idx 3 before spellOverchannel idx 4).
 //   :67-73 'runs through weapon damage steps without error' → REMOVED: it executed REAL
 //   step bodies (illegal here #744); the sentinel-chain run below proves wiring instead.
+//   2026-11-28 pass: audit confirms 12 routing rows map 1:1 to selectStepBuilders
+//   branches (no drop); zero-fetch test's observer pin upgraded from
+//   toHaveBeenCalledWith(ctx, expect.anything(), …) to the full literal call list
+//   (both steps, exact (ctx, result, event) bytes) — registration now proven LIVE,
+//   not just invoked.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -164,7 +169,14 @@ describe('buildPipelineForAction — removed SSE milestone write lane stays dead
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(S.createObservers).toHaveBeenCalledTimes(1);
       expect(S.createObservers.mock.calls[0]).toEqual([]);
-      expect(S.logObserverHandler).toHaveBeenCalledWith(ctx, expect.anything(), 'chain:start');
+      // Full-literal registration tripwire: the handler is live on the assembled
+      // pipeline, firing once per executed step with (ctx, result, triggeringEvent).
+      // ctx is byte-unchanged (each sentinel returns empty data), so the whole call
+      // list is pinned — reordering/dropping steps or unwiring observers breaks it.
+      expect(S.logObserverHandler.mock.calls).toEqual([
+        [ctx, { data: {} }, 'chain:start'],
+        [ctx, { data: {} }, 'chain:mid'],
+      ]);
     } finally {
       vi.unstubAllGlobals();
     }

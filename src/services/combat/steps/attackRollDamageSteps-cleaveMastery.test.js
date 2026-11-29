@@ -1,22 +1,36 @@
-// @maintained-by-ai 2026-10-19
-// Lane: cleaveMastery step ASSEMBLED via buildAttackRollDamageSteps() (attackRollDamageSteps.js:29).
+// @maintained-by-ai 2026-11-28
+// Lane: cleaveMastery step ASSEMBLED via buildAttackRollDamageSteps() (attackRollPostDamage.js:586).
 // Cleave Mastery (2024 feat): on a hit you may make ONE extra weapon attack against a
 // SECOND creature — weapon dice only, ability modifier stripped from damage.
 // Family map — cited, not re-pinned here:
 // - Structure (name / subscribe 'cleave:check' / emit 'cleave:done' / indices): attackRollDamageSteps.test.js structure lane.
 // - WM-001 once-per-turn latch offer/block/re-arm, double-click guard, onSkip dismissal,
-//   gridless candidate exclusion (allies/attacker/first-target/dead), miss consumes latch:
-//   attackRollPostDamage.cleaveOncePerTurn.test.js (owner).
+//   gridless candidate exclusion (allies/attacker/first-target/dead), consume-on-select
+//   latch burn + holder-keyed stamp bytes: attackRollPostDamage.cleaveOncePerTurn.test.js (owner).
 // - Mastery collection + weapon-KIND gate (#969/#970): collectWeaponMastery is a boundary
 //   here (passives-module lanes own its collection/kind-gate semantics).
 // This lane owns: condition arms, handler guard arms with zero-write pins, modal offer
 // shape + _cleaveAttackInfo (formula strip), map adjacency gate (5 ft of first / 8 ft
 // reach), and the resolve contract — rollDamage receives the stripped weapon-dice formula
-// with modifier 0 (no ability bonus on cleave damage), exact log entry, no-callback guards.
-// Old->new: condition x4 -> t1; early-return guards x4 -> t2; prompt + strip + attack-info
-// x3 -> t3; map positions -> t4; callback-hit + ability_use log -> t5; callback-missing
-// -> t6; ally-exclusion / enemy-HP-resolution / onSkip: REMOVED (owned by cleaveOncePerTurn
-// sibling lane, verbatim overlap — strongest version kept there).
+// with modifier 0 (no ability bonus on cleave damage), exact BOTH-log-entry bytes (attack
+// roll + ability_use), no-callback guards.
+// Family CANON (#2205): strict argument-keyed runtime store fake — reads/writes to any
+// (owner, key) outside the cleave lane's schema THROW, so owner-swap/key-typo mutants die
+// instead of silently reading another lane's value. Campaign bytes pinned on writes; on
+// reads the 3rd arg must be absent or carry 'test-campaign'. Zero-write guard pins are
+// now unconditional not.toHaveBeenCalled on setRuntimeValue (the store's only writable
+// key IS the latch, so any write at all on a guard arm is a violation).
+// Deterministic dice per #1026 (NdM -> each die floor(M/2)+1); RNG pinned for the d20.
+// Test map (6, all distinct source branches): t1 condition truth-table x4; t2 offer-guard
+// arm table x4 + zero-writes/zero-log/zero-modal pins; t3 gridless offer — exact pipeline
+// modal bytes + exact UI-setter bytes (featureDescription incl.) + _cleaveAttackInfo strip;
+// t4 map-lane adjacency gate (Goblin in, Kobold out) + same_as_weapon fallback; t5 resolve
+// hit — exact rollDamage payload + exact full addEntry call list; t6 resolve guard arms
+// (no rollDamage / empty name) consume nothing.
+// Old->new (this pass): loose stubRuntime -> strict keyed store; t3 redundant objectContaining
+// re-statement of title/targets -> verbatim full setter payload; t5 find+objectContaining
+// on ability_use -> exact full addEntry call list (attack-roll log now pinned too); guard
+// pins simplified from latch-key filters to unconditional not.toHaveBeenCalled.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -69,8 +83,10 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(),
-  setRuntimeValue: vi.fn(() => Promise.resolve({})),
+  // Strict argument-keyed store installed in beforeEach (#2205 CANON); these
+  // defaults only keep OTHER lane files' module graphs assembling inertly.
+  getRuntimeValue: vi.fn(() => null),
+  setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
 }));
 
@@ -159,15 +175,16 @@ function makeCtx(overrides = {}) {
   };
 }
 
-// Campaign-keyed runtime stub (#1029): lastAttack + optional latch on the
-// holder's own store. checkOncePerTurn (real module, unmocked) reads the
-// latch via getRuntimeValue(holder, '_Cleave_UsedRound').
-function stubRuntime(lastAttack = { hit: true }, latch = null) {
-  getRuntimeValue.mockImplementation((characterKey, propertyName) => {
-    if (propertyName === 'lastAttack') return lastAttack;
-    if (propertyName === '_Cleave_UsedRound' && characterKey === 'TestChar') return latch;
-    return null;
-  });
+// Strict argument-keyed store (#2205 CANON): the cleave lane reads the holder-scoped
+// lastAttack and, via the REAL unmocked checkOncePerTurn, its own latch; the resolve
+// path stamps that latch through markOncePerTurn. Any other (owner, key) is a mutant.
+const STORE_KEYS = new Set(['campaign/lastAttack', 'TestChar/_Cleave_UsedRound']);
+
+let values;
+function seed(owner, key, value) {
+  const addr = `${owner}/${key}`;
+  if (!STORE_KEYS.has(addr)) throw new Error(`seed target not in store schema: ${addr}`);
+  values.set(addr, value);
 }
 
 const HIT_ON_ORC = {
@@ -198,9 +215,26 @@ describe('cleaveMastery step (assembled)', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    values = new Map();
+    getRuntimeValue.mockImplementation((owner, key, campaignName) => {
+      const addr = `${owner}/${key}`;
+      if (!STORE_KEYS.has(addr)) throw new Error(`unexpected getRuntimeValue read: ${addr}`);
+      if (campaignName !== undefined && campaignName !== 'test-campaign') {
+        throw new Error(`getRuntimeValue carried unexpected campaign bytes: ${campaignName}`);
+      }
+      return values.has(addr) ? values.get(addr) : null;
+    });
+    setRuntimeValue.mockImplementation((owner, key, value, campaignName) => {
+      const addr = `${owner}/${key}`;
+      if (!STORE_KEYS.has(addr)) throw new Error(`unexpected setRuntimeValue write: ${addr}`);
+      if (campaignName !== 'test-campaign') {
+        throw new Error(`setRuntimeValue campaign bytes ${campaignName} != 'test-campaign'`);
+      }
+      values.set(addr, value);
+      return Promise.resolve({});
+    });
     getCombatContext.mockResolvedValue({ creatures: [], round: 1 });
     loadCombatSummary.mockResolvedValue({ creatures: [] });
-    stubRuntime();
     steps = buildAttackRollDamageSteps();
   });
 
@@ -208,7 +242,7 @@ describe('cleaveMastery step (assembled)', () => {
     vi.restoreAllMocks();
   });
 
-  it('condition: armed only with secondary-target UI, a named attack, and automation', () => {
+  it('t1 condition: armed only with secondary-target UI, a named attack, and automation', () => {
     const step = cleaveStep(steps);
     const arms = [
       ['all present', makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' } }), true],
@@ -221,23 +255,23 @@ describe('cleaveMastery step (assembled)', () => {
     }
   });
 
-  it('refuses to offer cleave on every guard miss — data {} and zero writes/stamps', async () => {
+  it('t2 offer guards: refuses to offer cleave on every guard miss — data {} and zero writes/stamps/logs/modal', async () => {
     const step = cleaveStep(steps);
     const legs = [
       ['lastAttack missed', () => {
-        stubRuntime({ hit: false, targetName: 'Orc', attackName: 'Greataxe' });
+        seed('campaign', 'lastAttack', { hit: false, targetName: 'Orc', attackName: 'Greataxe' });
         collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave' });
       }],
       ['collectWeaponMastery returns null', () => {
-        stubRuntime(HIT_ON_ORC);
+        seed('campaign', 'lastAttack', HIT_ON_ORC);
         collectWeaponMastery.mockReturnValue(null);
       }],
       ['Cleave absent from base+extra list', () => {
-        stubRuntime(HIT_ON_ORC);
+        seed('campaign', 'lastAttack', HIT_ON_ORC);
         collectWeaponMastery.mockReturnValue({ baseMastery: 'Push', extraMasteries: ['Graze'] });
       }],
       ['Cleave present but no live second creature', () => {
-        stubRuntime(HIT_ON_ORC);
+        seed('campaign', 'lastAttack', HIT_ON_ORC);
         collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
         loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Orc', currentHp: 8 }, { name: 'Skeleton', currentHp: 0 }] });
       }],
@@ -246,18 +280,17 @@ describe('cleaveMastery step (assembled)', () => {
     for (const [label, setup] of legs) {
       setup();
       const ctx = makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' } });
-      addEntry.mockClear();
-      setRuntimeValue.mockClear();
       const result = await step.handler(ctx);
       expect(result.data, label).toEqual({});
       expect(ctx.setSecondaryTargetModal, label).not.toHaveBeenCalled();
       expect(addEntry, label).not.toHaveBeenCalled();
-      expect(setRuntimeValue.mock.calls.filter((c) => c[1] === '_Cleave_UsedRound'), label).toHaveLength(0);
+      // The store's only writable key IS the latch, so ANY write violates the guard.
+      expect(setRuntimeValue, label).not.toHaveBeenCalled();
     }
   });
 
-  it('offers the Cleave picker when Cleave is in extraMasteries — exact modal and attack info with ability bonus stripped', async () => {
-    stubRuntime(HIT_ON_ORC);
+  it('t3 offer: Cleave via extraMasteries — exact pipeline modal bytes, exact UI-setter bytes, attack info with ability bonus stripped', async () => {
+    seed('campaign', 'lastAttack', HIT_ON_ORC);
     collectWeaponMastery.mockReturnValue({ baseMastery: 'Push', extraMasteries: ['Cleave'] });
     loadCombatSummary.mockResolvedValue(boardWithGoblin());
 
@@ -281,16 +314,18 @@ describe('cleaveMastery step (assembled)', () => {
       lastTargetName: 'Orc',
     });
     expect(ctx.setSecondaryTargetModal).toHaveBeenCalledTimes(1);
-    expect(ctx.setSecondaryTargetModal.mock.calls[0][0]).toEqual(expect.objectContaining({
+    // Full UI-transport payload bytes (callbacks exercised by t5/t6 and the latch sibling).
+    expect(ctx.setSecondaryTargetModal.mock.calls[0][0]).toEqual({
       title: 'Cleave — Choose Second Target',
       targets: [{ name: 'Goblin', currentHp: 5, maxHp: 7 }],
       onTargetSelected: expect.any(Function),
       onSkip: expect.any(Function),
-    }));
+      featureDescription: 'On a hit, the second creature takes weapon damage (no ability modifier to damage unless negative). Once per turn.',
+    });
   });
 
-  it('map lane: gates candidates by 5 ft of first target and 8 ft reach; missing damageType falls back to same_as_weapon', async () => {
-    stubRuntime({ hit: true, targetName: 'Orc', attackName: 'Greataxe', damageFormula: '1d12+4' });
+  it('t4 map lane: gates candidates by 5 ft of first target and 8 ft reach; missing damageType falls back to same_as_weapon', async () => {
+    seed('campaign', 'lastAttack', { hit: true, targetName: 'Orc', attackName: 'Greataxe', damageFormula: '1d12+4' });
     collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
     loadCombatSummary.mockResolvedValue({
       creatures: [
@@ -310,14 +345,15 @@ describe('cleaveMastery step (assembled)', () => {
 
     expect(isWithinRange).toHaveBeenCalledWith('Orc', 'Goblin', 5);
     expect(isWithinRange).toHaveBeenCalledWith('TestChar', 'Goblin', 8);
+    // Exact target list proves the Kobold (30 ft away) was excluded.
     expect(ctx.setSecondaryTargetModal.mock.calls[0][0].targets).toEqual([
       { name: 'Goblin', position: { x: 3, y: 0 }, currentHp: 5, maxHp: 7 },
     ]);
     expect(ctx._cleaveAttackInfo.damageType).toBe('same_as_weapon');
   });
 
-  it('selecting a target resolves with stripped weapon dice only — no ability modifier, exact rollDamage payload and log', async () => {
-    stubRuntime(HIT_ON_ORC);
+  it('t5 resolve: selecting a target — stripped weapon dice only (no ability modifier), exact rollDamage payload and exact both-log-entry bytes', async () => {
+    seed('campaign', 'lastAttack', HIT_ON_ORC);
     collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
     loadCombatSummary.mockResolvedValue(boardWithGoblin());
     getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', ac: 12 }], round: 1 });
@@ -340,38 +376,54 @@ describe('cleaveMastery step (assembled)', () => {
       context: { targetName: 'Goblin', damageType: 'slashing', attackerName: 'TestChar' },
     });
     expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
-    const abilityLog = addEntry.mock.calls.map((c) => c[1]).find((e) => e && e.type === 'ability_use');
-    expect(abilityLog).toEqual(expect.objectContaining({
-      characterName: 'TestChar',
-      abilityName: 'Cleave',
-      targetName: 'Goblin',
-      description: 'TestChar used Cleave on Greataxe against Goblin',
-    }));
+    // Full log census for the resolve: attack-roll row then ability_use row, exact bytes.
+    expect(addEntry.mock.calls).toEqual([
+      ['test-campaign', {
+        type: 'roll',
+        characterName: 'TestChar',
+        rollType: 'attack',
+        name: 'Greataxe (Cleave)',
+        rolls: [11],
+        total: 11,
+        bonus: 6,
+        bonusDetail: '(+6 to hit)',
+        targetName: 'Goblin',
+        targetAc: 12,
+        effectiveAc: 12,
+        hit: true,
+        isAutoMiss: false,
+        isCrit: false,
+      }],
+      ['test-campaign', {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Cleave',
+        description: 'TestChar used Cleave on Greataxe against Goblin',
+        targetName: 'Goblin',
+      }],
+    ]);
+    // Latch burn + stamp bytes on this path are owned by cleaveOncePerTurn.test.js.
   });
 
-  it('resolution guards: a selection with no rollDamage capability or no target consumes nothing', async () => {
-    stubRuntime(HIT_ON_ORC);
+  it('t6 resolve guards: a selection with no rollDamage capability or no target consumes nothing', async () => {
+    seed('campaign', 'lastAttack', HIT_ON_ORC);
     collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
     loadCombatSummary.mockResolvedValue(boardWithGoblin());
 
     // Leg A: ctx without rollDamage — selection is a silent no-op.
     const ctxNoRoll = makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' } });
     await cleaveStep(steps).handler(ctxNoRoll);
-    addEntry.mockClear();
-    setRuntimeValue.mockClear();
     await ctxNoRoll.setSecondaryTargetModal.mock.calls[0][0].onTargetSelected('Goblin');
     expect(addEntry).not.toHaveBeenCalled();
-    expect(setRuntimeValue.mock.calls.filter((c) => c[1] === '_Cleave_UsedRound')).toHaveLength(0);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
 
     // Leg B: empty selection name is a no-op even with rollDamage armed.
     const rollDamage = vi.fn();
     const ctx = makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' }, rollDamage });
     await cleaveStep(steps).handler(ctx);
-    addEntry.mockClear();
-    setRuntimeValue.mockClear();
     await ctx.setSecondaryTargetModal.mock.calls[0][0].onTargetSelected(null);
     expect(rollDamage).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-    expect(setRuntimeValue.mock.calls.filter((c) => c[1] === '_Cleave_UsedRound')).toHaveLength(0);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 });

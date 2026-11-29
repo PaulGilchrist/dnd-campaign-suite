@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // autoEncounterService contract lane: auto-start on GM Accept (§10.2).
 // Encounters family map: THIS file owns the auto-trigger predicate and the
 // full Accept→dispatch request bytes (enforcement gate, roster hydration,
@@ -10,17 +10,11 @@
 // Trigger is the human Accept gesture in HexMap (move-driven event) —
 // never a polling timer (§ No Game Timers; repo guard: npm run guard:no-timers).
 //
-// Old → new test map:
-//   'does nothing — no tracker, no phase, no log'
-//     → 'disarmed ⇒ exact refusal and zero traffic' (adds mode:on-with-flag-missing
-//       leg and proves short-circuit happens BEFORE any data load)
-//   'hydrates monsters, starts the tracker, moves the phase, audits'
-//     → 'armed Accept: hydrates, dispatches once, moves phase, audits — exact bytes'
-//   'event without an encounter roster ⇒ zero writes'
-//     → 'refuses degenerate events with exact reasons, then re-arms' (folded with
-//       no-campaign/no-event guards + determinism re-arm)
-//   'unknown monsters are skipped loudly...' / 'partial hydration...'
-//     → kept, strengthened to exact payload/error bytes and qty default
+// Branch map (one arm per guard in autoEncounterService.js): missing/disarmed
+// enforcement → 'disarmed' test; no campaign/event, no roster → 'refuses
+// degenerate events'; nothing hydratable → 'unknown monster is skipped
+// loudly'; audit with/without battle map and log-write failure → the three
+// armed-audit tests.
 const store = {};
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn((who, key) => store[`${who}::${key}`] ?? null),
@@ -54,6 +48,7 @@ import { autoStartEncounterFromEvent } from './autoEncounterService.js';
 import { loadEncounterToInitiative } from './encounterToInitiative.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { loadMonsters } from '../ui/dataLoader.js';
+import { addEntry } from '../ui/logService.js';
 
 const CN = 'test-campaign';
 const EVENT = {
@@ -73,12 +68,14 @@ beforeEach(() => {
     loadMonsters.mockClear();
 });
 
-describe('autoEncounters disarmed (byte parity)', () => {
+describe('autoEncounters disarmed (default OFF)', () => {
     it('disarmed ⇒ exact refusal and zero traffic', async () => {
-        // mode off, and mode on without the autoEncounters sub-flag (default
-        // OFF) — both must short-circuit before hydrating anything.
-        for (const enforcement of [{ mode: 'off' }, { mode: 'on' }, { mode: 'on', autoEncounters: false }]) {
-            store['campaign::enforcement'] = enforcement;
+        // No enforcement row at all, mode off, mode on without the
+        // autoEncounters sub-flag (default OFF), and explicit false — all
+        // short-circuit before hydrating anything.
+        for (const enforcement of [null, { mode: 'off' }, { mode: 'on' }, { mode: 'on', autoEncounters: false }]) {
+            if (enforcement) store['campaign::enforcement'] = enforcement;
+            else delete store['campaign::enforcement'];
             const r = await autoStartEncounterFromEvent({ campaignName: CN, event: EVENT, characters: CHARACTERS });
             expect(r).toEqual({ started: false, reason: 'autoEncounters off' });
         }
@@ -128,7 +125,7 @@ describe('autoEncounters armed', () => {
         });
     });
 
-    it('audit keeps the legacy copy when no battle map spawned (e.g. no position)', async () => {
+    it('no battle map spawned ⇒ audit omits the spawned-map clause, battleMap null', async () => {
         const r = await autoStartEncounterFromEvent({ campaignName: CN, event: EVENT, characters: CHARACTERS });
         expect(r).toEqual({ started: true });
         const auto = logs.find((l) => l.automationType === 'auto_encounter_started');
@@ -140,6 +137,19 @@ describe('autoEncounters armed', () => {
             battleMap: null,
             description: 'Auto-encounter started: 2x Goblin (3 on the tracker, initiative rolled by the engine).',
         });
+    });
+
+    it('audit log write failure is logged but does not unwind the encounter', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // Reject ONLY the automation audit row: call #1 is setSessionPhase's
+        // session_phase entry (allowed), call #2 is the audit (must fail).
+        vi.mocked(addEntry)
+            .mockImplementationOnce(async (c, e) => { logs.push(e); })
+            .mockImplementationOnce(async () => { throw new Error('disk full'); });
+        const r = await autoStartEncounterFromEvent({ campaignName: CN, event: EVENT, characters: CHARACTERS });
+        expect(r).toEqual({ started: true });
+        expect(err).toHaveBeenCalledWith('[autoEncounter] log failed:', expect.any(Error));
+        err.mockRestore();
     });
 
     it('refuses degenerate events with exact reasons, then re-arms', async () => {

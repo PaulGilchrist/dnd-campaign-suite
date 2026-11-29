@@ -1,140 +1,177 @@
-// @maintained-by-ai 2026-10-19
-// attackRollDamageSteps-weaponHitBonuses lane: the TWO positive-option legs of
-// buildWeaponHitBonusesStep's guard weaponHitChoiceSkips (attackRollBonuses.js:273-278) —
-// the repo's only falsifiers of "chosen option contains 'strike' → bonus applies".
-// Fold (attackRollDamageSteps-automationBonuses.test.js, CANON #1029; its steps[11]
-// block :468-540, ranges refreshed fix#363) owns every other face of this step:
-// condition arms :473-474, no-match unchanged :479, weapon_attack_hit app :484,
-// weapon_or_beast_form_attack_hit app :488, option-SKIP (negative only,
-// chosen 'poison') :496, upgraded-suppress :492, oncePerTurn-skip :501,
-// oncePerTurn-stamp :527, uses-depleted skip :507, recharge consume 2→1
-// :520, ' or ' modal CANON :514 (cited by spellDiscriminator #1025,
-// lunarForm #1024/#1028). Spell gate isSpellAttackContext (:359) CANON in
-// attackRollBonuses-spellDiscriminator.test.js; round plumbing CANON in the lunarForm
-// lane (#1024). Old 13 arms here byte-matched or were weaker copies of those legs
-// (#923/#870 deletion-with-forwarding-cite). The two survivors are strengthened to
-// exact acc + zero-write negative pins (#829/#1007), distinguishable dice/types
-// (#1022), and pin the option-key derivation `bonus.upgrades || bonus.name` (:274):
-// t1 is the repo's ONLY exercise of the upgrades side (break it → '_undefined_option'
-// → null → silent damage loss that the fold's 'poison' negative arm cannot see);
-// t2 pins the name side positive-direction. Option shapes mirror real 2024
-// Divine Strike / Blessed Strikes authoring (options: ['Divine Strike',
-// 'Potent Spellcasting'], public/data/2024/classes.json).
+// @maintained-by-ai 2026-11-28
+// Positive-option legs lane: the TWO positive-option legs of weaponHitChoiceSkips
+// (attackRollBonuses.js:303-308) — the repo's only falsifiers of "chosen option contains
+// 'strike' → weapon-hit rider applies". Driven by DIRECT buildWeaponHitBonusesStep()
+// import (lunarForm/spellDiscriminator style): the step's steps[11] position +
+// subscribe/emit wiring bytes are CANON of attackRollDamageSteps.test.js' composition
+// contract, and every other face of this step — both-trigger acceptance, option-SKIP
+// negative ('poison'), upgraded-suppress, oncePerTurn skip/stamp, uses-depleted/
+// consume, ' or ' modal, round plumbing — is CANON of the fold
+// attackRollDamageSteps-automationBonuses.test.js (steps[11] block, see its header's
+// old->new map) and the lunarForm/spellDiscriminator lanes. Never re-driven here.
 //
-// old->new map: condition×2, no-match, weapon_attack_hit, beast_form, upgraded,
+// The two survivors pin the option-key derivation `bonus.upgrades || bonus.name`
+// (:304) in both directions, one rider per test (discriminatable dice/types #1022):
+//   t1 (upgrades side) — the repo's ONLY exercise of upgrades-keyed option reads
+//   (real 2024 Improved Blessed Strikes → base 'Blessed Strikes' choice). The old
+//   loose fake returned null for any other key, so breaking the derivation to
+//   bonus.name silently skipped the rider; under the strict keyed store the mutant
+//   reads the unpoliced '_Improved_Blessed_Strikes_option' and DETONATES.
+//   t2 (name side) — base rider (no upgrades) key-derives from bonus.name.
+// Option shapes mirror real 2024 Divine Strike / Blessed Strikes authoring
+// (options: ['Divine Strike', 'Potent Spellcasting'], public/data/2024/classes.json).
+//
+// Strict fakes mirror family canon (#2205, lunarForm/spellDiscriminator):
+// getRuntimeValue/setRuntimeValue/getCurrentCombatRound/rollExpression are
+// argument-keyed STATEFUL fakes that THROW on unknown owner/key/campaign/expression —
+// a stray usedRound stamp, off-lane roll, or wrong-campaign write detonates the
+// handler itself. Arity quirk: real getRuntimeValue is (owner,key)
+// (useRuntimeState.js:63) so the step's 3rd campaignName arg (:305) is ignored by
+// production — reads police owner/key; call bytes pin all three observed args as
+// documentation. setRuntimeValue is (owner,key,value,campaign) (:78) — writes are
+// campaign-policed. Riders here carry no oncePerTurn/uses, so the option key is the
+// ONLY store key in scope and the full-object result pins + empty-store + zero-log
+// pins make the zero-side-effect claim exact (#1007/#829). Never-called collaborators
+// (evaluateAutoExpression, getActiveBuffs, resolveDiceExpression) are throw-on-call.
+// No wall-clock timers (#app).
+//
+// old->new map: old condition×2, no-match, weapon_attack_hit, beast_form, upgraded,
 // oncePerTurn-skip, oncePerTurn-stamp, uses<=0-skip, uses-2→1, ' or ' modal,
 // option-skip('') → fold attackRollDamageSteps-automationBonuses.test.js steps[11];
 // option-apply('strike') → t1 (upgrades-key) + t2 (name-key).
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { buildWeaponHitBonusesStep } from './attackRollBonuses.js';
 
-vi.mock('../../dice/diceRoller.js', () => ({
-  rollExpression: vi.fn((f) => {
-    if (!f || f === '0') return null;
-    const base = f.replace(/\s*\[.*?\]\s*/g, '').trim();
-    if (!base) return null;
-    const m = base.match(/^(\d+)d(\d+)([+-]\d+)?$/i);
-    if (m) {
-      const c = parseInt(m[1], 10), s = parseInt(m[2], 10), mod = m[3] ? parseInt(m[3], 10) : 0;
-      const rolls = Array(c).fill(Math.floor(s / 2) + 1);
-      return { total: rolls.reduce((a, b) => a + b, 0) + mod, rolls, modifier: mod };
-    }
-    const n = base.match(/^(\d+)$/);
-    if (n) return { total: parseInt(n[1], 10), rolls: [parseInt(n[1], 10)], modifier: 0 };
-    return { total: 6, rolls: [6], modifier: 0 };
-  }),
-  rollExpressionDoubled: vi.fn(),
-  rollExpressionMaximized: vi.fn(),
-  parseConstant: vi.fn((s) => (/^\d+$/.test(String(s)) ? Number(s) : undefined)),
-}));
-
-vi.mock('../../rules/combat/damageUtils.js', () => ({ getCombatContext: vi.fn(), getTargetFromAttacker: vi.fn() }));
-vi.mock('../../encounters/combatData.js', () => ({
-  getCurrentCombatRound: vi.fn(() => 1),
-  loadCombatSummary: vi.fn(() => Promise.resolve({ lastAttack: {} })),
-}));
+vi.mock('../../dice/diceRoller.js', () => ({ rollExpression: vi.fn() }));
+vi.mock('../../encounters/combatData.js', () => ({ getCurrentCombatRound: vi.fn() }));
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(() => null),
+  getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  setRuntimeObject: vi.fn(),
 }));
 vi.mock('../../combat/automation/automationService.js', () => ({
-  hasTwoWeaponFighting: vi.fn(() => false),
-  collectWeaponMastery: vi.fn(),
-  evaluateAutoExpression: vi.fn((expr, ps) => expr === 'proficiency_bonus' ? ps?.proficiency || 0 : null),
+  evaluateAutoExpression: vi.fn(() => {
+    throw new Error('positive-option lane must not evaluate auto-expressions — dice-only riders');
+  }),
 }));
-vi.mock('../../rules/combat/applyDamage.js', () => ({ applyDamageToTarget: vi.fn() }));
+vi.mock('../../automation/common/buffToggle.js', () => ({
+  getActiveBuffs: vi.fn(() => {
+    throw new Error('positive-option lane must not read buffs — buff riders are sibling-owned');
+  }),
+}));
+vi.mock('../automation/automationExpressions.js', () => ({
+  resolveDiceExpression: vi.fn(() => {
+    throw new Error('positive-option lane passes raw damageExpression to rollExpression — no token resolution');
+  }),
+}));
 vi.mock('../../ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve({})) }));
-vi.mock('../../automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js', () => ({
-  getAttackRiderOptions: vi.fn(() => Promise.resolve([])),
-  getAttackRiderOptionsByContext: vi.fn(() => Promise.resolve([])),
-}));
-vi.mock('../../combat/auras/bardicInspirationState.js', () => ({
-  hasBardicInspirationOffense: vi.fn(() => false),
-  getBardicInspirationDieSize: vi.fn(() => null),
-}));
-vi.mock('../../automation/common/resourceCheck.js', () => ({ spendResource: vi.fn() }));
-vi.mock('../../automation/common/buffToggle.js', () => ({ getActiveBuffs: vi.fn(() => []) }));
-vi.mock('../../ui/utils.js', () => ({ default: { guid: () => 'test-guid-123' } }));
-vi.mock('./features/index.js', () => ({ featureModules: [] }));
-vi.mock('../../automation/handlers/combat/weaponMasteryHandler.js', () => ({ applyMasteryEffect: vi.fn(() => Promise.resolve()) }));
-vi.mock('../../rules/combat/rangeValidation.js', () => ({ getDistanceFeet: vi.fn(() => 3) }));
-vi.mock('../../automation/common/savePrompt.js', () => ({
-  createSaveListener: vi.fn(() => ({ promptId: 'test-prompt-id', promise: Promise.resolve({ success: true }) })),
-}));
-vi.mock('../../rules/effects/expirations.js', () => ({ addExpiration: vi.fn() }));
 
-const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
-const { getRuntimeValue, setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
-const { loadCombatSummary } = await import('../../encounters/combatData.js');
+import { rollExpression } from '../../dice/diceRoller.js';
+import { getCurrentCombatRound } from '../../encounters/combatData.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../ui/logService.js';
 
-function makeCtx(overrides = {}) {
+const OWNER = 'Weapon_Hit_Cleric';
+const CAMPAIGN = 'test-campaign';
+
+// Hand-derived dice stubs (one value per expression): 1d8→[5], 1d6→[4]. A rider
+// reaching the dice with any other expression detonates — off-lane selection mutants
+// cannot silently roll.
+const ROLLABLE = {
+  '1d8': { total: 5, rolls: [5], modifier: 0 },
+  '1d6': { total: 4, rolls: [4], modifier: 0 },
+};
+
+function makeCtx(actions) {
   return {
-    attack: {},
-    playerStats: { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 3 }], automation: { actions: [], passives: [] }, level: 5, proficiency: 3 },
-    proceedWithDamage: vi.fn(),
-    campaignName: 'test-campaign',
-    ...overrides,
+    attack: { name: 'Mace', weaponType: 'weapon', damageType: 'Bludgeoning' },
+    playerStats: { name: OWNER, automation: { actions, passives: [] } },
+    campaignName: CAMPAIGN,
+    formula: '1d8+3',
+    total: 11,
+    rolls: [8, 3],
   };
 }
-function gvImpl(fn) { getRuntimeValue.mockImplementation(fn); }
 
-describe('buildAttackRollDamageSteps - weaponHitBonuses positive option legs', () => {
-  let steps;
+let step;
+let store; // key → value; ONLY optKey is in scope for the whole lane
+
+function seam(optKey, chosen) {
+  vi.clearAllMocks();
+  store = Object.create(null);
+  store[optKey] = chosen;
+
+  rollExpression.mockImplementation((expr) => {
+    if (!(expr in ROLLABLE)) {
+      throw new Error(`positive-option lane may roll only '1d8'/'1d6', got "${expr}" — other dice are sibling-owned`);
+    }
+    return ROLLABLE[expr];
+  });
+  // Real arity is (owner, key) — the step's 3rd campaignName arg is ignored by
+  // production, so reads police owner/key only (quirk documented in call bytes).
+  getRuntimeValue.mockImplementation((owner, key) => {
+    if (owner !== OWNER) throw new Error(`positive-option lane read unknown owner "${owner}"`);
+    if (key !== optKey) throw new Error(`positive-option lane read unknown key "${key}" — only '${optKey}' exists here (no oncePerTurn/uses riders)`);
+    return store[key];
+  });
+  // Real arity is (owner, key, value, campaign) — writes are campaign-policed; any
+  // write detonates (these riders stamp nothing).
+  setRuntimeValue.mockImplementation((owner, key, value, campaign) => {
+    if (owner !== OWNER) throw new Error(`positive-option lane stamped unknown owner "${owner}"`);
+    if (key !== optKey) throw new Error(`positive-option lane stamped unknown key "${key}" — zero-write lane`);
+    if (campaign !== CAMPAIGN) throw new Error(`positive-option lane stamped campaign "${campaign}" — expected "${CAMPAIGN}"`);
+    store[key] = value;
+  });
+  getCurrentCombatRound.mockImplementation((campaign) => {
+    if (campaign !== CAMPAIGN) throw new Error(`positive-option lane read round for campaign "${campaign}"`);
+    return 1;
+  });
+}
+
+describe('buildWeaponHitBonusesStep - positive-option legs (weaponHitChoiceSkips)', () => {
   beforeEach(() => {
-    vi.resetAllMocks();
-    vi.mocked(loadCombatSummary).mockImplementation(() => Promise.resolve({ lastAttack: { hit: true } }));
-    steps = buildAttackRollDamageSteps();
-  });
-  afterEach(() => { vi.restoreAllMocks(); });
-
-  // :274 upgrades-side option key (ONLY falsifier): the upgraded rider reads the BASE
-  // feature's stored choice '_Blessed_Strikes_option'; chosen 'Divine Strike' contains
-  // 'strike' (:277) → rider fires. 1d8 stub → [5] (#829). No oncePerTurn/uses → zero
-  // runtime writes pinned negative.
-  it('upgraded rider with chosen "Divine Strike" option applies +1d8 [radiant] (exact acc, zero writes)', async () => {
-    gvImpl((_, p) => p === '_Blessed_Strikes_option' ? 'Divine Strike' : null);
-    const r = await steps[11].handler(makeCtx({
-      playerStats: { name: 'TestChar', automation: { actions: [
-        { name: 'Improved Blessed Strikes', upgrades: 'Blessed Strikes', type: 'damage_bonus', trigger: 'weapon_attack_hit', damageExpression: '1d8', damageType: 'radiant', options: ['Divine Strike', 'Potent Spellcasting'] },
-      ], passives: [] } },
-      formula: '1d8+3', total: 11, rolls: [8, 3],
-    }));
-    expect(r.data).toEqual({ formula: '1d8+3 + 1d8 [radiant]', total: 16, rolls: [8, 3, 5] });
-    expect(setRuntimeValue).not.toHaveBeenCalled();
+    step = buildWeaponHitBonusesStep();
   });
 
-  // :274 name-side option key, positive direction: a base rider (no upgrades) with the
-  // same real-data options must also fire on a 'strike'-containing choice. Distinguishable
-  // by die+type from t1 (#1022). Fold's 'poison' arm (:378-382) stays the negative here.
-  it('base rider with chosen "Divine Strike" option applies +1d6 [necrotic] (exact acc, zero writes)', async () => {
-    gvImpl((_, p) => p === '_Divine_Strike_option' ? 'Divine Strike' : null);
-    const r = await steps[11].handler(makeCtx({
-      playerStats: { name: 'TestChar', automation: { actions: [
-        { name: 'Divine Strike', type: 'damage_bonus', trigger: 'weapon_attack_hit', damageExpression: '1d6', damageType: 'necrotic', options: ['Divine Strike', 'Potent Spellcasting'] },
-      ], passives: [] } },
-      formula: '1d8+3', total: 11, rolls: [8, 3],
-    }));
-    expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [necrotic]', total: 15, rolls: [8, 3, 4] });
-    expect(setRuntimeValue).not.toHaveBeenCalled();
+  // :304 upgrades-side option key (ONLY repo falsifier): the upgraded rider reads the
+  // BASE feature's stored choice '_Blessed_Strikes_option'; 'Divine Strike' contains
+  // 'strike' (:307) → rider fires. 1d8 → [5].
+  it('upgrades-keyed rider fires on chosen "Divine Strike": exact appended bytes, single option read, zero writes, zero log', async () => {
+    seam('_Blessed_Strikes_option', 'Divine Strike');
+    const rider = { name: 'Improved Blessed Strikes', upgrades: 'Blessed Strikes', type: 'damage_bonus', trigger: 'weapon_attack_hit', damageExpression: '1d8', damageType: 'radiant', options: ['Divine Strike', 'Potent Spellcasting'] };
+
+    const result = await step.handler(makeCtx([rider]));
+
+    // Full-object pin (#1007): no modal key ('radiant' is single-type), exact acc.
+    expect(result).toEqual({ data: { formula: '1d8+3 + 1d8 [radiant]', total: 16, rolls: [8, 3, 5] } });
+    // Exactly ONE gate read, on the BASE feature's key — the upgrades side of :304.
+    // A name-side-derivation mutant reads '_Improved_Blessed_Strikes_option' and
+    // detonates in the strict store before any of this can pass.
+    expect(getRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(getRuntimeValue).toHaveBeenCalledWith(OWNER, '_Blessed_Strikes_option', CAMPAIGN);
+    // Rolls once, on its own raw expression (#786); no token resolution.
+    expect(rollExpression).toHaveBeenCalledTimes(1);
+    expect(rollExpression).toHaveBeenCalledWith('1d8');
+    // Zero side effects: no usedRound/uses stamp, no log.
+    expect(store).toEqual({ '_Blessed_Strikes_option': 'Divine Strike' });
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  // :304 name-side option key, positive direction: a base rider (no upgrades) with the
+  // same real-data options fires on a 'strike'-containing choice. Distinguishable by
+  // die+type from t1 (#1022). The fold's 'poison' arm stays the negative here.
+  it('name-keyed base rider fires on chosen "Divine Strike": exact appended bytes, single option read, zero writes, zero log', async () => {
+    seam('_Divine_Strike_option', 'Divine Strike');
+    const rider = { name: 'Divine Strike', type: 'damage_bonus', trigger: 'weapon_attack_hit', damageExpression: '1d6', damageType: 'necrotic', options: ['Divine Strike', 'Potent Spellcasting'] };
+
+    const result = await step.handler(makeCtx([rider]));
+
+    expect(result).toEqual({ data: { formula: '1d8+3 + 1d6 [necrotic]', total: 15, rolls: [8, 3, 4] } });
+    // An upgrades-only-derivation mutant produces '_undefined_option' and detonates.
+    expect(getRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(getRuntimeValue).toHaveBeenCalledWith(OWNER, '_Divine_Strike_option', CAMPAIGN);
+    expect(rollExpression).toHaveBeenCalledTimes(1);
+    expect(rollExpression).toHaveBeenCalledWith('1d6');
+    expect(store).toEqual({ '_Divine_Strike_option': 'Divine Strike' });
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

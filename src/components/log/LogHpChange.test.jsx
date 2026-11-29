@@ -1,25 +1,20 @@
-// @maintained-by-ai 2026-10-19
-// HpChangeEntry lane (type hp_change): owned contract = DAMAGE-side entry CONTENT bytes —
-// delta magnitude byte, knockout prefix (distinct from NPC 'Defeated' overkill leg),
-// temp-HP leg (no current/max bytes), damage breakdown modifier legs (resistance/immunity
-// badges; any other authored status renders type byte bare — no 'vulnerable' badge exists
-// in the renderer), NPC threshold names + delta!==0 falsy guard (#842 sibling survives),
-// attacker/source RENDER pin (#880 FIXED 2026-10-22: damage leg now shows the
-// sourceName/note bytes multiTargetHandler.js:129-130 authors; the pre-fix swallow is
-// captured in git history + the flip rows below), zero-delta neutral arm (#880),
-// fixed-timestamp header (#876: never Date.now()).
-// CUT (owners cited): type→component routing + placeholders → LogEntryRendering.test.jsx
-// (#879 canonical); healing-side legs ('Healed', heal source paren, heal note formula,
-// maximize, zero-at-full-HP heal rows) → healing lane LogHpHealing.test.jsx (#880);
-// producer payloads → 
-// combatLoggingService.test.js and damage-pipeline tests.
-// NOTE: breakdown bytes relocated INTO this lane from old LogHpHealing.test.jsx:14-30;
-// REC closed — that block is GONE from the healing lane (verified 2026-10-22), this is
-// the sole breakdown owner (resistant/immune/normal/vulnerable rows below).
-// Old->new map: basic-damage(2) + unconscious(1) → damageMatrix (large-delta folded into
-// knockout's 0/max pin); temp-hp(1) → tempHpLeg (+no-current/max pin); thresholds(1) →
-// npcThresholdMatrix (+zero-delta falsy + recovering polarity pins); healing(4) → #880
-// healing lane hpHealMatrix.
+// @maintained-by-ai 2026-11-28
+// HpChangeEntry damage lane (type hp_change): owned contract = DAMAGE-side entry CONTENT
+// bytes — sourceName/note RENDER (#880 fix, was swallowed by !isDamage guards; the
+// multi-target-spread fixture bytes it as multiTargetHandler authors them), knockout
+// prefix TYPE-SPLIT (player 'Knocked Unconscious —' vs monster 'Defeated —'), zero-delta
+// honest neutral arm (#880), breakdown modifier legs (resistant/immune/reduced badges;
+// 'vulnerable' and other authored statuses render the type byte bare — honest absence
+// pin), temp-HP leg (no current/max bytes), NPC threshold names + delta!==0 falsy guard
+// (#842), time header presence (formatTimestamp bytes owned elsewhere).
+// CUT (owners cited): type→component routing → LogEntryRendering.test.jsx (#879);
+// healing-side legs + resurrection face + zero-with-source arm → LogHpHealing.test.jsx
+// (#880); producer payloads → combatLoggingService/damage-pipeline tests.
+// Trim pass 2026-11-28: damageMatrix basic-damage and multi-target-spread rows folded
+// into one (same SignChangeName label+note path, only the delta byte differed); other
+// rows each pin a distinct branch (knockout type-split ×2, zero arm; threshold
+// dead-monster/dead-player/bloodied/recovering/zero-guard; breakdown badge arms, bare
+// vulnerable arm, reduced-feat arm; temp suppression).
 import { screen } from '@testing-library/react';
 import { beforeEach } from 'vitest';
 import { hp, q, setup, beforeEachSetup } from './log-test-utils.jsx';
@@ -40,12 +35,10 @@ describe('Log > HpChangeEntry (damage lane)', () => {
   // via isDamage = delta < 0). Producers hit zero for real: full absorption at
   // handlePlainDamage.js:1136 -(totalDamageDealt), delta 0 at multiTargetHandler.js:125.
   it.each([
-    ['damage with authored sourceName/note — both bytes render (#880 fix, was swallow)',
-      { sourceName: 'Shadow Wizard', note: 'Fire Bolt' },
-      'Takes Damage (Shadow Wizard)Fire Bolt', 'log-hp-damage', 'fa-heart-crack', '-5 HP 20/25 remaining'],
-    ['multi-target spread — bytes exactly as multiTargetHandler.js:129-130 authors them',
-      { delta: -7, sourceName: 'Zar', note: 'Burning Hands (multi-target spread)' },
-      'Takes Damage (Zar)Burning Hands (multi-target spread)', 'log-hp-damage', 'fa-heart-crack', '-7 HP 20/25 remaining'],
+    ['damage with authored sourceName/note — both bytes render (#880 fix, was swallow);'
+      + 'fixture is the multi-target-spread shape multiTargetHandler authors',
+      { sourceName: 'Zar', note: 'Burning Hands (multi-target spread)' },
+      'Takes Damage (Zar)Burning Hands (multi-target spread)', 'log-hp-damage', 'fa-heart-crack', '-5 HP 20/25 remaining'],
     // Downed prefix is TYPE-SPLIT (ZA 2026-11-23 backlog): the same
     // isUnconscious byte reads 'Knocked Unconscious' only beside the canonical
     // isPlayer stamp; a threshold-less monster knockout row reads 'Defeated'.

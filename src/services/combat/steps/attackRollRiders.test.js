@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: step-BODY behavior of all three attack-roll chooser riders in attackRollRiders.js —
 // CLA-188 Cunning Strike chooser, FT-022/023 Charger chooser, and the Superiority
 // maneuver hit/miss chooser. Gates, suppression, prompt
@@ -23,6 +23,17 @@
 //
 // These steps roll no dice — they only offer choices and pass bytes through, so no dice
 // stub exists here (inert-or-faithful, #1026). Zero wall-clock waits.
+//
+// #1348 abort-token contract (handler result is { data?, modal?, ... } — a bare null
+// ABORTS the chain, actionPipeline.js): every inert/skip arm of all three riders is
+// pinned here with an exact `{ data: ... }` literal, so a bare-null regression fails
+// `toEqual` at that arm's test. The former standalone "#1348 return-shape census"
+// re-drove those same arms a second time and was pruned as redundant (2026-11-28).
+// The Cunning Strike stamp-shape forms (object + legacy number) are consumer-side
+// pins DELEGATED to this seam by cunningStrikeUtils.test.js — keep them here; the
+// charger's latch stamps are real-collaborator runs of oncePerTurn.js, whose own
+// number/object stamp forms are pinned there, so only the object form is re-driven
+// at this seam.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -336,7 +347,6 @@ describe('buildChargerStep (FT-022/023)', () => {
 
   it.each([
     ['used stamp, object form', '_Charge_Attack_usedRound', { round: 1, activeCreature: HOLDER }],
-    ['used stamp, legacy number form', '_Charge_Attack_usedRound', 1],
     ['skipped stamp, object form', '_Charge_Attack_skippedRound', { round: 1, activeCreature: HOLDER }],
   ])('%s in current round suppresses the chooser — holder-scoped, campaign-keyed key bytes', async (_label, key, stamp) => {
     runtimeValues({ lastAttack: { hit: true, attackerName: HOLDER }, [key]: stamp });
@@ -355,52 +365,5 @@ describe('buildChargerStep (FT-022/023)', () => {
     const result = await chargerStep.handler(ctx);
     expect(result.modal?.type).toBe('charger');
     expect(getCurrentCombatRound).not.toHaveBeenCalled();
-  });
-});
-
-
-describe('#1348 return-shape census — every skip/continue arm of all three riders', () => {
-  // Contract (actionPipeline.js:10): handler result is { data?, modal?, popup?, nextEvent? } | null,
-  // and null ABORTS the chain (:36, pinned by actionPipeline.test.js "aborts the chain").
-  // Rider steps must never emit bare null on inert paths — exact-bytes pins below.
-  it.each([
-    {
-      label: 'attackRiderManeuvers: hit, no rider options → :51',
-      run: async () => {
-        getAttackRiderOptions.mockResolvedValue([]);
-        return maneuversStep.handler(makeCtx({ popupHtml: { hit: true } }));
-      },
-      expected: { data: {} },
-    },
-    {
-      label: 'attackRiderManeuvers: miss, no miss riders → :51',
-      run: async () => {
-        getAttackRiderOptionsByContext.mockResolvedValue([]);
-        return maneuversStep.handler(makeCtx({ popupHtml: { hit: false } }));
-      },
-      expected: { data: {} },
-    },
-    {
-      label: 'cunningStrike: lastAttack miss → :100',
-      run: async () => {
-        runtimeValues({ lastAttack: { hit: false } });
-        return csStep.handler(makeCtx());
-      },
-      expected: { data: { sneakDice: 0 } },
-    },
-    {
-      label: 'cunningStrike: hit, no cunning passive → :113',
-      run: async () => csStep.handler(makeCtx({ playerStats: { name: HOLDER, level: 14, automation: { actions: [], passives: [] } } })),
-      expected: { data: { sneakDice: 7 } },
-    },
-    {
-      label: 'charger: no charge passive → :131',
-      run: async () => chargerStep.handler(makeCtx({ attack: { weaponType: 'melee' }, playerStats: { name: HOLDER, automation: { passives: [] } } })),
-      expected: { data: {} },
-    },
-  ])('$label', async ({ run, expected }) => {
-    const result = await run();
-    expect(result, 'no rider skip-arm may return bare null (abort token)').not.toBeNull();
-    expect(result).toEqual(expected);
   });
 });

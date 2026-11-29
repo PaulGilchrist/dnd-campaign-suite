@@ -1,38 +1,36 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // CreatureHp leaf contract — HP display bytes + input commit semantics (props-in/callback-out).
 // Owned here (input lane):
-//   status badge thresholds DEAD/BLOODIED/OK vs effective max (jsx:66-67, 89)
-//   lane census: NPC remote badge / summoned numeric / localhost editable / player static (jsx:69-129)
+//   status badge thresholds DEAD/BLOODIED/OK vs effective max (incl. floor-half boundary)
+//   lane census: NPC remote badge / summoned numeric / localhost editable / player static
 //   tvMode lane: numeric for players/summoned/localhost, badge-only for remote monsters
 //   current HP commit (NPC lane): onChange(name, clamped 0..effectiveMax) — bug-initiative-hp-input-no-range-clamp
-//     (high clamps to effective max, negative clamps to 0, input echoes the stored number) (jsx:24-38)
+//     (in-range echo, NaN→0, negative→0, overshoot clamps to base max AND to effective
+//     max when aid is live) — input echoes the stored number
 //   current HP commit (player lane): ceiling pass-through — temp-HP overshoot above max is
-//     legitimate; negatives floor to 0 — bug-gm-hp-input-negative-player-hp (jsx:25-45)
-//   Enter key blurs → commits once (jsx:25-27)
-//   max HP commit: onChange(name, clamped current, base max = value - aid - feast); prop is
-//     never mutated — #854 removed direct creature.maxHp/currentHp writes (frozen-pin below) (jsx:40-49)
-//   defaults: currentHp ?? 0, maxHp ?? 1 reflected in bytes (jsx:61-62)
-//   runtime aid/heroesFeast sum into effective max display + bloodied threshold (jsx:63-67)
+//     legitimate; negatives floor to 0 — bug-gm-hp-input-negative-player-hp
+//   Enter key blurs → commits once; other keys never commit
+//   max HP commit: onChange(name, clamped current, base max = value - aid - feast), exactly
+//     once; the creature prop is never mutated — #854 removed direct creature writes
+//     (ESM strict mode: any reintroduced mutation throws, so the unmutated-prop pins
+//     cover what the old frozen-object test proved)
+//   defaults: currentHp ?? 0, maxHp ?? 1 reflected in bytes across lanes
+//   runtime aid/heroesFeast sum into effective max display + bloodied threshold
 //   fresh-mount settle gate (improvement 2026-11-16 XB): player rows flagged hpPending by
 //     buildPlayerDisplayFields render a disabled em-dash-placeholder HP input (no fabricated
-//     live 0, no commit lane); the settle flip remounts keyed → uncontrolled defaultValue
-//     re-syncs to the baked value; monster rows never gate — settle-gate block
+//     live 0, no commit lane); the settle flip REMOUNTS keyed → uncontrolled defaultValue
+//     re-syncs to the baked value and the commit lane returns; monster rows never gate
 // NOT owned here (do not duplicate):
 //   card-level HP blur seam → CreatureCard.interactions.test.jsx (#851)
-//   TempHpDisplay gate + byte → CreatureCard.rendering.test.jsx (:138-148) (#853)
+//   input labeling census → CreatureCard.inputs-a11y.test.jsx
+//   hpPending FLAGGING by buildPlayerDisplayFields → displayCreatureUtils.test.js
+//   TempHpDisplay gate + byte → CreatureCard.rendering.test.jsx (#853)
 //   HpBar fill % / color math → HpBar.test.jsx
 //   store writes per lane → createCreatureHandlers.test.jsx
-// Old → new map:
-//   npc badge it.each → kept (test 1); summoned → kept (test 2)
-//   npc commit it.each + negative passthrough + player commit it.each → consolidated (test 5);
-//     player commit rows dropped — same shared CurrentHpInput component as NPC lane
-//   max blur below current → strengthened to clamp/passthrough table + onChange payload + frozen-prop pin (test 7)
-//   player span / player static display → consolidated lane census (test 4)
-//   missing HP fallback x3 → consolidated (test 9)
-//   aid block: player-localhost span cut (same expression as remote byte, test 10);
-//     NPC 'OK'-only assert cut (vacuous — badge shows no number); base-max test cut
-//     (duplicate of lane census test 4); kept sum (test 10), summoned (test 11), threshold (test 12);
-//     added max-input aid subtraction (test 8) — previously untested commit branch
+// Trimmed 2026-11-28: frozen-prop mutation test (subsumed by unmutated-prop pins in
+//   strict ESM); summoned+aid display (cross-product of lane census × effective-max sum);
+//   no-flag enabled row (player lane census already renders an unflagged enabled input);
+//   settle placeholder + settle-flip consolidated into one lifecycle test.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureHp from './CreatureHp.jsx';
@@ -55,6 +53,9 @@ describe('CreatureHp', () => {
 
     const currentInput = (name) => screen.getByRole('spinbutton', { name: `${name} current HP` });
     const maxInput = (name) => screen.getByRole('spinbutton', { name: `${name} max HP` });
+
+    const mockAid = (aid) =>
+        useRuntimeValue.mockImplementation((_, prop) => (prop === 'aidHpMaxIncrease' ? aid : null));
 
     beforeEach(() => {
         props = {
@@ -88,7 +89,7 @@ describe('CreatureHp', () => {
         expect(maxInput('Goblin').value).toBe('12');
     });
 
-    it('player localhost edits current only; non-localhost is fully static', () => {
+    it('player localhost edits current only; non-localhost is fully static (zero spinbuttons)', () => {
         const { unmount } = render(<CreatureHp {...props} creature={player} />);
         expect(currentInput('Alice').value).toBe('15');
         expect(screen.getByText('20')).toBeInTheDocument();
@@ -97,16 +98,18 @@ describe('CreatureHp', () => {
 
         render(<CreatureHp {...props} creature={player} isLocalhost={false} />);
         expect(screen.getByText('15/20')).toBeInTheDocument();
-        expect(document.querySelector('.hp-inline-input')).not.toBeInTheDocument();
+        expect(screen.queryAllByRole('spinbutton')).toHaveLength(0);
     });
 
     it.each`
-        inputValue | expectedHp | echoValue | label
-        ${'5'}     | ${5}       | ${'5'}    | ${'in-range value passes through'}
-        ${'abc'}   | ${0}       | ${'0'}    | ${'non-numeric commits 0'}
-        ${'-5'}    | ${0}       | ${'0'}    | ${'negative clamps to 0'}
-        ${'99'}    | ${7}       | ${'7'}    | ${'overshoot clamps to max'}
-    `('NPC current HP blur of "$inputValue" — $label — commits onChange(name, $expectedHp) and echoes $echoValue', ({ inputValue, expectedHp, echoValue }) => {
+        aid    | inputValue | expectedHp | echoValue | label
+        ${null} | ${'5'}    | ${5}       | ${'5'}    | ${'in-range value passes through'}
+        ${null} | ${'abc'}  | ${0}       | ${'0'}    | ${'non-numeric commits 0'}
+        ${null} | ${'-5'}   | ${0}       | ${'0'}    | ${'negative clamps to 0'}
+        ${null} | ${'99'}   | ${7}       | ${'7'}    | ${'overshoot clamps to base max'}
+        ${5}    | ${'99'}   | ${12}      | ${'12'}   | ${'overshoot clamps to effective max with aid +5'}
+    `('NPC current HP blur of "$inputValue" — $label — commits onChange(name, $expectedHp) and echoes $echoValue', ({ aid, inputValue, expectedHp, echoValue }) => {
+        if (aid !== null) mockAid(aid);
         render(<CreatureHp {...props} />);
         const input = currentInput('Goblin');
         input.value = inputValue;
@@ -130,15 +133,6 @@ describe('CreatureHp', () => {
         expect(input.value).toBe('0');
     });
 
-    it('NPC clamp ceiling is the effective max (base + aid increase)', () => {
-        useRuntimeValue.mockImplementation((_, prop) => (prop === 'aidHpMaxIncrease' ? 5 : null));
-        render(<CreatureHp {...props} creature={{ ...npc, currentHp: 1, maxHp: 7 }} />);
-        const input = currentInput('Goblin');
-        input.value = '99';
-        fireEvent.blur(input);
-        expect(props.onChange).toHaveBeenCalledWith('Goblin', 12);
-    });
-
     it('Enter in current HP input commits once; other keys do not', () => {
         render(<CreatureHp {...props} />);
         const input = currentInput('Goblin');
@@ -155,31 +149,20 @@ describe('CreatureHp', () => {
         currentHp | expectedOnChange | label
         ${8}      | ${5}             | ${'clamps current down to new max'}
         ${3}      | ${3}             | ${'passes current through when still under new max'}
-    `('max HP blur commits $label via onChange(name, currentHp, baseMax) — never mutates the prop', ({ currentHp, expectedOnChange }) => {
+    `('max HP blur commits $label via exactly one onChange(name, currentHp, baseMax) — never mutates the prop', ({ currentHp, expectedOnChange }) => {
         const creature = { ...npc, currentHp, maxHp: 10 };
         render(<CreatureHp {...props} creature={creature} />);
         const input = maxInput('Goblin');
         input.value = '5';
         fireEvent.blur(input);
+        expect(props.onChange).toHaveBeenCalledTimes(1);
         expect(props.onChange).toHaveBeenCalledWith('Goblin', expectedOnChange, 5);
         expect(creature.maxHp).toBe(10);
         expect(creature.currentHp).toBe(currentHp);
     });
 
-    it('#854 mutation-proof: max HP blur on a frozen creature prop does not throw and reports full payload', () => {
-        const frozen = Object.freeze({ ...npc, currentHp: 8, maxHp: 10 });
-        render(<CreatureHp {...props} creature={frozen} />);
-        const input = maxInput('Goblin');
-        input.value = '5';
-        expect(() => fireEvent.blur(input)).not.toThrow();
-        expect(props.onChange).toHaveBeenCalledTimes(1);
-        expect(props.onChange).toHaveBeenCalledWith('Goblin', 5, 5);
-        expect(frozen.currentHp).toBe(8);
-        expect(frozen.maxHp).toBe(10);
-    });
-
     it('max HP commit subtracts runtime aid increases from base max', () => {
-        useRuntimeValue.mockImplementation((_, prop) => (prop === 'aidHpMaxIncrease' ? 5 : null));
+        mockAid(5);
         const creature = { ...npc, currentHp: 7, maxHp: 7 };
         render(<CreatureHp {...props} creature={creature} />);
         const input = maxInput('Goblin');
@@ -211,14 +194,8 @@ describe('CreatureHp', () => {
         expect(screen.getByText('15/28')).toBeInTheDocument();
     });
 
-    it('summoned NPC shows effective max with aid increase', () => {
-        useRuntimeValue.mockImplementation((_, prop) => (prop === 'aidHpMaxIncrease' ? 5 : null));
-        render(<CreatureHp {...props} creature={npc} isLocalhost={false} isPlayerSummoned />);
-        expect(screen.getByText('7/12')).toBeInTheDocument();
-    });
-
     it('bloodied threshold uses effective max', () => {
-        useRuntimeValue.mockImplementation((_, prop) => (prop === 'aidHpMaxIncrease' ? 10 : null));
+        mockAid(10);
         render(<CreatureHp {...props} creature={{ ...npc, currentHp: 8, maxHp: 7 }} isLocalhost={false} />);
         expect(screen.getByText('BLOODIED')).toBeInTheDocument();
     });
@@ -251,42 +228,30 @@ describe('CreatureHp', () => {
     // misleading fabricated 0, no commit lane), and the settle flip REMOUNTS the
     // input (presence-keyed idiom from InitiativeControl) so the uncontrolled
     // defaultValue paints the real baked value instead of lingering on 0.
+    // (Flag-setting itself is owned by displayCreatureUtils.test.js.)
     describe('fresh-mount settle gate (hpPending)', () => {
         const settling = { ...player, currentHp: 0, maxHp: 0, hpPending: true };
 
-        it('player HP input is disabled with a neutral placeholder during settle — no live 0, no commit', () => {
-            render(<CreatureHp {...props} creature={settling} />);
-            const input = currentInput('Alice');
-            expect(input).toBeDisabled();
-            expect(input.value).toBe('');
-            expect(input).toHaveAttribute('placeholder', '—');
-            expect(screen.getByText('—')).toBeInTheDocument(); // max span, not a fabricated 0
-            input.value = '5';
-            fireEvent.blur(input);
-            expect(props.onChange).not.toHaveBeenCalled();
-        });
-
-        it('bake-complete flip re-enables and re-syncs the input to the real baked value (never a lingering 0)', () => {
+        it('settle window shows a disabled placeholder with no commit, and the bake flip remounts to the real value with the commit lane restored', () => {
             const { rerender } = render(<CreatureHp {...props} creature={settling} />);
-            expect(currentInput('Alice')).toBeDisabled();
+            const pending = currentInput('Alice');
+            expect(pending).toBeDisabled();
+            expect(pending.value).toBe('');
+            expect(pending).toHaveAttribute('placeholder', '—');
+            expect(screen.getByText('—')).toBeInTheDocument(); // max span, not a fabricated 0
+            pending.value = '5';
+            fireEvent.blur(pending);
+            expect(props.onChange).not.toHaveBeenCalled();
+
             rerender(<CreatureHp {...props} creature={{ ...player, hpPending: false }} />);
             const input = currentInput('Alice');
             expect(input).toBeEnabled();
-            expect(input.value).toBe('15');
+            expect(input.value).toBe('15'); // re-synced baked value, never a lingering 0
             expect(input).not.toHaveAttribute('placeholder');
             expect(screen.getByText('20')).toBeInTheDocument();
-            // Commit behavior unchanged post-settle.
             input.value = '12';
             fireEvent.blur(input);
             expect(props.onChange).toHaveBeenCalledWith('Alice', 12);
-        });
-
-        it('player rows without the flag (baked 1/1 placeholders included) render enabled exactly as before', () => {
-            render(<CreatureHp {...props} creature={{ name: 'Alice', type: 'player', currentHp: 1, maxHp: 1 }} />);
-            const input = currentInput('Alice');
-            expect(input).toBeEnabled();
-            expect(input.value).toBe('1');
-            expect(screen.getByText('1')).toBeInTheDocument();
         });
 
         it('monster rows never settle-gate — their HP rides the combatSummary row', () => {

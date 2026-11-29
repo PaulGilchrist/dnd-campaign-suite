@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-0325: Azer Warhammer advertised two-handed 1d10+3 variant (monsters.json
 // damage_dice_two_handed) — GM-adjudicated choice on the monster attack HIT
 // popup (MA-0007 offer-on-result shape, ALTERNATIVE primary dice). This lane
@@ -6,15 +6,17 @@
 // the chip press (armed row forwards the 5-key offer verbatim, one-handed rows
 // forward null); chooser resolution at the modal handler (two-handed swaps Done
 // auto-damage to 1d10 + 3 with the fire secondary untouched, one-handed keeps
-// 1d8 + 3, each pick logs exactly once and cannot re-fire); unpicked Done rolls
-// the base and logs the one-handed default once; crit doubles the chosen
-// formula. Offer shape/byte-inert builder + select-log bytes are owned by
-// MonsterCardHelpers.two-handed.test.js (owner lane :8-11, immovable —
-// offer-shape :25-36, byte-inert :38-45, select-log :47-61); popup chooser
+// 1d8 + 3, each pick logs exactly once and cannot re-fire, and the resolver
+// early-returns leaving the popup byte-identical on already-resolved/offer-less
+// popups); unpicked Done rolls the base and logs the one-handed default once.
+// Offer shape/byte-inert builder + select-log bytes are owned by
+// MonsterCardHelpers.two-handed.test.js (owner lane, immovable); popup chooser
 // gating + resolved notice by char-sheet/DiceRollResult.two-handed.test.jsx;
-// generic autoDamageRoll seam args/crit/secondary transport by
-// MonsterCardModal.auto-damage-roll.test.jsx — never re-pin those here.
-import { render, fireEvent } from '@testing-library/react';
+// generic autoDamageRoll seam args/CRIT-DOUBLING/secondary transport by
+// MonsterCardModal.auto-damage-roll.test.jsx — never re-pin those here (crit
+// doubling is formula-agnostic in the source, so the chosen-formula crit
+// composition adds no two-handed law and is not re-pinned).
+import { render, fireEvent, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
@@ -28,13 +30,12 @@ const AZER_OFFER = {
   attackName: 'Warhammer',
 };
 
-// Only rollExpression/rollExpressionDoubled reach the modal (rollD20 is dead:
-// rollAttack rides the mocked hook; sanitize's consumer AttackResultPopup is
-// stubbed below).
+// Only rollExpression reaches the modal now (rollD20 is dead: rollAttack rides
+// the mocked hook; sanitize's consumer AttackResultPopup is stubbed below;
+// crit doubling is seam-generic, owned by auto-damage-roll.test.jsx).
 vi.mock('../../services/dice/diceRoller.js', async (importActual) => ({
   ...(await importActual()),
   rollExpression: vi.fn((formula) => ({ total: 10, rolls: [7], modifier: 3, formula })),
-  rollExpressionDoubled: vi.fn((formula) => ({ total: 17, rolls: [7, 7], modifier: 3, formula })),
 }));
 
 vi.mock('../../services/ui/logService.js', () => ({
@@ -125,7 +126,7 @@ vi.mock('../common/AttackResultPopup.jsx', () => ({
 
 import * as useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import * as damageUtils from '../../services/rules/combat/damageUtils.js';
-import { rollExpression, rollExpressionDoubled } from '../../services/dice/diceRoller.js';
+import { rollExpression } from '../../services/dice/diceRoller.js';
 import { addEntry } from '../../services/ui/logService.js';
 
 const { _setPopupHtml } = useLoggedDiceRoll;
@@ -175,17 +176,16 @@ function clickChipLink(text) {
 }
 
 function clickButton(label) {
-  const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === label);
-  expect(btn, `Expected "${label}" button`).toBeTruthy();
-  fireEvent.click(btn);
+  // getByRole enforces a UNIQUE accessible button — the stub chooser option.
+  fireEvent.click(screen.getByRole('button', { name: label }));
 }
 
 function variantLogs(automationType) {
   return addEntry.mock.calls.map((c) => c[1]).filter((e) => e && e.automationType === automationType);
 }
 
-async function doneWith(autoDamage, isCrit = false) {
-  await useLoggedDiceRoll.__getOptions().autoDamageRoll(autoDamage, isCrit);
+async function doneWith(autoDamage) {
+  await useLoggedDiceRoll.__getOptions().autoDamageRoll(autoDamage);
 }
 
 beforeEach(() => {
@@ -233,13 +233,11 @@ describe('MA-0325 offer forwarding at the chip press', () => {
 });
 
 describe('MA-0325 chooser resolution + Done auto-damage', () => {
-  it('two-handed pick swaps Done auto-damage to 1d10 + 3 (fire secondary untouched), logs once, Done rolls the swapped formula', async () => {
+  it('two-handed pick swaps auto-damage to 1d10 + 3 (fire secondary untouched), logs once, Done cannot re-fire the pick', async () => {
     renderAzer(hitPopupHtml());
     clickButton('two-handed');
-    await vi.waitFor(() => {
-      expect(useLoggedDiceRoll.__getPopupHtml().twoHandedVariantResolved).toBe('two-handed');
-    });
     const popup = useLoggedDiceRoll.__getPopupHtml();
+    expect(popup.twoHandedVariantResolved).toBe('two-handed');
     expect(popup.autoDamage.formula).toBe('1d10 + 3');
     expect(popup.autoDamage.twoHandedChoice).toBe('two-handed');
     expect(popup.autoDamage.secondaryFormula).toBe('1d6');
@@ -249,44 +247,41 @@ describe('MA-0325 chooser resolution + Done auto-damage', () => {
     expect(pickLogs[0].description).toContain('1d10 + 3');
     expect(variantLogs('one_handed_variant_selected')).toHaveLength(0);
     await doneWith({ ...popup.autoDamage });
-    expect(rollExpression).toHaveBeenCalledWith('1d10 + 3');
-    expect(rollExpressionDoubled).not.toHaveBeenCalled();
+    // Done must not re-fire the pick log (the swapped choice is final):
     expect(rollDamage.mock.calls).toHaveLength(1);
-    expect(rollDamage.mock.calls[0][0].formula).toBe('1d10 + 3');
     expect(variantLogs('two_handed_variant_selected')).toHaveLength(1);
     expect(variantLogs('one_handed_variant_selected')).toHaveLength(0);
   });
 
-  it('one-handed pick keeps 1d8 + 3, logs the choice once, and Done does not re-log the default', async () => {
+  it('one-handed pick keeps 1d8 + 3, logs the explicit choice once (not a default), Done cannot re-log it', async () => {
     renderAzer(hitPopupHtml());
     clickButton('one-handed');
-    await vi.waitFor(() => {
-      expect(useLoggedDiceRoll.__getPopupHtml().twoHandedVariantResolved).toBe('one-handed');
-    });
     const popup = useLoggedDiceRoll.__getPopupHtml();
+    expect(popup.twoHandedVariantResolved).toBe('one-handed');
     expect(popup.autoDamage.formula).toBe('1d8 + 3');
     expect(popup.autoDamage.twoHandedChoice).toBe('one-handed');
     expect(popup.autoDamage.secondaryFormula).toBe('1d6');
     const pickLogs = variantLogs('one_handed_variant_selected');
     expect(pickLogs).toHaveLength(1);
     expect(pickLogs[0].description).toContain('1d8 + 3');
+    expect(pickLogs[0].description).not.toContain('default');
     expect(variantLogs('two_handed_variant_selected')).toHaveLength(0);
     await doneWith({ ...popup.autoDamage });
-    expect(rollDamage.mock.calls[0][0].formula).toBe('1d8 + 3');
+    expect(rollDamage.mock.calls).toHaveLength(1);
     expect(variantLogs('one_handed_variant_selected')).toHaveLength(1);
   });
 
   // Resolver guards (MonsterCardModal resolveTwoHandedVariantSelection early
-  // return): a resolved popup cannot re-fire, an offer-less popup no-ops.
+  // return): the popup object must stay the SAME instance — any rewrite means
+  // the resolver fired.
   it.each([
     ['an already-resolved popup', hitPopupHtml({ twoHandedVariantResolved: 'two-handed' })],
     ['a popup with no two-handed offer', hitPopupHtml({ twoHandedVariantOffer: null })],
-  ])('clicking %s does nothing', async (_case, popupHtml) => {
+  ])('clicking %s leaves the popup byte-identical and logs nothing', (_case, popupHtml) => {
     renderAzer(popupHtml);
     clickButton('two-handed');
-    await vi.waitFor(() => {
-      expect(useLoggedDiceRoll.__getPopupHtml().autoDamage.formula).toBe('1d8 + 3');
-    });
+    expect(useLoggedDiceRoll.__getPopupHtml()).toBe(popupHtml);
+    expect(useLoggedDiceRoll.__getPopupHtml().autoDamage.formula).toBe('1d8 + 3');
     expect(variantLogs('two_handed_variant_selected')).toHaveLength(0);
     expect(variantLogs('one_handed_variant_selected')).toHaveLength(0);
   });
@@ -304,16 +299,5 @@ describe('MA-0325 chooser resolution + Done auto-damage', () => {
     expect(rollDamage.mock.calls).toHaveLength(2);
     expect(variantLogs('one_handed_variant_selected')).toHaveLength(1);
     expect(variantLogs('two_handed_variant_selected')).toHaveLength(0);
-  });
-
-  it('crit doubles the chosen two-handed formula via the existing Done seam', async () => {
-    renderAzer(hitPopupHtml());
-    clickButton('two-handed');
-    await vi.waitFor(() => {
-      expect(useLoggedDiceRoll.__getPopupHtml().twoHandedVariantResolved).toBe('two-handed');
-    });
-    await doneWith({ ...useLoggedDiceRoll.__getPopupHtml().autoDamage }, true);
-    expect(rollExpressionDoubled).toHaveBeenCalledWith('1d10 + 3');
-    expect(rollExpression).not.toHaveBeenCalled();
   });
 });

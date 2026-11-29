@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-10-19
-// HexMap container lane — rendering/loading transition, toolbar wiring (back/name/tool-select/
-// viewport/panels), SVG pointer·wheel·context routing, background-click cleanup, exact child
-// prop forwarding, and POI/character drag-and-drop.
+// @maintained-by-ai 2026-11-28
+// HexMap container lane — rendering/loading transition, toolbar wiring (name/back/panels/
+// viewport buttons), tool-conditional SVG pointer·context routing, background-click cleanup,
+// delete-dialog lifecycle, exact child prop forwarding, and POI drag-and-drop.
 // Travel-tool destination selection + advance logging live in HexMap.travel.test.jsx and
 // event-dialog dispatch, camp/weather commands, POI linked-map validation, TravelPanel flag
 // forwarding, and weather-overlay visibility live in HexMap.additional.test.jsx (#792 split).
@@ -278,35 +278,25 @@ describe('HexMap', () => {
         expect(screen.queryByTestId('map-description-panel')).toBeNull();
     });
 
-    it('calls onBack when the back button is clicked', () => {
-        const onBack = vi.fn();
-        renderMap({ onBack });
-        fireEvent.click(screen.getByTestId('toolbar-back'));
-        expect(onBack).toHaveBeenCalledTimes(1);
-    });
-
     // ── POI delete dialog tier (backlog 2026-11-01 BA) ──
     // The menu no longer rides a native confirm: usePoiManagement stages a
     // pendingDelete descriptor and the container mounts the shared
     // DeleteFromMapModal (role=dialog tier, same as the indoor removal lanes).
-    it('mounts no delete dialog while nothing is staged, and never touches window.confirm', () => {
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-        renderMap();
-        expect(screen.queryByRole('dialog')).toBeNull();
-        expect(confirmSpy).not.toHaveBeenCalled();
-        confirmSpy.mockRestore();
-    });
-
-    it('renders the shared Delete-from-Map dialog for a staged POI delete and routes Yes, Delete to the hook', () => {
+    // Full lifecycle: nothing staged → no dialog; staged → dialog mounts, and
+    // neither arm ever touches window.confirm.
+    it('mounts the shared Delete-from-Map dialog only for a staged POI delete and routes its buttons to the hook', () => {
         const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         const cancelDelete = vi.fn();
         const confirmDelete = vi.fn();
+        const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
+        expect(screen.queryByRole('dialog')).toBeNull();
+
         usePoiManagement.mockReturnValue(makePoiManagement({
             pendingDelete: { label: 'City A', confirm: vi.fn() },
             cancelDelete,
             confirmDelete,
         }));
-        renderMap();
+        rerender(<HexMap campaignName="test" mapName="test-map" />);
         expect(confirmSpy).not.toHaveBeenCalled();
         const dialog = screen.getByRole('dialog', { name: 'Delete from Map' });
         expect(dialog).toHaveAttribute('aria-modal', 'true');
@@ -320,25 +310,14 @@ describe('HexMap', () => {
         confirmSpy.mockRestore();
     });
 
-    it('formats and passes the map name to the toolbar', () => {
+    it('shows the formatted map name in the toolbar and routes the Back click to onBack', () => {
         mapsService.formatMapName.mockReturnValue('My Map');
-        renderMap();
+        const onBack = vi.fn();
+        renderMap({ onBack });
         expect(mapsService.formatMapName).toHaveBeenCalledWith('test-map');
         expect(screen.getByTestId('toolbar-name')).toHaveTextContent('My Map');
-    });
-
-    it('selects the paint tool and routes pointer-down to the terrain painter', () => {
-        const tp = makeTerrainPainting();
-        const zp = makeZoomPan();
-        useTerrainPainting.mockReturnValue(tp);
-        useZoomPan.mockReturnValue(zp);
-        renderMap();
-        fireEvent.click(screen.getByTestId('toolbar-paint'));
-        expect(screen.getByTestId('current-tool')).toHaveTextContent('paint');
-        fireEvent.pointerDown(mapSvg(), { button: 0, pointerId: 1 });
-        expect(tp.handleTerrainPointerDown).toHaveBeenCalledTimes(1);
-        expect(tp.handleTerrainPointerDown.mock.calls[0][1]).toBe('paint');
-        expect(zp.handlePanStart).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId('toolbar-back'));
+        expect(onBack).toHaveBeenCalledTimes(1);
     });
 
     it('opens and closes the POI and marching order panels from the toolbar', () => {
@@ -368,13 +347,9 @@ describe('HexMap', () => {
         expect(zp.resetView).toHaveBeenCalledTimes(1);
     });
 
-    it('suppresses the browser context menu on the map', () => {
-        renderMap();
-        // fireEvent returns false only when the handler called preventDefault.
-        expect(fireEvent.contextMenu(mapSvg())).toBe(false);
-    });
-
-    it('routes pointer down/move/up/leave on the map to the pan, terrain, POI, and hover hooks', () => {
+    // Full pointer-event routing lane: default tool pans, the toolbar-selected
+    // paint tool paints instead, leave clears hover, right-click is suppressed.
+    it('routes map pointer events by active tool, clears hover on leave, and suppresses the native context menu', () => {
         const zp = makeZoomPan();
         const tp = makeTerrainPainting();
         const pm = makePoiManagement();
@@ -388,6 +363,7 @@ describe('HexMap', () => {
         // Default tool (none) → pointer-down starts a pan, not a paint stroke.
         fireEvent.pointerDown(mapSvg(), { button: 0, pointerId: 1 });
         expect(zp.handlePanStart).toHaveBeenCalledTimes(1);
+        expect(tp.handleTerrainPointerDown).not.toHaveBeenCalled();
 
         fireEvent.pointerMove(mapSvg(), { pointerId: 1 });
         expect(zp.handlePanMove).toHaveBeenCalledTimes(1);
@@ -402,6 +378,19 @@ describe('HexMap', () => {
 
         fireEvent.pointerLeave(mapSvg(), { pointerId: 1 });
         expect(hh.setHoveredHex).toHaveBeenCalledWith(null);
+
+        // The map owns right-click: preventDefault (fireEvent returns false only then).
+        expect(fireEvent.contextMenu(mapSvg())).toBe(false);
+
+        // Paint tool selected through the toolbar's setTool → pointer-down is a
+        // paint stroke carrying the tool, never a pan.
+        fireEvent.click(screen.getByTestId('toolbar-paint'));
+        expect(screen.getByTestId('current-tool')).toHaveTextContent('paint');
+        zp.handlePanStart.mockClear();
+        fireEvent.pointerDown(mapSvg(), { button: 0, pointerId: 1 });
+        expect(tp.handleTerrainPointerDown).toHaveBeenCalledTimes(1);
+        expect(tp.handleTerrainPointerDown.mock.calls[0][1]).toBe('paint');
+        expect(zp.handlePanStart).not.toHaveBeenCalled();
     });
 
     it('dismisses POI menu and rename state via background click or menu close, not right-click', () => {

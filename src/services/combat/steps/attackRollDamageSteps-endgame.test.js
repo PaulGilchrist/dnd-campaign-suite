@@ -1,15 +1,21 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Lane: buildAttackRollDamageSteps() idx 16 + 17 ─────────────────────────
 // attackRollDamageSteps.js:25-26 composes:
-//   idx 16 buildOverchannelStep()     (attackRollPostDamage.js:157-175)
-//   idx 17 buildProceedToDamageStep() (attackRollPostDamage.js:329-347)
+//   idx 16 buildOverchannelStep()     (attackRollPostDamage.js:157-220)
+//   idx 17 buildProceedToDamageStep() (attackRollPostDamage.js:371-388)
 // Behavioral coverage only; names/subscribe/emit composition is cited to
 // attackRollDamageSteps.test.js (structural lane, :189-190).
 // The poisoned-weapons save flow (attackRollPostDamage.js:183-327) has NO
 // other step-level coverage in the repo (grep poisonedWeaponsActive: UI-only)
 // — this file is its CANON owner. Prompts await an event, never a timer.
+// CANON (#2205-#2209): runtime fakes are an argument-keyed strict store that
+// THROWS on unknown read-key/write-key bytes and off-lane campaign writes.
+// Real getRuntimeValue is 2-param (characterKey, propertyName): the source's
+// 3rd campaignName arg is a documented ignored quirk, so reads ignore it —
+// writes pin the campaign byte. Transport/addEntry payloads pinned as full
+// bytes, never objectContaining, on this lane.
 // Fold-cut map (old → new):
 //   overchannel condition x4            → condition truth table (1)
 //   overchannel dice formulas x3      → replaced-oracle table: ROLL_TABLE maps
@@ -21,6 +27,21 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //   proceed condition x5              → condition truth table (1)
 //   'calls proceedWithDamage...' + 'returns _done' → one exact-handoff test (#951)
 // Added (CANON, own lane): poisoned-weapons save fail/save/miss arms.
+
+// ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
+// Reads: (playerName, poisonedWeaponsActive), (campaign, lastAttack) x2,
+// (characters, characters). Writes: dose-clear + lastAttack secondary record.
+const CAMPAIGN = 'test-campaign';
+const runtimeStore = new Map(); // `${owner}|${key}` → value
+const READ_KEYS = new Set([
+  'TestChar|poisonedWeaponsActive',
+  'campaign|lastAttack',
+  'characters|characters',
+]);
+const WRITE_KEYS = new Set([
+  'TestChar|poisonedWeaponsActive',
+  'campaign|lastAttack',
+]);
 
 // ── Mocks ────────────────────────────────────────────────────────
 
@@ -53,14 +74,27 @@ vi.mock('../../rules/combat/damageUtils.js', () => ({
 }));
 
 vi.mock('../../encounters/combatData.js', () => ({
-  getCurrentCombatRound: vi.fn(() => 1),
-  loadCombatSummary: vi.fn(async () => ({ summaryId: 'cs-1' })),
+  getCurrentCombatRound: vi.fn(() => { throw new Error('round lookup must not run in endgame lane'); }),
+  loadCombatSummary: vi.fn((campaignName) => {
+    if (campaignName !== CAMPAIGN) throw new Error(`unexpected summary-load campaign: ${campaignName}`);
+    return Promise.resolve({ summaryId: 'cs-1' });
+  }),
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(() => null),
-  setRuntimeValue: vi.fn(),
-  setRuntimeObject: vi.fn(),
+  getRuntimeValue: vi.fn((owner, key) => {
+    const id = `${owner}|${key}`;
+    if (!READ_KEYS.has(id)) throw new Error(`unexpected runtime read: ${id}`);
+    return runtimeStore.get(id) ?? null;
+  }),
+  setRuntimeValue: vi.fn((owner, key, value, campaignName) => {
+    const id = `${owner}|${key}`;
+    if (!WRITE_KEYS.has(id)) throw new Error(`unexpected runtime write: ${id}`);
+    if (campaignName !== CAMPAIGN) throw new Error(`unexpected write campaign: ${campaignName}`);
+    if (value === null) runtimeStore.delete(id);
+    else runtimeStore.set(id, value);
+  }),
+  setRuntimeObject: vi.fn(() => { throw new Error('setRuntimeObject must not run in endgame lane'); }),
 }));
 
 vi.mock('../../combat/automation/automationService.js', () => ({
@@ -121,7 +155,7 @@ const { rollExpression, rollExpressionDoubled, rollExpressionMaximized, ROLL_TAB
 const { loadCombatSummary } = await import('../../encounters/combatData.js');
 const { addEntry } = await import('../../ui/logService.js');
 const { applyDamageToTarget } = await import('../../rules/combat/applyDamage.js');
-const { getRuntimeValue, setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
+const { setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
 const { createSaveListener } = await import('../../automation/common/savePrompt.js');
 const { addCondition } = await import('../../combat/conditions/conditionSaveService.js');
 
@@ -143,12 +177,13 @@ function makeCtx(overrides = {}) {
   };
 }
 
-// Arms the poisoned-weapons feature: dose active, last attack recorded,
-// save listener resolving to `saveSucceeds`. Returns the target creature
-// so tests can observe HP after the handler runs.
+// Arms the poisoned-weapons feature on the strict store: dose active, last
+// attack recorded, save listener resolving to `saveSucceeds`. Returns the
+// target creature so tests can observe HP after the handler runs.
 function armPoison({ hit = true, saveSucceeds = false } = {}) {
   const goblin = { name: 'Goblin', currentHp: 30 };
-  const lastAttack = {
+  runtimeStore.set('TestChar|poisonedWeaponsActive', true);
+  runtimeStore.set('campaign|lastAttack', {
     hit,
     targetName: 'Goblin',
     damageFormula: '1d8',
@@ -157,11 +192,6 @@ function armPoison({ hit = true, saveSucceeds = false } = {}) {
     primaryDamageType: 'slashing',
     primaryDamage: 11,
     attackName: 'Poisoned Dagger',
-  };
-  getRuntimeValue.mockImplementation((_key, prop) => {
-    if (prop === 'poisonedWeaponsActive') return true;
-    if (prop === 'lastAttack') return lastAttack;
-    return null;
   });
   createSaveListener.mockImplementation(() => ({
     promptId: 'prompt-1',
@@ -170,6 +200,22 @@ function armPoison({ hit = true, saveSucceeds = false } = {}) {
   loadCombatSummary.mockResolvedValue({ creatures: [goblin] });
   return goblin;
 }
+
+// The lastAttack bytes as recordPoisonSecondaryDamage rewrites them after a
+// failed save (armed fixture + secondary stamp, #815: actualDamage 0 + 10).
+const lastAttackAfterPoison = {
+  hit: true,
+  targetName: 'Goblin',
+  damageFormula: '1d8',
+  modifier: 2,
+  damageType: 'slashing',
+  primaryDamageType: 'slashing',
+  primaryDamage: 11,
+  attackName: 'Poisoned Dagger',
+  secondaryDamage: 10,
+  secondaryDamageType: 'Poison',
+  actualDamage: 10,
+};
 
 // DC 13 hand-derived once (#815): 8 + max(dex 2, int 1) + prof 3.
 const poisonStats = {
@@ -186,6 +232,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
 
   beforeEach(() => {
     vi.resetAllMocks();
+    runtimeStore.clear();
     steps = buildAttackRollDamageSteps();
   });
 
@@ -301,7 +348,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('#1044-attack-twin crit-refusal re-rolls through the rolling-lane dispatcher: doubled total, single-set rolls', async () => {
+    it('#1044-attack-twin crit-refusal re-rolls through the doubling dispatcher: full refusal-log bytes, doubled total, single-set rolls', async () => {
       // overchannel beat crit upstream (maximized 4x6=24 carried in ctx.total); once
       // refused, the base is the CRIT cast: doubled 15x2=30 (5+4+3+3=15, #815),
       // rolls single set [5,4,3,3] — exact shape rollBaseDamage :88 would have
@@ -325,15 +372,24 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Overchannel cost roll failed (4d12)'));
       expect(rollExpressionDoubled).toHaveBeenCalledWith('4d6');
       expect(rollExpression).toHaveBeenCalledTimes(1); // cost only — base went through the doubled dispatcher
-      expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      expect(rollExpressionMaximized).not.toHaveBeenCalled();
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+        type: 'automation',
+        characterName: 'TestChar',
         automationType: 'overchannel_refused',
+        abilityName: 'Overchannel',
+        note: 'overchannel_refused',
+        reason: 'cost roll failed (4d12)',
         description: 'Overchannel refused (cost roll failed: 4d12) — maximized bonus stripped, attack lands at base dice for 30. No necrotic self-damage rolled.',
-      }));
+        timestamp: expect.any(Number),
+      });
       expect(result).toEqual({
         data: { formula: '4d6', total: 30, rolls: [5, 4, 3, 3], modifier: 0, overchannelActive: false, overchannelRefused: true },
       });
       expect(loadCombatSummary).not.toHaveBeenCalled();
       expect(applyDamageToTarget).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('#1044-attack-twin double-failure resolves null — fix#69 abort token, never {data:{}}; refusal logged with abort wording', async () => {
@@ -357,10 +413,17 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       await expect(steps[16].handler(ctx)).resolves.toBeNull();
 
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Overchannel cost roll failed (2d12)'));
-      expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+        type: 'automation',
+        characterName: 'TestChar',
         automationType: 'overchannel_refused',
+        abilityName: 'Overchannel',
+        note: 'overchannel_refused',
+        reason: 'cost roll failed (2d12)',
         description: 'Overchannel refused (cost roll failed: 2d12) and base damage (gibberish) could not be rolled — attack aborted, no damage applied.',
-      }));
+        timestamp: expect.any(Number),
+      });
       expect(loadCombatSummary).not.toHaveBeenCalled();
       expect(applyDamageToTarget).not.toHaveBeenCalled();
       expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -434,15 +497,12 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(ctx.autoDamageSecondaryFormula).toBe('2d8');
       expect(ctx.autoDamageSecondaryName).toBe('Poison');
       expect(ctx.autoDamageSecondaryDamageType).toBe('Poison');
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({
-        secondaryDamage: 10,
-        secondaryDamageType: 'Poison',
-        actualDamage: 10,
-      }), 'test-campaign');
       expect(rollExpression).toHaveBeenCalledTimes(1);
       expect(rollExpression).toHaveBeenCalledWith('2d8');
       expect(goblin.currentHp).toBe(20); // 30 − 10 (2d8 table total, unreduced)
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2); // dose-clear + secondary record
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', lastAttackAfterPoison, 'test-campaign');
       expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
         creatureName: 'Goblin',
         conditionDef: { key: 'poisoned', label: 'Poisoned' },
@@ -450,6 +510,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         dc: 13,
         campaignName: 'test-campaign',
       }));
+      expect(addEntry).toHaveBeenCalledTimes(2); // prompt row + ability_use row, nothing else
       expect(addEntry).toHaveBeenNthCalledWith(1, 'test-campaign', {
         type: 'save_result',
         characterName: 'TestChar',
@@ -470,7 +531,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(result).toEqual({ data: { _done: true } });
     });
 
-    it('poison armed, hit, saved → dose spent, no secondary damage, no condition, target HP untouched', async () => {
+    it('poison armed, hit, saved → dose spent (single write), prompt row only, no secondary, no condition, HP untouched', async () => {
       const goblin = armPoison({ saveSucceeds: true });
       const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats });
 
@@ -480,9 +541,20 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
       expect(ctx.autoDamageSecondaryFormula).toBeUndefined();
+      expect(rollExpression).not.toHaveBeenCalled();
       expect(addCondition).not.toHaveBeenCalled();
       expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+        type: 'save_result',
+        characterName: 'TestChar',
+        targetName: 'Goblin',
+        saveType: 'CON',
+        saveDc: 13,
+        description: 'Poisoned weapon: Goblin must make a DC 13 CON save or take slashing damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.',
+        success: null,
+      });
       expect(goblin.currentHp).toBe(30);
+      expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ data: { _done: true } });
     });
 

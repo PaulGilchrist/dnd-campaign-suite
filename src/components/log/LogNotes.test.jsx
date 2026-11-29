@@ -1,19 +1,32 @@
-// @maintained-by-ai 2026-10-19
-// NOTE lane — canonical home for note content AND the add-note flow (Log.jsx).
-// REC #884: absorbed the NoteEntry content census retained in LogEntryRendering.test.jsx
-// (its #879 custom-values pin migrated here verbatim-in-face — that lane should drop its
-// retained note test at its next re-touch; it keeps only the .log-note routing marker byte).
-// Transport (useLog/addEntry) is mocked at its seam, consumers-exact (#875 style):
-// we pin the FULL dispatched payload, never objectContaining, and count dispatches
-// (short-circuit-0 leak watch, #882). Timestamps: fixed TS, regex-pinned HH:MM:SS
-// (#876 family convention). Toolbar combobox presence/census is owned by
-// LogToolbar.test.jsx — not re-pinned here.
+// @maintained-by-ai 2026-11-28
+// NOTE lane — canonical home for note entry CONTENT (incl. the session-stamp
+// conditional) AND the compose DISPATCH lane: exact producer-shaped payloads
+// at the addEntry seam, dispatched under a real author name. Transport
+// (useLog/addEntry) is mocked at its seam: we pin the FULL dispatched payload,
+// never objectContaining, and count dispatches (short-circuit-0 leak watch).
+// Timestamps use the house log-time presence regex, not fixed-byte claims.
+//
+// Not owned here (shed 2026-11-28 trim):
+//  - Toolbar composer/author/type-select PRESENCE, grouped census, visitor
+//    faces, and the zero-character disabled composer + hint: LogToolbar.test.jsx.
+//  - Narrative row CONTENT rendering: LogNarrative.test.jsx.
+//  - The .log-note routing marker byte: LogEntryRendering.test.jsx.
+//  - Narrative-vs-note lane-voice COPY (placeholder/title/aria following
+//    composeType) is owned here; a visitor's copy pin was dropped as
+//    derivation-duplicate — copy is a pure function of composeType and the
+//    type select is GM-only, so a visitor cannot reach the narrative face.
 //
 // 2026-11-21 author-authority law: Anonymous dispatch is DEAD — every compose
 // payload names a real author (GM default on localhost, first player on a
 // visitor tab). Narrative dispatch (GM type select) is owned here too.
+// 2026-11-28: GM-default click dispatch trimmed as verbatim-duplicate of the
+// Ctrl+Enter default-GM payload pin; disabled-click/whitespace short-circuits
+// consolidated — the trim guard is proven on the KEYBOARD lane (a typed
+// whitespace note re-enables the button's gate input, so Ctrl+Enter is the
+// lane where `!noteText.trim()` actually decides), while the click-lane 0 is
+// structural (disabled button).
 
-import { screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { beforeEach } from 'vitest';
 import { q, setup, note, beforeEachSetup, mockAddEntry, mockState } from './log-test-utils.jsx';
 
@@ -28,7 +41,7 @@ describe('Log notes', () => {
     beforeEachSetup();
   });
 
-  // ── NOTE ENTRY CONTENT (canonical home, ex-#879 retained pin) ──
+  // ── NOTE ENTRY CONTENT (canonical home) ──
   it('renders note entry with exact author, verbatim text, time, and comment icon', () => {
     setup(Log, [note({ characterName: 'Gandalf', noteText: 'Light!', timestamp: 1700000000000 })]);
     expect(q('.log-entry.log-note')).toBeInTheDocument();
@@ -48,30 +61,21 @@ describe('Log notes', () => {
     expect(badges[0].textContent).toBe('Session 3 — The Long Dark');
   });
 
-  // ── ADD-NOTE FLOW ──
+  // ── ADD-NOTE DISPATCH (author-authority law: a real name on every row) ──
   it('submits exact payload with trimmed text and selected author, then clears the textarea', async () => {
     setup(Log, []);
     fireEvent.change(textarea(), { target: { value: ' Hello ' } });
     fireEvent.change(authorSelect(), { target: { value: 'Aragorn' } });
     fireEvent.click(q('.log-add-btn'));
-    await waitFor(() => {
-      expect(mockAddEntry).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
       // settle past the awaited addEntry so the post-submit clear is observed in act
+      expect(mockAddEntry).toHaveBeenCalledTimes(1);
       expect(textarea()).toHaveValue('');
     });
     expect(mockAddEntry).toHaveBeenCalledWith({ type: 'note', characterName: 'Aragorn', noteText: 'Hello' });
   });
 
-  it('GM tab defaults the author to GM and dispatches under that name', async () => {
-    setup(Log, [], true, []);
-    fireEvent.change(textarea(), { target: { value: 'hi' } });
-    fireEvent.click(q('.log-add-btn'));
-    await vi.waitFor(() => {
-      expect(mockAddEntry).toHaveBeenCalledWith({ type: 'note', characterName: 'GM', noteText: 'hi' });
-    });
-  });
-
-  it('visitor dispatches under the selected player only (no GM/Anonymous voice exists)', async () => {
+  it('visitor dispatches under the selected player only — no GM/Anonymous voice exists on a visitor tab', async () => {
     setup(Log, [], true, undefined, false);
     fireEvent.change(textarea(), { target: { value: 'by the fire' } });
     fireEvent.change(authorSelect(), { target: { value: 'Aragorn' } });
@@ -95,15 +99,8 @@ describe('Log notes', () => {
     });
   });
 
-  it('visitor with zero characters: disabled composer dispatches nothing', () => {
-    setup(Log, [], true, [], false);
-    fireEvent.change(textarea(), { target: { value: 'hello?' } });
-    fireEvent.click(q('.log-add-btn'));
-    expect(mockAddEntry).not.toHaveBeenCalled();
-  });
-
   // ── NARRATIVE DISPATCH (GM type select, canonical `description` field) ──
-  it('GM narrative face dispatches exact payload with type narrative and description text', async () => {
+  it('GM narrative face dispatches exact payload with type narrative and trimmed description text', async () => {
     setup(Log, []);
     fireEvent.change(typeSelect(), { target: { value: 'narrative' } });
     fireEvent.change(screen.getByPlaceholderText('Add to the story...'), { target: { value: ' The gate groans open. ' } });
@@ -114,8 +111,8 @@ describe('Log notes', () => {
     expect(mockAddEntry).toHaveBeenCalledWith({ type: 'narrative', characterName: 'GM', description: 'The gate groans open.' });
   });
 
-  // ── COMPOSER LANE COPY (placeholder + Post button voice follow composeType) ──
-  it('composer copy switches to story-voice on Narrative and back to note-voice on Note', () => {
+  // ── COMPOSER LANE COPY + ACCESSIBLE NAME (follow composeType both ways) ──
+  it('composer copy and Post-button name switch to story-voice on Narrative and back to note-voice on Note', () => {
     setup(Log, []);
     const noteArea = textarea();
     expect(noteArea).toHaveAttribute('placeholder', 'Add a note to the log...');
@@ -138,34 +135,18 @@ describe('Log notes', () => {
     expect(btn).toHaveAttribute('aria-label', 'Post note');
   });
 
-  it('As: select tooltip is unchanged across lane faces', () => {
-    setup(Log, []);
-    const asTooltip = 'Notes are shared tabletop chatter; narrative is GM/storytelling prose';
-    expect(typeSelect()).toHaveAttribute('title', asTooltip);
-    fireEvent.change(typeSelect(), { target: { value: 'narrative' } });
-    expect(typeSelect()).toHaveAttribute('title', asTooltip);
-  });
-
-  it('visitor (no As: select) keeps note-voice copy verbatim', () => {
-    setup(Log, [], true, undefined, false);
-    expect(screen.queryByLabelText('As:')).not.toBeInTheDocument();
-    expect(textarea()).toHaveAttribute('placeholder', 'Add a note to the log...');
-    const btn = q('.log-add-btn');
-    expect(btn).toHaveAttribute('title', 'Post note');
-    expect(btn).toHaveAttribute('aria-label', 'Post note');
-  });
-
-  // ── SHORT-CIRCUITS ──
-  it('short-circuits whitespace input: zero dispatches, textarea preserved', () => {
+  // ── SHORT-CIRCUITS + DISABLE-UNTIL-VALID (`.ct-*` Save canon) ──
+  it('whitespace-only note short-circuits on the keyboard lane: zero dispatches, draft preserved', () => {
+    // Ctrl+Enter bypasses the button's disabled gate, so this is the lane that
+    // really proves the `!noteText.trim()` guard in handleAddNote.
     setup(Log, []);
     fireEvent.change(textarea(), { target: { value: '   ' } });
-    fireEvent.click(q('.log-add-btn'));
+    fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
     expect(mockAddEntry).not.toHaveBeenCalled();
     expect(textarea()).toHaveValue('   ');
   });
 
-  // ── DISABLE-UNTIL-VALID POST BUTTON (`.ct-*` Save canon) ──
-  it('post button is disabled when empty and whitespace-only, enabled with text, disabled again on clear', () => {
+  it('post button is disabled until the draft has non-whitespace text', () => {
     setup(Log, []);
     const btn = q('.log-add-btn');
     expect(btn).toBeDisabled();
@@ -175,25 +156,6 @@ describe('Log notes', () => {
     expect(btn).not.toBeDisabled();
     fireEvent.change(textarea(), { target: { value: '' } });
     expect(btn).toBeDisabled();
-  });
-
-  it('clicking the disabled (empty-composer) button fires zero dispatches', () => {
-    setup(Log, []);
-    fireEvent.click(q('.log-add-btn'));
-    expect(mockAddEntry).not.toHaveBeenCalled();
-  });
-
-  // ── ACCESSIBLE NAME (icon-only button, `.toolbar-*` title+aria canon) ──
-  it('post button carries verbatim accessible name in disabled and enabled states', () => {
-    setup(Log, []);
-    const btn = q('.log-add-btn');
-    expect(btn).toBeDisabled();
-    expect(btn).toHaveAttribute('aria-label', 'Post note');
-    expect(btn).toHaveAttribute('title', 'Post note');
-    fireEvent.change(textarea(), { target: { value: 'note' } });
-    expect(btn).not.toBeDisabled();
-    expect(btn).toHaveAttribute('aria-label', 'Post note');
-    expect(btn).toHaveAttribute('title', 'Post note');
   });
 
   it('plain Enter never submits; Ctrl+Enter submits exact payload as the default GM author', async () => {

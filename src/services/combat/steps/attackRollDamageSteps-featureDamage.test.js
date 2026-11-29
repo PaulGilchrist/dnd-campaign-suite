@@ -1,34 +1,46 @@
-// @maintained-by-ai 2026-10-19
-// Lane: feature-driven damage in the attack pipeline — the two post-damage-calc steps owned by
-// attackRollPostDamage.js. Services (features/*.js, automation handlers) own grant/consume store
-// and per-spell internals (#945-#951); THIS lane pins only the pipeline-step bytes of the
-// generic featureRiders dispatcher (idx 14) and the unarmed damageTypeModifiers step (idx 15).
+// @maintained-by-ai 2026-11-28
+// Lane: feature-driven damage in the attack pipeline — the two post-damage-calc steps
+// owned by attackRollPostDamage.js. Services (features/*.js, automation handlers) own
+// grant/consume store and per-spell internals (#945-#951); THIS lane pins only the
+// pipeline-step bytes of the generic featureRiders dispatcher (idx 14) and the
+// unarmed damageTypeModifiers step (idx 15).
 //
 // Composition map (verified against attackRollDamageSteps.js buildAttackRollDamageSteps()):
 //   steps[14] = buildFeatureRidersStep()   name 'featureRiders'      subscribe 'celestial:applied' emit 'riders:applied'
 //   steps[15] = buildDamageTypeModifiersStep() name 'damageTypeModifiers' subscribe 'riders:applied' emit 'dmg_type:modified'
-// Structure (names/order/subscribe-emit chain) is owned by attackRollDamageSteps.test.js exact
-// ordered-names toEqual — cited here, not re-pinned. This file covers handler behavior only.
+// Structure (names/order/subscribe-emit chain) is owned by attackRollDamageSteps.test.js
+// exact ordered-names toEqual — cited here, not re-pinned. The GRANT side of
+// empoweredStrikesDamageType is owned by damageTypeModifierHandler.test.js; this lane
+// pins only the step-side consume/clear bytes. This file covers handler behavior only.
 //
-// Stub dice (deterministic #1026): 1d4 -> 4, 1d6 -> [4]/total 4. Math hand-derived once (#815).
-//
-// Old -> new map:
-//   featureRiders: condition-tautology removed; skip+call -> one gating test; update+sequence ->
-//     one chaining test (adds null-result arm); modal + stops-processing -> one halt test
-//     (adds popup arm, the previously uncovered branch); passthrough + missing-rolls merged.
-//   damageTypeModifiers: 3 condition its -> 1; auto-select resist/immune/case-insensitive ->
-//     1 test, 3 runs; prompt-with-target/prompt-target-not-found -> 1 test, 2 runs
-//     (same fall-through branch, both exact-pinned).
+// CANON (family #2205-#2209): the runtime fake is a strict argument-keyed store that
+// throws on unknown owner|key bytes or off-campaign traffic — a wrong-key read fails
+// loudly instead of inheriting a blanket mockReturnValue. Tripwires (must never run in
+// this lane): rollExpressionDoubled/Maximized, parseConstant, rollD20, loadCombatSummary,
+// setRuntimeObject. Dice stub (deterministic #1026): half-max rolls, 1d6 -> [4]/total 4;
+// the '1d4' ctx values are supplied directly — this lane rolls only the rider '1d6' bonus.
+// Dead module mocks dropped 2026-11-28: bardicInspirationState (BI-offense rider lane
+// deleted), resourceCheck, ui/utils (none reachable from buildAttackRollDamageSteps()).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
+// Reads: empowered-strikes stored damage type, the two oncePerTurn round latches,
+// Chosen Rider selection token. Writes: the two token clears.
+const CAMPAIGN = 'test-campaign';
+const runtimeStore = new Map(); // `owner|key` → value
+const READ_KEYS = new Set([
+  'TestChar|empoweredStrikesDamageType',
+  'TestChar|_Empowered_Strikes_usedRound',
+  'TestChar|_Chosen_Rider_usedRound',
+  'TestChar|_Chosen_Rider_selectedOption',
+]);
+const WRITE_KEYS = new Set([
+  'TestChar|empoweredStrikesDamageType',
+  'TestChar|_Chosen_Rider_selectedOption',
+]);
 
 // ── Mocks ────────────────────────────────────────────────────────
 
-// #1072 fix#363 in-lane fold: the three roller stubs shared one byte-identical
-// NdM prelude (strip [brackets] → match → half-max dice). parseNdM is now the
-// single factory-local helper; each roller's tail stays verbatim, including the
-// maximizer's missing '0' guard (returns the 12-fallback for '0', honest quirk)
-// and the 6-vs-12 fallback split. Shared diceStub.js across lanes stays QUEUED
-// (cross-file mock-kit, owner batch scope).
 vi.mock('../../dice/diceRoller.js', () => {
   const parseNdM = (formula) => {
     const baseFormula = formula.replace(/\s*\[.*?\]\s*/g, '').trim();
@@ -43,20 +55,16 @@ vi.mock('../../dice/diceRoller.js', () => {
   };
   return {
     rollExpression: vi.fn((formula) => {
-      if (!formula || formula === '0') return null;
-      const p = parseNdM(formula);
-      return p ? { total: p.sum + p.mod, rolls: p.rolls, modifier: p.mod } : { total: 6, rolls: [6], modifier: 0 };
+      const p = formula ? parseNdM(formula) : null;
+      if (!p) throw new Error(`unexpected roll in feature-damage lane: ${formula}`);
+      return { total: p.sum + p.mod, rolls: p.rolls, modifier: p.mod };
     }),
-    rollExpressionDoubled: vi.fn((formula) => {
-      if (!formula || formula === '0') return null;
-      const p = parseNdM(formula);
-      return p ? { total: p.sum * 2 + p.mod, rolls: p.rolls, doubledRolls: p.rolls.concat(p.rolls), modifier: p.mod } : { total: 12, rolls: [6], modifier: 0 };
-    }),
-    rollExpressionMaximized: vi.fn((formula) => {
-      if (!formula) return null;
-      const p = parseNdM(formula);
-      return p ? { total: p.count * p.sides + p.mod, rolls: Array(p.count).fill(p.sides), modifier: p.mod, maximized: true } : { total: 12, rolls: [6], modifier: 0 };
-    }),
+    // Tripwires: named exports required by module bindings across the step chain —
+    // crit doubling, maximization, constant parsing and d20 saves never roll here.
+    rollExpressionDoubled: vi.fn(() => { throw new Error('crit doubling must not roll in feature-damage lane'); }),
+    rollExpressionMaximized: vi.fn(() => { throw new Error('maximize must not roll in feature-damage lane'); }),
+    parseConstant: vi.fn(() => { throw new Error('parseConstant must not run in feature-damage lane'); }),
+    rollD20: vi.fn(() => { throw new Error('d20 save rolls must not run in feature-damage lane'); }),
   };
 });
 
@@ -66,14 +74,29 @@ vi.mock('../../rules/combat/damageUtils.js', () => ({
 }));
 
 vi.mock('../../encounters/combatData.js', () => ({
-  getCurrentCombatRound: vi.fn(() => 1),
-  loadCombatSummary: vi.fn(() => Promise.resolve({ lastAttack: {} })),
+  getCurrentCombatRound: vi.fn((campaignName) => {
+    if (campaignName !== CAMPAIGN) throw new Error(`unexpected round-lookup campaign: ${campaignName}`);
+    return 1;
+  }),
+  loadCombatSummary: vi.fn(() => { throw new Error('summary load must not run in feature-damage lane'); }),
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn((_characterKey, _propertyName, _campaignName) => null),
-  setRuntimeValue: vi.fn(),
-  setRuntimeObject: vi.fn(),
+  getRuntimeValue: vi.fn((owner, key, campaignName) => {
+    const id = `${owner}|${key}`;
+    if (!READ_KEYS.has(id)) throw new Error(`unexpected runtime read: ${id}`);
+    if (campaignName !== CAMPAIGN) throw new Error(`unexpected read campaign: ${campaignName}`);
+    return runtimeStore.get(id) ?? null;
+  }),
+  setRuntimeValue: vi.fn((owner, key, value, campaignName) => {
+    const id = `${owner}|${key}`;
+    if (!WRITE_KEYS.has(id)) throw new Error(`unexpected runtime write: ${id}`);
+    if (campaignName !== CAMPAIGN) throw new Error(`unexpected write campaign: ${campaignName}`);
+    if (value === null) runtimeStore.delete(id);
+    else runtimeStore.set(id, value);
+    return Promise.resolve();
+  }),
+  setRuntimeObject: vi.fn(() => { throw new Error('setRuntimeObject must not run in feature-damage lane'); }),
 }));
 
 vi.mock('../../combat/automation/automationService.js', () => ({
@@ -94,21 +117,8 @@ vi.mock('../../automation/handlers/class-fighter-rogue/combatSuperiorityHandler.
   getAttackRiderOptionsByContext: vi.fn(() => Promise.resolve([])),
 }));
 
-vi.mock('../../combat/auras/bardicInspirationState.js', () => ({
-  hasBardicInspirationOffense: vi.fn(() => false),
-  getBardicInspirationDieSize: vi.fn(() => null),
-}));
-
-vi.mock('../../automation/common/resourceCheck.js', () => ({
-  spendResource: vi.fn(),
-}));
-
 vi.mock('../../automation/common/buffToggle.js', () => ({
   getActiveBuffs: vi.fn(() => []),
-}));
-
-vi.mock('../../ui/utils.js', () => ({
-  default: { guid: () => 'test-guid-123' },
 }));
 
 vi.mock('./features/index.js', () => ({
@@ -130,8 +140,7 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 // ── Imports ──────────────────────────────────────────────────────
 
 const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
-const { getRuntimeValue, setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
-const { loadCombatSummary } = await import('../../encounters/combatData.js');
+const { setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
 const { addEntry } = await import('../../ui/logService.js');
 const { getCombatContext, getTargetFromAttacker } = await import('../../rules/combat/damageUtils.js');
 const { featureModules } = await import('./features/index.js');
@@ -174,6 +183,17 @@ const EMPOWERED_STRIKES = {
   ],
 };
 
+const CHOSEN_RIDER = {
+  name: 'Chosen Rider',
+  type: 'attack_rider',
+  trigger: 'unarmed_strike_hit',
+  chooseOne: true,
+  options: [
+    { name: 'Option A', effect: 'damage_bonus', damageExpression: '1d6', damageType: 'force' },
+    { name: 'Option B', effect: 'other' },
+  ],
+};
+
 // ── Tests ────────────────────────────────────────────────────────
 
 describe('featureRiders step (steps[14]) — dispatcher bytes', () => {
@@ -181,7 +201,7 @@ describe('featureRiders step (steps[14]) — dispatcher bytes', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(loadCombatSummary).mockImplementation(() => Promise.resolve({ lastAttack: { hit: true } }));
+    runtimeStore.clear();
     step = buildAttackRollDamageSteps()[14];
     featureModules.length = 0;
   });
@@ -285,7 +305,7 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(loadCombatSummary).mockImplementation(() => Promise.resolve({ lastAttack: { hit: true } }));
+    runtimeStore.clear();
     step = buildAttackRollDamageSteps()[15];
     featureModules.length = 0;
   });
@@ -304,19 +324,41 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(ctx.attack.damageType).toBe('bludgeoning');
   });
 
-  it('consumes stored empoweredStrikesDamageType once and clears the token', async () => {
-    getRuntimeValue.mockReturnValue('psychic');
+  it('consumes the stored empoweredStrikesDamageType exactly once and clears the token', async () => {
+    runtimeStore.set('TestChar|empoweredStrikesDamageType', 'psychic');
     const ctx = makeUnarmedCtx([EMPOWERED_STRIKES]);
 
     const result = await step.handler(ctx);
 
     expect(ctx.attack.damageType).toBe('psychic');
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'empoweredStrikesDamageType', null, 'test-campaign');
     expect(result).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
   });
 
+  it('skips a oncePerTurn passive already used this round — before touching any token', async () => {
+    // Damage-type arm: the round latch short-circuits the whole passive, so a
+    // stored type survives and the strike lands at its normal damage type.
+    runtimeStore.set('TestChar|_Empowered_Strikes_usedRound', 1);
+    runtimeStore.set('TestChar|empoweredStrikesDamageType', 'psychic');
+    const modCtx = makeUnarmedCtx([{ ...EMPOWERED_STRIKES, oncePerTurn: true }]);
+
+    expect(await step.handler(modCtx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
+    expect(modCtx.attack.damageType).toBe('bludgeoning');
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+
+    // Rider arm: same latch on the attack_rider path — no bonus dice, no modal.
+    setRuntimeValue.mockClear();
+    runtimeStore.clear();
+    runtimeStore.set('TestChar|_Chosen_Rider_usedRound', 1);
+    runtimeStore.set('TestChar|_Chosen_Rider_selectedOption', 'Option A');
+    const riderCtx = makeUnarmedCtx([{ ...CHOSEN_RIDER, oncePerTurn: true }]);
+
+    expect(await step.handler(riderCtx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
   it('auto-selects Force when the normal damage type is resisted, immune, or resisted case-insensitively — logging each choice', async () => {
-    getRuntimeValue.mockReturnValue(null);
     getCombatContext.mockResolvedValue({ creatures: [] });
 
     const cases = [
@@ -345,7 +387,6 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
   });
 
   it('prompts via damageTypeChoice modal when nothing forces a choice — target unaffected or absent', async () => {
-    getRuntimeValue.mockReturnValue(null);
     getCombatContext.mockResolvedValue({ creatures: [] });
     const expectedModal = {
       type: 'damageTypeChoice',
@@ -364,48 +405,22 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(r2.modal).toEqual(expectedModal);
   });
 
-  it('applies stored Chosen Rider damage_bonus exactly and clears the selection token', async () => {
+  it('applies the stored Chosen Rider damage_bonus exactly and clears the selection token', async () => {
     // stub: rollExpression('1d6') -> { total: 4, rolls: [4] }; total 4 + 4 = 8, rolls [4, 4].
-    getRuntimeValue.mockImplementation((_key, prop) => (prop === '_Chosen_Rider_selectedOption' ? 'Option A' : null));
-    const rider = {
-      name: 'Chosen Rider',
-      type: 'attack_rider',
-      trigger: 'unarmed_strike_hit',
-      chooseOne: true,
-      options: [
-        { name: 'Option A', effect: 'damage_bonus', damageExpression: '1d6', damageType: 'force' },
-        { name: 'Option B', effect: 'other' },
-      ],
-    };
-    const ctx = makeUnarmedCtx([rider]);
+    runtimeStore.set('TestChar|_Chosen_Rider_selectedOption', 'Option A');
+    const ctx = makeUnarmedCtx([CHOSEN_RIDER]);
 
     const result = await step.handler(ctx);
 
     expect(result).toEqual({
       data: { formula: '1d4 + 1d6 [force]', total: 8, rolls: [4, 4] },
     });
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Chosen_Rider_selectedOption', null, 'test-campaign');
   });
 
   it('opens the Enhanced Unarmed Strike choice modal when no rider option is stored', async () => {
-    getRuntimeValue.mockReturnValue(null);
-    const ctx = makeCtx({
-      attack: { weaponType: 'unarmed' },
-      playerStats: {
-        name: 'TestChar',
-        automation: {
-          passives: [
-            {
-              name: 'Chosen Rider',
-              type: 'attack_rider',
-              trigger: 'unarmed_strike_hit',
-              chooseOne: true,
-              options: [{ name: 'Option A' }, { name: 'Option B' }],
-            },
-          ],
-        },
-      },
-    });
+    const ctx = makeUnarmedCtx([CHOSEN_RIDER]);
 
     expect(await step.handler(ctx)).toEqual({
       modal: {

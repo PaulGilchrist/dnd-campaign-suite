@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: LogRollEntry bytes for generic type:'roll' entries (dice values, totals,
-// adv/dis legs, attack outcomes, modifiers, save-damage/aoe/damage lanes).
+// adv/dis legs, attack outcomes, cover, modifiers, save-damage/aoe/damage lanes).
 // CUT (owner cited): container type-dispatch → LogEntryRendering.test.jsx (#879);
 // death-save selected/discarded bytes (type:'death_save') → LogDeathSave.test.jsx (#877);
 // condition-entry DC/ability legs (type:'condition') → LogCondition.test.jsx (#876);
@@ -59,9 +59,9 @@ describe('Log > RollEntry', () => {
       '.log-bless-bonus', '.log-gwf', '.log-ray-enfeeblement', '.log-resistance',
       '.log-dice-formula', '.log-dice-values-inline', '.log-nat20', '.log-nat1',
     ].forEach((sel) => expect(q(sel)).not.toBeInTheDocument());
-    // core still renders
+    // core still renders (an empty render would pass the whole absence sweep).
+    // Total bytes are owned by the totals lane; HIT anchor only proves presence.
     expect(screen.getByText('HIT (AC 15)')).toBeInTheDocument();
-    expect(q('.log-total').textContent).toBe('20+5');
   });
 
   it('marks selected/discarded dice for advantage, disadvantage, and plain fallback', () => {
@@ -95,7 +95,7 @@ describe('Log > RollEntry', () => {
     // the no-AC label is exactly 'MISS' (no trailing space); suffix arms keep their
     // separator byte.
     expect(textOfAll('.log-hit-miss')).toEqual(['AUTO-MISS (AC 15)', 'MISS', 'HIT (AC 16)']);
-    expect(q('.log-hit-miss.log-miss').textContent).toBe('MISS');
+    // hit/miss class mapping (the .log-miss byte is already pinned above)
     expect(q('.log-hit-miss.log-hit')).toBeInTheDocument();
     expect(q('.log-hit-miss.log-miss')).toBeInTheDocument();
   });
@@ -108,6 +108,19 @@ describe('Log > RollEntry', () => {
     ]);
     expect(textOfAll('.log-critical-hit')).toEqual(['Critical Hit!']);
     expect(textOfAll('.log-critical-miss')).toEqual(['Critical Miss!', 'Critical Miss!']);
+  });
+
+  it('renders 1/2 and 3/4 cover badges and reuses .log-range-reason for both reason fields', () => {
+    // Producer-stamped shapes (MonsterCardModal cover election): half cover is
+    // '1/2 Cover (+2 AC)', threeQuarter flips the level literal; coverReason and
+    // rangeReason both land in .log-range-reason spans, newest-first per entry.
+    setup(Log, [
+      roll({ id: 'c1', coverAcBonus: 2, coverReason: 'Behind a barrel' }),
+      roll({ id: 'c2', coverAcBonus: 5, coverLevel: 'threeQuarter', rangeReason: 'Long range' }),
+    ]);
+    // (zero-bonus/empty-reason suppression is pinned by the vanilla-roll absence sweep)
+    expect(textsOf('.log-cover')).toEqual(['3/4 Cover (+5 AC)', '1/2 Cover (+2 AC)']);
+    expect(textsOf('.log-range-reason')).toEqual(['Long range', 'Behind a barrel']);
   });
 
   it('renders target variants: arrow, vs-target, save-vs-attacker, aoe suppressed', () => {
@@ -123,13 +136,14 @@ describe('Log > RollEntry', () => {
     expect(screen.queryByText(/Hobgoblin/i)).not.toBeInTheDocument();
   });
 
-  it('renders modifier badges: bane, bless, enfeeblement, generic subtract rider', () => {
-    setup(Log, [roll({ baneRoll: 3, blessRoll: 2, rayOfEnfeebleRoll: 4, subtractDieRoll: 2 })]);
+  it('renders modifier badges: bane, bless, enfeeblement, resistance, generic subtract rider', () => {
+    setup(Log, [roll({ baneRoll: 3, blessRoll: 2, rayOfEnfeebleRoll: 4, resistanceRoll: 1, subtractDieRoll: 2 })]);
     // Exact bytes, no trim: modifier badges sit in .log-dice-values (flex gap:4px) —
     // leading content spaces removed at source (#886 sibling census).
     expect(q('.log-bane-penalty').textContent).toBe('-1d4 [Bane]: -3');
     expect(q('.log-bless-bonus').textContent).toBe('+1d4 [Bless]: +2');
     expect(q('.log-ray-enfeeblement').textContent).toBe('-1d8 [Enfeeblement]: -4');
+    expect(q('.log-resistance').textContent).toBe('-1d4 [Resistance]: -1');
     // subtract rider reuses .log-bane-penalty — it renders as the second one
     expect(document.querySelectorAll('.log-bane-penalty')[1].textContent).toBe('-1d6 [Subtract Rider]: -2');
   });
@@ -156,6 +170,9 @@ describe('Log > RollEntry', () => {
   });
 
   it('renders save outcome bytes: saveResult, legacy saveSuccess, dice, and null suppression', () => {
+    // NOTE: the saveSuccess arms pin a legacy-compat branch (LogRollEntry.jsx
+    // SaveOutcomeBadge) — no type:'roll' producer stamps saveSuccess anymore.
+    // Reported for the no-legacy sweep; delete these two arms with the branch.
     setup(Log, [
       roll({ id: 'sr1', rollType: 'save-damage', saveResult: 'success', saveRoll: 14, saveBonus: 3 }),
       roll({ id: 'sr2', rollType: 'save-damage', saveResult: 'failure' }),

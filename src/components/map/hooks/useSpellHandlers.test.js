@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: map spell-tools interaction core (#904-#912 series; ruler #911 / select-move #912 / drag #905+#910).
 // Owner of the pointer -> state contract of useSpellHandlers: instant placement (sphere/cylinder),
 // press-drag drafts (cone/cube/line), drag/rotate gesture lifecycles on existing overlays, exact
@@ -9,6 +9,10 @@
 // Old->new map: 16 pointer-down tests -> instant/draft/drag/rotate + 5-case guard matrix;
 // pointer-up tests -> full cast gesture; 7 drag-move tests -> drag lifecycle + refuse-guard tests;
 // 9 drag-end tests -> flush lifecycle + exact-angle rotate + guards.
+// 2026-11-28: 3 tip-knob tests -> one full-gesture test (open+offset+anti-jump+drag+flush);
+// 2 button-inert matrices (instant x2 + draft x3) -> one 3-case shape x button matrix — the
+// #913 guard is branch-independent, so the LINE tip case and CUBE/LINE right-click restatements
+// were dropped as same-line re-runs.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import useSpellHandlers from './useSpellHandlers.js';
@@ -163,63 +167,50 @@ describe('useSpellHandlers', () => {
     // directly and must drive the SAME drag/end lane as a zone-body rotate grab.
     const tipEvent = (overrides = {}) => defaultEvent({ clientX: 500, clientY: 20, ...overrides });
 
-    it('pressing the knob opens the same rotate state a zone-body rotate grab builds, capturing the pointer', () => {
-      const cone = createOverlay(OverlayShape.CONE, 0, 0); // svg origin (20,20), tip ray due east
+    it('full knob gesture: press adds the grab offset and captures, drag never jumps and rotates, release flushes and clears', () => {
+      const cone = createOverlay(OverlayShape.CONE, 0, 0, 30); // svg origin (20,20), default 90deg spread -> tip ray at 75deg
       const { result, mocks } = getHook();
-      const event = tipEvent();
+      const ray = (deg) => ({ x: 20 + 480 * Math.cos(deg * Math.PI / 180), y: 20 + 480 * Math.sin(deg * Math.PI / 180) });
+
+      const press = tipEvent({ clientX: ray(75).x, clientY: ray(75).y });
       act(() => {
-        result.current.handleSpellRotateStart(event, cone);
+        result.current.handleSpellRotateStart(press, cone);
       });
-      expect(result.current.rotateOverlay).toEqual({ overlayId: cone.id, originX: 20, originY: 20, startAngle: 0, offsetAngle: 0 });
+      expect(result.current.rotateOverlay).toEqual({ overlayId: cone.id, originX: 20, originY: 20, startAngle: 30, offsetAngle: 45 });
       expect(result.current.dragOverlay).toBeNull();
       expect(result.current.spellDraft).toBeNull();
       expect(result.current.spellDragActiveRef.current).toBe(true);
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(event.stopPropagation).toHaveBeenCalled(); // the svg placement/manipulate lane must not see this press
+      expect(press.preventDefault).toHaveBeenCalled();
+      expect(press.stopPropagation).toHaveBeenCalled(); // the svg placement/manipulate lane must not see this press
       expect(mocks.addOverlay).not.toHaveBeenCalled();
       expect(mocks.updateOverlay).not.toHaveBeenCalled();
       expect(mocks.svgRef.current.setPointerCapture).toHaveBeenCalledWith(7);
-    });
 
-    it('full knob gesture: press opens the rotate, drag moves updateOverlay, release flushes updateOverlayImmediate', () => {
-      const line = createOverlay(OverlayShape.LINE, 0, 0, 45); // tip on the 45deg ray
-      const { result, mocks } = getHook();
-      act(() => {
-        result.current.handleSpellRotateStart(tipEvent({ clientX: 220, clientY: 220 }), line); // 45deg -> offset 0
-      });
-      const rotate = result.current.rotateOverlay;
-      expect(rotate).toMatchObject({ overlayId: line.id, offsetAngle: 0 });
-
-      // Cursor due south of the origin = 90deg; offset 0 -> new angle 90.
-      mocks.clientToSVG.mockReturnValue({ x: 20, y: 220 });
-      act(() => {
-        result.current.handleSpellDragMove(defaultEvent(), null, rotate, [line]);
-      });
-      expect(mocks.updateOverlay).toHaveBeenCalledTimes(1);
-      expect(mocks.updateOverlay.mock.calls[0][0]).toMatchObject({ id: line.id, shape: 'line', angle: 90 });
-
-      act(() => {
-        result.current.handleSpellDragEnd(defaultEvent(), null, rotate, [line], mocks.svgRef);
-      });
-      expect(mocks.updateOverlayImmediate).toHaveBeenCalledTimes(1);
-      expect(mocks.updateOverlayImmediate.mock.calls[0][0]).toMatchObject({ id: line.id, angle: 90 });
-      expect(result.current.rotateOverlay).toBeNull();
-      expect(result.current.spellDragActiveRef.current).toBe(false);
-    });
-
-    it('knob press keeps the grabbed ray offset: dragging back along the start ray restores the original angle', () => {
-      const cone = createOverlay(OverlayShape.CONE, 0, 0, 30);
-      const { result, mocks } = getHook();
-      // Tip grabbed at 75deg (30 + 45 half-spread) -> offsetAngle 45.
-      act(() => {
-        result.current.handleSpellRotateStart(defaultEvent({ clientX: 20 + 480 * Math.cos(75 * Math.PI / 180), clientY: 20 + 480 * Math.sin(75 * Math.PI / 180) }), cone);
-      });
-      expect(result.current.rotateOverlay.offsetAngle).toBeCloseTo(45, 6);
-      mocks.clientToSVG.mockReturnValue({ x: 20 + 480 * Math.cos(75 * Math.PI / 180), y: 20 + 480 * Math.sin(75 * Math.PI / 180) });
+      // Anti-jump: dragging back onto the grabbed start ray restores the authored angle.
+      mocks.clientToSVG.mockReturnValue(ray(75));
       act(() => {
         result.current.handleSpellDragMove(defaultEvent(), null, result.current.rotateOverlay, [cone]);
       });
-      expect(mocks.updateOverlay.mock.calls[0][0].angle).toBeCloseTo(30, 6);
+      let moved = mocks.updateOverlay.mock.calls[0][0];
+      expect(moved).toMatchObject({ id: cone.id, shape: 'cone' });
+      expect(moved.angle).toBeCloseTo(30, 6);
+
+      // Cursor due south of the origin = 90deg; minus the 45deg grab offset -> 45.
+      mocks.clientToSVG.mockReturnValue({ x: 20, y: 220 });
+      act(() => {
+        result.current.handleSpellDragMove(defaultEvent(), null, result.current.rotateOverlay, [cone]);
+      });
+      expect(mocks.updateOverlay).toHaveBeenCalledTimes(2);
+      expect(mocks.updateOverlay.mock.calls[1][0].angle).toBe(45);
+
+      act(() => {
+        result.current.handleSpellDragEnd(defaultEvent(), null, result.current.rotateOverlay, [cone], mocks.svgRef);
+      });
+      expect(mocks.updateOverlayImmediate).toHaveBeenCalledTimes(1);
+      expect(mocks.updateOverlayImmediate.mock.calls[0][0]).toMatchObject({ id: cone.id, angle: 45 });
+      expect(result.current.rotateOverlay).toBeNull();
+      expect(result.current.spellDragActiveRef.current).toBe(false);
+      expect(mocks.svgRef.current.releasePointerCapture).toHaveBeenCalledWith(7);
     });
 
     it.each([
@@ -332,13 +323,19 @@ describe('useSpellHandlers', () => {
     // hit-test loop, so non-primary clicks on EMPTY grid fell through to placement.
     // Map right-button ownership: pan is left-only (useZoomPan.js:52), the native
     // menu is suppressed at Map.jsx:416 — right/middle must be fully inert here.
-    it.each([1, 2])(
-      'pointer down with button %i on empty grid is fully inert for instant shapes',
-      (button) => {
+    // The guard runs before the instant/draft shape branch (useSpellHandlers.js:42),
+    // so one draft-shape case proves the branch-independent law alongside instants.
+    it.each([
+      { shape: OverlayShape.SPHERE, button: 1 },
+      { shape: OverlayShape.SPHERE, button: 2 },
+      { shape: OverlayShape.CONE, button: 2 },
+    ])(
+      'pointer down with button $button on empty grid is fully inert for $shape placement',
+      ({ shape, button }) => {
         const { result, mocks } = getHook();
-        const event = defaultEvent({ button });
+        const event = defaultEvent({ button, clientX: 100, clientY: 200 });
         act(() => {
-          result.current.handleSpellPointerDown(event, OverlayShape.SPHERE, []);
+          result.current.handleSpellPointerDown(event, shape, []);
         });
         expect(mocks.addOverlay).not.toHaveBeenCalled();
         expect(event.preventDefault).not.toHaveBeenCalled();
@@ -348,20 +345,6 @@ describe('useSpellHandlers', () => {
         expect(result.current.dragOverlay).toBeNull();
         expect(result.current.rotateOverlay).toBeNull();
         expect(result.current.spellDragActiveRef.current).toBe(false);
-      }
-    );
-
-    it.each([OverlayShape.CONE, OverlayShape.CUBE, OverlayShape.LINE])(
-      'right-click pointer down on empty grid opens no %s draft',
-      (shape) => {
-        const { result, mocks } = getHook();
-        const event = defaultEvent({ button: 2, clientX: 100, clientY: 200 });
-        act(() => {
-          result.current.handleSpellPointerDown(event, shape, []);
-        });
-        expect(result.current.spellDraft).toBeNull();
-        expect(mocks.addOverlay).not.toHaveBeenCalled();
-        expect(event.preventDefault).not.toHaveBeenCalled();
       }
     );
 

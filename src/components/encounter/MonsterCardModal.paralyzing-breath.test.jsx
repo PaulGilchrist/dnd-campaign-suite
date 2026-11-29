@@ -1,25 +1,39 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-0248 / MA-1469: Paralyzing Breath click-path enforcement for the Ancient
 // Silver Dragon (DC 24, prose-derived 90-ft Cone) and its byte-twin Silver
-// Dragon Wyrmling (actions[3], DC 13, authored 15-ft Cone range).
-// Covered here: row data lock (Object.keys exact, incl. absences), press
-// arms the SaveAttackAoeModal picker with the exact stagedParalysis contract
-// (stagedParalysisForAction combat-scoped until:'combat' verdict + authored
-// paralyzedMinutes verbatim — #755 retired the CLA-334 minutes×10 round
-// clock, MonsterCardModal.jsx:305) and dc_success 'none' authored byte (its absence = 'half' default at
-// resolveBlockSaveDcSuccess, MonsterCardModal.jsx:286 — the half-damage
-// leak this row must never inherit), ungated re-arm (no recharge authored),
-// zero inline save roll at press.
+// Dragon Wyrmling (authored '15-foot Cone' range, DC 13).
+// Covered here (both rows via it.each — one law, two byte twins):
+// • full-row data lock (Object.keys exact by name, incl. absences), dc_success
+//   'none' authored byte (its absence = 'half' default at
+//   resolveBlockSaveDcSuccess — the half-damage leak this row must never
+//   inherit), staged_paralysis 1 minute, ladder prose;
+// • press arms the SaveAttackAoeModal picker with the exact stagedParalysis
+//   contract — the #755 combat-scoped verdict { until: 'combat',
+//   paralyzedMinutes: 1 } verbatim (the retired CLA-334 minutes×10 round clock,
+//   paralyzedRounds:10, must never reappear: an extra round key fails the
+//   exact toEqual), zero inline save roll at press, and ungated re-arm (no
+//   recharge authored, no recharge writes ever).
+// • the until:'combat' sweeper seam (expirationQueue.js): the REAL
+//   sweepCombatScopedExpirations drains marked entries at the combat boundary
+//   and never touches unmarked clocks — this file is the designated owner
+//   (expirationQueue.test.js header defers here; zoneDurationClock.test.js
+//   mocks the sweeper and only wires the seams).
 // Cite-skips (covered elsewhere, never re-anchored here):
 // • failed-save ladder grant leg + picker copy (paralyzingBreathService
 //   routing, DC-13 twin transport): SaveAttackAoeModal.staged-paralysis.test.jsx
-// • extractConditionsFromSaveEffect truth tables (MonsterCardHelpers.js:383):
-//   sibling extractor suites — here the flat ['incapacitated','paralyzed']
-//   spray rides the props byte and is pinned only as the armed payload shape;
-//   with stagedParalysis non-null the picker routes the fail leg to the
-//   staged service, so the flat spray never governs the grant.
-// • recharge arm/spend/refusal machinery: monsterRecharge.test.js (:41-57
-//   arm-only) — this row authors NO recharge, so only the absence is pinned.
+// • extractConditionsFromSaveEffect truth tables: sibling extractor suites —
+//   here the flat ['incapacitated','paralyzed'] spray rides the props byte and
+//   is pinned only as the armed payload shape; with stagedParalysis non-null
+//   the picker routes the fail leg to the staged service, so the flat spray
+//   never governs the grant.
+// • processExpirationList maturity (numeric clock matures at
+//   appliedRound+expiryRounds; rounds:Infinity / until:'combat' never matures
+//   at any round seam, incl. the retired rounds:10 contrast): OWNED by
+//   expirationQueue.test.js (#1298 designed-immortal) and
+//   expirations_expireStaleEffects.test.js (boundary table). The producer's
+//   x10-fatality lives HERE instead — the exact-shape armed-contract toEqual.
+// • recharge arm/spend/refusal machinery: monsterRecharge.test.js — this row
+//   authors NO recharge, so only the absence is pinned.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -76,9 +90,9 @@ const runtime = vi.hoisted(() => {
   };
 });
 
-// The #755 sweeper-honor pins drive the REAL expirationQueue (canonical
-// until:'combat' sentinel); its clear side is recorded, not executed — the
-// ladder's te/condition removal bytes belong to the service lanes.
+// The sweep test drives the REAL expirationQueue; its clear side is recorded,
+// not executed — the ladder's te/condition removal bytes belong to the service
+// lanes.
 const cleared = vi.hoisted(() => []);
 
 vi.mock('../../services/rules/effects/clearExpirationEffects.js', () => ({
@@ -93,7 +107,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 import * as useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
-import { processExpirationList, sweepCombatScopedExpirations } from '../../services/rules/effects/expirationQueue.js';
+import { sweepCombatScopedExpirations } from '../../services/rules/effects/expirationQueue.js';
 
 const rollSavingThrow = useLoggedDiceRoll._rollSavingThrow;
 
@@ -183,8 +197,9 @@ const ANCIENT_ARMED = {
   rangeGateFt: 90,
   titleOverride: '90-ft Cone (GM positions tokens; selection advisory)',
   excludeNames: ['Ancient Silver Dragon 1'],
-  // #755 stored-shape pin: combat-scoped verdict, NO numeric round count
-  // (the retired CLA-334 paralyzedRounds:10 output must never return).
+  // #755 stored-shape pin: combat-scoped verdict, NO numeric round key — an
+  // exact toEqual here is what keeps the retired paralyzedRounds:10 output
+  // dead at the producer.
   stagedParalysis: { until: 'combat', paralyzedMinutes: 1 },
   ...ARMED_RIDERS_INERT,
 };
@@ -204,135 +219,76 @@ const WYRMLING_ARMED = {
   ...ARMED_RIDERS_INERT,
 };
 
-describe('MA-0248 Ancient Silver Dragon Paralyzing Breath', () => {
-  it('full-row data lock: Object.keys exact by name (no recharge, no damage, no range keys), dc_success none byte, staged_paralysis 1 minute on DC 24 CON, ladder prose', () => {
-    const action = paralyzingBreathAction('ancient-silver-dragon');
-    expect(Object.keys(action).sort()).toEqual([
-      'dc_success', 'description', 'name', 'save_dc', 'save_effect', 'save_type', 'staged_paralysis',
-    ]);
-    expect(action.save_dc).toBe(24);
+describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
+  it.each([
+    ['ancient-silver-dragon', ['dc_success', 'description', 'name', 'save_dc', 'save_effect', 'save_type', 'staged_paralysis'], 24, undefined],
+    ['silver-dragon-wyrmling', ['dc_success', 'description', 'name', 'range', 'save_dc', 'save_effect', 'save_type', 'staged_paralysis'], 13, '15-foot Cone'],
+  ])('%s full-row data lock: Object.keys exact by name (no recharge, no damage keys), dc_success none byte, staged_paralysis 1 minute on DC %s CON, authored range %s, ladder prose', (index, expectedKeys, saveDc, range) => {
+    const action = paralyzingBreathAction(index);
+    expect(Object.keys(action).sort()).toEqual(expectedKeys);
+    expect(action.save_dc).toBe(saveDc);
     expect(action.save_type).toBe('Constitution');
     // Authored byte — unauthored rows default dc_success to 'half' at
-    // resolveBlockSaveDcSuccess (MonsterCardModal.jsx:286); this row must
+    // resolveBlockSaveDcSuccess (MonsterCardModal.jsx:292); this row must
     // never pay half-damage on a save it has no damage for.
     expect(action.dc_success).toBe('none');
     expect(action.staged_paralysis).toEqual({ paralyzed_minutes: 1 });
+    expect(action.range).toBe(range);
     for (const clause of LADDER_PROSE) {
       expect(action.save_effect).toContain(clause);
     }
   });
 
-  it('press arms the exact picker contract without rolling inline; close + refire re-arms ungated with zero recharge writes', async () => {
-    renderDragon('ancient-silver-dragon', 'Ancient Silver Dragon 1', CREATURES);
+  it.each([
+    ['ancient-silver-dragon', 'Ancient Silver Dragon 1', CREATURES, ANCIENT_ARMED],
+    ['silver-dragon-wyrmling', 'Silver Dragon Wyrmling 1', WYRMLING_CREATURES, WYRMLING_ARMED],
+  ])('%s press arms the exact picker contract without rolling inline; close + refire re-arms ungated with zero recharge writes', async (index, creatureName, creatures, armed) => {
+    renderDragon(index, creatureName, creatures);
     const link = paralyzingBreathLink();
     expect(link).toBeTruthy();
     fireEvent.click(link);
     expect(rollSavingThrow).not.toHaveBeenCalled();
     await waitFor(() => expect(aoeProps.current).toBeTruthy());
-    expect(pickedPickerProps()).toEqual(ANCIENT_ARMED);
+    expect(pickedPickerProps()).toEqual(armed);
+    // The word-list scan still yields both ladder words inside saveConditions;
+    // with stagedParalysis armed the picker routes the fail leg to
+    // paralyzingBreathService — pinned in
+    // SaveAttackAoeModal.staged-paralysis.test.jsx — so the flat spray never
+    // governs the grant.
 
     aoeProps.onClose();
     await waitFor(() => expect(document.querySelector('.cone-picker-stub')).toBeNull());
 
     fireEvent.click(paralyzingBreathLink());
     await waitFor(() => expect(document.querySelectorAll('.cone-picker-stub').length).toBe(1));
-    expect(pickedPickerProps()).toEqual(ANCIENT_ARMED);
+    expect(pickedPickerProps()).toEqual(armed);
     // ungated row: nothing ever arms or spends a recharge for it
-    expect(runtime.store['Ancient Silver Dragon 1.monsterRecharge'] == null).toBe(true);
+    expect(runtime.store[`${creatureName}.monsterRecharge`] == null).toBe(true);
     expect(rollSavingThrow).not.toHaveBeenCalled();
-  });
-});
-
-describe('MA-1469 Silver Dragon Wyrmling Paralyzing Breath (byte-twin)', () => {
-  it('actions[3] full-row data lock: Object.keys exact by name incl. authored 15-foot Cone range, dc_success none byte, staged_paralysis 1 minute on DC 13 CON, ladder prose', () => {
-    const action = paralyzingBreathAction('silver-dragon-wyrmling');
-    expect(Object.keys(action).sort()).toEqual([
-      'dc_success', 'description', 'name', 'range', 'save_dc', 'save_effect', 'save_type', 'staged_paralysis',
-    ]);
-    expect(action.save_dc).toBe(13);
-    expect(action.save_type).toBe('Constitution');
-    expect(action.dc_success).toBe('none');
-    expect(action.staged_paralysis).toEqual({ paralyzed_minutes: 1 });
-    expect(action.range).toBe('15-foot Cone');
-    for (const clause of LADDER_PROSE) {
-      expect(action.save_effect).toContain(clause);
-    }
-  });
-
-  it('press arms the same staged contract at DC 13 / 15 ft — staged service supersedes the flat extractor spray', async () => {
-    renderDragon('silver-dragon-wyrmling', 'Silver Dragon Wyrmling 1', WYRMLING_CREATURES);
-    const link = paralyzingBreathLink();
-    expect(link).toBeTruthy();
-    fireEvent.click(link);
-    expect(rollSavingThrow).not.toHaveBeenCalled();
-    await waitFor(() => expect(aoeProps.current).toBeTruthy());
-    expect(pickedPickerProps()).toEqual(WYRMLING_ARMED);
-    // The word-list scan still yields both ladder words inside saveConditions;
-    // with stagedParalysis armed the picker routes the fail leg to
-    // paralyzingBreathService — pinned in
-    // SaveAttackAoeModal.staged-paralysis.test.jsx — so the flat spray never
-    // governs the grant.
   });
 });
 
 /* ─#755 no-timers duration-owner adjudication (⚠ POLICY fix) ─────────────
  * The disk authors staged_paralysis.paralyzed_minutes:1 on both rows
- * (≥1 minute ⇒ COMBAT-SCOPED). The retired CLA-334 minutes×10 producer
- * output (paralyzedRounds:10) must never reappear; the armed contract is the
- * until:'combat' verdict + authored minutes verbatim, and the REAL
- * expirationQueue sweeper proves that shape honors the policy seams:
- * • processExpirationList (expirationQueue.js:39-63) matures numeric round
- *   clocks ONLY — the canonical rounds:Infinity entry never matures, the
- *   retired rounds:10 clock matures at appliedRound+10 (contrast pin: the
- *   exact fabricated-clock behavior the policy retired);
- * • sweepCombatScopedExpirations (expirationQueue.js:123-138) drains
- *   until:'combat' entries at the combat boundaries (new initiative roll via
- *   initiative's clearAllExpirationEffects/sweepNewCombatClocks lane, short/
- *   long rest via sweepRestClocks — #1348 combat-end clear); entries without
- *   the marker are NEVER touched (expirationQueue.js:118) — legacy pin.
+ * (≥1 minute ⇒ COMBAT-SCOPED). The producer publishes ONLY the
+ * { until: 'combat', paralyzedMinutes: 1 } verdict (pinned by the exact
+ * armed-contract toEqual above — the retired CLA-334 paralyzedRounds:10
+ * shape cannot slip through). Round-seam maturity semantics for that shape
+ * (Infinity never matures; numeric clocks mature at appliedRound+n, the
+ * retired x10 contrast) are owned by expirationQueue.test.js and
+ * expirations_expireStaleEffects.test.js. What only THIS lane executes is
+ * the combat-boundary sweeper against the REAL expirationQueue:
+ * sweepCombatScopedExpirations (expirationQueue.js:202) drains
+ * until:'combat' entries at the combat boundaries (new initiative roll via
+ * the initiative clearAllExpirationEffects/sweepNewCombatClocks lane,
+ * short/long rest via sweepRestClocks — #1348 combat-end clear); entries
+ * without the marker are NEVER touched (the filter at expirationQueue.js:214).
  * Downstream stamping of rounds:Infinity + until:'combat' at the escalation
  * (SaveAttackAoeModal.jsx:816 te default, paralyzingBreathService.js:161
  * addExpiration) is OWNER QUEUED — cited in the producer comment; until it
  * lands the te keeps a vestigial numeric stamp this producer never made.
  */
-describe('#755 stagedParalysis duration-owner: combat-scoped shape, no round clock', () => {
-  it.each([
-    ['ancient-silver-dragon', 'Ancient Silver Dragon 1', CREATURES],
-    ['silver-dragon-wyrmling', 'Silver Dragon Wyrmling 1', WYRMLING_CREATURES],
-  ])('%s arms the picker with until:combat + paralyzedMinutes — retired x10 output stays dead', async (index, creatureName, creatures) => {
-    renderDragon(index, creatureName, creatures);
-    fireEvent.click(paralyzingBreathLink());
-    await waitFor(() => expect(aoeProps.current).toBeTruthy());
-    const staged = aoeProps.current.stagedParalysis;
-    expect(staged).toEqual({ until: 'combat', paralyzedMinutes: 1 });
-    // stored-shape pin: the numeric round key is ABSENT at the source — no
-    // consumer default can silently resurrect a 10-round clock from a value
-    // this producer manufactured (it publishes minutes only).
-    expect(Object.keys(staged).sort()).toEqual(['paralyzedMinutes', 'until']);
-    expect(staged.paralyzedRounds).toBeUndefined();
-  });
-
-  it('mid-combat persistence: canonical rounds:Infinity never matures at the old appliedRound+10 boundary (contrast: the retired rounds:10 clock did)', () => {
-    const caster = 'Ancient Silver Dragon 1';
-    const effects = [
-      { type: 'condition', condition: 'paralyzed' },
-      { type: 'remove_target_effect', effectKey: 'paralyzing_staged', source: caster, target: 'ElderPaladin' },
-    ];
-    // Retired producer/CLA-334 shape for contrast: armed at round 3 with the
-    // old paralyzedRounds:10, this DID auto-expire paralyzed at round 13 —
-    // the fabricated round countdown the no-timers policy retired.
-    const retired = [{ target: 'ElderPaladin', effects, appliedRound: 3, expiryRounds: 10 }];
-    expect(processExpirationList(retired, 13, caster, 'test-campaign', 'ElderPaladin').expiredCount).toBe(1);
-    // Canonical combat-scoped shape (#755 verdict): no round seam matures it.
-    const canonical = [{ target: 'ElderPaladin', effects, appliedRound: 3, expiryRounds: Infinity, until: 'combat' }];
-    for (const round of [13, 97, 9999]) {
-      const r = processExpirationList(canonical, round, caster, 'test-campaign', 'ElderPaladin');
-      expect(r.expiredCount).toBe(0);
-      expect(r.changed).toBe(false);
-    }
-    expect(cleared).toHaveLength(1); // only the retired-clock contrast cleared
-  });
-
+describe('#755 until:combat sweeper seam (owned here)', () => {
   it('combat-end clear (#1348 seams): sweepCombatScopedExpirations drains until:combat entries at a new initiative roll; unmarked legacy clocks are never swept', () => {
     const caster = 'Ancient Silver Dragon 1';
     const effects = [{ type: 'condition', condition: 'paralyzed' }];
@@ -344,7 +300,7 @@ describe('#755 stagedParalysis duration-owner: combat-scoped shape, no round clo
     expect(cleared).toEqual([[effects, 'ElderPaladin', caster, 'test-campaign', sweptEntry]]);
     expect(runtime.store[`${caster}.pendingExpirations`]).toEqual([]);
     // Legacy numeric-rounds entry WITHOUT the marker: sweep honors byte-parity
-    // and never touches it (expirationQueue.js:118-119).
+    // and never touches it (expirationQueue.js:214-215).
     runtime.store[`${caster}.pendingExpirations`] = [
       { target: 'Bandit 1', effects, appliedRound: 3, expiryRounds: 2 },
     ];

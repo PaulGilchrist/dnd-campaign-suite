@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // shieldBash step lane map (owner cites):
 //  - THIS file owns src/services/combat/steps/features/shieldBash.js:
 //    condition gate (FT-103), handler gate table, save-DC resolution
@@ -12,7 +12,10 @@
 //    gladiator-shield-bash-dc-success.test.js.
 // Old→new: 33 duplicated-setup tests → behavior tables; every former leg
 // kept (each reaches a distinct source branch), modal/log/latch assertions
-// tightened from toContain fragments to exact full objects.
+// tightened from toContain fragments to exact full objects. 2026-11-28 pass:
+// success-path outcome row folded into the success test's full-literal pins,
+// outcome table shed to the lone zero-bonus `1d20` formula branch, and the
+// two dismiss legs merged into one promptId-keyed scenario.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -119,6 +122,12 @@ function withoutTimestamp(entry) {
   const { timestamp, ...rest } = entry;
   expect(typeof timestamp).toBe('number');
   return rest;
+}
+
+// Flush the handler's pre-await store reads (microtasks only — no timers)
+// so the save-dismissed listener is attached before a sweep.
+async function flushMicrotasks() {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
 beforeEach(() => {
@@ -304,7 +313,7 @@ describe('shieldBash', () => {
       expect(result.modal.props.playerStats).toBe(ctx.playerStats);
     });
 
-    it('successful save → { data: prevData } and FT-082 restore sequence (stash, restore, clear)', async () => {
+    it('successful save → { data: prevData }, exact outcome row, FT-082 restore sequence (stash, restore, clear)', async () => {
       const lastAttack = { ...LAST_ATTACK };
       // model the stash write having landed: same reference under the stash key
       stubStore({ 'campaign.lastAttack': lastAttack, 'Fighter1._shieldBashBaseAttack': lastAttack });
@@ -315,6 +324,15 @@ describe('shieldBash', () => {
       const result = await shieldBash.handler(ctx, PREV_DATA);
 
       expect(result).toEqual({ data: PREV_DATA });
+      expect(withoutTimestamp(addEntry.mock.calls[1][1])).toEqual({
+        type: 'roll', name: 'Shield Bash', characterName: 'Fighter1', rollType: 'save-damage',
+        targetName: 'Goblin1', saveDc: 17, saveType: 'STR', saveResult: 'success',
+        total: 18, rolls: [13], bonus: 5, formula: '1d20+5',
+        description: 'Goblin1 succeeded the STR save (DC 17).',
+      });
+      // Arm row + outcome row only — a save that succeeds never logs an
+      // effect claim or a refusal.
+      expect(addEntry).toHaveBeenCalledTimes(2);
       expect(setRuntimeValue.mock.calls).toEqual([
         ['Fighter1', '_shieldBashBaseAttack', lastAttack, CAMPAIGN],
         ['campaign', 'lastAttack', lastAttack, CAMPAIGN],
@@ -322,23 +340,16 @@ describe('shieldBash', () => {
       ]);
     });
 
-    it.each([
-      ['success, +5 bonus', { success: true, total: 20, roll: 15, saveBonus: 5 }, '1d20+5', 'succeeded'],
-      ['failure, zero bonus', { success: false, total: 13, roll: 13, saveBonus: 0 }, '1d20', 'failed'],
-    ])('outcome log: %s → formula %s', async (_label, saveResult, formula, word) => {
+    it('outcome log — zero save bonus: formula is bare "1d20" (no +0 suffix)', async () => {
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
       buildSaveDc.mockReturnValue(15);
-      createSaveListener.mockReturnValue({ promise: Promise.resolve(saveResult) });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 13, roll: 13, saveBonus: 0 }) });
 
       await shieldBash.handler(makeCtx(), PREV_DATA);
 
-      expect(withoutTimestamp(addEntry.mock.calls[1][1])).toEqual({
-        type: 'roll', name: 'Shield Bash', characterName: 'Fighter1', rollType: 'save-damage',
-        targetName: 'Goblin1', saveDc: 15, saveType: 'STR',
-        saveResult: saveResult.success ? 'success' : 'failure',
-        total: saveResult.total, rolls: [saveResult.roll], bonus: saveResult.saveBonus, formula,
-        description: `Goblin1 ${word} the STR save (DC 15).${saveResult.success ? '' : ' Choose an effect.'}`,
-      });
+      const outcomeRow = addEntry.mock.calls[1][1];
+      expect(outcomeRow.formula).toBe('1d20');
+      expect(outcomeRow.bonus).toBe(0);
     });
   });
 
@@ -349,7 +360,7 @@ describe('shieldBash', () => {
   // honestly: skip the push/prone rider, restore the FT-082 stash, log the
   // refusal through the shared seam, continue the pipeline.
   describe('save dismissed (abandon leg)', () => {
-    async function runDismissedLeg() {
+    it('dismissal is promptId-keyed: a foreign promptId leaves the bash armed; the real Dismiss restores the FT-082 stash, logs the refusal, and never opens the chooser', async () => {
       const lastAttack = { ...LAST_ATTACK };
       stubStore({ 'campaign.lastAttack': lastAttack, 'Fighter1._shieldBashBaseAttack': lastAttack });
       buildSaveDc.mockReturnValue(17);
@@ -357,21 +368,23 @@ describe('shieldBash', () => {
       const ctx = makeCtx();
 
       const pending = shieldBash.handler(ctx, PREV_DATA);
-      // Flush the handler's pre-await store reads (microtasks only — no
-      // timers) so the save-dismissed listener is attached before the sweep.
-      for (let i = 0; i < 20; i++) await Promise.resolve();
+      await flushMicrotasks();
+
+      // A dismissal for a DIFFERENT prompt must not falsely resolve this one.
+      window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId: 'other-prompt' } }));
+      let settled = false;
+      pending.then(() => { settled = true; });
+      await flushMicrotasks();
+      expect(settled).toBe(false);
+
+      // The real dismissal closes it honestly.
       window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId: 'prompt-1' } }));
-      return { result: await pending, ctx };
-    }
+      expect(await pending).toEqual({ data: PREV_DATA });
 
-    it('dismissed prompt → { data: prevData }, FT-082 restore sequence, save_dismissed refusal, no chooser modal', async () => {
-      const { result } = await runDismissedLeg();
-
-      expect(result).toEqual({ data: PREV_DATA });
       // Same 3-write restore sequence as the save-SUCCESS lane.
       expect(setRuntimeValue.mock.calls).toEqual([
-        ['Fighter1', '_shieldBashBaseAttack', LAST_ATTACK, CAMPAIGN],
-        ['campaign', 'lastAttack', LAST_ATTACK, CAMPAIGN],
+        ['Fighter1', '_shieldBashBaseAttack', lastAttack, CAMPAIGN],
+        ['campaign', 'lastAttack', lastAttack, CAMPAIGN],
         ['Fighter1', '_shieldBashBaseAttack', null, CAMPAIGN],
       ]);
       expect(logSaveDismissed).toHaveBeenCalledWith(CAMPAIGN, {
@@ -383,26 +396,6 @@ describe('shieldBash', () => {
       expect(addEntry).toHaveBeenCalledTimes(1);
       expect(withoutTimestamp(addEntry.mock.calls[0][1]).description)
         .toBe('Shield Bash: Goblin1 must make a STR saving throw (DC 17).');
-    });
-
-    it('a dismissal for a DIFFERENT promptId leaves the bash prompt armed (no false resolve)', async () => {
-      const lastAttack = { ...LAST_ATTACK };
-      stubStore({ 'campaign.lastAttack': lastAttack, 'Fighter1._shieldBashBaseAttack': lastAttack });
-      buildSaveDc.mockReturnValue(17);
-      createSaveListener.mockReturnValue({ promptId: 'prompt-1', promise: new Promise(() => {}) });
-
-      const pending = shieldBash.handler(makeCtx(), PREV_DATA);
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-      window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId: 'other-prompt' } }));
-
-      let settled = false;
-      pending.then(() => { settled = true; });
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-      expect(settled).toBe(false);
-
-      // The real dismissal still closes it.
-      window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId: 'prompt-1' } }));
-      expect(await pending).toEqual({ data: PREV_DATA });
     });
   });
 });

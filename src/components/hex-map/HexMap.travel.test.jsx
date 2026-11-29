@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // HexMap travel lane — travel-tool destination selection (arm → click payload, every guard,
-// right-click) and exact advance-log bytes (advance / advance_with_event / arrived /
-// day_exhausted / extreme_weather / silence, incl. branch precedence).
+// right-click), the own-hex hint flag lifecycle (mount-side only), and exact advance-log
+// bytes (advance / advance_with_event / arrived / day_exhausted / silence, incl. precedence).
 // Base container wiring lives in HexMap.test.jsx (#793); camp / forced-march / weather-reroll /
-// event accept-skip-reroll live in HexMap.additional.test.jsx (#792) — not re-tested here.
+// event accept-skip-reroll live in HexMap.additional.test.jsx (#792); the extreme_weather row's
+// hex/terrain content is owned by HexMap.extreme-weather.test.jsx — none re-tested here.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -22,8 +23,14 @@ if (!globalThis.PointerEvent) {
 // toolbar button (tool arming) and the Advanced travel-panel button are interactive here.
 vi.mock('./TerrainLayer.jsx', () => ({ default: () => <g data-testid="terrain-layer" /> }));
 vi.mock('./HexGridLayer.jsx', () => ({ default: () => <g data-testid="hex-grid-layer" /> }));
+// Second (non-travel) button exercises tool DEACTIVATION — a leg of the hint lifecycle.
 vi.mock('./HexMapToolbar.jsx', () => ({
-    default: ({ setTool }) => <button data-testid="tool-travel" onClick={() => setTool('travel')}>Travel</button>,
+    default: ({ setTool }) => (
+        <>
+            <button data-testid="tool-travel" onClick={() => setTool('travel')}>Travel</button>
+            <button data-testid="tool-pan" onClick={() => setTool('pan')}>Pan</button>
+        </>
+    ),
 }));
 vi.mock('./POILayer.jsx', () => ({ default: () => <g data-testid="poi-layer" /> }));
 vi.mock('./POIPanel.jsx', () => ({ default: () => <div data-testid="poi-panel" /> }));
@@ -191,16 +198,16 @@ describe('HexMap travel', () => {
             { label: 'sets a new destination without restarting planning while travelling', isTravelActive: true, partyPosition: PARTY, hex: DEST, button: 0, expectStartPlanning: false, expectDestination: true },
             { label: 'does nothing when there is no party position', isTravelActive: false, partyPosition: null, hex: DEST, button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing when the click resolves to no hex', isTravelActive: false, partyPosition: PARTY, hex: null, button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing when the hex is outside the grid bounds', isTravelActive: false, partyPosition: PARTY, hex: { q: -1, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing when the hex is off-grid (negative q)', isTravelActive: false, partyPosition: PARTY, hex: { q: -1, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing when the hex is off-grid (negative r)', isTravelActive: false, partyPosition: PARTY, hex: { q: 10, r: -2 }, button: 0, expectStartPlanning: false, expectDestination: false },
             // Backlog 2026-10-26-E (mid-trip navigation guard): the owner's exact
             // scenario — a plan-click whose coordinates resolve off-grid WHILE a
-            // trip is live (party near the map-left edge, negative-x destination)
-            // must be a clean no-op: no re-plan, no destination write, nothing
-            // cancelled. The click handler lives on the SVG, so the only way an
-            // off-map click reaches it is an in-SVG but off-GRID coordinate.
-            { label: 'does nothing for an off-grid click mid-trip (negative q)', isTravelActive: true, partyPosition: PARTY, hex: { q: -4, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing for an off-grid click mid-trip (past the far edge)', isTravelActive: true, partyPosition: PARTY, hex: { q: 61, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing for an off-grid click mid-trip (negative r)', isTravelActive: true, partyPosition: PARTY, hex: { q: 10, r: -2 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            // trip is live must be a clean no-op: no re-plan, no destination write,
+            // nothing cancelled. The click handler lives on the SVG, so the only
+            // way an off-map click reaches it is an in-SVG but off-GRID coordinate.
+            // (gridSize 30 ⇒ valid q 0..59, r 0..29; one far-edge row per axis.)
+            { label: 'does nothing for a past-the-far-column click mid-trip', isTravelActive: true, partyPosition: PARTY, hex: { q: 61, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing for a past-the-far-row click mid-trip', isTravelActive: true, partyPosition: PARTY, hex: { q: 10, r: 30 }, button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing when the click resolves to the party hex', isTravelActive: false, partyPosition: PARTY, hex: PARTY, button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing on a right-click', isTravelActive: false, partyPosition: PARTY, hex: DEST, button: 2, expectStartPlanning: false, expectDestination: false },
         ])('$label', ({ isTravelActive, partyPosition, hex, button, expectStartPlanning, expectDestination }) => {
@@ -251,23 +258,19 @@ describe('HexMap travel', () => {
         // destination, by cancel (travel → inactive), and by tool deactivation.
         const LIVE = { tmOverrides: { isTravelActive: true }, mapOverrides: { partyPosition: PARTY } };
 
-        it('appears when a planning-panel click lands on the party hex', () => {
-            renderWithTravelTool({
+        it('sets no destination on a live own-hex click, arming the hint instead', () => {
+            const { tm } = renderWithTravelTool({
                 ...LIVE,
                 hoverOverrides: { getHexFromEvent: vi.fn(() => PARTY) },
             });
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
             fireEvent.click(mapSvg());
+            // Machine lane stays a pure no-op (zero plan/destination/cancel writes);
+            // the only effect is the local hint flag.
+            expect(tm.startPlanning).not.toHaveBeenCalled();
+            expect(tm.setDestinationAndPath).not.toHaveBeenCalled();
+            expect(tm.cancelTravel).not.toHaveBeenCalled();
             expect(screen.getByTestId('own-hex-hint')).toBeInTheDocument();
-        });
-
-        it('never appears on a successful away-hex plan click', () => {
-            renderWithTravelTool({
-                ...LIVE,
-                hoverOverrides: { getHexFromEvent: vi.fn(() => DEST) },
-            });
-            fireEvent.click(mapSvg());
-            expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
         });
 
         it('clears when a valid destination is subsequently set', () => {
@@ -297,13 +300,16 @@ describe('HexMap travel', () => {
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
         });
 
-        it('shows nothing for an own-hex click while the panel is closed', () => {
+        it('clears when the travel tool is deactivated even with the flag armed', () => {
             renderWithTravelTool({
-                tmOverrides: { isTravelActive: false },
+                ...LIVE,
                 hoverOverrides: { getHexFromEvent: vi.fn(() => PARTY) },
-                mapOverrides: { partyPosition: PARTY },
             });
             fireEvent.click(mapSvg());
+            expect(screen.getByTestId('own-hex-hint')).toBeInTheDocument();
+            // Switching tools must clear the flag itself (an idle-panel own-hex
+            // click arms nothing — see the closed-panel row of the guard table).
+            fireEvent.click(screen.getByTestId('tool-pan'));
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
         });
     });
@@ -311,7 +317,8 @@ describe('HexMap travel', () => {
     describe('advance logging', () => {
         // One row per branch of HexMap.jsx handleAdvance + logTravel bytes (#793 anchors :259):
         // moved → advance | advance_with_event | arrived (precedence), blocked → day_exhausted
-        // | extreme_weather (precedence) | silence. Exact full payload per #786/#792.
+        // (wins over a co-present weather block; the extreme_weather row itself is owned by
+        // HexMap.extreme-weather.test.jsx) | silence. Exact full payload per #786/#792.
         it.each([
             {
                 label: 'a full advance entry',
@@ -372,25 +379,17 @@ describe('HexMap travel', () => {
                 },
             },
             {
-                label: 'extreme_weather when the party cannot move due to blocking weather',
-                advanceResult: { moved: false },
-                mapOverrides: { weather: { condition: 'storm', moveCostMod: null, label: 'Storm', icon: 'storm' } },
-                expected: {
-                    action: 'extreme_weather',
-                    hex: null, terrain: null,
-                    weather: 'Storm', weatherIcon: 'storm',
-                    eventType: null, eventTitle: null,
-                },
-            },
-            {
                 label: 'day_exhausted over extreme_weather when both conditions apply',
                 advanceResult: { moved: false },
                 dayExhausted: true,
-                mapOverrides: { weather: { condition: 'storm', moveCostMod: null } },
+                // The Storm label/icon must ride the day_exhausted row even when
+                // blocking weather is present (the extreme_weather branch never
+                // runs; its row bytes are owned by HexMap.extreme-weather.test.jsx).
+                mapOverrides: { weather: { condition: 'storm', moveCostMod: null, label: 'Storm', icon: 'storm' } },
                 expected: {
                     action: 'day_exhausted',
                     hex: null, terrain: null,
-                    weather: null, weatherIcon: null,
+                    weather: 'Storm', weatherIcon: 'storm',
                     eventType: null, eventTitle: null,
                 },
             },

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EffectAdder from './EffectAdder.jsx';
@@ -10,17 +10,21 @@ import EffectAdder from './EffectAdder.jsx';
 // "Other…" input (effects-config.test.jsx), conditions dispatch (#856),
 // concentration dispatch (#855), handler write-side landing (#839).
 // Old -> new: sort + filter-nullish + dedupe + special-chars censuses ->
-// single exact-option census (#1); empty/undefined/null honesty kept (#2);
-// whitespace-name truthiness characterization removed (impl detail of
+// single exact-option census (#1); empty/undefined/null honesty kept (#2,
+// modal-open tripwire now reads the accessible header, not the .ea-modal
+// class); whitespace-name truthiness characterization removed (impl detail of
 // `.filter(Boolean)`, not authored game data).
+
+const sourceSelect = () =>
+  // Name-scoped query also pins that the select is labelled by its field text.
+  screen.getByRole('combobox', { name: /Source \(who caused this\)/ });
 
 const openGoadSourceConfig = () => {
   // 'Goad' declares fields: ['source'] — the only combobox in the config view.
   fireEvent.click(screen.getByRole('button', { name: 'Goad' }));
 };
 
-const sourceOptionValues = () =>
-  Array.from(screen.getByRole('combobox').options).map(o => o.value);
+const sourceOptionValues = () => Array.from(sourceSelect().options).map(o => o.value);
 
 describe('EffectAdder - creatures populate the source dropdown', () => {
   let props;
@@ -34,7 +38,7 @@ describe('EffectAdder - creatures populate the source dropdown', () => {
     };
   });
 
-  it('lists unique creature names alphabetically, dropping nameless entries, with default preselection', () => {
+  it('lists unique creature names alphabetically, dropping nameless entries, with no source preselected', () => {
     render(
       <EffectAdder
         {...props}
@@ -53,7 +57,7 @@ describe('EffectAdder - creatures populate the source dropdown', () => {
     );
     openGoadSourceConfig();
 
-    const select = screen.getByRole('combobox');
+    const select = sourceSelect();
     expect(sourceOptionValues()).toEqual([
       '',
       'Alice',
@@ -77,15 +81,15 @@ describe('EffectAdder - creatures populate the source dropdown', () => {
     expect(select).toHaveValue('');
   });
 
-  it.each`
-    creatures
-    ${[]}
-    ${undefined}
-    ${null}
-  `('offers only placeholder options when creatures is $creatures', ({ creatures }) => {
+  it.each([
+    ['an empty array', []],
+    ['undefined', undefined],
+    ['null', null],
+  ])('renders the modal and offers only placeholder options when creatures is %s', (_label, creatures) => {
     render(<EffectAdder {...props} creatures={creatures} />);
     openGoadSourceConfig();
-    expect(document.querySelector('.ea-modal')).toBeInTheDocument();
+    // Positive tripwire: the modal header still names the target (crash-guard).
+    expect(screen.getByRole('heading', { name: 'Goblin' })).toBeInTheDocument();
     expect(sourceOptionValues()).toEqual(['', '__other__']);
   });
 

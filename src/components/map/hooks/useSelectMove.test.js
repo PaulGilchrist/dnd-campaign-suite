@@ -1,33 +1,33 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: useSelectMove — GM select+move over walls/placedItems (Map.jsx, select tool).
 // Interaction-tools matrix: ruler owns measurement (see useRuler.test.js — this hook only
 // guards tool !== TOOL_SELECT and skips); token-drag commits live in #905 (items) and
 // usePlayerDragging (players); THIS lane owns marquee select + rigid multi-select moves
 // (#786/#744 exact position write once; invalid/clamped-to-zero targets ⇒ zero writes).
 // Contract rows:
-//   guards → non-localhost and non-select tools inert across ALL handlers (no capture, no reads, no writes)
-//   down   → marquee-start bytes / move-start on wall|item|in-bounds press; capture AFTER grid guard
-//            (#883/fix#53 house shape, useRuler.js:22-27 validate-capture-commit — was capture-before-guard)
-//   move   → marquee rect bytes normalised both directions; ± group offset; refs synced; idle moves inert
-//   up     → marquee commit (exact membership, bounds set, transient cleared, map untouched) OR
-//            rigid move commit exact-once; zero-offset drop = reset without writes; capture released
-//            only when the up mirrors a captured gesture (paired ledger: state ⇒ captured)
-//   budget → L5-002 enforcement on: clamp to MIN remaining across selected players (Math.min + block +
-//            charge wiring owned here; clamp math owned by movementBudget.test.js); steadyAim stamp
-//            per moved player; onTokenMoveLanded exact args (defender internals owned by opportunityTrigger.test.js)
-// Old→new map: localhost-guards×3 + ruler-guards×2 → "guards" rows; down empty→D1;
-// down wall/item/in-bounds×3 → D2; down stale-bounds → D3; down no-svg + null-grid → D4;
-// move fwd + backwards → M1; move offset → M2 (±); move idle + null-grid → M3;
-// up release + null-svg + idle + zero-offset×4 → U1; up walls + items + empty-rect + clear×4 → U2;
-// up wall-move → U3 (exact set); up item-move (title claimed steadyAim but never asserted) → U4 (+stamps+OA);
-// up nothing → U1; NEW: B1 budget clamp+charge, B2 exhausted ⇒ zero-write.
+//   guards → non-localhost and non-select tools inert across ALL handlers (no capture, no
+//            reads, no writes, no orphan release)
+//   down   → marquee-start bytes / move-start on wall|item|in-bounds press; right-button
+//            inert (backlog 2026-11-16 XC); capture AFTER grid guard (#883/fix#53:
+//            grid-null press prevents default but never captures — house shape
+//            useRuler.js:22-27 validate-capture-commit)
+//   move   → marquee rect bytes normalised both directions; ± group offset; refs synced;
+//            idle moves inert; rect frozen when the grid goes null
+//   up     → release only for ups that mirror a captured gesture; late duplicate up after
+//            a terminal never double-releases (#1348 ledger: state ⇒ captured); marquee
+//            commit (exact membership, bounds set, transient cleared, map untouched) OR
+//            rigid move commit exact-once; zero-offset drop = reset without writes
+//   budget → L5-002 enforcement on: clamp to MIN remaining across selected players (Math.min
+//            + block + charge wiring owned here; clamp math owned by movementBudget.test.js);
+//            steadyAim stamp per moved player; onTokenMoveLanded exact args incl. verbatim
+//            setPopupHtml threading (defender internals owned by opportunityTrigger.test.js)
 // Mocks: runtime store mocked (setRuntimeValue recorder; getRuntimeValue default null ⇒ every
 // commit row also proves the enforcement-absent passthrough implicitly — L1–4 guarantee).
 // opportunityTrigger mocked (#905 convention, zero network, pins args). movementBudget /
 // turnState / chargeEconomy run REAL (pure math, runtime reads land on the mock).
 // Capture ledger faithful (#883/fix#55 canon, useZoomPan.test.js makeSvg): release of an
-// un-captured pointerId throws NotFoundError — mid-drag ref fixtures now run a real down
-// so the capture is genuinely acquired, never seeded.
+// un-captured pointerId throws NotFoundError — mid-drag ref fixtures run a real down so the
+// capture is genuinely acquired, never seeded.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useSelectMove from './useSelectMove.js';
@@ -117,9 +117,12 @@ describe('useSelectMove', () => {
   });
 
   describe('guards', () => {
-    it('is inert for non-localhost clients across every handler', () => {
-      createSvgWithPointerCapture();
-      const { result } = renderHook(() => useSelectMove({ ...baseArgs(), isLocalhost: false }));
+    it.each([
+      ['non-localhost client', { isLocalhost: false }],
+      ['another tool owns the pointer (e.g. ruler)', { tool: 'ruler' }],
+    ])('every handler is fully inert when %s', (_label, argOverride) => {
+      const svg = createSvgWithPointerCapture();
+      const { result } = renderHook(() => useSelectMove({ ...baseArgs(), ...argOverride }));
       const event = createMockEvent();
       const setMapData = vi.fn();
       const setPlacedItems = vi.fn();
@@ -130,33 +133,15 @@ describe('useSelectMove', () => {
         result.current.handleSelectPointerUp(event, [], null, setMapData, setPlacedItems);
       });
 
+      // no reads, no preventDefault, no capture bytes (the pre-fix lane also
+      // orphan-released on up — NotFoundError in browsers for the ruler's capture)
       expect(mockGetGridFromEvent).not.toHaveBeenCalled();
       expect(event.preventDefault).not.toHaveBeenCalled();
-      expect(mockSvgRef.current.setPointerCapture).not.toHaveBeenCalled();
-      expect(mockSvgRef.current.releasePointerCapture).not.toHaveBeenCalled();
+      expect(svg.setPointerCapture).not.toHaveBeenCalled();
+      expect(svg.releasePointerCapture).not.toHaveBeenCalled();
+      expect(svg.captured.size).toBe(0);
       expect(setMapData).not.toHaveBeenCalled();
       expect(setPlacedItems).not.toHaveBeenCalled();
-      expect(result.current.selectStart.current).toBeNull();
-      expect(result.current.moveStartGrid.current).toBeNull();
-    });
-
-    it('skips interaction while another tool (e.g. ruler) owns the pointer', () => {
-      createSvgWithPointerCapture();
-      const { result } = renderHook(() => useSelectMove({ ...baseArgs(), tool: 'ruler' }));
-      const event = createMockEvent();
-      const setMapData = vi.fn();
-      const setPlacedItems = vi.fn();
-
-      act(() => {
-        result.current.handleSelectPointerDown(event, [], null);
-        result.current.handleSelectPointerMove(event);
-        result.current.handleSelectPointerUp(event, [], null, setMapData, setPlacedItems);
-      });
-
-      expect(mockGetGridFromEvent).not.toHaveBeenCalled();
-      expect(mockSvgRef.current.setPointerCapture).not.toHaveBeenCalled();
-      expect(mockSvgRef.current.releasePointerCapture).not.toHaveBeenCalled(); // pre-fix orphan release (NotFoundError in browsers)
-      expect(setMapData).not.toHaveBeenCalled();
       expect(result.current.selectStart.current).toBeNull();
       expect(result.current.moveStartGrid.current).toBeNull();
     });
@@ -169,6 +154,15 @@ describe('useSelectMove', () => {
       const { result } = renderHook(() => useSelectMove(baseArgs()));
       const event = createMockEvent();
 
+      // arm stale state first — an empty-canvas press OUTSIDE these bounds must
+      // wipe all of it (a dropped reset would leave ghosts driving group moves)
+      act(() => {
+        result.current.selectedWallsRef.current.add('9,9');
+        result.current.selectedItemsRef.current.add('staleItem');
+        result.current.selectionBoundsRef.current = { minX: 8, maxX: 10, minY: 8, maxY: 10 };
+        result.current.moveStartGrid.current = { gridX: 9, gridY: 9 };
+      });
+
       act(() => {
         result.current.handleSelectPointerDown(event, [], null);
       });
@@ -180,6 +174,20 @@ describe('useSelectMove', () => {
       expect(result.current.selectedWalls.size).toBe(0);
       expect(result.current.selectedItems.size).toBe(0);
       expect(result.current.moveOffset).toBeNull();
+      expect(result.current.moveStartGrid.current).toBeNull();
+      expect(result.current.selectionBoundsRef.current).toBeNull();
+
+      // stale bounds with an EMPTY selection: pressing inside them must restart a
+      // fresh marquee, not arm a group move (the `&& selection non-empty` half of
+      // the down-lane group guard). Refs shown synced — in the app Map.jsx mirrors
+      // the cleared state into the refs between renders.
+      act(() => {
+        result.current.selectedWallsRef.current.clear();
+        result.current.selectedItemsRef.current.clear();
+        result.current.selectionBoundsRef.current = { minX: 0, maxX: 10, minY: 0, maxY: 10 };
+        result.current.handleSelectPointerDown(createMockEvent(), [], null);
+      });
+      expect(result.current.selectStart.current).toEqual({ gridX: 5, gridY: 3 });
       expect(result.current.moveStartGrid.current).toBeNull();
       expect(result.current.selectionBoundsRef.current).toBeNull();
     });
@@ -245,23 +253,6 @@ describe('useSelectMove', () => {
       });
       expect(result.current.moveStartGrid.current).toEqual({ gridX: 5, gridY: 3 });
       expect(result.current.selectStart.current).toBeNull();
-    });
-
-    it('restarts a fresh selection when pressing inside stale bounds with nothing selected', () => {
-      mockGetGridFromEvent.mockReturnValue({ gridX: 5.2, gridY: 3.8 });
-      createSvgWithPointerCapture();
-      const { result } = renderHook(() => useSelectMove(baseArgs()));
-
-      act(() => {
-        result.current.selectionBoundsRef.current = { minX: 0, maxX: 10, minY: 0, maxY: 10 };
-      });
-      act(() => {
-        result.current.handleSelectPointerDown(createMockEvent(), [], null);
-      });
-
-      expect(result.current.selectStart.current).toEqual({ gridX: 5, gridY: 3 });
-      expect(result.current.moveStartGrid.current).toBeNull();
-      expect(result.current.selectionBoundsRef.current).toBeNull();
     });
 
     it('degrades gracefully without an SVG and without a grid', () => {
@@ -402,6 +393,15 @@ describe('useSelectMove', () => {
       expect(result.current.moveStartGrid.current).toBeNull();
       expect(result.current.moveOffset).toBeNull();
 
+      // late duplicate up after the terminal must NOT double-release: the state
+      // ledger is cleared, so the handler bails before touching the shared svg
+      // (Map.jsx router shares it with pan/ruler captures).
+      act(() => {
+        result.current.handleSelectPointerUp(createMockEvent(), [], null, setMapData, setPlacedItems);
+      });
+      expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
+      expect(setMapData).not.toHaveBeenCalled();
+
       // missing SVG must not throw on up
       mockSvgRef.current = null;
       act(() => {
@@ -531,7 +531,9 @@ describe('useSelectMove', () => {
         moverIsPlayer: true,
         fromCell: { gridX: 2, gridY: 2 },
         toCell: { gridX: 3, gridY: 3 },
-        setPopupHtml: expect.any(Function),
+        // §8.4: the ctx sink must be the injected advisorySink VERBATIM (a
+        // recreated wrapper would silently drop Map.jsx's toast channel).
+        setPopupHtml: advisorySink,
       }));
     });
   });
@@ -628,70 +630,4 @@ describe('useSelectMove', () => {
     });
   });
 
-  // #883 capture discipline (fix#53 house shape — useItemDragging.js:42-47/:101-104,
-  // useRuler.js:22-27 validate-capture-commit): setPointerCapture runs AFTER the
-  // localhost/tool/grid guards, last before the commit; (selectStart || moveStartGrid)
-  // !== null strictly implies captured; up/leave release-first-after-null-bail.
-  describe('pointer capture discipline (#883)', () => {
-    it('failed down (grid null): zero capture bytes, silent terminals', () => {
-      const svg = createSvgWithPointerCapture();
-      mockGetGridFromEvent.mockReturnValue(null);
-      const { result } = renderHook(() => useSelectMove(baseArgs()));
-      const event = createMockEvent();
-
-      act(() => {
-        result.current.handleSelectPointerDown(event, [], null);
-      });
-
-      expect(event.preventDefault).toHaveBeenCalled(); // still suppresses native drag
-      expect(svg.setPointerCapture).not.toHaveBeenCalled();
-      expect(svg.captured.has(1)).toBe(false);
-      expect(result.current.selectStart.current).toBeNull();
-      expect(result.current.moveStartGrid.current).toBeNull();
-
-      // Terminals straight through the failed gesture: pre-fix the down captured
-      // before this guard failed and every terminal released a handle the map-tool
-      // router (Map.jsx:321-338) shares with pan/ruler — NotFoundError territory.
-      const setMapData = vi.fn();
-      const setPlacedItems = vi.fn();
-      act(() => {
-        result.current.handleSelectPointerUp(createMockEvent(), [], null, setMapData, setPlacedItems);
-        result.current.handleSelectPointerUp(createMockEvent(), [], null, setMapData, setPlacedItems);
-      });
-      expect(svg.releasePointerCapture).not.toHaveBeenCalled();
-      expect(svg.captured.size).toBe(0);
-      expect(setMapData).not.toHaveBeenCalled();
-      expect(setPlacedItems).not.toHaveBeenCalled();
-    });
-
-    it('orders the grid guard before the capture and pairs capture/release exactly once (#1348)', () => {
-      const svg = createSvgWithPointerCapture();
-      mockGetGridFromEvent.mockReturnValue({ gridX: 5.2, gridY: 3.8 });
-      const { result } = renderHook(() => useSelectMove(baseArgs()));
-
-      act(() => {
-        result.current.handleSelectPointerDown(createMockEvent(), [], null);
-      });
-
-      expect(result.current.selectStart.current).toEqual({ gridX: 5, gridY: 3 });
-      expect(svg.setPointerCapture).toHaveBeenCalledTimes(1);
-      expect(svg.setPointerCapture).toHaveBeenCalledWith(1);
-      expect(svg.hasPointerCapture(1)).toBe(true);
-      const captureOrder = svg.setPointerCapture.mock.invocationCallOrder[0];
-      expect(mockGetGridFromEvent.mock.invocationCallOrder[0]).toBeLessThan(captureOrder);
-
-      act(() => {
-        result.current.handleSelectPointerUp(createMockEvent(), [], null, vi.fn(), vi.fn());
-      });
-      expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
-      expect(svg.releasePointerCapture).toHaveBeenCalledWith(1);
-      expect(svg.captured.size).toBe(0);
-
-      // Late leave/up after the terminal must not double-release (state cleared).
-      act(() => {
-        result.current.handleSelectPointerUp(createMockEvent(), [], null, vi.fn(), vi.fn());
-      });
-      expect(svg.releasePointerCapture).toHaveBeenCalledTimes(1);
-    });
-  });
 });

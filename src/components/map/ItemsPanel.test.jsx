@@ -1,7 +1,6 @@
-// @maintained-by-ai 2026-10-19
-// Lane: ItemsPanel palette contract. SVG decor leaves are wholesale-stubbed
-// HERE BY DESIGN (#890-#902 cite this file) — their pixels are golden-tested
-// beside each leaf; this file owns the PANEL only.
+// @maintained-by-ai 2026-11-28
+// Lane: ItemsPanel palette contract — the PANEL only; every SVG leaf's pixels
+// are golden-tested beside the leaf itself.
 //
 // Seam split:
 //   palette census + per-tile drag payload ........ this file
@@ -9,41 +8,13 @@
 //   drop-side handling of the payload .............. hooks/useMapDrops.test.js
 //   right-click menu dispatch ........................ ItemContextMenu.test.jsx
 //
-// Old -> new test map:
-//   visibility x3 ........................... -> 'renders nothing when closed...'
-//   items rendering (outdoor only) ........ -> palette census x2 (exact ordered, both variants)
-//   drag and drop x4 (spot checks) ........ -> folded into palette census (every tile's payload)
-//   characters section x4 ................. -> Characters section x2
-//   character image x3 .................... -> 'resolves character avatars'
+// No SVG-decor mocks here (23 were purged 2026-11-28): every palette type is
+// in itemSprites ART_TYPES, so Item always renders the <img.items-panel-thumb>
+// sprite branch and the leaf components are never mounted by this panel.
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ItemsPanel from './ItemsPanel';
-
-// Mock all SVG decor leaves — this lane never asserts into them (#870).
-vi.mock('./AltarSVG.jsx', () => ({ default: () => 'AltarSVG' }));
-vi.mock('./ArrowSlitWallSVG.jsx', () => ({ default: () => 'ArrowSlitWallSVG' }));
-vi.mock('./BarrelSVG.jsx', () => ({ default: () => 'BarrelSVG' }));
-vi.mock('./BedSVG.jsx', () => ({ default: () => 'BedSVG' }));
-vi.mock('./BookshelfSVG.jsx', () => ({ default: () => 'BookshelfSVG' }));
-vi.mock('./BoulderSVG.jsx', () => ({ default: () => 'BoulderSVG' }));
-vi.mock('./BushSVG.jsx', () => ({ default: () => 'BushSVG' }));
-vi.mock('./ChairSVG.jsx', () => ({ default: () => 'ChairSVG' }));
-vi.mock('./ChestSVG.jsx', () => ({ default: () => 'ChestSVG' }));
-vi.mock('./CrateSVG.jsx', () => ({ default: () => 'CrateSVG' }));
-vi.mock('./DoorSVG.jsx', () => ({ default: () => 'DoorSVG' }));
-vi.mock('./FirePitSVG.jsx', () => ({ default: () => 'FirePitSVG' }));
-vi.mock('./FountainSVG.jsx', () => ({ default: () => 'FountainSVG' }));
-vi.mock('./PillarSVG.jsx', () => ({ default: () => 'PillarSVG' }));
-vi.mock('./SecretDoorSVG.jsx', () => ({ default: () => 'SecretDoorSVG' }));
-vi.mock('./SkeletonSVG.jsx', () => ({ default: () => 'SkeletonSVG' }));
-vi.mock('./StairsSVG.jsx', () => ({ default: () => 'StairsSVG' }));
-vi.mock('./StatueSVG.jsx', () => ({ default: () => 'StatueSVG' }));
-vi.mock('./TableSVG.jsx', () => ({ default: () => 'TableSVG' }));
-vi.mock('./TorchSVG.jsx', () => ({ default: () => 'TorchSVG' }));
-vi.mock('./TrapSVG.jsx', () => ({ default: () => 'TrapSVG' }));
-vi.mock('./TreeSVG.jsx', () => ({ default: () => 'TreeSVG' }));
-vi.mock('./WebSVG.jsx', () => ({ default: () => 'WebSVG' }));
 
 const createProps = (overrides = {}) => ({
     itemsPanelOpen: true,

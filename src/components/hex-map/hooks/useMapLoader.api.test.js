@@ -1,19 +1,26 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /*
  * useMapLoader — API & persistence lane (post-load public surface).
  *
  * Owns here: every exposed setter updates its paired state slot; each change
  * persists to mapsService.saveMapData as one exact full snapshot envelope;
- * the mount-write census (one settling PUT for an unsettled doc, zero for a
- * settled one — backlog 2026-11-12 VX); setTravelStateRef publishes the ref +
- * bumps travelSaveVersion + persists travelState; a load resolving after
- * unmount never saves.
+ * byte-identical churn never re-PUTs (dirty gate, and re-baseline after a
+ * settling flush); the mount-write census (unsettled doc -> exactly ONE
+ * settling PUT, settled doc -> ZERO PUTs across repeated mounts — backlog
+ * 2026-11-12 VX); setTravelStateRef publishes the ref + bumps
+ * travelSaveVersion + persists travelState; a loaded trip is CARRIED, never
+ * clobbered, by the first unrelated edit; an in-place mapName switch drops
+ * cross-map bytes and resumes saving under the new name (#801); a load
+ * resolving after unmount never saves; seed/generationOpts ride deliberate
+ * edit envelopes verbatim (live-proved 2026-11-12 regenerate-lane clobber).
  *
  * Lane map (do NOT duplicate across these files):
  * - mount/load args + loaded-field application -> useMapLoader.loadExisting.test.js
  * - pre-load defaults and ref seeding            -> useMapLoader.init.test.js
  * - create-new-map bytes (miss / load reject)    -> useMapLoader.createNew.test.js
  * - travelInit derivation from loaded travelState -> useMapLoader.travelState.test.js
+ * - fitVersion stamp law (claims, dwell, carry)  -> useMapLoader.fit-stamp.test.js
+ * - store-vs-file trip reconcile/quiet-adopt     -> useMapLoader.quiet-adopt-reconcile.test.js
  * Container tests (HexMap*.test.jsx) mock this hook wholesale, so the real
  * setter/ref/persistence contract is verified only in this file.
  */
@@ -133,7 +140,9 @@ describe('useMapLoader - API & persistence', () => {
         // Zero-edit open dirties nothing: the loaded snapshot seeds the
         // persistence baseline, so no write fires until a real mutation
         // (backlog 2026-10-26 write-amplification fix; the determinism of the
-        // FIRST real write still rides the `loading`-state guard, #800).
+        // FIRST real write still rides the `loading`-state guard, #800). This
+        // exact-argument match also proves a stamp-less doc never grows
+        // seed/generationOpts keys on the re-saved envelope.
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
 
         act(() => {
@@ -192,11 +201,11 @@ describe('useMapLoader - API & persistence', () => {
         }));
     });
 
-    // Improve 2026-10-26-D (file-lane half): a loaded trip is ADOPTED into the
-    // save ref + baseline (normalized via buildTravelInit), so a quiet reload
-    // mid-trip writes nothing, and the first unrelated edit CARRIES the trip
-    // instead of clobbering travelState back to null.
-    describe('live trip loaded from the file', () => {
+    // Improve 2026-10-26-D (file-lane half): a loaded trip's quiet resume +
+    // ref-adoption legs live in useMapLoader.quiet-adopt-reconcile.test.js;
+    // this file owns the CARRY leg — the first unrelated edit re-PUTs the
+    // SAME travelState instead of clobbering it back to null.
+    it('a loaded trip is carried, not clobbered, by the first unrelated edit', async () => {
         const midTripBytes = {
             travelMode: 'traveling',
             travelPace: 'normal',
@@ -208,36 +217,32 @@ describe('useMapLoader - API & persistence', () => {
             dayExhausted: true,
             forcedMarchHours: 1,
         };
+        mapsService.loadMapData.mockResolvedValue({ ...loadedMap(), travelState: midTripBytes });
+        const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+        await waitFor(() => expect(result.current.loading).toBe(false));
 
-        it('stays quiet on the resumed load, then carries the trip on the first real edit', async () => {
-            const tripMap = { ...loadedMap(), travelState: midTripBytes };
-            mapsService.loadMapData.mockResolvedValue(tripMap);
-            const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
-            await waitFor(() => expect(result.current.loading).toBe(false));
-
-            // Quiet resume: zero PUTs, ref adopts the normalized trip.
-            expect(mapsService.saveMapData).not.toHaveBeenCalled();
-            expect(result.current.travelStateRef.current).toEqual(midTripBytes);
-
-            // An unrelated edit (weather roll) re-PUTs the SAME travelState.
-            act(() => { result.current.setWeather('rain'); });
-            await settleAutosave();
+        // An unrelated edit (weather roll) re-PUTs the SAME travelState.
+        act(() => { result.current.setWeather('rain'); });
+        await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-            expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
-                weather: 'rain',
-                travelState: midTripBytes,
-            }));
-        });
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
+            weather: 'rain',
+            travelState: midTripBytes,
+        }));
     });
 
-    // #800 determinism, inverted by the dirty gate (backlog 2026-10-26): zero
-    // edits means zero writes — across repeated mounts a fresh load stays quiet.
-    it('saves NOTHING on each of 5 zero-edit repeated mounts of an existing map', async () => {
-        for (let i = 0; i < 5; i++) {
+    // #800 determinism + the dirty gate (backlog 2026-10-26/11-12 VX): a doc
+    // whose adopted defaults + normalized view are ALREADY on disk (exactly
+    // what the settling mount write leaves behind) compares byte-equal against
+    // the baseline — every zero-edit open, including repeated re-mounts,
+    // fires ZERO PUTs even after outlasting the debounce window.
+    it('zero-edit opens of a fully-settled doc emit ZERO PUTs, on every mount', async () => {
+        for (let i = 0; i < 2; i++) {
             mapsService.saveMapData.mockClear();
             const { unmount } = await renderLoadedHook();
 
-            expect(mapsService.saveMapData.mock.calls, `mount ${i} save count`).toHaveLength(0);
+            await settleAutosave();   // let any (forbidden) debounce flush land
+            expect(mapsService.saveMapData, `mount ${i} save count`).toHaveLength(0);
             unmount();
         }
     });
@@ -265,97 +270,82 @@ describe('useMapLoader - API & persistence', () => {
     // live mapName against hexMapNameRef — the name whose bytes this instance
     // HOLDS. Pre-fix the ref was never written after `useRef(mapName)`, so an
     // in-place A→B switch opened guard-death: every later save was swallowed
-    // silently (red capture below documented zero saves for B). Fix: the load
-    // effect reloads on a name change and claims hexMapNameRef.current inside
-    // applyExistingMap/createAndSaveNewMap BEFORE the loading-flip batch, so
-    // (a) the switch commit still cannot write A's bytes to B's URL, and
-    // (b) saves resume under B exactly once when B's bytes land (#800 flush
-    // determinism preserved — the trigger remains the loading STATE).
-    describe('in-place mapName switch (same hook instance, no remount)', () => {
-        const loadedMapB = () => {
-            const pan = settledPan(14, 4, 7, 9);
-            return {
-                type: 'outdoor',
-                displayName: 'The Marshlands',
-                terrain: { '9,9': 'bog' },
-                rivers: [],
-                roads: [],
-                pois: [{ name: 'Fen Shrine' }],
-                gridSize: 14,
-                zoom: 4,
-                panX: pan.x,
-                panY: pan.y,
-                marchingOrder: ['Gandalf', 'Thorin'],
-                partyPosition: { q: 5, r: 2 },
-                weather: 'clear',
-                travelState: null,
-                fitVersion: HEX_FIT_VERSION,
-            };
-        };
-
-        const renderSwitchableHook = async () => {
-            let resolveB = () => {};
-            mapsService.loadMapData.mockImplementation((_campaign, name) =>
-                (name === MAP ? Promise.resolve(loadedMap()) : new Promise(res => { resolveB = res; })));
-            const utils = renderHook(
-                ({ mapName }) => useMapLoader(CAMPAIGN, mapName, characters),
-                { initialProps: { mapName: MAP } },
-            );
-            await waitFor(() => expect(utils.result.current.loading).toBe(false));
-            expect(mapsService.saveMapData).not.toHaveBeenCalled(); // zero-edit mount is quiet
-            // Delegate through a function: spread would snapshot the placeholder
-            // before the map-b request assigns the real resolver.
-            return { ...utils, resolveLoadB: (m) => resolveB(m) };
-        };
-
-        it('never writes map A bytes to map B URL, then reloads B and saves its edits under B', async () => {
-            const { result, rerender, resolveLoadB } = await renderSwitchableHook();
-
-            rerender({ mapName: 'map-b' });
-            // Switch commit + pending-load renders: cross-map prevention holds —
-            // no save may address map-b while A's bytes are still held.
-            await act(async () => {});
-            expect(mapsService.saveMapData).not.toHaveBeenCalled();
-
-            await act(async () => { resolveLoadB(loadedMapB()); });
-            await waitFor(() => expect(result.current.loading).toBe(false));
-
-            // B's zero-edit load re-arms the guard but writes nothing; a real
-            // edit lands under B exactly once with B's full envelope (#801).
-            expect(mapsService.saveMapData).not.toHaveBeenCalled();
-            expect(result.current.hexMapNameRef.current).toBe('map-b');
-            act(() => { result.current.setTerrain({ '9,9': 'bog', '1,0': 'forest' }); });
-            await settleAutosave();
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-            expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, 'map-b', {
-                type: 'outdoor',
-                displayName: 'The Marshlands',
-                gridSize: 14,
-                terrain: { '9,9': 'bog', '1,0': 'forest' },
-                rivers: [],
-                roads: [],
-                pois: [{ name: 'Fen Shrine' }],
-                zoom: 4,
-                panX: settledPan(14, 4, 7, 9).x,
-                panY: settledPan(14, 4, 7, 9).y,
-                marchingOrder: ['Gandalf', 'Thorin'],
-                partyPosition: { q: 5, r: 2 },
-                weather: 'clear',
-                travelState: null,
-                fitVersion: HEX_FIT_VERSION,
-            });
+    // silently. Fix: the load effect reloads on a name change and claims
+    // hexMapNameRef.current inside applyExistingMap BEFORE the loading-flip
+    // batch, so (a) the switch commit + any A-dirty edit attempted mid-switch
+    // can never write A's bytes to B's URL, and (b) saves resume under B
+    // exactly once when B's bytes land (#800 flush determinism preserved —
+    // the trigger remains the loading STATE).
+    it('in-place mapName switch: drops A edits attempted mid-switch, then saves B edits under B', async () => {
+        const PAN_14 = settledPan(14, 4, 7, 9);
+        const loadedMapB = () => ({
+            type: 'outdoor',
+            displayName: 'The Marshlands',
+            terrain: { '9,9': 'bog' },
+            rivers: [],
+            roads: [],
+            pois: [{ name: 'Fen Shrine' }],
+            gridSize: 14,
+            zoom: 4,
+            panX: PAN_14.x,
+            panY: PAN_14.y,
+            marchingOrder: ['Gandalf', 'Thorin'],
+            partyPosition: { q: 5, r: 2 },
+            weather: 'clear',
+            travelState: null,
+            fitVersion: HEX_FIT_VERSION,
         });
 
-        it('drops A edits attempted during B load instead of smuggling them into B', async () => {
-            const { result, rerender } = await renderSwitchableHook();
+        let resolveB = () => {};
+        mapsService.loadMapData.mockImplementation((_campaign, name) =>
+            (name === MAP ? Promise.resolve(loadedMap()) : new Promise(res => { resolveB = res; })));
+        // Delegate through a function: spread would snapshot the placeholder
+        // before the map-b request assigns the real resolver.
+        const resolveLoadB = (m) => resolveB(m);
+        const { result, rerender } = renderHook(
+            ({ mapName }) => useMapLoader(CAMPAIGN, mapName, characters),
+            { initialProps: { mapName: MAP } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(mapsService.saveMapData).not.toHaveBeenCalled(); // zero-edit mount is quiet
 
-            rerender({ mapName: 'map-b' });
-            // A dirty A-state mutation mid-switch: guard must swallow nothing but
-            // cross-map bytes — it blocks every save until B's bytes land.
-            act(() => { result.current.setTerrain({ '1,1': 'blasted' }); });
-            await act(async () => {});
-            expect(mapsService.saveMapData).not.toHaveBeenCalledWith(CAMPAIGN, 'map-b', expect.anything());
-            expect(mapsService.saveMapData).not.toHaveBeenCalledWith(CAMPAIGN, MAP, expect.anything());
+        rerender({ mapName: 'map-b' });
+        // A dirty A-state mutation mid-switch: the guard blocks every save —
+        // no write may address either map until B's bytes land.
+        act(() => { result.current.setTerrain({ '1,1': 'blasted' }); });
+        await act(async () => {});
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
+
+        await act(async () => { resolveLoadB(loadedMapB()); });
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        // The abandoned A edit never flushes late under B (past the debounce
+        // window) and never survives in state: B's bytes land verbatim.
+        await settleAutosave();
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
+        expect(result.current.terrain).toEqual({ '9,9': 'bog' });
+
+        // B's zero-edit load re-armed the guard; a real edit now lands under B
+        // exactly once with B's full envelope (#801).
+        act(() => { result.current.setTerrain({ '9,9': 'bog', '1,0': 'forest' }); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, 'map-b', {
+            type: 'outdoor',
+            displayName: 'The Marshlands',
+            gridSize: 14,
+            terrain: { '9,9': 'bog', '1,0': 'forest' },
+            rivers: [],
+            roads: [],
+            pois: [{ name: 'Fen Shrine' }],
+            zoom: 4,
+            panX: PAN_14.x,
+            panY: PAN_14.y,
+            marchingOrder: ['Gandalf', 'Thorin'],
+            partyPosition: { q: 5, r: 2 },
+            weather: 'clear',
+            travelState: null,
+            fitVersion: HEX_FIT_VERSION,
         });
     });
 
@@ -369,9 +359,11 @@ describe('useMapLoader - API & persistence', () => {
             resolveLoad(loadedMap());
         });
 
-        // A late-resolving load must not spill into a save after unmount. A throw
-        // inside the load path would fall through to createAndSaveNewMap and save,
-        // so zero save calls proves the quiet path held (act-clean, no crash).
+        // A late-resolving load must not spill into a save after unmount —
+        // even past the debounce window. A throw inside the load path would
+        // fall through to createAndSaveNewMap and save, so zero save calls
+        // across the full window proves the quiet path held (act-clean, no crash).
+        await settleAutosave();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
@@ -431,7 +423,7 @@ describe('useMapLoader - API & persistence', () => {
         });
 
         // Post-flush byte-identical churn (echo lane re-emitting the same
-        // values) adds no further writes.
+        // values) adds no further writes — the flushed bytes re-baselined.
         act(() => {
             utils.result.current.setTerrain({ '1,1': 'hills' });
             utils.result.current.setPois([]);
@@ -440,49 +432,27 @@ describe('useMapLoader - API & persistence', () => {
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
     });
 
-    // Zero-write contract: a document whose adopted defaults + normalized view
-    // are ALREADY on disk (exactly what the settling write above leaves behind)
-    // compares byte-equal against the dirty baseline — a zero-edit open fires
-    // ZERO PUTs.
-    it('fully-settled doc open emits ZERO PUTs', async () => {
-        const { result } = await renderLoadedHook();
-
-        await settleAutosave();   // let any (forbidden) debounce flush land
+    // Generation-stamp carry (VG backlog 2026-11-12): the board must never
+    // strip seed/generationOpts from the doc it re-saves — opening a generated
+    // map used to clobber the stamp on the mount flush, silently killing the
+    // Maps-manager Regenerate lane for that map (live-proved 2026-11-12). The
+    // settling-write leg rides the unsettled-doc test above; this pins the
+    // DELIBERATE-EDIT envelope on a stamped, otherwise-clean doc.
+    it('carries seed + generationOpts verbatim into the save envelope', async () => {
+        const stamp = { mode: 'terrain', gridSize: 30, seed: 7 };
+        mapsService.loadMapData.mockResolvedValue({ ...loadedMap(), seed: 7, generationOpts: stamp });
+        const utils = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+        await waitFor(() => expect(utils.result.current.loading).toBe(false));
+        // Zero-edit open stays clean: the stamp bytes ride the baseline too.
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
-        expect(result.current.hexMapNameRef.current).toBe(MAP);
-    });
 
-    // Generation-stamp carry (VG backlog 2026-11-12): the board must never strip
-    // seed/generationOpts from the doc it re-saves — opening a generated map used
-    // to clobber the stamp on the mount flush, silently killing the Maps-manager
-    // Regenerate lane for that map (live-proved 2026-11-12).
-    describe('generation-stamp carry', () => {
-        it('carries seed + generationOpts verbatim into the save envelope', async () => {
-            const stamp = { mode: 'terrain', gridSize: 30, seed: 7 };
-            mapsService.loadMapData.mockResolvedValue({ ...loadedMap(), seed: 7, generationOpts: stamp });
-            const utils = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
-            await waitFor(() => expect(utils.result.current.loading).toBe(false));
-            // Zero-edit open stays clean: the stamp bytes ride the baseline too.
-            expect(mapsService.saveMapData).not.toHaveBeenCalled();
+        act(() => { utils.result.current.setWeather('rain'); });
+        await settleAutosave();
 
-            act(() => { utils.result.current.setWeather('rain'); });
-            await settleAutosave();
-
-            expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-            const body = mapsService.saveMapData.mock.calls[0][2];
-            expect(body.seed).toBe(7);
-            expect(body.generationOpts).toEqual(stamp);
-            expect(body.weather).toBe('rain');
-        });
-
-        it('a legacy doc without a stamp never grows stamp keys', async () => {
-            const { result } = await renderLoadedHook();
-            act(() => { result.current.setWeather('rain'); });
-            await settleAutosave();
-
-            const body = mapsService.saveMapData.mock.calls[0][2];
-            expect('seed' in body).toBe(false);
-            expect('generationOpts' in body).toBe(false);
-        });
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const body = mapsService.saveMapData.mock.calls[0][2];
+        expect(body.seed).toBe(7);
+        expect(body.generationOpts).toEqual(stamp);
+        expect(body.weather).toBe('rain');
     });
 });

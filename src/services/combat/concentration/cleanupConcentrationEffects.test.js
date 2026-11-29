@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 //
 // CLEANUP lane — concentration family map (first map):
 //  - concentrationRules.test.js ....................... pure dice rules (save total, dragon clamp, disadvantage, DC)
@@ -21,7 +21,7 @@
 // one write per lane (#825), campaign pinned on every write (#934), zero-cleanup legs pinned honestly (#934),
 // turn-based seams only — no wall-clock (#app).
 //
-// Old -> new map (27 -> 13):
+// Old -> new map (27 -> 14):
 //  rest clears / untouched / saves-event .......... -> T1  (rest-lane pin incl. exact single te write, storage.set,
 //                                                             unconditional summon+heroism dispatch, SP-011 break-log
 //                                                             naming of the actually-concentrated spell, no Flesh-to-
@@ -38,7 +38,13 @@
 //                                                             real producer stamps conditions[] + duration
 //                                                             'concentration', so the dedicated tasha lane is inert on
 //                                                             a faithful store and its double log is pinned absent)
-//  resistance / energy / stone skin ................. -> T10 (table-driven single test + no-stray-write falsifier)
+//  resistance / energy / stone skin ................. -> T10 (Resistance full payload ONLY — chosen type + used-turn
+//                                                             latch with exact write bytes + cross-creature no-stray
+//                                                             falsifier; the Energy/Stone-Skin null legs are dropped as
+//                                                             cross-file duplicates: concentrationService.test.js
+//                                                             dispatch-table test (:358) drains the SAME marker bytes
+//                                                             through the SAME entry point and adds cross-key
+//                                                             falsifiers there)
 //  beacon SP-014 .................................... -> T4  (caster-channel leg inside the generic-sweep test)
 //  object transform x2 .............................. -> T11 (string + array targets, foreign caster untouched)
 //  flesh to stone log / SP-011 / SP-012 twin ...... -> T1 emitter pin + T12 stone-specific state
@@ -294,7 +300,6 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         await cleanupConcentrationEffects('Alice', 'Invisibility', CAMPAIGN)
 
         expect(te()).toEqual([F_SRC, F_TIME])
-        expect(te()).not.toContainEqual(expect.objectContaining({ source: 'Alice', duration: 'concentration' }))
         expect(revertTruePolymorph).not.toHaveBeenCalled()
         expectAllWritesCampaignPinned()
     })
@@ -421,9 +426,9 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
 
         await cleanupConcentrationEffects('Alice', 'Faerie Fire', CAMPAIGN)
 
-        // Caster-match strips (every attribution channel): calm lane (:225 sourceCharacter, matches the
-        // calmEmotionsHandler.js:186 stamp), cleanupBuffsByName (:483 name+attribution — FF_A's producer stamps
-        // b.source, faerieFireHandler.js:56), aura/PFP/holy lanes unchanged.
+        // Caster-match strips (every attribution channel): calm lane (concentrationService.js:238 sourceCharacter,
+        // matches the calmEmotionsHandler.js:186 stamp), cleanupBuffsByName (:520 name+attribution — FF_A's producer
+        // stamps b.source, faerieFireHandler.js:56), aura/PFP/holy lanes unchanged.
         expect(h.doc('Bob').activeBuffs).toEqual([HASTE_B])
         // #990-fix(b)(c): former pinned over-removals (#871 class) flipped — Charlie's own buffs all survive
         // byte-identical with ZERO writes to its store (pre-fix capture: CE_C stripped by the calm lane and
@@ -432,7 +437,7 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(callsFor('Charlie', 'activeBuffs')).toHaveLength(0)
         expect(h.doc('Bob').auraOfLifeHpMaxProtected).toBe(false)
         // Quirk: purity save-advantage conditions clear for every roster creature with a stored
-        // list, even one carrying no Aura of Purity buff (line 306-309).
+        // list, even one carrying no Aura of Purity buff (concentrationService.js:319-322).
         expect(h.doc('Bob').auraOfPuritySaveAdvantageConditions).toEqual([])
         // Caster-owned auxiliary holy-aura keys reset (dirty leg, #990-fix(d)).
         expect(h.doc('Alice').holyAuraTargets).toEqual([])
@@ -442,29 +447,21 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expectAllWritesCampaignPinned()
     })
 
-    it('spell-keyed cleaners null the chosen-damage and latch values for the named spell only', async () => {
+    it('Resistance break nulls the chosen type AND the used-this-turn latch with exact writes, and never touches roster creatures that never chose', async () => {
+        // Full-payload leg for Resistance (the latch + cross-creature zero-write guard are pinned ONLY here —
+        // the dispatch-table test in concentrationService.test.js:358 covers the routing of this and the
+        // Energy/Stone-Skin spells at marker-byte level, so their null legs are dropped as duplicates).
         setCs([{ name: 'Bob' }, { name: 'Charlie' }])
 
-        // Resistance: chosen type + used-this-turn latch both cleared...
         seed('Bob', { resistanceChosenDamageType: 'fire', resistanceUsedThisTurn: true })
         await cleanupConcentrationEffects('Alice', 'Resistance', CAMPAIGN)
-        expect(h.doc('Bob').resistanceChosenDamageType).toBe(null)
-        expect(h.doc('Bob').resistanceUsedThisTurn).toBe(false)
-        // ...and no stray writes for creatures that never chose (full roster loop guard).
+        // Chosen type + used-this-turn latch both cleared, each with exactly one campaign-pinned write.
+        expect(callsFor('Bob', 'resistanceChosenDamageType')).toEqual([['Bob', 'resistanceChosenDamageType', null, CAMPAIGN]])
+        expect(callsFor('Bob', 'resistanceUsedThisTurn')).toEqual([['Bob', 'resistanceUsedThisTurn', false, CAMPAIGN]])
+        // Cross-creature falsifier: Charlie never chose — the roster-wide loop must skip it silently.
         expect(callsFor('Charlie', 'resistanceChosenDamageType')).toHaveLength(0)
         expect(callsFor('Charlie', 'resistanceUsedThisTurn')).toHaveLength(0)
-
-        h.stores.clear()
-        seed('Bob', { protectionFromEnergyDamageType: 'cold' })
-        await cleanupConcentrationEffects('Alice', 'Protection from Energy', CAMPAIGN)
-        expect(h.doc('Bob').protectionFromEnergyDamageType).toBe(null)
-        expect(callsFor('Charlie', 'protectionFromEnergyDamageType')).toHaveLength(0)
-
-        h.stores.clear()
-        seed('Bob', { stoneSkinDamageTypes: ['bludgeoning'] })
-        await cleanupConcentrationEffects('Alice', 'Stone Skin', CAMPAIGN)
-        expect(h.doc('Bob').stoneSkinDamageTypes).toBe(null)
-        expect(callsFor('Charlie', 'stoneSkinDamageTypes')).toHaveLength(0)
+        expect(h.doc('Charlie').resistanceChosenDamageType).toBeUndefined()
     })
 
     it('break reverts object transforms once per transform te — string and array targets, foreign caster untouched', async () => {

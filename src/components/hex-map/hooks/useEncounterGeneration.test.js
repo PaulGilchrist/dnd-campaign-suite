@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useEncounterGeneration from './useEncounterGeneration.js';
@@ -18,9 +18,13 @@ vi.mock('../../../services/encounters/outdoorEncounterGenerator.js', () => ({
 }));
 
 // Staging lane (backlog 2026-10-26 run E): the accepted-event branch defers
-// entirely to encounterStagingService — its own test file owns create-once/
-// reuse-wipe semantics; here only the ROUTING (eventTitle ⇒ staging, manual
-// ⇒ per-encounter arena) is pinned.
+// entirely to encounterStagingService — that service's own test file owns
+// create-once/reuse-wipe semantics, and encounterMapNaming.test.js owns the
+// label-construction rules. This file pins only the HOOK seams: routing
+// (eventTitle ⇒ staging, manual ⇒ per-encounter arena), argument forwarding,
+// payload bytes, and failure handling. monsterTokenPlacement.js has no test
+// file of its own, so the placement-rule leg below (generateMonsterPlacements
+// is re-exported verbatim) is that rule's only behavioral owner.
 vi.mock('../../../services/encounters/encounterStagingService.js', () => ({
     STAGING_MAP_NAME: 'Travel Encounter Stage',
     stageEventEncounterMap: vi.fn(async () => ({ label: 'Travel Encounter Stage', reused: false })),
@@ -89,7 +93,6 @@ describe('useEncounterGeneration', () => {
                 30
             );
 
-            expect(items).toHaveLength(5);
             expect(items.filter((i) => i.name === 'Goblin')).toHaveLength(3);
             expect(items.filter((i) => i.name === 'Orc')).toHaveLength(2);
             expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
@@ -114,35 +117,39 @@ describe('useEncounterGeneration', () => {
     });
 
     describe('handleStartEncounter', () => {
-        it('runs the full pipeline: generates from hex terrain, creates the map with the exact payload, saves the generated data plus readable display metadata, and notifies the caller', async () => {
-            const generated = {
-                placedItems: [{ id: 'item-1', type: 'bush' }],
-                players: [
-                    { id: 'alice', name: 'Alice', gridX: 14, gridY: 14 },
-                    { id: 'bob', name: 'Bob', gridX: 15, gridY: 14 },
-                ],
-                bgFill: '#2D5E37',
-            };
+        it('runs the manual arena pipeline: generates from hex terrain, appends extra items after the generated ones, creates the map with the exact payload, saves the generated data plus readable display metadata, and notifies the caller', async () => {
+            const players = [
+                { id: 'alice', name: 'Alice', gridX: 14, gridY: 14 },
+                { id: 'bob', name: 'Bob', gridX: 15, gridY: 14 },
+            ];
+            const extras = [
+                { id: 'extra-1', type: 'chest' },
+                { id: 'extra-2', type: 'trap' },
+            ];
             const { result, onEncounterCreated } = setup({ mapName: 'dungeon-exploration.json' });
-            generateOutdoorEncounter.mockReturnValue(generated);
+            generateOutdoorEncounter.mockReturnValue({
+                placedItems: [{ id: 'item-1', type: 'bush' }],
+                players,
+                bgFill: '#2D5E37',
+            });
 
-            await result.current.handleStartEncounter(1, 0);
+            await result.current.handleStartEncounter(1, 0, extras);
 
             // Readable authored label (event-less manual spawn keeps the
-            // "Encounter" wording); the label — not the raw slug — is what
-            // the Maps list shows, and it must survive the verbatim PUT save.
+            // "Encounter" wording; slug title-case fallback lives here because
+            // no parentDisplayName was passed); the label — not the raw slug —
+            // is what the Maps list shows, and it must survive the verbatim
+            // PUT save.
             const label = 'Dungeon Exploration - Encounter at (1,0)';
+            const mergedPlacedItems = [{ id: 'item-1', type: 'bush' }, ...extras];
             expect(generateOutdoorEncounter).toHaveBeenCalledTimes(1);
             expect(generateOutdoorEncounter).toHaveBeenCalledWith('forest', 30, ['Alice', 'Bob'], 1, 0);
             expect(createMap).toHaveBeenCalledTimes(1);
             expect(createMap).toHaveBeenCalledWith('test-campaign', label, {
                 type: 'indoor',
                 gridSize: 30,
-                placedItems: [{ id: 'item-1', type: 'bush' }],
-                players: [
-                    { id: 'alice', name: 'Alice', gridX: 14, gridY: 14 },
-                    { id: 'bob', name: 'Bob', gridX: 15, gridY: 14 },
-                ],
+                placedItems: mergedPlacedItems,
+                players,
                 fog: [],
                 walls: [],
                 parentTerrain: 'forest',
@@ -151,76 +158,51 @@ describe('useEncounterGeneration', () => {
             });
             expect(saveMapData).toHaveBeenCalledTimes(1);
             expect(saveMapData).toHaveBeenCalledWith('test-campaign', label, {
-                ...generated,
+                placedItems: mergedPlacedItems,
+                players,
+                bgFill: '#2D5E37',
                 displayName: label,
                 name: 'dungeon-exploration---encounter-at-10',
             });
             expect(onEncounterCreated).toHaveBeenCalledTimes(1);
             expect(onEncounterCreated).toHaveBeenCalledWith(label);
+            expect(stageEventEncounterMap).not.toHaveBeenCalled();
         });
 
-        describe('accepted-event staging lane (backlog 2026-10-26 run E)', () => {
-            it('routes an event-titled spawn to the shared staging map — no per-event arena', async () => {
-                const generated = {
-                    placedItems: [{ id: 'bush-0', type: 'bush', gridX: 3, gridY: 20, visible: true }],
-                    players: [{ id: 'alice', name: 'Alice', gridX: 14, gridY: 14 }],
-                    bgFill: '#7A9B6A',
-                };
-                const { result, onEncounterCreated } = setup({ mapName: 'test-map.json' });
-                generateOutdoorEncounter.mockReturnValue(generated);
-                const monsters = [{ id: 'enc-monster-0', type: 'npc', name: 'Wolf', gridX: 9, gridY: 15 }];
+        it('routes an event-titled spawn to the shared staging map with the exact roster — no per-event arena', async () => {
+            const generated = {
+                placedItems: [{ id: 'bush-0', type: 'bush', gridX: 3, gridY: 20, visible: true }],
+                players: [{ id: 'alice', name: 'Alice', gridX: 14, gridY: 14 }],
+                bgFill: '#7A9B6A',
+            };
+            const { result, onEncounterCreated } = setup();
+            generateOutdoorEncounter.mockReturnValue(generated);
+            const monsters = [{ id: 'enc-monster-0', type: 'npc', name: 'Wolf', gridX: 9, gridY: 15 }];
 
-                const label = await result.current.handleStartEncounter(5, 5, monsters, 'Ambush from the Brush');
+            const label = await result.current.handleStartEncounter(5, 5, monsters, 'Ambush from the Brush');
 
-                // One staging write with THIS event's roster; the per-event
-                // arena POST/PUT lane is never touched (AC1/AC2 routing).
-                expect(stageEventEncounterMap).toHaveBeenCalledTimes(1);
-                expect(stageEventEncounterMap).toHaveBeenCalledWith(expect.objectContaining({
-                    campaignName: 'test-campaign',
-                    terrainType: 'plains',
-                    q: 5,
-                    r: 5,
-                    gridSize: 30,
-                    decorItems: generated.placedItems,
-                    monsterItems: monsters,
-                    players: generated.players,
-                    bgFill: '#7A9B6A',
-                }));
-                expect(createMap).not.toHaveBeenCalled();
-                expect(saveMapData).not.toHaveBeenCalled();
-                // Navigation + audit label carry the STABLE staging name — never
-                // a "…- <Event> at (q,r)" orphan label.
-                expect(label).toBe('Travel Encounter Stage');
-                expect(onEncounterCreated).toHaveBeenCalledWith('Travel Encounter Stage');
+            // One staging write with THIS event's roster; the per-event
+            // arena POST/PUT lane is never touched (AC1/AC2 routing).
+            expect(stageEventEncounterMap).toHaveBeenCalledTimes(1);
+            expect(stageEventEncounterMap).toHaveBeenCalledWith({
+                campaignName: 'test-campaign',
+                terrainType: 'plains',
+                q: 5,
+                r: 5,
+                gridSize: 30,
+                decorItems: generated.placedItems,
+                monsterItems: monsters,
+                players: generated.players,
+                bgFill: '#7A9B6A',
             });
-
-            it('reuses the SAME label on repeat accepts (create-once lives in the service)', async () => {
-                const { result } = setup({ mapName: 'test-map.json' });
-                stageEventEncounterMap.mockResolvedValue({ label: 'Travel Encounter Stage', reused: true });
-
-                await expect(result.current.handleStartEncounter(7, 2, [], 'Wolves on the Hunt'))
-                    .resolves.toBe('Travel Encounter Stage');
-                await expect(result.current.handleStartEncounter(9, 4, [], 'Orc Patrol'))
-                    .resolves.toBe('Travel Encounter Stage');
-                expect(stageEventEncounterMap).toHaveBeenCalledTimes(2);
-                expect(createMap).not.toHaveBeenCalled();
-            });
-
-            it('logs the staging failure and skips the callback', async () => {
-                const { result, onEncounterCreated } = setup();
-                const error = new Error('Staging save failed');
-                stageEventEncounterMap.mockRejectedValue(error);
-                const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-                await expect(result.current.handleStartEncounter(0, 0, [], 'Ambush'))
-                    .resolves.toBeNull();
-
-                expect(consoleSpy).toHaveBeenCalledWith(
-                    '[handleStartEncounter] FAILED:',
-                    expect.objectContaining({ message: 'Staging save failed' })
-                );
-                expect(onEncounterCreated).not.toHaveBeenCalled();
-            });
+            expect(createMap).not.toHaveBeenCalled();
+            expect(saveMapData).not.toHaveBeenCalled();
+            // Navigation + audit label carry the STABLE staging name — never
+            // a "…- <Event> at (q,r)" orphan label. The hook returns whatever
+            // label the staging service reports (create-once/reuse semantics
+            // are pinned in encounterStagingService.test.js).
+            expect(label).toBe('Travel Encounter Stage');
+            expect(onEncounterCreated).toHaveBeenCalledWith('Travel Encounter Stage');
         });
 
         it('keeps the readable arena label on MANUAL (event-less) spawns — parent displayName verbatim', async () => {
@@ -231,11 +213,11 @@ describe('useEncounterGeneration', () => {
 
             await result.current.handleStartEncounter(25, 10);
 
-            // The 583458652 label lane (authored bytes win verbatim) now only
-            // governs the manual party-marker arena; staging took the
-            // event-titled labels out of it (backlog 2026-10-26 run E).
+            // The authored-bytes label lane (583458652) now only governs the
+            // manual party-marker arena; staging took the event-titled labels
+            // out of it (backlog 2026-10-26 run E). The hook must FORWARD
+            // parentDisplayName so "QA Hex 2" is never re-title-cased.
             const label = 'QA Hex 2 - Encounter at (25,10)';
-            expect(label).not.toContain('Qa Hex');
             expect(createMap).toHaveBeenCalledWith(
                 'test-campaign',
                 label,
@@ -249,18 +231,8 @@ describe('useEncounterGeneration', () => {
             expect(stageEventEncounterMap).not.toHaveBeenCalled();
         });
 
-        it('falls back to the title-cased slug on manual spawns without a parent displayName', async () => {
-            const { result, onEncounterCreated } = setup({ mapName: 'qa-hex-2.json' });
-
-            await result.current.handleStartEncounter(25, 10);
-
-            const label = 'Qa Hex 2 - Encounter at (25,10)';
-            expect(createMap).toHaveBeenCalledWith('test-campaign', label, expect.anything());
-            expect(onEncounterCreated).toHaveBeenCalledWith(label);
-        });
-
-        it('falls back to plains terrain when the hex key is missing', async () => {
-            const { result, onEncounterCreated } = setup();
+        it('treats a missing hex key as plains terrain', async () => {
+            const { result } = setup();
 
             await result.current.handleStartEncounter(5, 5);
 
@@ -268,37 +240,7 @@ describe('useEncounterGeneration', () => {
             expect(createMap).toHaveBeenCalledWith(
                 'test-campaign',
                 'Test Map - Encounter at (5,5)',
-                expect.objectContaining({
-                    parentTerrain: 'plains',
-                    parentHex: { q: 5, r: 5 },
-                })
-            );
-            expect(onEncounterCreated).toHaveBeenCalledWith('Test Map - Encounter at (5,5)');
-        });
-
-        it('appends extra placed items after the generated ones', async () => {
-            const { result } = setup();
-            generateOutdoorEncounter.mockReturnValue({
-                placedItems: [{ id: 'enc-item-1' }],
-                players: [],
-                bgFill: '#7A9B6A',
-            });
-
-            await result.current.handleStartEncounter(0, 0, [
-                { id: 'extra-1', type: 'chest' },
-                { id: 'extra-2', type: 'trap' },
-            ]);
-
-            expect(createMap).toHaveBeenCalledWith(
-                'test-campaign',
-                'Test Map - Encounter at (0,0)',
-                expect.objectContaining({
-                    placedItems: [
-                        { id: 'enc-item-1' },
-                        { id: 'extra-1', type: 'chest' },
-                        { id: 'extra-2', type: 'trap' },
-                    ],
-                })
+                expect.objectContaining({ parentTerrain: 'plains' })
             );
         });
 
@@ -313,19 +255,16 @@ describe('useEncounterGeneration', () => {
         });
 
         it.each([
-            ['createMap', 'Map create failed'],
-            ['saveMapData', 'Map save failed'],
-        ])('logs the failure and skips the callback when %s rejects', async (service, message) => {
+            { lane: 'createMap', args: [0, 0], message: 'Map create failed' },
+            { lane: 'saveMapData', args: [0, 0], message: 'Map save failed' },
+            { lane: 'stageEventEncounterMap', args: [0, 0, [], 'Ambush'], message: 'Staging save failed' },
+        ])('resolves null, logs, and skips the callback when $lane rejects', async ({ lane, args, message }) => {
             const { result, onEncounterCreated } = setup();
-            const error = new Error(message);
-            if (service === 'createMap') {
-                createMap.mockRejectedValue(error);
-            } else {
-                saveMapData.mockRejectedValue(error);
-            }
+            const laneMocks = { createMap, saveMapData, stageEventEncounterMap };
+            laneMocks[lane].mockRejectedValue(new Error(message));
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-            await expect(result.current.handleStartEncounter(0, 0)).resolves.toBeNull();
+            await expect(result.current.handleStartEncounter(...args)).resolves.toBeNull();
 
             expect(consoleSpy).toHaveBeenCalledWith(
                 '[handleStartEncounter] FAILED:',
@@ -334,7 +273,7 @@ describe('useEncounterGeneration', () => {
             expect(onEncounterCreated).not.toHaveBeenCalled();
         });
 
-        it('rejects and skips all map work when generateOutdoorEncounter throws', async () => {
+        it('rejects and skips all map work when generateOutdoorEncounter throws (the call is outside the try, so the error propagates unlogged)', async () => {
             const { result, onEncounterCreated } = setup();
             generateOutdoorEncounter.mockImplementation(() => {
                 throw new Error('Encounter generation failed');

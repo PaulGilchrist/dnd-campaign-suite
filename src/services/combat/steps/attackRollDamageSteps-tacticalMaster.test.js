@@ -1,18 +1,24 @@
-// @maintained-by-ai 2026-10-19
-// Lane: tacticalMaster step ASSEMBLED via buildAttackRollDamageSteps() (attackRollDamageSteps.js:30, steps[20];
-// source buildTacticalMasterStep attackRollPostDamage.js:590).
-// Mechanics named from source (:570-627): post-hit mastery resolution — reads campaign lastAttack,
-// auto-applies non-modal masteries to the last target (skipping Graze/Topple/Nick, choice/replace
-// options, and masteries already latched on that exact target; Slow never writes its latch, :583),
-// then offers a replace/choice modal when modalOptions exist (:573 replace-precedence).
+// @maintained-by-ai 2026-11-28
+// Lane: tacticalMaster step ASSEMBLED via buildAttackRollDamageSteps() (mastery tail, steps[21];
+// source buildTacticalMasterStep in attackRollPostDamage.js).
+// Mechanics named from source symbols (buildTacticalMasterStep handler, collectTacticalMasteries,
+// applyAutoMasteries): post-hit mastery resolution — reads campaign lastAttack, auto-applies
+// non-modal masteries to the last target (collectTacticalMasteries skips Graze/Topple/Nick and
+// choice/replace options; applyAutoMasteries skips masteries already latched on that exact target
+// and Slow never writes its latch), then offers a replace/choice modal when collectTacticalMasteries'
+// modalOptions exist (replace-list wins over choice list).
 // Consulted bytes census: getRuntimeValue('campaign','lastAttack'), getRuntimeValue('campaign',
 // '_<Mastery>_appliedTarget'); writes: setRuntimeValue('campaign','_<Mastery>_appliedTarget',
 // target, campaign), applyMasteryEffect(name, playerStats, campaign, target), setModalState(pending).
 // Family map — cited, not re-pinned here:
-// - Structure (name / subscribe 'cleave:done' / emit 'tactical:done' / index order):
-//   attackRollDamageSteps.test.js structure lane (:228-247 owner).
+// - Structure (name / subscribe 'cleave:done' / emit 'tactical:done' / index order): owner test
+//   "composes exactly 24 steps with exact names, subscribe/emit bytes, in order (golden census)"
+//   in attackRollDamageSteps.test.js.
 // - Cleave lane (offer/resolve/map): attackRollDamageSteps-cleaveMastery.test.js (#1031 exemplar).
 // - Topple lane (save DC + CON save resolve): attackRollDamageSteps-toppleMastery.test.js.
+// - Modal CONFIRM resolution (user picks replace/choice, pending bytes consumed):
+//   useAttackDamageResolution.tacticalMaster.test.js owns the client resolve lane.
+// - applyMasteryEffect internals per mastery: weaponMasteryHandler.*.test.js lanes own it.
 // - collectWeaponMastery collection + weapon-KIND gate (#969/#970): passives-module lanes own it;
 //   it is a boundary stub here.
 // No dice/DC math in this lane — dice stubs are inert (never rolled). Logging happens inside
@@ -132,7 +138,7 @@ function makeCtx(overrides = {}) {
 }
 
 // Campaign-keyed runtime stub (#1029): lastAttack + optional mastery latches.
-// Source reads latches under the literal characterKey 'campaign' (:581).
+// Source (applyAutoMasteries) reads latches under the literal characterKey 'campaign'.
 function stubRuntime(lastAttack, latches = {}) {
   getRuntimeValue.mockImplementation((_characterKey, propertyName) => {
     if (propertyName === 'lastAttack') return lastAttack;
@@ -181,7 +187,7 @@ describe('tacticalMaster step (assembled)', () => {
   it('refuses on guard misses — data {} and zero writes, applies, or prompts', async () => {
     const step = tacticalStep(steps);
 
-    // Run A: last attack missed (:598 guard) — mastery collection never even consulted.
+    // Run A: last attack missed (handler's `!lastAttack?.hit` guard) — collection never consulted.
     const ctxA = makeCtx({ attack: { name: 'Greataxe' }, setModalState: vi.fn() });
     stubRuntime({ hit: false, targetName: 'Orc', attackName: 'Greataxe' });
     const resA = await step.handler(ctxA);
@@ -192,7 +198,7 @@ describe('tacticalMaster step (assembled)', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(ctxA.setModalState).not.toHaveBeenCalled();
 
-    // Run B: hit but no masteries on this weapon (:601 guard) — boundary passthrough pinned.
+    // Run B: hit but no masteries on this weapon (handler's `!available` guard) — passthrough pinned.
     const ctxB = makeCtx({ attack: { name: 'Greataxe' }, setModalState: vi.fn() });
     stubRuntime(HIT_ON_ORC);
     collectWeaponMastery.mockReturnValue(null);
@@ -209,13 +215,13 @@ describe('tacticalMaster step (assembled)', () => {
   it('auto-apply lane: exclusion list, exact-target latch, Slow writes no latch, exact payloads', async () => {
     const step = tacticalStep(steps);
 
-    // Run A math, derived by hand once (source :570-587):
+    // Run A math, derived by hand once (collectTacticalMasteries + applyAutoMasteries):
     //   allMasteries   = [Push, Slow, Sap, Graze, Topple, Nick]
     //   autoApply      = allMasteries minus [Graze, Topple, Nick, ...choice, ...replace]
     //                  = [Push, Slow, Sap]
-    //   loop: Push latched on 'Orc' -> skip (:582);  Slow -> apply, NO latch write (:583);
+    //   loop: Push latched on 'Orc' -> skip (latch === target);  Slow -> apply, NO latch write;
     //         Sap -> latch 'campaign/_Sap_appliedTarget'='Orc' + apply.
-    //   modalOptions [] -> terminal { data: {} } (:609).
+    //   modalOptions [] -> terminal { data: {} }.
     const ctxA = makeCtx({ attack: { name: 'Greataxe' }, setModalState: vi.fn() });
     stubRuntime(HIT_ON_ORC, { '_Push_appliedTarget': 'Orc' });
     collectWeaponMastery.mockReturnValue({
@@ -237,8 +243,8 @@ describe('tacticalMaster step (assembled)', () => {
     expect(getRuntimeValue).toHaveBeenCalledWith('campaign', '_Push_appliedTarget', 'test-campaign');
     expect(ctxA.setModalState).not.toHaveBeenCalled();
 
-    // Run B: latch holds a DIFFERENT target ('Goblin' !== 'Orc') — the === comparison at
-    // :582 must still allow re-application and overwrite the latch to the current target.
+    // Run B: latch holds a DIFFERENT target ('Goblin' !== 'Orc') — applyAutoMasteries' strict
+    // === comparison must still allow re-application and overwrite the latch to the current target.
     applyMasteryEffect.mockClear();
     setRuntimeValue.mockClear();
     const ctxB = makeCtx({ attack: { name: 'Greataxe' }, setModalState: vi.fn() });
@@ -263,7 +269,7 @@ describe('tacticalMaster step (assembled)', () => {
     });
     const result = await tacticalStep(steps).handler(ctx);
 
-    // autoApply = [Push] (base not in replace list) runs before the modal offer (:607).
+    // autoApply = [Push] (base not in replace list) runs before the modal offer (handler order).
     expect(applyMasteryEffect.mock.calls).toEqual([
       ['Push', ctx.playerStats, 'test-campaign', 'Orc'],
     ]);
@@ -281,7 +287,7 @@ describe('tacticalMaster step (assembled)', () => {
         },
       },
     });
-    // Pending runtime bytes are byte-identical to modal props (:611-623).
+    // Pending runtime bytes are byte-identical to modal props (handler's two literals).
     expect(ctx.setModalState).toHaveBeenCalledWith({
       tacticalMasterPending: result.modal.props,
     });
@@ -289,7 +295,7 @@ describe('tacticalMaster step (assembled)', () => {
 
   it('choice-mode fallback: empty replace list falls to choiceMasteries, featureName threaded, props sourced from lastAttack not ctx.attack', async () => {
     // ctx.attack.name ('Longsword') differs from lastAttack.attackName ('Warhammer'):
-    // modal props must come from lastAttack (:613), falsifying a byte-source swap.
+    // modal props must come from lastAttack/available only, falsifying a byte-source swap.
     const ctx = makeCtx({ attack: { name: 'Longsword' }, setModalState: vi.fn() });
     stubRuntime({ hit: true, targetName: 'Goblin', attackName: 'Warhammer' });
     collectWeaponMastery.mockReturnValue({
@@ -300,7 +306,7 @@ describe('tacticalMaster step (assembled)', () => {
     });
     const result = await tacticalStep(steps).handler(ctx);
 
-    // autoApply = [Sap] (choice list [Push, Topple] excluded from auto-apply, :575).
+    // autoApply = [Sap] (collectTacticalMasteries excludes the choice list [Push, Topple]).
     expect(applyMasteryEffect.mock.calls).toEqual([
       ['Sap', ctx.playerStats, 'test-campaign', 'Goblin'],
     ]);

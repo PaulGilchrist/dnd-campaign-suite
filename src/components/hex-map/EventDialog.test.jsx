@@ -1,4 +1,8 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
+// Scope: the dialog's OWN internals (content, type mapping, encounter block,
+// re-roll budget copy, hint gating, prop wiring). Whether HexMap MOUNTS the
+// dialog and what Accept/Skip/Re-roll do to the engine is owned by
+// HexMap.test.jsx / HexMap.additional.test.jsx (they mock this component).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EventDialog from './EventDialog.jsx';
@@ -69,8 +73,10 @@ describe('EventDialog', () => {
         });
     });
 
+    // Pins the EVENT_ICONS / EVENT_TYPE_NAMES tables: every legal type maps to
+    // its display name + icon, unknown types fall back to "Event"/fa-circle.
     it.each`
-        type               | typeName            | iconClass
+        type               | typeName              | iconClass
         ${'combat'}        | ${'Combat Encounter'} | ${'fa-crosshairs'}
         ${'discovery'}     | ${'Discovery'}        | ${'fa-gem'}
         ${'hazard'}        | ${'Hazard'}           | ${'fa-triangle-exclamation'}
@@ -84,51 +90,42 @@ describe('EventDialog', () => {
         expect(container.querySelector(`.${iconClass}`)).toBeInTheDocument();
     });
 
-    it('omits the encounter block when the event has no encounter', () => {
-        renderDialog(baseEvent);
-        expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
-    });
-
-    it('renders encounter difficulty, XP, and a row per monster', () => {
+    it('renders encounter difficulty, XP, and exactly one list row per monster', () => {
         renderDialog(eventWithEncounter);
         expect(screen.getByText('Hard')).toBeInTheDocument();
         expect(screen.getByText('400 XP')).toBeInTheDocument();
-        expect(screen.getByText('3x')).toBeInTheDocument();
-        expect(screen.getByText('Goblin')).toBeInTheDocument();
-        expect(screen.getByText('1x')).toBeInTheDocument();
-        expect(screen.getByText('Goblin Boss')).toBeInTheDocument();
+        const rows = screen.getAllByRole('listitem');
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toHaveTextContent('3x');
+        expect(rows[0]).toHaveTextContent('Goblin');
+        expect(rows[1]).toHaveTextContent('1x');
+        expect(rows[1]).toHaveTextContent('Goblin Boss');
     });
 
     // #790 regression: pendingEvent rides the persisted campaign runtime store
     // ('travel-pendingEvent'), and a combat event WITHOUT encounter.monsters is a
-    // legal shape — HexMap.jsx's accept lane already guards it (evt.encounter?.monsters,
-    // pinned by HexMap.additional.test.jsx "starts a bare encounter when the event has
-    // no monsters"). The dialog must render its own empty state, never throw.
-    const monstersAbsentArms = {
-        'monsters key absent': { difficultyLabel: 'Hard', totalXP: 400 },
-        'monsters null': { difficultyLabel: 'Hard', totalXP: 400, monsters: null },
-        'monsters empty': { difficultyLabel: 'Hard', totalXP: 400, monsters: [] },
-    };
+    // legal shape (HexMap's accept lane already guards it). The optional-chained
+    // map treats absent/null/empty identically, so one null arm pins the guard:
+    // the dialog renders its empty state, never throws, and populated lists are
+    // unaffected (pinned by the row test above).
+    it('completes the render with an empty monster list when encounter.monsters is null', () => {
+        renderDialog({
+            ...baseEvent,
+            encounter: { difficultyLabel: 'Hard', totalXP: 400, monsters: null },
+        });
+        expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
+        expect(screen.getByText('Hard')).toBeInTheDocument();
+        expect(screen.getByText('400 XP')).toBeInTheDocument();
+        expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+        expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
+    });
 
-    it.each(Object.entries(monstersAbsentArms))(
-        'completes the render with an empty monster list when %s', (_arm, encounter) => {
-            const { container } = renderDialog({ ...baseEvent, encounter });
-            expect(screen.getByText('Hard')).toBeInTheDocument();
-            expect(screen.getByText('400 XP')).toBeInTheDocument();
-            expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
-            const list = container.querySelector('.event-monster-list');
-            expect(list).toBeInTheDocument();
-            expect(list.innerHTML).toBe('');
-        },
-    );
-
-    it('renders the populated monster rows unchanged alongside the guard', () => {
-        const { container } = renderDialog(eventWithEncounter);
-        const rows = container.querySelectorAll('.event-monster-item');
-        expect(rows).toHaveLength(2);
-        expect(rows[0].textContent).toContain('3x');
-        expect(rows[1].textContent).toContain('Goblin Boss');
+    it('omits the encounter block entirely when the event has no encounter', () => {
+        renderDialog(baseEvent);
+        expect(screen.queryByText('Hard')).not.toBeInTheDocument();
+        expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
+        // Positive arm: the dialog itself still rendered normally.
+        expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
     });
 
     // Backlog 2026-10-25 (pm): the budget is per-day (reset by Camp, 3/day in
@@ -149,28 +146,23 @@ describe('EventDialog', () => {
         expect(reroll).toHaveAttribute('title', 'No re-rolls left today — Camp to start a new day');
     });
 
-    // Backlog 2026-10-25 (eve): accepting a non-combat npc event only logs
-    // travel/event_accept (advisory-only), while combat spawns an arena +
-    // monsters — the dialog must tell the GM the difference.
-    it('shows the GM-adjudicates-off-map hint on npc events with both clauses', () => {
-        const { container } = renderDialog({ ...baseEvent, type: 'npc' });
-        const hint = container.querySelector('.event-dialog-hint');
-        expect(hint).toBeInTheDocument();
-        // Clause 1: accepting only records it — the GM adjudicates off-map.
-        expect(hint.textContent).toMatch(/accepting only records/i);
-        expect(hint.textContent).toMatch(/GM adjudicates .*off-map/i);
-        // Clause 2: nothing spawns automatically.
-        expect(hint.textContent).toMatch(/nothing spawns automatically/i);
-        expect(hint.querySelector('.fa-circle-info')).toBeInTheDocument();
+    // Backlog 2026-10-25 (eve): accepting an npc event is advisory-only (just
+    // logs travel/event_accept), while combat/weatherChange accept lanes have
+    // auto-effects — the hint is gated to npc. One non-npc arm pins the gate;
+    // the hint renders on no other type (single `type === 'npc'` branch).
+    it('shows the exact GM-adjudicates-off-map hint on npc events', () => {
+        renderDialog({ ...baseEvent, type: 'npc' });
+        expect(
+            screen.getByText(
+                'Accepting only records this encounter — the GM adjudicates it off-map. Nothing spawns automatically.'
+            )
+        ).toBeInTheDocument();
     });
 
     it('does not show the off-map hint on combat events (they spawn an arena on Accept)', () => {
-        const { container } = renderDialog(baseEvent);
-        expect(container.querySelector('.event-dialog-hint')).toBeNull();
-    });
-
-    it('does not show the off-map hint on weatherChange events (they regenerate weather on Accept)', () => {
-        const { container } = renderDialog({ ...baseEvent, type: 'weatherChange' });
-        expect(container.querySelector('.event-dialog-hint')).toBeNull();
+        renderDialog(baseEvent);
+        expect(screen.queryByText(/GM adjudicates/)).not.toBeInTheDocument();
+        // Positive arm: the dialog itself still rendered normally.
+        expect(screen.getByText('Combat Encounter')).toBeInTheDocument();
     });
 });

@@ -1,29 +1,18 @@
-// @maintained-by-ai 2026-10-19
-// Lane: INTERNALS of observers.js (log observers) ONLY — registration census + per-handler
-// payload bytes against the logger boundary. Pipeline assembly and the log-observer
-// registration (createObservers zero-args, handler-fires-with-ctx-identity) are pinned
-// by index.test.js (#1064) — cited, never re-pinned here. (The former SSE broadcast
-// lane, sseObservers.js, was removed 2026-11-18 as a readerless ghost-key writer.)
+// @maintained-by-ai 2026-11-28
+// Lane: observer HANDLER BODIES of observers.js ONLY — per-handler payload bytes against
+// the logger boundary. Pipeline assembly and registration (createObservers zero-args,
+// handler-fires-with-ctx-identity) are owned by index.test.js — cited, never re-pinned
+// here. The createObservers census test was retired 2026-11-28 as a registration
+// restatement: event-name/handler presence is caught loudly by the observerFor() lookups
+// in the happy-path tests, and count+order by the full-literal call lists below. (The
+// former SSE broadcast lane, sseObservers.js, was removed 2026-11-18 as a readerless
+// ghost-key writer.)
 //
-// Discipline: golden registration census (#985); happy paths pin FULL addEntry bytes
-// (#829/#1007); inert/degenerate payloads co-located per observer (#945/#948);
-// campaignName flows from ctx, decoy campaign proves pass-through not hardcode (#1050);
-// thrown-logger honesty pins console.error, not just non-rejection (#1056 + logging
-// mandate); timestamps are log stamps only — no game state on wall-clock (#942).
-//
-// old→new map (old 9 tests → new 7):
-//   'calls addEntry with roll data' → kept exact (test 2)
-//   'calls addEntry when sneak dice applied' → kept exact (test 3)
-//   'calls addEntry on completed damage' → kept exact (test 4)
-//   'skips when no formula' + 'skips when no effectiveSneakDice' + 'skips when not done'
-//     → ONE inert-payload table test (test 6), extended with empty-string / zero /
-//     false / undefined-result degenerate rows
-//   'handles null targetName' (weak objectContaining) → exact-bytes defaults test (test 5),
-//     also pinning 'unknown'/'Attack'/'Action'/''/0 fallbacks, the fixed #1065 anonymous
-//     description via canonical getName -> 'Unknown', and foreign-campaign pass-through
-//   'handles addEntry error gracefully' (asserted only non-rejection) → all three observers'
-//     .catch paths + console.error byte-pin (test 7)
-//   'returns three observers' → strengthened golden census with handler presence (test 1)
+// Discipline: happy paths pin FULL addEntry bytes (#829/#1007); inert/degenerate payloads
+// co-located per observer (#945/#948); campaignName flows from ctx, decoy campaign proves
+// pass-through not hardcode (#1050); thrown-logger honesty pins console.error, not just
+// non-rejection (#1056 + logging mandate); timestamps are log stamps only — no game state
+// on wall-clock (#942).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -77,14 +66,6 @@ describe('createObservers', () => {
   beforeEach(() => {
     vi.clearAllMocks(); // preserves the hoisted resolve impl; wipes call history (#1007)
     observers = createObservers();
-  });
-
-  it('returns exactly three observers — exact ordered [event, handler-present] census', () => {
-    expect(observers.map(o => [o.event, typeof o.handler])).toEqual([
-      ['damage:rolled', 'function'],
-      ['sneak:applied', 'function'],
-      ['damage:applied', 'function'],
-    ]);
   });
 
   it('damage:rolled logs a full roll entry with exact bytes', async () => {

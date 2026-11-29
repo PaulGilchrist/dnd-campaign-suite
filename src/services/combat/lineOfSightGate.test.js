@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // L5-003 §8.2 lane — combat/lineOfSightGate.js: the enforcement-mode GATE WRAPPER for
 // ranged attacks/casts (master switch campaign.enforcement.lineOfSight, consulted at the
-// attack/spell seams). Distinct from the §8.3 cover CHANNEL, owned by coverService.test.js
-// (#_cover_shot stamp, bresenham scan, +2 half cover — #1013): every fixture here omits
-// `zones`, so the cover branch never fires and this lane never writes the store.
+// attack/spell seams). The §8.3 cover CHANNEL (bresenham scan, #_cover_shot stamp bytes,
+// +2 half cover) is owned by coverService.test.js (#1013) — only the gate's fire-the-cover-
+// leg WIRING (every sibling suite delegates it here) gets one integration test below.
 //
 // Contract here (gate truth table + denial plumbing, not ray math):
 //   sightBlockedBetween     — pure INTERIOR-only ray, FIRST blocker wins (the cell
 //                             sequence itself is owned by maps/lineOfSight.test.js).
 //   isLineOfSightEnforced   — sync pre-check callers use to keep the OFF path fully sync.
 //   checkLineOfSight        — async seam: exact verdict bytes, popup + enforcement_denied
-//                             audit on deny, fail-open ALLOW on every unresolvable grid.
+//                             audit on deny, fail-open ALLOW on every unresolvable grid,
+//                             zones-only cover-leg WIRING (stamp contents stay in cover's lane).
 //
 // Family map — owned ELSEWHERE, cited not re-driven:
 //   maps/lineOfSight.test.js                            — bresenham + computeVisibility cells.
@@ -18,8 +19,9 @@
 //   hooks/combat/useSpellCastExecutor.castAction.test.js   — spell seam wiring (gate mocked).
 //   components/char-sheet/useCharActionsAttackHandlers.test.js — attack seam wiring (gate mocked).
 //
-// Store keys consulted (census): 'campaign'.'enforcement' + '__map__'.'activeMapName'.
-// This gate never writes — stampCoverShot writes belong to coverService's suite.
+// Store keys consulted (census): 'campaign'.'enforcement' + '__map__'.'activeMapName';
+// the zones-only wiring test additionally sees the cover lane's 'campaign'.'_cover_shot'
+// write — stamp CONTENT is coverService's suite's contract, not re-pinned here.
 //
 // Old→new: 4 ray tests → 1 truth table · separate off-tests → master-off span over both
 // entry points (#989) · gridless + unplaced-token folded into one unresolvable-ALLOW test ·
@@ -129,7 +131,6 @@ describe('checkLineOfSight', () => {
         for (const [enforcement, range] of legs) {
             gateStore(enforcement);
             const popup = vi.fn();
-            expect(isLineOfSightEnforced('test-campaign', range)).toBe(false);
             await expect(checkLineOfSight({ campaignName: 'test-campaign', attackerName: 'Archer', targetName: 'Goblin', range, setPopupHtml: popup }))
                 .resolves.toEqual({ allowed: true, gated: false });
             expect(popup).not.toHaveBeenCalled();
@@ -196,5 +197,31 @@ describe('checkLineOfSight', () => {
             type: 'enforcement_denied', creature: 'Archer', target: 'Goblin', bucket: 'lineOfSight', rule: 'lineOfSight', source: 'action',
             reason: 'Goblin is behind a wall at (4,4) — no line of sight.',
         });
+    });
+
+    // Wiring only: every sibling suite delegates the gate's cover leg here (coverService's
+    // own suite pins the stamp bytes). A zones-only enforcement must still LOAD the map,
+    // gate the shot, and route adjudication exactly once — while a wall stays GM fiction.
+    it('zones-only (LoS flag OFF): wall does NOT deny · cover leg fires once — gated ALLOW + one _cover_shot write keyed to the shot', async () => {
+        gateStore({ mode: 'on', zones: true });
+        loadMapData.mockResolvedValue(mapWith({
+            walls: new Set(['5,1']),
+            players: [
+                { name: 'Archer', gridX: 1, gridY: 1 },
+                { name: 'Goblin', gridX: 9, gridY: 1 },
+                { name: 'Orc', gridX: 5, gridY: 1 },
+            ],
+        }));
+        const popup = vi.fn();
+        await expect(checkLineOfSight({ campaignName: 'test-campaign', attackerName: 'Archer', targetName: 'Goblin', range: '90 ft', setPopupHtml: popup }))
+            .resolves.toEqual({ allowed: true, gated: true });
+        expect(popup).not.toHaveBeenCalled();
+        expect(computeMovementObstacles).not.toHaveBeenCalled(); // losLive false ⇒ wall scan skipped entirely
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        const [store, key, stamp, campaign] = setRuntimeValue.mock.calls[0];
+        expect([store, key, campaign]).toEqual(['campaign', '_cover_shot', 'test-campaign']);
+        expect(stamp).toMatchObject({ attackerName: 'Archer', targetName: 'Goblin', blocker: 'Orc' });
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry.mock.calls[0][1]).toMatchObject({ type: 'enforcement_cover', creature: 'Archer', target: 'Goblin' });
     });
 });

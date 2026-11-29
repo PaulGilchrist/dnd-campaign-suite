@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -193,13 +193,19 @@ describe('MonsterCardModal', () => {
     });
 
     describe('stats section', () => {
-        it('renders armor class, hit points with hit dice, speed, and initiative', () => {
+        it('renders AC, HP with hit dice, walk speed, and initiative — and omits the hit-dice suffix and initiative row when their source fields are missing', () => {
             renderModal();
             expect(screen.getByText('15')).toBeInTheDocument();
             expect(screen.getByText(/Hit Points/)).toBeInTheDocument();
             expect(screen.getByText(/7\s*\(1d6\)/)).toBeInTheDocument();
             expect(screen.getByText('walk 30')).toBeInTheDocument();
             expect(screen.getByText(/Initiative/)).toBeInTheDocument();
+
+            cleanup();
+            renderMonster({ ...baseMonster, hit_dice: undefined, initiative_details: undefined });
+            expect(screen.getByText('7')).toBeInTheDocument();
+            expect(screen.queryByText('1d6')).not.toBeInTheDocument();
+            expect(screen.queryByText(/Initiative/)).not.toBeInTheDocument();
         });
 
         it('renders all six ability scores with their modifiers', () => {
@@ -220,21 +226,20 @@ describe('MonsterCardModal', () => {
     });
 
     describe('defenses section', () => {
-        it('renders saving throws, skills, senses, languages, and CR/XP with exact bytes', () => {
+        it('renders saving throws, skills, senses, languages, and CR/XP with exact bytes, comma-formatting large XP', () => {
             renderModal();
             expect(screen.getByText('DEX +2')).toBeInTheDocument();
             expect(screen.getByText('stealth +6')).toBeInTheDocument();
             expect(screen.getByText('darkvision 60, passive Perception 9')).toBeInTheDocument();
             expect(screen.getByText('Common, Goblin')).toBeInTheDocument();
             expect(screen.getByText('0.25 (50 XP)')).toBeInTheDocument();
-        });
 
-        it('formats large XP values with commas', () => {
+            cleanup();
             renderMonster({ ...baseMonster, xp: 4100 });
             expect(screen.getByText('0.25 (4,100 XP)')).toBeInTheDocument();
         });
 
-        it('renders all four IRV rows when present', () => {
+        it('renders all four IRV rows when present and hides all four when absent', () => {
             renderMonster({
                 ...baseMonster,
                 damage_vulnerabilities: ['fire', 'cold'],
@@ -250,9 +255,8 @@ describe('MonsterCardModal', () => {
             expect(screen.getByText('poison, psychic')).toBeInTheDocument();
             expect(screen.getByText('Condition Imm')).toBeInTheDocument();
             expect(screen.getByText('charmed, frightened')).toBeInTheDocument();
-        });
 
-        it('hides all four IRV rows when absent', () => {
+            cleanup();
             renderModal();
             ['Damage Vuln.', 'Damage Resist.', 'Damage Imm', 'Condition Imm'].forEach(label =>
                 expect(screen.queryByText(label)).not.toBeInTheDocument()
@@ -324,41 +328,23 @@ describe('MonsterCardModal', () => {
             expect(screen.getByText('(1/Day)')).toBeInTheDocument();
         });
 
-        it('renders traits rows when present and not on the base card (traits sections are untitled)', () => {
+        it('renders traits, reactions, and legendary-actions sections when present and hides all three when empty (trait rows are untitled)', () => {
             renderMonster({
                 ...baseMonster,
                 traits: [{ name: 'Nimble Escape', description: 'The goblin can take the Disengage or Hide action.' }],
-            });
-            expect(screen.getByText(/Nimble Escape/)).toBeInTheDocument();
-
-            cleanup();
-            renderModal();
-            expect(screen.queryByText(/Nimble Escape/)).not.toBeInTheDocument();
-        });
-
-        it('renders reactions section when present and hides when empty', () => {
-            renderMonster({
-                ...baseMonster,
                 reactions: [{ name: 'Reaction', description: 'When a creature attacks the goblin...' }],
-            });
-            expect(screen.getByText(/Reactions/)).toBeInTheDocument();
-            expect(screen.getByText(/When a creature attacks/)).toBeInTheDocument();
-
-            cleanup();
-            renderModal();
-            expect(screen.queryByText(/reactions/i)).not.toBeInTheDocument();
-        });
-
-        it('renders legendary actions section when present and hides when empty', () => {
-            renderMonster({
-                ...baseMonster,
                 legendary_actions: [{ name: 'Goblin Agility', description: 'The goblin takes a bonus action.' }],
             });
+            expect(screen.getByText(/Nimble Escape/)).toBeInTheDocument();
+            expect(screen.getByText(/Reactions/)).toBeInTheDocument();
+            expect(screen.getByText(/When a creature attacks/)).toBeInTheDocument();
             expect(screen.getByText(/Legendary Actions/)).toBeInTheDocument();
             expect(screen.getByText(/The goblin takes a bonus action/)).toBeInTheDocument();
 
             cleanup();
             renderModal();
+            expect(screen.queryByText(/Nimble Escape/)).not.toBeInTheDocument();
+            expect(screen.queryByText(/reactions/i)).not.toBeInTheDocument();
             expect(screen.queryByText(/legendary actions/i)).not.toBeInTheDocument();
         });
     });
@@ -465,7 +451,7 @@ describe('MonsterCardModal', () => {
             expect(screen.getByText('perception -2')).toBeInTheDocument();
         });
 
-        it('renders all sense types comma-joined in authored order', () => {
+        it('joins all sense types comma-separated in authored order, and hides senses, saving throws, skills, and languages rows when their data is empty', () => {
             renderMonster({
                 ...baseMonster,
                 senses: {
@@ -477,25 +463,13 @@ describe('MonsterCardModal', () => {
                 },
             });
             expect(screen.getByText('blindsight 30, darkvision 60, truesight 120, tremorsense 60, passive Perception 14')).toBeInTheDocument();
-        });
 
-        it('hides senses when empty', () => {
-            renderMonster({ ...baseMonster, senses: {} });
+            cleanup();
+            renderMonster({ ...baseMonster, senses: {}, saving_throws: {}, skills: {}, languages: '' });
             expect(screen.queryByText(/senses/i)).not.toBeInTheDocument();
-        });
-
-        it('hides saving throws, skills, and languages rows when empty', () => {
-            renderMonster({ ...baseMonster, saving_throws: {}, skills: {}, languages: '' });
             expect(screen.queryByText(/saving throws/i)).not.toBeInTheDocument();
             expect(screen.queryByText(/skills/i)).not.toBeInTheDocument();
             expect(screen.queryByText(/languages/i)).not.toBeInTheDocument();
-        });
-
-        it('omits hit dice and initiative when missing', () => {
-            renderMonster({ ...baseMonster, hit_dice: undefined, initiative_details: undefined });
-            expect(screen.getByText('7')).toBeInTheDocument();
-            expect(screen.queryByText('1d6')).not.toBeInTheDocument();
-            expect(screen.queryByText(/Initiative/)).not.toBeInTheDocument();
         });
     });
 });

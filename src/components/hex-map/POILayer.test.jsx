@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import POILayer from './POILayer.jsx';
@@ -7,10 +7,15 @@ import { HEX_SIZE } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 
 // Oracle: the real hexToPixel/hexDistance run un-mocked (precedent:
-// PartyMarkerLayer.test.jsx). POI toggle STATE is owned by
-// usePoiManagement.test.js; prop forwarding by HexMap.test.jsx;
-// context-menu internals by POIContextMenu.test.jsx — this file owns only
-// the rendered result and event dispatch of the POI SVG layer.
+// PartyMarkerLayer.test.jsx). Scope split: POI toggle STATE is owned by
+// usePoiManagement.test.js; prop forwarding and pointer fan-out by
+// HexMap*.test.jsx; context-menu CONTENT by POIContextMenu*.test.jsx; the
+// enter-chip pointer-capture contract (real gesture never reaches the svg
+// root, click-to-enter dispatch, suppression of pointer-down, badge-height
+// hit rect) by POILayer.enter-click.test.jsx. This file owns the rendered
+// layer surface: node shape/icon/label placement per POI data, visibility
+// filters, enter-affordance gating, selection/drag/drop overlays, and the
+// id-dispatch of the non-enterable branch.
 
 function makePoi(overrides = {}) {
     return { id: 'poi-1', type: 'city', q: 0, r: 0, label: 'City A', visible: true, linkedMap: null, ...overrides };
@@ -63,7 +68,7 @@ function renderedPoiIds(container) {
 
 describe('POILayer', () => {
     describe('rendering', () => {
-        it('renders every POI at its converted hex center with type icon and label', () => {
+        it('renders every POI at its converted hex center with type icon and label, and an empty list renders nothing', () => {
             const { container } = renderLayer({
                 pois: [
                     makePoi(),
@@ -88,6 +93,9 @@ describe('POILayer', () => {
             expect(items[2].querySelector('use').getAttribute('href')).toBe('#poi-ruins');
             // POI without a label renders its icon but no text element
             expect(items[2].querySelectorAll('text')).toHaveLength(0);
+
+            // Boundary: no POIs in, no nodes out (guards the map branch itself).
+            expect(renderLayer({ pois: [] }).container.querySelectorAll('g.poi-item')).toHaveLength(0);
         });
 
         it.each([
@@ -108,23 +116,23 @@ describe('POILayer', () => {
                 expect(visibleGroup.getAttribute('opacity')).toBe('1');
             }
         });
-
-        it('renders nothing when the POI list is empty', () => {
-            const { container } = renderLayer({ pois: [] });
-            expect(container.querySelector('g.poi-item')).not.toBeInTheDocument();
-        });
     });
 
     describe('hit dispatch (non-enterable)', () => {
-        it('pointer-down and right-click dispatch the exact POI id, once each', () => {
+        it('pointer-down and right-click on each POI dispatch its own id, once each', () => {
             const { props, container } = renderLayer();
-            const hit = container.querySelector('g.poi-item rect[fill="transparent"]');
-            fireEvent.pointerDown(hit, { button: 0 });
-            fireEvent.contextMenu(hit, { button: 2 });
+            const hits = container.querySelectorAll('g.poi-item rect[fill="transparent"]');
+            fireEvent.pointerDown(hits[0], { button: 0 });
+            fireEvent.contextMenu(hits[0], { button: 2 });
             expect(props.onPoiPointerDown).toHaveBeenCalledTimes(1);
             expect(props.onPoiPointerDown).toHaveBeenCalledWith('poi-1', expect.any(Object));
             expect(props.onPoiContextMenu).toHaveBeenCalledTimes(1);
             expect(props.onPoiContextMenu).toHaveBeenCalledWith('poi-1', expect.any(Object));
+
+            // Second POI proves the id is bound per-node, not hardcoded.
+            fireEvent.pointerDown(hits[1], { button: 0 });
+            expect(props.onPoiPointerDown).toHaveBeenCalledTimes(2);
+            expect(props.onPoiPointerDown).toHaveBeenLastCalledWith('poi-2', expect.any(Object));
         });
     });
 
@@ -149,19 +157,20 @@ describe('POILayer', () => {
             ['when the party has no position', { partyPosition: null }],
         ])('does not offer entry when the POI is %s', (_desc, overrides) => {
             const { container } = renderEnterable(overrides);
+            // Non-vacuity: the POI node itself is still on screen.
+            expect(container.querySelector('g.poi-item')).toBeInTheDocument();
             expect(screen.queryByText('Enter')).not.toBeInTheDocument();
             expect(container.querySelector('circle[stroke="#FFD700"]')).not.toBeInTheDocument();
         });
 
-        it('click dispatches onPoiEnter with the POI (suppressing pointer-down); right-click still dispatches the context menu', () => {
+        // Click-to-enter (and its suppression of the drag lane) is pinned by
+        // POILayer.enter-click.test.jsx; the enterable branch has no
+        // pointerdown handler of its own, so only the menu seam is unique here.
+        it('right-click on an enterable POI still dispatches the context menu with its id', () => {
             const { props, container } = renderEnterable();
             const hit = container.querySelector('g.poi-item-enterable rect[fill="transparent"]');
-            fireEvent.click(hit);
-            expect(props.onPoiEnter).toHaveBeenCalledTimes(1);
-            expect(props.onPoiEnter).toHaveBeenCalledWith(expect.objectContaining({ id: 'enterable-poi' }));
-            expect(props.onPoiPointerDown).not.toHaveBeenCalled();
-
             fireEvent.contextMenu(hit, { button: 2 });
+            expect(props.onPoiContextMenu).toHaveBeenCalledTimes(1);
             expect(props.onPoiContextMenu).toHaveBeenCalledWith('enterable-poi', expect.any(Object));
         });
     });

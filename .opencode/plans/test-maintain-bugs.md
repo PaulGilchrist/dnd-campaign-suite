@@ -2495,3 +2495,31 @@ files/166.**
 - 📌 pounce-shadow-dragon / pounce-ancient-gold / damageless-spell-save-leg:20 (barlgura:191 drift) — numeric cites stale; retarget to describe refs on next touch. Passes run2#2242/#2248.
 - 📌 CreatureCard.conditions.test.jsx + older badge-family siblings: pre-canon full-byte pins (getByText without tier clauses, stale dates) — same census/canary recipe applies when queued. Pass run2#2253.
 - 📌 STANDING (unchanged): 🔴 automationPassives.js:162 legacy branch; 🔴 LogHpHealingEntry.jsx:155 "Healed (undefined)"; 🗑 LogEncounterEntry dead arms; #799 useMapLoader.js:124; WizardStepSpells.jsx:364 ordinals.
+
+## RUN4 batch #268 flush (2026-11-28, lanes run2#2256-#2270)
+- 🔴 LogRollEntry.jsx:123 — `success={entry.saveResult === 'success'}` renders `soulstitch_auto_success` (stamped SaveAttackAoeModal.jsx:309,1749) as "SAVE FAILURE"; no renderer special-cases auto-success. (run2#2264)
+- 🔴 LogRollEntry.jsx:125-127,147 — legacy `saveSuccess` fallback branch on type:'roll'; no producer stamps it anymore (all write saveResult) — no-legacy-policy violation; delete branch + honest pins together. (run2#2264)
+- ⚠ MonsterCardHelpers.js:2863,3058 — returns `saveSuccess` while every log producer uses `saveResult`; likely origin of the dead branch above. (run2#2264)
+- ⚠ attackRollPostDamage.js:317 — `rollResult?.total || 7` silently fabricates 7 poison damage on null roll; contradicts no-fallback/#1044 loud-refusal doctrine. (run2#2266)
+- ⚠ handleCleaveTargetSelected (attackRollDamageSteps/cleave lane) — `!ctx.rollDamage` early-return leaves modal open + `_cleavePending` unresolved; believed unreachable in production wiring, pinned honestly in t6. (run2#2265)
+- 🗑/📌 canTakeAction.second-turn.test.js:60-62 — 'non-ST: normal off-turn denial stands' byte-identical dup of base turn-lock row; trim when that file is up. (run2#2260 carry)
+- 📌 lineOfSightGate.js:6 — header comment cites computeEffectiveWalls; code calls computeMovementObstacles (comment-only drift). (run2#2261)
+- 📌 attackRollDamageSteps-automationBonuses.test.js:547 — header cites natural20-celestial by line numbers; re-cite by test name at its next pass. (run2#2268)
+- 📌 attackRollBonuses-cla048-celestial-rider.test.js header — "CANON in automationBonuses AND natural20-celestial" stale post-#2208 (automationBonuses keeps only <=0 arm). (run2#2268)
+- 📌 attackRollBonuses.js:419 — comment cites frenzy label at :71-74; actual location :133-136 (dead cite). (run2#2268)
+
+## RUN4 batch #269 flush (2026-11-28, lanes run2#2271-#2285)
+- 📌 steps/observers.js — three .catch handlers use two console.error prefix styles ('[observer] ...' vs '[observers:log-error]'); cosmetic unify. (run2#2276)
+- 📌 attackRollPostDamage.masteryDoneTerminal.test.js t1 (masteryDone wiring bytes) strictly subsumed by golden census in attackRollDamageSteps.test.js — fold when that file is maintained (keep t2 ordering leg). (run2#2272)
+- 📌 steps/features/shieldBash.test.js — restoreBaseAttackAfterBash describe belongs in a co-located shieldBashBaseAttack.test.js when that leaf enters the queue (this file only re-exports). (run2#2274)
+- 📌 CreatureCard.badges.test.jsx header delegation 'condition/concentration break-click -> conditions.test.jsx' half-stale: concentration-x leg lives in CreatureCard.secondTurnBadges — re-point. (run2#2285)
+- (VERIFIED NOT-A-BUG, pinned both faces: CreatureCard.jsx:648/289 condition-badge click live for player visitors via canRoll=player||localhost while concentration is localhost-gated — intentional per-player-roll design.) (run2#2285)
+
+## RUN4 batch #270 flush (2026-11-28, lanes run2#2286-#2300)
+- 🔴 ItemsPanel.jsx:89-91 — `(players || [])` backward-compat fallback 'players=null from legacy map doc'; no-legacy canon violation — migrate disk once + delete branch (run2#2298)
+- 🔴 useMapLoader.js:135 — `existing.gridSize || DEFAULT_GRID_SIZE` legacy-shape disk fallback; same policy (run2#2299)
+- 📌 HexMap.jsx:846 — dynamic inline style={{cursor}} on map SVG violates no-inline-styles canon (run2#2296)
+- 📌 POILayer.jsx — inline style objects on text/hit rects, canon-discouraged (run2#2297)
+- 📌 POILayer.enter-click.test.jsx:115 — 'non-enterable POI drag lane unchanged' restates POILayer.test.jsx's now-stronger dispatch test (exact once-each + second-POI id binding) — delete there or add counts (run2#2297)
+- 📌 MonsterCardModal.paralyzing-breath.test.jsx — relocate real sweepCombatScopedExpirations test into expirationQueue.test.js so component lane sheds last infra leg (run2#2293)
+- (Phantom-discarded: 'HexMap.trio-mirror 35->26' delivery named a nonexistent file; its bug claims NOT filed — owner re-check: getPartyIcon null-branch arms only via live POILayer delivery.)

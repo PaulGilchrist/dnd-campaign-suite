@@ -1,4 +1,17 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
+// LANE: CreatureCard.conditions — the card-level DISPATCH contract for the
+// conditions/concentration surface (rendering.test.jsx and badges.test.jsx
+// both delegate "condition/concentration dispatch + add button" here).
+// Owned here: prop dispatch args + presence/absence gates on
+// ConditionBadgeRow and the concentration badge.
+// NOT owned here (stronger versions live there):
+//   - the blank-DC no-roll gate (span face, inert click, × still live,
+//     end-to-end via the real chokepoint) → CreatureCard.noDcBadgeClick.test.jsx
+//   - DC-bearing badge button face + title DC + full roll pipeline → same file's control
+//   - concentration × on a non-ST row dispatching its own name →
+//     CreatureCard.secondTurnBadges.test.jsx "regression: a normal (non-ST) row…"
+//   - Add-door dispatch + away-row absence → CreatureCard.away.test.jsx
+//     "away→present (Rejoin) re-renders the affordance without a reload"
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -52,7 +65,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
 }));
 
-describe('CreatureCard - conditions', () => {
+describe('CreatureCard - conditions/concentration dispatch contract', () => {
     let props;
 
     const defaultPlayerCreature = {
@@ -102,72 +115,38 @@ describe('CreatureCard - conditions', () => {
     });
 
     describe('condition badges', () => {
-        it('should call onRollConditionSave exactly once when a player clicks their condition badge', () => {
-            const conditions = [{ id: 'c1', label: 'Blinded', dc: 12, ability: 'Wisdom' }];
+        it('rolls exactly one save with (name, condition) when a player clicks their DC badge, and malformed entries render no badge', () => {
+            const condition = { id: 'c1', label: 'Blinded', dc: 12, ability: 'Wisdom' };
+            // null / string entries are skipped by the row guard — the one
+            // valid condition must render exactly once and stay clickable.
+            const conditions = [null, 'invalid', condition];
             render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, conditions }} />);
+            expect(screen.queryAllByText(/Blinded/)).toHaveLength(1);
             fireEvent.click(screen.getByText('Blinded DC 12'));
             expect(props.onRollConditionSave).toHaveBeenCalledTimes(1);
-            expect(props.onRollConditionSave).toHaveBeenCalledWith('Alice', conditions[0]);
+            expect(props.onRollConditionSave).toHaveBeenCalledWith('Alice', condition);
         });
 
-        it('should render a non-clickable, non-removable condition badge for non-localhost NPCs', () => {
-            const conditions = [{ id: 'c1', label: 'Blinded', dc: 12, ability: 'Wisdom' }];
-            render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, conditions }} isLocalhost={false} />);
+        it('shows an NPC condition badge to non-localhost visitors as inert and unremovable (no roll, no ×)', () => {
+            const condition = { id: 'c1', label: 'Blinded', dc: 12, ability: 'Wisdom' };
+            render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, conditions: [condition] }} isLocalhost={false} />);
+            // Positive tripwire: the badge is still displayed to the visitor.
+            expect(screen.getByText('Blinded DC 12')).toBeInTheDocument();
             fireEvent.click(screen.getByText('Blinded DC 12'));
             expect(props.onRollConditionSave).not.toHaveBeenCalled();
             expect(screen.queryByTitle('Remove effect')).not.toBeInTheDocument();
         });
 
-        it('should call onBreakCondition when break button is clicked', () => {
-            const conditions = [{ id: 'c1', label: 'Blinded' }];
-            render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, conditions }} />);
+        it('breaks the condition via onBreakCondition(name, condition) when the badge × is clicked', () => {
+            const condition = { id: 'c1', label: 'Blinded', dc: 12, ability: 'Wisdom' };
+            render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, conditions: [condition] }} />);
             fireEvent.click(screen.getByTitle('Remove effect'));
-            expect(props.onBreakCondition).toHaveBeenCalledWith('Alice', conditions[0]);
-        });
-
-        it('should skip invalid conditions in the conditions map', () => {
-            const conditions = [
-                null,
-                'invalid',
-                { id: 'c1', label: 'Blinded', dc: 12 },
-            ];
-            render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, conditions }} />);
-            expect(screen.getByText('Blinded DC 12')).toBeInTheDocument();
-            expect(screen.queryAllByText(/Blinded/).length).toBe(1);
-        });
-
-        // condition-badge-saveless-dc-noise (2026-10-29-Y) label-build rule:
-        // the " DC n" suffix rides ONLY on a stored dc. EffectAdder dispatches
-        // dc: undefined for a saveless condition left at its (empty) default →
-        // buildRuntimeConditions lands dc 0 here → bare badge + bare tooltip.
-        // Owner ruling 2026-11-09 (bug-condition-badge-no-dc-auto-success-removal):
-        // the same falsy dc now also gates the CLICK — the badge is an inert span.
-        it('omits the DC suffix from badge and tooltip when the stored dc is absent (saveless default)', () => {
-            const conditions = [{ id: 'c1', key: 'poisoned', label: 'Poisoned', dc: 0, ability: 'con' }];
-            render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, conditions }} />);
-            const badge = screen.getByText('Poisoned', { selector: 'span.creature-badge' });
-            expect(badge).toBeInTheDocument();
-            expect(screen.queryByText(/Poisoned DC/)).not.toBeInTheDocument();
-            // Tooltip lane: bare CONDITION_DESCRIPTIONS copy — no fabricated save line.
-            expect(badge.getAttribute('title')).not.toMatch(/DC/);
-            // Click lane: no DC, no save-roll offer (bug-condition-badge-no-dc-auto-success-removal).
-            fireEvent.click(badge);
-            expect(props.onRollConditionSave).not.toHaveBeenCalled();
-        });
-
-        it.each([
-            { label: 'declared save with default DC', cond: { id: 'c1', key: 'paralyzed', label: 'Paralyzed', dc: 10, ability: 'con' }, text: 'Paralyzed DC 10' },
-            { label: 'GM-typed DC on a saveless condition', cond: { id: 'c1', key: 'blinded', label: 'Blinded', dc: 15, ability: 'dex' }, text: 'Blinded DC 15' },
-        ])('keeps the DC suffix + tooltip save line — $label', ({ cond, text }) => {
-            render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, conditions: [cond] }} />);
-            const badge = screen.getByText(text);
-            expect(badge).toBeInTheDocument();
-            expect(badge.getAttribute('title')).toContain(`DC ${cond.dc}`);
+            expect(props.onBreakCondition).toHaveBeenCalledWith('Alice', condition);
         });
     });
 
-    describe('concentration badges', () => {
-        it('should call onRollConcentrationSave when concentration badge is clicked', () => {
+    describe('concentration badge', () => {
+        it('rolls one concentration save for the creature when its badge is clicked', () => {
             const concentration = { spell: 'Fireball', dc: 15 };
             render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, concentration }} />);
             fireEvent.click(screen.getByText('Fireball DC 15'));
@@ -175,16 +154,11 @@ describe('CreatureCard - conditions', () => {
             expect(props.onRollConcentrationSave).toHaveBeenCalledWith('Alice');
         });
 
-        it('should call onBreakConcentration when break button is clicked', () => {
-            const concentration = { spell: 'Fireball', dc: 15 };
-            render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, concentration }} />);
-            fireEvent.click(screen.getByTitle('Remove effect'));
-            expect(props.onBreakConcentration).toHaveBeenCalledWith('Alice');
-        });
-
-        it('should render concentration as fully inert for non-localhost clients', () => {
+        it('renders concentration fully inert for non-localhost clients (no save roll, no break, no ×)', () => {
             const concentration = { spell: 'Fireball', dc: 15 };
             render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, concentration }} isLocalhost={false} />);
+            // Positive tripwire: the visitor still sees the concentration.
+            expect(screen.getByText('Fireball DC 15')).toBeInTheDocument();
             fireEvent.click(screen.getByText('Fireball DC 15'));
             expect(props.onRollConcentrationSave).not.toHaveBeenCalled();
             expect(props.onBreakConcentration).not.toHaveBeenCalled();
@@ -192,15 +166,12 @@ describe('CreatureCard - conditions', () => {
         });
     });
 
-    describe('effect add button', () => {
-        it('opens the effect adder with the creature and target lane for localhost, and is absent for players', () => {
-            const { rerender } = render(<CreatureCard {...props} creature={defaultPlayerCreature} />);
-            fireEvent.click(screen.getByTitle('Add condition, effect, or concentration to Alice'));
-            expect(props.onOpenEffectAdder).toHaveBeenCalledTimes(1);
-            expect(props.onOpenEffectAdder).toHaveBeenCalledWith(defaultPlayerCreature, 'conditions');
-
-            rerender(<CreatureCard {...props} creature={defaultPlayerCreature} isLocalhost={false} />);
-            expect(screen.queryByTitle('Add condition, effect, or concentration to Alice')).not.toBeInTheDocument();
-        });
+    it('hides the manual Add door from non-localhost visitors', () => {
+        // The add-button dispatch contract and the away-row absence are owned
+        // by CreatureCard.away.test.jsx; only the visitor gate is unique here.
+        const { rerender } = render(<CreatureCard {...props} creature={defaultPlayerCreature} />);
+        expect(screen.getByTitle('Add condition, effect, or concentration to Alice')).toBeInTheDocument();
+        rerender(<CreatureCard {...props} creature={defaultPlayerCreature} isLocalhost={false} />);
+        expect(screen.queryByTitle('Add condition, effect, or concentration to Alice')).not.toBeInTheDocument();
     });
 });

@@ -1,16 +1,23 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-1783/84/85 modal-seam lane: young-green-dragon lair_actions [0] was a
 // BARE STRING, [1] a nameless dict, [2] a nameless thorn-wall dict (all inert
-// static spans — MonsterCardBody.jsx:385 first disjunct). DATA fixes promote
-// them to three named SAVE rows: "Grasping Roots" + "Erupting Roots" (both
-// DC 15 Strength, dcSuccess none, restrained) and "Wall of Thorns"
+// static spans — MonsterCardBody.jsx's first render disjunct). DATA fixes
+// promote them to three named SAVE rows: "Grasping Roots" + "Erupting Roots"
+// (both DC 15 Strength, dcSuccess none, restrained) and "Wall of Thorns"
 // (DC 15 Dexterity, 4d8 Piercing half-on-success). This file pins ONLY the
-// modal seam: the rendered chip census and each press arming SaveAttackAoeModal
-// at the authored DC/type through handleLairRow → handleSaveRoll.
-// Cited owners, NOT re-pinned here: disk data locks (monsterLairActions.test.js
-// :2881-2895, :2974-2978), chip-vs-static render branches + inert gate
-// (MonsterCardModal.lair-actions.test.jsx:114/:153/:176), breathAoeShape
-// Line-parse of the thorn row (MonsterCardModal.save-variant-shape.test.jsx:73-82).
+// modal seam: the rendered chip census (rows re-read from real monsters.json,
+// never transcribed) and each press arming SaveAttackAoeModal at the authored
+// DC/type through handleLairRow → handleSaveRoll.
+// Cited owners, NOT re-pinned here: disk row truth — the whole-DB
+// programmatic lair census in monsterLairActions.test.js (its "save rows
+// prose-agree" + "machine dice rollable" tripwires drive every young-green
+// row straight from disk); chip-vs-static render branches + inert gate —
+// "structured rows render THREE chips", "static branches … zero affordance"
+// and "attackerCannotAct renders lair chips inert" in
+// MonsterCardModal.lair-actions.test.jsx; breathAoeShape Line-parse of the
+// thorn row — "byte-inertia: rows NOT arming the guard keep their
+// adjudicated prose Line picker" in
+// MonsterCardModal.save-variant-shape.test.jsx.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';

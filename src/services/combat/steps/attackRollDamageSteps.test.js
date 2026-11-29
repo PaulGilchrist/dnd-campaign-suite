@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: composition contract of buildAttackRollDamageSteps() ONLY (#1030/#1034).
 // Golden-shape census (#985/#1012) + wiring bytes (#744/#786). Zero mocks (#937):
 // the builders are pure factories — nothing is consulted or executed at build time,
@@ -14,16 +14,18 @@
 //   automation/weapon-hit bonuses .. attackRollDamageSteps-automationBonuses/-weaponHitBonuses.test.js
 //   n20-celestial conditions ....... #1035 (attackRollDamageSteps-natural20-celestial.test.js)
 //   dmg_type:modified→damage:ready→damage:applied + poison CANON .. #1033
-//                                    (attackRollDamageSteps-endgame.test.js owns idx 16/17 bodies;
-//                                    the wiring bytes for idx 15-17 are pinned here)
+//                                    (attackRollDamageSteps-endgame.test.js owns the overchannel
+//                                    and proceedToDamage bodies; the wiring bytes for
+//                                    damageTypeModifiers/overchannel/proceedToDamage are pinned here)
 //   mastery steps .................. #1031/#1036/#1037 (-cleaveMastery/-tacticalMaster/-toppleMastery.test.js)
 //   option-positives ............... #1038
 //
-// old→new map: 'returns an array'/'has 24 steps'/'names in order' (PRESERVED :170-196 → now :34-61)
-//   + 'subscribe/emit chain' + 'masteryDone cleave:check chain' (PRESERVED :228-247 → now :34-61, tail :55-60)
-//   → single golden wiring table below (now also covering idx 18 stalkersFlurryPostDamage,
+// old→new map: the 'returns an array' / 'has 24 steps' / 'names in order' tests plus the
+//   'subscribe/emit chain' and 'masteryDone cleave:check chain' tests collapsed into the
+//   single golden wiring table below (which now also covers stalkersFlurryPostDamage,
 //   which the old chain test never asserted). Housekeeping/rider/cunningStrike body
 //   describe blocks → removed, owned by the behavior lanes above (see #1029 fold).
+//   All citations are by step/test NAME — line-number pins went stale on every edit.
 // The factory takes zero arguments — there is no degenerate-input surface to probe.
 
 import { describe, it, expect } from 'vitest';
@@ -57,9 +59,9 @@ const GOLDEN_STEPS = [
   ['shieldBashRider', 'damage:applied', 'bash:resolved'],
   ['stalkersFlurryPostDamage', 'bash:resolved', 'cleave:check'],
   // Mastery tail: 'cleave:check' has ONE live subscriber in the single-path runner
-  // (idx 19 chooser — idx 22 previously rode 'cleave:check' too but was unreachable:
-  // steps.find never returns it after the chooser consumes the event). masteryDone now
-  // rides topple's 'mastery:done' so pipeline:complete fires strictly after mastery.
+  // (cleaveMastery is the chooser — masteryDone previously rode 'cleave:check' too but was
+  // unreachable: steps.find never returns it after the chooser consumes the event). masteryDone
+  // now rides toppleMastery's 'mastery:done' so pipeline:complete fires strictly after mastery.
   ['cleaveMastery', 'cleave:check', 'cleave:done'],
   ['tacticalMaster', 'cleave:done', 'tactical:done'],
   ['toppleMastery', 'tactical:done', 'mastery:done'],
@@ -74,10 +76,15 @@ describe('buildAttackRollDamageSteps — composition contract', () => {
   });
 
   it('every entry satisfies the pipeline step contract — assembled inertly, no bodies executed', () => {
-    for (const step of steps) {
-      expect(Object.keys(step).sort()).toEqual(['condition', 'emit', 'handler', 'name', 'subscribe']);
-      expect(typeof step.condition).toBe('function');
-      expect(typeof step.handler).toBe('function');
-    }
+    // Derived from GOLDEN_STEPS (no second hand-list to drift): every census row, in
+    // census order, carries EXACTLY the five pipeline keys with two function bodies.
+    // One equality assertion so a failure diff names the offending step.
+    const STEP_KEYS = ['condition', 'emit', 'handler', 'name', 'subscribe'];
+    expect(steps.map((step) => [
+      step.name,
+      Object.keys(step).sort(),
+      typeof step.condition,
+      typeof step.handler,
+    ])).toEqual(GOLDEN_STEPS.map(([name]) => [name, STEP_KEYS, 'function', 'function']));
   });
 });

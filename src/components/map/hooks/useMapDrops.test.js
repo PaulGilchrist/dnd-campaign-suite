@@ -1,15 +1,15 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: useMapDrops — EXTERNAL drop-target contract (side-panel palette → map SVG, Map.jsx onDrop).
 //   Drag/drop split (do not duplicate here): useItemDragging.test.js owns placedItems pointer-drag
 //   (#905, onTokenMoveLanded commit); usePlayerDragging.test.js owns mapData.players pointer-drag;
 //   Map-tool-handlers.test.jsx owns the DOM onDrop→handleDrop wiring. This hook receives text/plain
 //   payloads only — no file/upload transport lives here (no FileReader/fetch in src/components/map).
-// old->new map (21->9): early-returns 1+3 → "inert drops"; character 5+11+13 → "exact payload";
-//   character 6+7+8 → "obstacle snap"; character 9 → "duplicate names"; character 10+12 → removed
-//   (mis-titled / malformed-state quirk pins); npc 14 → "NPC payload"; npc 15+18+furniture 18 →
-//   "visible gate"; furniture 19+20+23 → "furniture payload"; furniture 21+22 → "rotation whitelist";
-//   npc 18+furniture 24 → "fresh guid". Quirk pins restored as LAW pins (fix for whitespace/NaN defect):
-//   whitespace-only dragData REFUSED (strict-presence fix#39 — no phantom type:'   ' item),
+// old->new map (21->16->13, 2026-11-28 pass): earlier 21->16 sweep collapsed the
+//   early-return/payload/snap/guid fan-out. This pass: inert-drops + whitespace-refusal
+//   merged (one presence gate); "valid drops intact" retired (legs ≡ exact-payload,
+//   furniture-payload, and edge-cell tests); character + npc/furniture clamp tests
+//   merged (clamp math runs once, branch-independent, before type dispatch).
+//   Law pins kept: whitespace-only dragData REFUSED (strict-presence fix#39 — no phantom type:'   ' item),
 //   non-finite grid coords REFUSED loud (numeric law fix#121 — no NaN cells persisted), nameless
 //   'character:' REFUSED (same-class). Unknown non-empty types stay lawful ("treat unknown types
 //   as furniture" contract, ItemsPanel has no exported manifest to validate against).
@@ -77,33 +77,25 @@ describe('useMapDrops', () => {
     return event;
   };
 
-  it('always calls preventDefault but places nothing for empty payloads or off-grid drops', () => {
+  // One presence gate covers all of these: preventDefault is unconditional,
+  // nothing else is written (strict-presence fix#39 — a whitespace-only payload
+  // '   ' is truthy but must never persist a phantom type:"   " item; nameless
+  // 'character:' is same-class garbage; null grid = drop outside the map).
+  it('inert drops: always preventDefault, write nothing for empty/whitespace/nameless-character payloads or off-grid cells', () => {
     const result = getHook();
-    // Empty payload: inert beyond preventDefault.
     const empty = dropAt(result, '');
-    // Grid null (drop outside the map / no cell): inert beyond preventDefault.
     const offGrid = dropAt(result, 'table', null);
-    expect(empty.preventDefault).toHaveBeenCalledTimes(1);
-    expect(offGrid.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setMapData).not.toHaveBeenCalled();
-    expect(setPlacedItems).not.toHaveBeenCalled();
-    expect(mapData.players).toHaveLength(0);
-    expect(placedItems).toHaveLength(0);
-  });
-
-  it('#1348 refuses whitespace-only dragData (strict-presence fix#39): no phantom type:"   " item', () => {
-    const result = getHook();
     const spaces = dropAt(result, '   ');
     const tabsNewlines = dropAt(result, ' \t\n ');
-    // Nameless character payloads are the same-class garbage: refuse, no player.
     dropAt(result, 'character:');
     dropAt(result, 'character:   ');
-    expect(spaces.preventDefault).toHaveBeenCalledTimes(1);
-    expect(tabsNewlines.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setPlacedItems).not.toHaveBeenCalled();
+    for (const event of [empty, offGrid, spaces, tabsNewlines]) {
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
     expect(setMapData).not.toHaveBeenCalled();
-    expect(placedItems).toHaveLength(0);
+    expect(setPlacedItems).not.toHaveBeenCalled();
     expect(mapData.players).toHaveLength(0);
+    expect(placedItems).toHaveLength(0);
   });
 
   it('#1348 refuses non-finite drop coords loud with no write (numeric law fix#121)', () => {
@@ -122,20 +114,10 @@ describe('useMapDrops', () => {
     errSpy.mockRestore();
   });
 
-  it('#1348 keeps valid drops intact past the tightened guards: floored finite coords and exact payloads', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const result = getHook();
-    dropAt(result, 'table', { gridX: 7.9, gridY: 2.1 }); // finite fractional → floored, placed
-    dropAt(result, 'npc', { gridX: 0, gridY: 0 });        // zero is finite and lawful
-    dropAt(result, 'character:Bran', { gridX: 1.5, gridY: 1.5 });
-    expect(errSpy).not.toHaveBeenCalled();
-    expect(placedItems.map((i) => [i.type, i.gridX, i.gridY])).toEqual([
-      ['table', 7, 2],
-      ['npc', 0, 0],
-    ]);
-    expect(mapData.players).toEqual([{ id: 'bran', name: 'Bran', gridX: 1, gridY: 1 }]);
-    errSpy.mockRestore();
-  });
+  // (former "valid drops intact past the tightened guards" leg retired as
+  // redundant: fractional-floor character ≡ exact-payload test below,
+  // fractional-floor table ≡ furniture-payload test, zero/edge coords with no
+  // log ≡ edge-cell test.)
 
   it('drops a character at the floored cell with the exact payload and preserves other map data', () => {
     mapData.walls = new Set(['0,0']);
@@ -238,30 +220,26 @@ describe('useMapDrops', () => {
   // use (usePlayerDragging.js clampToGrid, useItemDragging.js:93-94) — and the
   // clamp is loud (console.error, fix#121 family). Never persist negative or
   // ≥gridSize cells. In-grid drop math is byte-unchanged above.
-  it('clamps an out-of-grid character drop to the nearest edge cell, loud, both negative and oversized axes', () => {
+  // Clamp math runs once, before the type dispatch, so one test covers all
+  // payload kinds: exact log bytes pinned on the character legs (the CK repro),
+  // clamped cells pinned on the npc/furniture legs.
+  it('clamps out-of-grid drops of every kind to the nearest edge cell, loud, both negative and oversized axes', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = getHook();
-    dropAt(result, 'character:ElderPaladin', { gridX: -3.4, gridY: 10.9 });   // left of canvas (the CK repro)
+    dropAt(result, 'character:ElderPaladin', { gridX: -3.4, gridY: 10.9 }); // left of canvas (the CK repro)
     dropAt(result, 'character:Aria', { gridX: 42, gridY: -1 });
-    expect(errSpy).toHaveBeenCalledTimes(2);
+    dropAt(result, 'npc', { gridX: -1, gridY: 29.5 });
+    dropAt(result, 'table', { gridX: 30, gridY: 100.9 });
+    expect(errSpy).toHaveBeenCalledTimes(4);
     expect(errSpy.mock.calls[0][0]).toContain('clamped out-of-grid drop (-4, 10) to (0, 10)');
     expect(errSpy.mock.calls[1][0]).toContain('clamped out-of-grid drop (42, -1) to (29, 0)');
     expect(mapData.players).toEqual([
       { id: 'elderpaladin', name: 'ElderPaladin', gridX: 0, gridY: 10 },
       { id: 'aria', name: 'Aria', gridX: 29, gridY: 0 },
     ]);
-    errSpy.mockRestore();
-  });
-
-  it('clamps out-of-grid npc and furniture drops to edge cells too', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const result = getHook();
-    dropAt(result, 'npc', { gridX: -1, gridY: 29.5 });
-    dropAt(result, 'table', { gridX: 30, gridY: 100.9 });
-    expect(errSpy).toHaveBeenCalledTimes(2);
-    expect(placedItems.map((i) => [i.gridX, i.gridY])).toEqual([
-      [0, 29],
-      [29, 29],
+    expect(placedItems.map((i) => [i.type, i.gridX, i.gridY])).toEqual([
+      ['npc', 0, 29],
+      ['table', 29, 29],
     ]);
     errSpy.mockRestore();
   });

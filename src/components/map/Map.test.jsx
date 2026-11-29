@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // ─── Lane: Map CONTAINER — availability + composition seam ──────────────────
 // OWNED here (only the container can prove):
 //   • null-mapData honest empty container (loading/unresolved map)
@@ -6,13 +6,20 @@
 //     availability" by every decor lane (#890-#902: "availability →
 //     Map.test.jsx"). Preserved verbatim; exact ordered equality.
 //   • mount census: which layers mount per state + clean unmount
-//   • outdoor dispatch: HexMap with props passed down, indoor stack absent
-//   • 2D/3D view-mode switch carrying live overlays (button unit → MapToolbar)
+//   • outdoor dispatch: HexMap with campaign/map + display-name props down,
+//     indoor stack absent, onBack routed (remount key → Map.outdoor-switch)
+//   • 2D/3D view-mode switch carrying live overlays down + the single-
+//     keyboard-camera law (keyboardEnabled off while 3D owns the view;
+//     WASD/arrow semantics → useZoomPan; hint chrome → Map3D.test.jsx)
 //   • fog role wiring through the mounted SVG — mount-smoke only; exact
 //     cell bytes owned by FogOverlay.test.jsx (#901)
-//   • mapName change → loader reload trigger byte (fetch/#907 useMapLoader)
+//   • live-prop threading seam: loader options (mapName reload trigger +
+//     row display name) and the characters list into BOTH budget-bearing
+//     move hooks (fetch/#907 useMapLoader; speed math → usePlayerDragging)
 //   • exploration-memory persistence: Map's own mergeNewlyRevealed effect
-//     writes revealed once and is idempotent (fog math → useFogOfWar #904)
+//     writes revealed once, is idempotent, and NEVER fires for a network
+//     client (fog math → useFogOfWar #904)
+//   • snapToast hook → board chrome seam (hook production → usePlayerDragging)
 //
 // Cited to owners (never re-driven here):
 //   tool routing + combined-SSE fan-out bytes .... Map-tool-handlers #922
@@ -21,17 +28,18 @@
 //   SSE connection primitive / close lifecycle .... subscriber #915 · sseClient
 //   items panel palettes ............................ ItemsPanel #919
 //   hook behavior (zoom/walls/select/ruler/spell/drag/drops) #903-#917
+//   ghost cache across flips ...................... Map.ghost-flip.test.jsx
+//   map-notice (rejected load / eviction) toast .. useMapLoader #907 +
+//     MapNoticeToast.test.jsx · unknown-type ghost row → Map.unknown-item
 //
-// Old→new: 10 tests → 8.
-//   :304/:309 null faces → T1 (merged, rec #922)
-//   :321 defs registry → T3 (STRENGTHENED: exact ordered equality)
-//   :346/:353/:392 outdoor faces → T4 (props-down + back byte added)
-//   :366 3D button present → folded into T2 census + T5 toggle
-//   :371/:381 3D toggle + overlays → T5 (one switch, overlays pinned)
-//   :410/:417 fog role faces → T6 (one mount-smoke, rec #901)
-//   ADDED: T2 census/unmount · T7 reload trigger · T8 revealed persistence
-// CUT: local SSE dispatch assertions → Map-tool-handlers :480 covers the
-// combined-handler once each; connection close lifecycle → subscriber #915.
+// Old→new (this pass): 11 tests → 9.
+//   T10 loader displayName leg → T7 (same props-threading seam, rerender
+//     face); T10 HexMap leg → T4; T11 characters leg → T7 (one seam test)
+//   T5 CUT two `.map3d-hint` absence pins — Map3D is mocked and never
+//     renders that class, so they could never fail (chrome owned by
+//     Map3D.test.jsx:121); ADDED the keyboardEnabled seam pin.
+//   T8 ADDED the non-localhost never-writes face (Map.jsx:419 gate,
+//     bug-player-clients-clobber-fog-reset).
 
 import { render, act, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -40,6 +48,7 @@ import useMapLoader from './hooks/useMapLoader.js';
 import useFogOfWar from './hooks/useFogOfWar.js';
 import usePlayerDragging from './hooks/usePlayerDragging.js';
 import useSelectMove from './hooks/useSelectMove.js';
+import useZoomPan from './hooks/useZoomPan.js';
 import { clearRuntimeState } from '../../hooks/runtime/useRuntimeState.js';
 
 const mockLoadMonsters = vi.fn(() => Promise.resolve([]));
@@ -366,13 +375,17 @@ describe('Map container — availability & composition', () => {
         ]);
     });
 
-    it('T4: dispatches outdoor maps to HexMap with campaign/map props down; indoor stack absent', async () => {
-        mockState.mapData = createMockMapData({ type: 'outdoor' });
+    it('T4: dispatches outdoor maps to HexMap with campaign/map + display-name props down; indoor stack absent', async () => {
+        mockState.mapData = createMockMapData({ type: 'outdoor', displayName: 'Test Map Doc' });
         const onBack = vi.fn();
-        const { container } = await act(async () => renderMap({ onBack }));
+        const { container } = await act(async () => renderMap({ onBack, mapDisplayName: 'Test Map' }));
 
+        // The row name rides into HexMap (loader 5th arg there) so the
+        // rejected-load notice can name it (backlog map-load-notice-slug-
+        // naming), while parentDisplayName keeps carrying the document's own
+        // authored name for arena-spawn naming. Remount-key law → outdoor-switch.
         const hex = container.querySelector('[data-testid="hex-map"]');
-        expect(hex).toHaveTextContent('test-campaign|test-map.json');
+        expect(hex).toHaveTextContent('test-campaign|test-map.json|Test Map|Test Map Doc');
         expect(container.querySelector('.map')).toBeNull();
         expect(container.querySelector('.grid-svg')).toBeNull();
         expect(screen.queryByTitle('View map in 3D')).not.toBeInTheDocument();
@@ -381,26 +394,30 @@ describe('Map container — availability & composition', () => {
         expect(onBack).toHaveBeenCalledTimes(1);
     });
 
-    it('T5: switches to 3D carrying live overlays, and back to 2D via exit', async () => {
+    it('T5: 2D/3D switch carries live overlays down and hands the keyboard camera to exactly one view', async () => {
         mockState.overlays = [{
             id: 'o1', shape: 'sphere', startGridX: 1, startGridY: 1, angle: 0,
             radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0,
             color: 'rgba(255,80,60,0.35)',
         }];
-        const { container } = await act(async () => renderMap());
-
-        // Camera hint is 3D-only chrome (backlog 2026-10-29-AE): absent in 2D.
-        expect(container.querySelector('.map3d-hint')).toBeNull();
+        await act(async () => renderMap());
+        expect(vi.mocked(useZoomPan).mock.calls.at(-1)[1])
+            .toMatchObject({ keyboardEnabled: true });
 
         fireEvent.click(screen.getByTitle('View map in 3D'));
         expect(screen.getByTestId('map3d')).toBeInTheDocument();
         expect(screen.getByTestId('map3d-overlays')).toHaveTextContent('1');
         expect(screen.queryByTitle('View map in 3D')).not.toBeInTheDocument();
+        // Single-keyboard-camera law (WSAD seam): while 3D owns the view the
+        // 2D svg lane is armed quiet — both views listening would double-pan.
+        expect(vi.mocked(useZoomPan).mock.calls.at(-1)[1])
+            .toMatchObject({ keyboardEnabled: false });
 
         fireEvent.click(screen.getByTestId('map3d-exit'));
         expect(screen.queryByTestId('map3d')).not.toBeInTheDocument();
         expect(screen.getByTitle('View map in 3D')).toBeInTheDocument();
-        expect(container.querySelector('.map3d-hint')).toBeNull();
+        expect(vi.mocked(useZoomPan).mock.calls.at(-1)[1])
+            .toMatchObject({ keyboardEnabled: true });
     });
 
     it('T6: wires fog role through the mounted SVG — GM sees translucent cells, network client opaque (cell bytes → FogOverlay #901)', async () => {
@@ -416,18 +433,28 @@ describe('Map container — availability & composition', () => {
         expect(player.container.querySelector('.fog-cell')).toBeNull();
     });
 
-    it('T7: passing a new mapName re-triggers the loader with that name (fetch → useMapLoader #907)', async () => {
+    it('T7: threads live props into the loader and BOTH budget-bearing move hooks', async () => {
+        const chars = [{ name: 'EvasiveFighter', computedStats: { speed: 40 } }];
         const { rerender } = await act(async () => renderMap());
-        rerender(<Map campaignName="test-campaign" characters={[]} isLocalhost
-            mapName="other-map.json" onBack={vi.fn()} onEncounterCreated={vi.fn()}
-            onPoiEntered={vi.fn()} />);
+        rerender(<Map campaignName="test-campaign" characters={chars} isLocalhost
+            mapName="other-map.json" mapDisplayName="Other Map" onBack={vi.fn()}
+            onEncounterCreated={vi.fn()} onPoiEntered={vi.fn()} />);
 
+        // A new mapName re-invokes the loader with that name (fetch law →
+        // useMapLoader #907), and the row display name rides along so the
+        // rejected-load notice can name the row (map-load-notice-slug-naming).
         expect(vi.mocked(useMapLoader).mock.calls.at(-1)[0]).toMatchObject({
             mapName: 'other-map.json',
+            mapDisplayName: 'Other Map',
         });
+        // The drag lane and the rigid-select lane resolve the movement-budget
+        // ceiling through this list; without it every mover caps at 30 ft
+        // (bug-movement-budget-caps-all-movers-at-30).
+        expect(vi.mocked(usePlayerDragging).mock.calls.at(-1)[0]).toMatchObject({ characters: chars });
+        expect(vi.mocked(useSelectMove).mock.calls.at(-1)[0]).toMatchObject({ characters: chars });
     });
 
-    it('T8: newly visible cells persist once into mapData.revealed; already-revealed writes nothing', async () => {
+    it('T8: newly visible cells persist once into mapData.revealed; already-revealed and network clients write nothing', async () => {
         vi.mocked(useFogOfWar).mockReturnValue({
             fog: new Set(), visible: new Set(['0,0', '1,1']),
         });
@@ -441,6 +468,16 @@ describe('Map container — availability & composition', () => {
         createMockSetMapData.mockClear();
         await act(async () => renderMap());
         expect(createMockSetMapData).not.toHaveBeenCalled();
+
+        // GM-only authorship (bug-player-clients-clobber-fog-reset): a LAN
+        // tab with fresh line-of-sight on an un-revealed doc must write
+        // NOTHING — live 2026-10-24 a player tab PUT revealed=400 seconds
+        // after a GM fog reset, resurrecting the just-fogged cells.
+        mockState.mapData = createMockMapData();
+        createMockSetMapData.mockClear();
+        const visitor = await act(async () => renderMap({ isLocalhost: false }));
+        expect(createMockSetMapData).not.toHaveBeenCalled();
+        visitor.unmount();
     });
 
     it('T9: surfaces the enforcement snap-back toast from the drag hook, and nothing while idle', async () => {
@@ -462,30 +499,5 @@ describe('Map container — availability & composition', () => {
         expect(toast).toBeTruthy();
         expect(toast).toHaveAttribute('role', 'status');
         expect(toast).toHaveTextContent('EvasiveFighter moved only 10 ft of 20 requested.');
-    });
-
-    it('T10: threads the mapDisplayName prop into the loader options and down to HexMap (backlog map-load-notice-slug-naming)', async () => {
-        mockState.mapData = createMockMapData({ type: 'outdoor', displayName: 'Test Map Doc' });
-        const { container } = await act(async () => renderMap({ mapDisplayName: 'Test Map' }));
-
-        // Indoor seam: the loader receives the row name for its rejected-load notice.
-        expect(vi.mocked(useMapLoader).mock.calls.at(-1)[0]).toMatchObject({
-            mapName: 'test-map.json',
-            mapDisplayName: 'Test Map',
-        });
-
-        // Outdoor seam: the row name rides into HexMap (loader 5th arg there),
-        // while parentDisplayName keeps carrying the document's own name.
-        const hex = container.querySelector('[data-testid="hex-map"]');
-        expect(hex).toHaveTextContent('test-campaign|test-map.json|Test Map|Test Map Doc');
-    });
-
-    it('threads the characters lane into both budget-bearing move hooks (bug-movement-budget-caps-all-movers-at-30)', async () => {
-        const chars = [{ name: 'EvasiveFighter', computedStats: { speed: 40 } }];
-        await act(async () => renderMap({ characters: chars }));
-        // The drag lane and the rigid-select lane resolve the movement-budget
-        // ceiling through this list; without it every mover caps at 30 ft.
-        expect(vi.mocked(usePlayerDragging).mock.calls.at(-1)[0]).toMatchObject({ characters: chars });
-        expect(vi.mocked(useSelectMove).mock.calls.at(-1)[0]).toMatchObject({ characters: chars });
     });
 });

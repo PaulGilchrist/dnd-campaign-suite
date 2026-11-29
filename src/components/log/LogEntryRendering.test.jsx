@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // CONTAINER DISPATCH lane — owns type→component routing for Log.jsx ENTRY_COMPONENTS.
 // This lane proves WHICH component each entry type resolves to (root-class marker
 // bytes only), never WHAT the leaf says. Leaf content is owned by the leaf lanes:
@@ -8,7 +8,15 @@
 //   metamagic pool (LogMetamagicPool.test.jsx), rest/misc (LogMiscEntries.test.jsx),
 //   travel (LogTravel.test.jsx), note CONTENT census (LogNotes.test.jsx — canonical
 //   home since #885 absorbed the ex-#879 retained pin; the duplicate content test was
-//   dropped here fix#336S, this lane keeps only the .log-note routing marker byte :100).
+//   dropped here fix#336S, this lane keeps only the .log-note routing marker in the
+//   batch below),
+//   generic fallback CONTENT (LogGeneric.test.jsx — this lane pins only the route to
+//   .log-generic + non-empty wrapper), narrative/session_recap + the whole ai_* family
+//   (LogNarrative/LogAiAudit drive the real container), write_rejected
+//   (LogWriteRejected.test.jsx), enforcement_denied (LogEnforcementDenied.test.jsx).
+// Registry-coverage law: the batch below MUST list every ENTRY_COMPONENTS key except
+// the DEFERRED set owned by the named lanes above — a new registry key with no routed
+// fixture fails here (mirrors the server allowlist pin in log.schema-gate.test.js).
 //
 // type → component → root-class marker (newest-first batch below pins all of these):
 //   roll→RollEntry .log-roll          note→NoteEntry .log-note
@@ -30,7 +38,6 @@
 // "empty log"/"loading" → exact authored placeholder strings (#829); two NoteEntry
 // content tests consolidated into one with custom values (same legs, distinct strings).
 
-import { within } from '@testing-library/react';
 import { beforeEach } from 'vitest';
 import {
   roll, note, travel, loot, cond, enc, hp, heal, ds, spell, meta,
@@ -39,15 +46,21 @@ import {
 } from './log-test-utils.jsx';
 
 import Log from './Log.jsx';
+import { ENTRY_COMPONENTS } from './entryComponents.js';
 
 describe('Log container dispatch', () => {
   beforeEach(() => {
     beforeEachSetup();
   });
 
-  it('routes every authored entry type to its leaf component, rendered newest-first', () => {
-    // One entry per type key in ENTRY_COMPONENTS, authored chronological (oldest first).
-    setup(Log, [
+  // Keys whose routing legs live in named owner lanes that drive the real
+  // container (see header): narrative/recap + ai_* family, refusal lanes.
+  const DEFERRED = /^(narrative|session_recap|write_rejected|enforcement_denied|ai_)/;
+
+  it('routes every registry type without a named owner lane to its leaf component, rendered newest-first', () => {
+    // One entry per type key in ENTRY_COMPONENTS (minus DEFERRED), authored
+    // chronological (oldest first).
+    const entries = [
       roll({ id: 'd-roll' }),
       note({ id: 'd-note' }),
       travel({ id: 'd-travel' }),
@@ -73,7 +86,14 @@ describe('Log container dispatch', () => {
       spellEffect({ id: 'd-spell-effect' }),
       buff({ id: 'd-buff' }),
       { id: 'd-music', type: 'music', mood: 'calm', timestamp: 1700000000000 },
-    ]);
+    ];
+
+    // Registry-coverage law: every ENTRY_COMPONENTS key not owned by a named
+    // lane above appears in the batch — a new type with no routed fixture fails.
+    expect(new Set(entries.map(e => e.type)))
+      .toEqual(new Set(Object.keys(ENTRY_COMPONENTS).filter(t => !DEFERRED.test(t))));
+
+    setup(Log, entries);
 
     // Authored pin: expected leaf roots in rendered order (newest first — pins
     // reverse-order rendering too). [root className, distinguishing marker or null]
@@ -117,13 +137,12 @@ describe('Log container dispatch', () => {
       { id: '?', type: 'unknown', message: 'Ghost no more' },
       note({ id: 'b', noteText: 'Also valid' }),
     ]);
-    // Regression pin (bug-log-api-ghost-entries): an unregistered type renders a
-    // readable generic row (type label + message excerpt), not an empty wrapper.
+    // Regression pin (bug-log-api-ghost-entries): an unregistered type resolves
+    // to the generic row (a non-empty wrapper) and never displaces its siblings.
+    // The row's readable bytes (label, message excerpt) are LogGeneric's lane.
     const wrappers = Array.from(q('.log-entries').children);
     expect(wrappers.map(w => w.children.length)).toEqual([1, 1, 1]);
     expect(q('.log-entry.log-generic')).toBeInTheDocument();
-    expect(within(q('.log-entries')).getByText('Ghost no more')).toBeInTheDocument();
-    expect(within(q('.log-entries')).getByText('Unknown')).toBeInTheDocument();
   });
 
   it('shows the exact loading placeholder when not initialized', () => {
@@ -139,5 +158,5 @@ describe('Log container dispatch', () => {
   });
 
   // NoteEntry content bytes are owned by LogNotes.test.jsx (canonical home, #885
-  // census absorbed here fix#336S); routing marker retained at :100 above.
+  // census absorbed here fix#336S); routing marker retained in the batch above.
 });

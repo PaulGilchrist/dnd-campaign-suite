@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /**
  * movementBudget.js — pure movement-cost math lane (L5-002 §7.3).
  *
@@ -90,7 +90,7 @@ describe('snapToBudget (L5-002)', () => {
 });
 
 describe('reachableWithinBudget (L5-002 drag-pinning set)', () => {
-    it('returns every cell whose cheapest cost fits the budget — origin always in, cost+5 out', () => {
+    it('returns every cell whose cheapest cost fits the budget — origin always in, cost+5 out; zero budget pins to exactly the origin', () => {
         // Open grid from (4,4) with 10 ft (2 steps): diamond of costs ≤ 10.
         const set = reachableWithinBudget({ from: { gridX: 4, gridY: 4 }, obstacles: open(), terrain: {}, gridSize: GRID, budgetFeet: 10 });
         expect(set.has('4,4')).toBe(true);  // origin cost 0
@@ -98,6 +98,8 @@ describe('reachableWithinBudget (L5-002 drag-pinning set)', () => {
         expect(set.has('5,5')).toBe(true);  // diagonal via (5,4): 10 ft
         expect(set.has('7,4')).toBe(false); // 15 ft — over
         expect(set.has('4,7')).toBe(false); // 15 ft — over
+        // Zero budget: token pinned, the set is EXACTLY the origin cell.
+        expect(reachableWithinBudget({ from: { gridX: 4, gridY: 4 }, obstacles: open(), terrain: {}, gridSize: GRID, budgetFeet: 0 })).toEqual(new Set(['4,4']));
     });
 
     it('difficult terrain shrinks the region: 15 ft of swamp pays only 5 cells of progress', () => {
@@ -107,15 +109,13 @@ describe('reachableWithinBudget (L5-002 drag-pinning set)', () => {
         expect(set.has('6,4')).toBe(false); // 15 ft — over
     });
 
-    it('zero budget yields exactly the origin (token pinned)', () => {
-        const set = reachableWithinBudget({ from: { gridX: 4, gridY: 4 }, obstacles: open(), terrain: {}, gridSize: GRID, budgetFeet: 0 });
-        expect(set).toEqual(new Set(['4,4']));
-    });
-
-    it('walls prune the region to the walkable side', () => {
+    it('walls prune the region to the walkable side — exact set, no cell past the wall enters', () => {
+        // Wall column x=6 (y0–5). From (5,4) with 10 ft (2 open steps):
+        // exactly the near-side diamond survives; every Manhattan-≤2 cell
+        // across/behind the wall is absent.
         const walls = new Set(['6,0', '6,1', '6,2', '6,3', '6,4', '6,5']);
         const set = reachableWithinBudget({ from: { gridX: 5, gridY: 4 }, obstacles: walls, terrain: {}, gridSize: GRID, budgetFeet: 10 });
-        expect(set.has('6,4')).toBe(false); // wall — never affordable, never reachable
+        expect(set).toEqual(new Set(['5,4', '4,4', '5,3', '5,5', '3,4', '4,3', '4,5', '5,2', '5,6']));
     });
 });
 
@@ -123,14 +123,20 @@ describe('clampMovementDrop (L5-002)', () => {
     const ts = (name, over) => ({ [name]: { ...getTurnState({}, name), ...over } });
 
     it('clamps a drop along the remaining-budget seam — exact bytes, input never mutated', () => {
-        const state = ts('Rakan', { movementUsedFeet: 0 });
         const drop = (to, over = {}) => clampMovementDrop({
             turnState: ts('Rakan', over), creatureName: 'Rakan', speedFeet: 30,
             from: { gridX: 0, gridY: 0 }, to, obstacles: open(), terrain: {}, gridSize: GRID,
         });
 
-        // Fits: passthrough with exact cost, not snapped.
-        expect(drop({ gridX: 2, gridY: 0 })).toEqual({ target: { gridX: 2, gridY: 0 }, costFeet: 10, snapped: false, requestedFeet: 10, budgetFeet: 30 });
+        // Fits + purity leg: ONE shared state object goes INTO the SUT (writes
+        // belong to chargeEconomy), passthrough at exact cost, and the same
+        // object must come back byte-identical.
+        const state = ts('Rakan', { movementUsedFeet: 0 });
+        expect(clampMovementDrop({
+            turnState: state, creatureName: 'Rakan', speedFeet: 30,
+            from: { gridX: 0, gridY: 0 }, to: { gridX: 2, gridY: 0 }, obstacles: open(), terrain: {}, gridSize: GRID,
+        })).toEqual({ target: { gridX: 2, gridY: 0 }, costFeet: 10, snapped: false, requestedFeet: 10, budgetFeet: 30 });
+        expect(state).toEqual(ts('Rakan', { movementUsedFeet: 0 }));
         // Boundary leg: remaining == cost (25 used → 5 ft left; 1 cell = exactly 5 ft) → passthrough.
         expect(drop({ gridX: 1, gridY: 0 }, { movementUsedFeet: 25 })).toEqual({ target: { gridX: 1, gridY: 0 }, costFeet: 5, snapped: false, requestedFeet: 5, budgetFeet: 5 });
         // Over-spend: 20 used → 10 ft left vs 30 ft wanted → snap to 2 cells, 10 ft.
@@ -142,9 +148,6 @@ describe('clampMovementDrop (L5-002)', () => {
             turnState: ts('Rakan', {}), creatureName: 'Rakan', speedFeet: 30,
             from: { gridX: 0, gridY: 0 }, to: { gridX: 5, gridY: 5 }, obstacles: new Set(['1,0', '0,1']), terrain: {}, gridSize: GRID,
         })).toEqual({ target: { gridX: 0, gridY: 0 }, costFeet: 0, snapped: true, unreachable: true, requestedFeet: Infinity, budgetFeet: 30 });
-
-        // Pure math: the store-shaped input must survive byte-identical (writes belong to chargeEconomy).
-        expect(state).toEqual(ts('Rakan', { movementUsedFeet: 0 }));
     });
 });
 
@@ -196,19 +199,4 @@ describe('clampSelectionOffset (L5-002 GM multi-select)', () => {
         }
     });
 
-    it('#1017 guard is inert on finite traffic — every clamp/cancel byte-intact', () => {
-        // Mirror of the two pinned finite lanes above, asserted NaN-free.
-        const legs = [
-            clampSelectionOffset({ dx: 2, dy: 1, minBudgetFeet: 30 }),   // fits, exact 15 ft
-            clampSelectionOffset({ dx: 3, dy: 0, minBudgetFeet: 15 }),    // boundary cells === maxCells
-            clampSelectionOffset({ dx: 4, dy: 4, minBudgetFeet: 15 }),    // scale-down, leftover to dominant axis
-            clampSelectionOffset({ dx: -4, dy: 4, minBudgetFeet: 15 }),   // sign preserved
-            clampSelectionOffset({ dx: 5, dy: 5, minBudgetFeet: 0 }),     // #1348 zero budget cancels
-            clampSelectionOffset({ dx: 5, dy: 5, minBudgetFeet: -20 }),   // #1348 negative floors to zero
-        ];
-        for (const leg of legs) expect(leg).not.toMatchObject({ dx: NaN });
-        expect(legs.map(l => `${l.dx},${l.dy},${l.costFeet}`)).toEqual([
-            '2,1,15', '3,0,15', '2,1,15', '-2,1,15', '0,0,0', '0,0,0',
-        ]);
-    });
 });

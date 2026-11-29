@@ -1,23 +1,26 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 /*
  * useMapLoader — travelInit derivation lane.
  *
  * Owns here: the loaded map's travelState block → travelInit exact shape —
- * verbatim restore, fresh defaults, the inactive/destination gate, junk/null
- * field coercion, and dailyBudget resolution (explicit wins, zero preserved,
- * junk/missing recomputed from pace × persisted-weather budgetMod).
+ * verbatim restore, fresh defaults, the inactive/destination OR-gate,
+ * junk/null field coercion, and dailyBudget resolution (explicit numeric
+ * wins — even over a persisted weather mod; zero survives the typeof guard;
+ * missing/junk re-derives from pace × weather budgetMod).
  *
  * Lane map (do NOT duplicate across these files):
  * - mount/load args + loaded-field application  -> useMapLoader.loadExisting.test.js
  * - pre-load defaults and ref seeding           -> useMapLoader.init.test.js
  * - create-new-map bytes (miss / load reject)   -> useMapLoader.createNew.test.js
  * - setTravelInit / setTravelStateRef + persistence -> useMapLoader.api.test.js
+ * - live-store trip adoption/reconcile          -> useMapLoader.quiet-adopt-reconcile.test.js
  *
  * Fake only the transport seam (#791). Config, hexKey, and travelService run
  * real (#800/#802), so the budget bytes surfaced by this lane are pinned to
- * actual rules once: slow 2, normal 4, fast 5. Passthrough vs recomputation is
- * proven by value (12 ≠ fast-derived 5; 0 ≠ 5), so no call-count assertions
- * on the real service are needed.
+ * actual rules once: normal 4, fast 5. The full pace table belongs to
+ * travelService's own tests, not this merge arm. Passthrough vs recomputation
+ * is proven by value (12 ≠ fast-derived 5; 0 ≠ 5), so no call-count
+ * assertions on the real service are needed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
@@ -102,7 +105,9 @@ describe('useMapLoader - travel state', () => {
             travelState: { destination: 'City' },
         });
 
-        // Pins normal-pace budget 4 from the real travelService.
+        // Pins normal-pace budget 4 from the real travelService: an
+        // inactive-but-destined block is a live trip with every missing
+        // field defaulted.
         expect(result.current.travelInit).toEqual({
             travelMode: 'inactive',
             travelPace: 'normal',
@@ -126,8 +131,12 @@ describe('useMapLoader - travel state', () => {
         expect(result.current.travelInit).toBeNull();
     });
 
-    it.each([
-        ['active without a destination', { travelMode: 'active' }, {
+    it('surfaces an exact travelInit for an active trip without a destination — the live-trip gate is mode OR destination, not AND', async () => {
+        const result = await renderLoadedMap({
+            travelState: { travelMode: 'active' },
+        });
+
+        expect(result.current.travelInit).toEqual({
             travelMode: 'active',
             travelPace: 'normal',
             forcedMarchHours: 0,
@@ -137,22 +146,7 @@ describe('useMapLoader - travel state', () => {
             path: [],
             pathIndex: 0,
             dayExhausted: false,
-        }],
-        ['inactive with a destination', { travelMode: 'inactive', destination: 'Distant City' }, {
-            travelMode: 'inactive',
-            travelPace: 'normal',
-            forcedMarchHours: 0,
-            accruedCost: 0,
-            dailyBudget: 4,
-            destination: 'Distant City',
-            path: [],
-            pathIndex: 0,
-            dayExhausted: false,
-        }],
-    ])('surfaces an exact travelInit when the trip is %s', async (_label, travelState, expected) => {
-        const result = await renderLoadedMap({ travelState });
-
-        expect(result.current.travelInit).toEqual(expected);
+        });
     });
 
     it('coerces null and junk travel fields to defaults, recomputing a junk dailyBudget from the preserved pace', async () => {
@@ -184,39 +178,30 @@ describe('useMapLoader - travel state', () => {
         });
     });
 
-    it.each([
-        ['keeps an explicit zero dailyBudget instead of recomputing it', { travelPace: 'fast', dailyBudget: 0 }, 0],
-        ['derives a missing dailyBudget from the pace', { travelPace: 'slow' }, 2],
-    ])('%s', async (_label, travelState, expectedBudget) => {
+    it('keeps an explicit zero dailyBudget instead of recomputing it', async () => {
         const result = await renderLoadedMap({
-            travelState: { travelMode: 'active', destination: 'City', ...travelState },
+            travelState: { travelMode: 'active', destination: 'City', travelPace: 'fast', dailyBudget: 0 },
         });
 
         // Zero survives the typeof guard (fast-derived would be 5).
+        expect(result.current.travelInit.dailyBudget).toBe(0);
+    });
+
+    // Budget-at-mount weather seed (improve 2026-10-26-E): the persisted
+    // weather's budgetMod applies ONLY to the re-derive arm — a trip missing
+    // a numeric dailyBudget never adopts the un-modded base (run-E
+    // one-frame-off fix), while an explicit numeric budget is the stamped
+    // resume authority and is never re-derived.
+    it.each([
+        ['a missing dailyBudget re-derives weather-modded from the file weather', {}, 3],
+        ['an explicit dailyBudget survives untouched even under a weather mod', { dailyBudget: 12 }, 12],
+    ])('%s', async (_label, travelStateOverrides, expectedBudget) => {
+        const result = await renderLoadedMap({
+            weather: { condition: 'storm', label: 'Storm', budgetMod: 0.75 },
+            travelState: { travelMode: 'active', destination: 'City', travelPace: 'normal', ...travelStateOverrides },
+        });
+
+        // floor(4 × 0.75) = 3 on the re-derive arm; 12 ≠ floor(12 × 0.75) = 9.
         expect(result.current.travelInit.dailyBudget).toBe(expectedBudget);
-    });
-
-    // Budget-at-mount weather seed (improve 2026-10-26-E): a legacy file
-    // trip missing a numeric dailyBudget re-derives from pace AND the
-    // persisted weather's budgetMod, so adoption never stamps the un-modded
-    // base. An explicit numeric budget still wins untouched.
-    it('derives a missing dailyBudget weather-modded from the persisted file weather', async () => {
-        const result = await renderLoadedMap({
-            weather: { condition: 'storm', label: 'Storm', budgetMod: 0.75 },
-            travelState: { travelMode: 'active', destination: 'City', travelPace: 'normal' },
-        });
-
-        // floor(4 × 0.75) = 3, not the un-modded 4 (run-E one-frame-off fix).
-        expect(result.current.travelInit.dailyBudget).toBe(3);
-    });
-
-    it('keeps an explicit dailyBudget even when the file weather mod would change it', async () => {
-        const result = await renderLoadedMap({
-            weather: { condition: 'storm', label: 'Storm', budgetMod: 0.75 },
-            travelState: { travelMode: 'active', destination: 'City', dailyBudget: 12 },
-        });
-
-        // The stamped day survives (resume authority), weather never re-derives.
-        expect(result.current.travelInit.dailyBudget).toBe(12);
     });
 });

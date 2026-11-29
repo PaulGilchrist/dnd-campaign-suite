@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // Lane: usePlacedItems — the hook's own mutation semantics at the setter SEAM (setPlacedItems/
 //   setSelectedItem owned by the PlacedItems component; no persistence here — no network, no timers).
 //   Render/visibility split (not duplicated here): PlacedItems.test.jsx, PlacedItems-fog.test.jsx and
 //   the -localhost-rendering pair own exact rendering; ItemContextMenu.test.jsx owns click→handler
-//   wiring with mocked handlers.
-// old->new map (19->6): census kept as "interface" (full census, not exists);
-//   toggle 2+3+4 -> "toggles visibility"; delete 6+7+9 -> "deletes exact survivors";
-//   rotate 10+11+12+13 -> "rotates +90 wrapping"; door 15+16+19 -> "door open/close";
-//   toggle 5 + delete 8 + rotate 14 + door 17+18 -> "inert for unknown/non-door ids" (one sweep,
-//   pinning item reference identity and the delete/door unconditional selection-clear).
+//   wiring with mocked handlers; PlayerContextMenu.light.test.jsx owns the PC-lane live cycle +
+//   players[] payloads through the REAL hook; useDeleteRequest.test.js owns arm/cancel/confirm-once/
+//   supersede staging mechanics; PlacedItems.delete.test.jsx owns the end-to-end dialog + autosave.
+//   Shed on this pass (all covered by the siblings named above): the cancel-inert test and the
+//   delete-arm test's ghost/supersede/confirm tail; the PC-lane cycle spins + player-row payload
+//   pins. Kept here because nothing else exercises them: the item-light sequence, the patch lane,
+//   the ghost-cycle identity and players-less-document edges.
 //   Not pinned: toggling an item with missing `visible` flips it to true — `!undefined` JS-spec
 //   quirk, same precedent as the useMapDrops lane's removed quirk pins.
 import { renderHook, act } from '@testing-library/react';
@@ -129,6 +130,26 @@ describe('usePlacedItems', () => {
     expect(setSelectedItem).not.toHaveBeenCalled();
   });
 
+  it('patches exactly one row and removes keys the JSON save lane must drop', () => {
+    const result = getHook();
+    const siblingRefs = placedItems.slice(1);
+    act(() => result.current.handlePatchItem('item1', { art: 'hero.png', name: 'Crate' }));
+    expect(placedItems[0]).toEqual({
+      id: 'item1', visible: true, rotation: 0, gridX: 1, gridY: 1, art: 'hero.png', name: 'Crate',
+    });
+    siblingRefs.forEach((ref, i) => expect(placedItems[i + 1]).toBe(ref));
+    // "Remove art" writes a deliberate `undefined`: useMapLoader's jsonSafeEntry
+    // strips undefined on save, so the persisted row returns to its minimal shape.
+    act(() => result.current.handlePatchItem('item1', { art: undefined }));
+    expect(placedItems[0].art).toBeUndefined();
+    expect(JSON.stringify(placedItems[0])).not.toContain('"art"');
+    // Unknown id: inert re-map, identity preserved, selection untouched.
+    const refs = [...placedItems];
+    act(() => result.current.handlePatchItem('nonexistent', { art: 'x.png' }));
+    placedItems.forEach((item, i) => expect(item).toBe(refs[i]));
+    expect(setSelectedItem).not.toHaveBeenCalled();
+  });
+
   it('flips a door open then closed, others byte-identical, clearing selection each time', () => {
     const result = getHook();
     act(() => result.current.handleToggleDoor('item3'));
@@ -168,76 +189,51 @@ describe('usePlacedItems', () => {
     expect(setPlacedItems).toHaveBeenCalledTimes(5);
   });
 
-  it('delete ARMS a named descriptor — NPC label is its name, furniture falls back to type', () => {
+  it('delete arms a named descriptor labelled through placedItemLabel', () => {
     placedItems = [
       { id: 'npc1', type: 'npc', name: 'Marta Copperkettle', gridX: 5, gridY: 5 },
       { id: 'barrel1', type: 'barrel', gridX: 6, gridY: 6 },
     ];
     const result = getHook();
+    // Named NPC: its name verbatim. Unnamed furniture: type key cell-anchored
+    // (same ambiguity family as the 'NPC' palette default).
     act(() => result.current.handleDeleteItem('npc1'));
     expect(result.current.pendingDelete.label).toBe('Marta Copperkettle');
     act(() => result.current.handleDeleteItem('barrel1'));
-    // Unnamed furniture is anchored by its cell too (same ambiguity family
-    // as the 'NPC' palette default).
     expect(result.current.pendingDelete.label).toBe('barrel (6,6)');
-    // Unknown id still arms honestly with the generic fallback; confirming
-    // writes an inert filter and clears selection (unchanged seam semantics).
-    // One dialog at a time: the earlier arms (npc1/barrel1) were SUPERSEDED by
-    // this re-arm — nothing was written for them, both items survive.
-    act(() => result.current.handleDeleteItem('ghost'));
-    expect(result.current.pendingDelete.label).toBe('placed item');
-    act(() => result.current.confirmDelete());
-    expect(placedItems).toEqual([
-      { id: 'npc1', type: 'npc', name: 'Marta Copperkettle', gridX: 5, gridY: 5 },
-      { id: 'barrel1', type: 'barrel', gridX: 6, gridY: 6 },
-    ]);
-    expect(setPlacedItems).toHaveBeenCalledTimes(1);
-    expect(setSelectedItem).toHaveBeenCalledWith(null);
     // The delete seam NEVER touches the native window.confirm (backlog AZ2).
+    // Staging mechanics (re-arm supersede, confirm-once, cancel-inert) are
+    // owned by useDeleteRequest.test.js; the unknown-id generic label and its
+    // inert confirm are pinned above and in the placedItemLabel suite.
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it('canceling the named confirm is fully inert: no write, no selection clear, token intact', () => {
-    placedItems = [{ id: 'npc1', type: 'npc', name: 'Marta', gridX: 5, gridY: 5 }];
+  it('cycles creature-token light bright → dim → none → bright with explicit writes', () => {
+    // The PC-lane (mapData.players) live cycle, row spreads and payloads are
+    // owned by PlayerContextMenu.light.test.jsx through this same real hook —
+    // here only the creature-row seam and the two handler edges nobody else hits.
     const result = getHook();
-    const before = [...placedItems];
-    act(() => result.current.handleDeleteItem('npc1'));
-    expect(result.current.pendingDelete.label).toBe('Marta');
-    act(() => result.current.cancelDelete());
-    expect(result.current.pendingDelete).toBeNull();
-    expect(setPlacedItems).not.toHaveBeenCalled();
-    expect(setSelectedItem).not.toHaveBeenCalled();
-    expect(placedItems).toEqual(before);
-    expect(placedItems[0]).toBe(before[0]);
-    expect(confirmSpy).not.toHaveBeenCalled();
-  });
-
-  it('the two light cycles share ONE table: bright → dim → none → bright, explicit writes', () => {
-    // Creature rows (placedItems) and PC rows (mapData.players) step through
-    // the identical sequence — the PC lane must never drift from the sibling.
-    let doc = { players: [{ id: 'p1', name: 'Fey', gridX: 1, gridY: 1 }, { id: 'p2', name: 'Bo', gridX: 2, gridY: 2 }] };
-    const setMapData = vi.fn((fn) => { doc = fn(doc); });
-    const result = renderHook(() =>
-      usePlacedItems(setPlacedItems, setSelectedItem, placedItems, setMapData)
-    ).result;
-
+    const siblingRefs = placedItems.slice(1);
     const itemSpins = [];
-    const playerSpins = [];
     for (let press = 0; press < 3; press++) {
       act(() => result.current.handleCycleItemLight('item1'));
-      act(() => result.current.handleCyclePlayerLight('p1'));
       itemSpins.push(placedItems[0].light);
-      playerSpins.push(doc.players[0].light);
     }
     expect(itemSpins).toEqual(['dim', 'none', 'bright']);
-    expect(playerSpins).toEqual(['dim', 'none', 'bright']);
-    // Row spreads: every other field and every sibling row survive untouched;
-    // an unknown id rewrites nothing (identity preserved).
-    expect(doc.players[0]).toEqual({ id: 'p1', name: 'Fey', gridX: 1, gridY: 1, light: 'bright' });
-    expect(doc.players[1]).toEqual({ id: 'p2', name: 'Bo', gridX: 2, gridY: 2 });
-    const before = doc;
-    act(() => result.current.handleCyclePlayerLight('ghost'));
-    expect(doc.players[0]).toBe(before.players[0]);
+    // Every press writes an explicit value — the absent-key bright default is a
+    // READ convention, never a second stored shape — and siblings keep identity.
+    expect(placedItems[0]).toEqual({ id: 'item1', visible: true, rotation: 0, gridX: 1, gridY: 1, light: 'bright' });
+    siblingRefs.forEach((ref, i) => expect(placedItems[i + 1]).toBe(ref));
+
+    let doc = { players: [{ id: 'p1', name: 'Fey', light: 'dim' }] };
+    const setMapData = vi.fn((fn) => { doc = fn(doc); });
+    const withMap = renderHook(() =>
+      usePlacedItems(setPlacedItems, setSelectedItem, placedItems, setMapData)
+    ).result;
+    // Unknown player id rewrites nothing (row identity preserved).
+    const before = doc.players[0];
+    act(() => withMap.current.handleCyclePlayerLight('ghost'));
+    expect(doc.players[0]).toBe(before);
     // Players-less document: the honest empty write, no crash.
     let emptyDoc = null;
     const bare = renderHook(() =>
@@ -252,32 +248,21 @@ describe('usePlacedItems', () => {
 // named 'NPC', so several unnamed tokens share one ambiguous dock/confirm
 // label. Unnamed + numeric cell coords ⇒ `NPC (12,8)`; a real rename wins.
 describe('placedItemLabel', () => {
-  it('anchors the palette-default NPC name to its grid cell', () => {
-    expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridX: 12, gridY: 8 }))
-      .toBe('NPC (12,8)');
-    expect(placedItemLabel({ id: 'b', type: 'npc', name: 'NPC', gridX: 0, gridY: 0 }))
-      .toBe('NPC (0,0)');
+  it('unnamed tokens anchor to their grid cell; a real rename wins without coords', () => {
+    expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridX: 12, gridY: 8 })).toBe('NPC (12,8)');
+    expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridX: 0, gridY: 0 })).toBe('NPC (0,0)');
+    expect(placedItemLabel({ id: 'a', type: 'barrel', gridX: 6, gridY: 6 })).toBe('barrel (6,6)');
+    expect(placedItemLabel({ id: 'a', type: 'npc', name: 'Marta', gridX: 12, gridY: 8 })).toBe('Marta');
   });
 
-  it('a real rename wins: plain name, no coords', () => {
-    expect(placedItemLabel({ id: 'a', type: 'npc', name: 'Marta', gridX: 12, gridY: 8 }))
-      .toBe('Marta');
-  });
-
-  it('nameless items fall back to their type key, still cell-anchored', () => {
-    expect(placedItemLabel({ id: 'a', type: 'barrel', gridX: 6, gridY: 6 }))
-      .toBe('barrel (6,6)');
-  });
-
-  it('never renders undefined coords: missing/non-numeric gridX/gridY keep the plain label', () => {
+  it('cell suffix only for finite numeric coords; generic fallback and nullish are safe', () => {
+    // Missing/non-numeric coords never render an `undefined` suffix.
     expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC' })).toBe('NPC');
     expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridX: 3 })).toBe('NPC');
     expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridY: 3 })).toBe('NPC');
     expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridX: NaN, gridY: 3 })).toBe('NPC');
     expect(placedItemLabel({ id: 'a', type: 'npc', name: 'NPC', gridX: '3', gridY: '4' })).toBe('NPC');
-  });
-
-  it('nameless AND typeless items keep the generic fallback, cell-anchored only when coords exist', () => {
+    // Nameless AND typeless: generic fallback, cell-anchored only when coords exist.
     expect(placedItemLabel({ id: 'a' })).toBe('placed item');
     expect(placedItemLabel({ id: 'a', gridX: 1, gridY: 2 })).toBe('placed item (1,2)');
     expect(placedItemLabel(null)).toBe('placed item');

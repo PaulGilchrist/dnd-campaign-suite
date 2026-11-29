@@ -1,35 +1,21 @@
-// @maintained-by-ai 2026-10-19
-// Lane: EFFECTS-TAB BROWSING — search input mount byte + focus (:181-188), group
-// heading + badge census derived ONCE from registry data (:192-209), the four
-// searchable faces of the filter (label/description/group/effect-key,
-// case-insensitive, :62-71), zero-match empty-pane exact byte (:211), and the
-// search-change clears-selection contract (:186 onChange).
-// NOT owned here (cited): selection→config form + 'Other…' + apply payload →
-// EffectAdder.effects-config.test.jsx (:180/:57, incl. Back/Apply presence and
-// No-Opportunity-Attacks field absence); dispatch payloads (#839); tab-bar
-// existence + overlay/modal clicks → EffectAdder.rendering.test.jsx (:40);
-// registry completeness golden-once → targetEffectDefinitions tests (#820);
-// concentration face (#855); conditions face (#856); source-dropdown creature
-// census (#857); default/invalid tab routing → EffectAdder.edge-cases.test.jsx.
-// Old -> new map (11 -> 4 blocks / 15 -> 8 cases):
-//   'search input when switching' + 'auto-focus' + 'all effects grouped' +
-//   'each definition badge' + 'tooltip' -> test 1: one mount verifies placeholder
-//     byte, focus, exact group-heading census (old hardcoded 5-list silently
-//     omitted the authored 'Lair' group), and title-byte census for EVERY def
-//     (old tooltip test sampled only the first).
-//   filter it.each + 'only matching groups when searching' -> test 2: one row
-//     per searchable face + uppercase query. 'step' hits effect-key alone
-//     (taunting_step; token absent from label/description/group);
-//     'Disadvantage on attack rolls' hits description alone ('Slasher Crit: Attacks Disadv');
-//     'Movement' pins heading survival both legs (present/absent).
-//   'empty message' -> test 3: exact byte `No effects match "q"` (:211) plus
-//     zero-heading/zero-badge census — honest empty pane, not a crash.
-//   'clear selection when search input changes' -> test 4, strengthened to
-//     role-based observation (Back button gone, browse badge live) over the old
-//     .ea-config class selector.
-//   'navigate to config view' + 'render effects without fields without errors'
-//     -> CUT: selection→config form is byte-owned by effects-config.test.jsx
-//     (:24-43 header/Back/Apply, :66-71 No-Opportunity-Attacks absence).
+// @maintained-by-ai 2026-11-28
+// Lane: EFFECTS-TAB BROWSING — search input mount byte + autofocus, group-heading
+// + badge tooltip census derived ONCE from registry data, the four searchable
+// faces of the single-token filter (label/description/group/effect-key,
+// case-insensitive), zero-match empty-pane exact byte, and the
+// search-change clears-selection contract.
+// NOT owned here (cited): multi-token AND / word-order semantics →
+// EffectAdder.effects-search-order.test.jsx; selection→config form + 'Other…' +
+// apply payload → EffectAdder.effects-config.test.jsx; dispatch payloads (#839);
+// tab-bar census + panel seam → EffectAdder.rendering.test.jsx (maintained
+// today); registry completeness golden-once → targetEffectDefinitions tests
+// (#820); concentration face (#855); conditions face (#856); source-dropdown
+// creature census (#857); default/invalid tab routing →
+// EffectAdder.edge-cases.test.jsx.
+// This pass (4 blocks / 8 cases, unchanged): filter rows gain a pre-search
+// baseline so every negative arm is proven excluded BY the filter, not by
+// absence from the registry (non-vacuity guard); redundant per-render
+// initialTab prop dropped (beforeEach already seeds it).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EffectAdder from './EffectAdder.jsx';
@@ -58,7 +44,7 @@ describe('EffectAdder - effects browsing', () => {
   });
 
   it('mounts the browse pane via tab click: focused search input, every group heading, every badge with its description tooltip', () => {
-    render(<EffectAdder {...props} initialTab='conditions' />);
+    render(<EffectAdder {...props} />);
     openEffectsTab();
 
     expect(screen.getByPlaceholderText('Search effects…')).toHaveFocus();
@@ -85,16 +71,19 @@ describe('EffectAdder - effects browsing', () => {
     ${'step'}                         | ${'Taunted'}       | ${'Goad'}            | ${'effect key (taunting_step)'}
     ${'Disadvantage on attack rolls'} | ${'Slasher Crit: Attacks Disadv'} | ${'Goad'} | ${'description'}
     ${'Movement'}                     | ${'Movement'}      | ${'Attack'}          | ${'group heading survival'}
-  `('filters by $face ("$query"): matching face survives, others are absent', ({ query, shouldContain, shouldNotContain }) => {
-    render(<EffectAdder {...props} initialTab='conditions' />);
+  `('filters by $face ("$query"): matching face survives, others are filtered out', ({ query, shouldContain, shouldNotContain }) => {
+    render(<EffectAdder {...props} />);
     openEffectsTab();
+    // Non-vacuity: the excluded entry is live BEFORE the query, so its absence
+    // below is proven to be the filter's doing, not registry drift.
+    expect(screen.getByText(shouldNotContain)).toBeInTheDocument();
     searchEffects(query);
     expect(screen.getByText(shouldContain)).toBeInTheDocument();
     expect(screen.queryByText(shouldNotContain)).not.toBeInTheDocument();
   });
 
   it('shows the exact empty-pane byte and no groups or badges when nothing matches', () => {
-    render(<EffectAdder {...props} initialTab='conditions' />);
+    render(<EffectAdder {...props} />);
     openEffectsTab();
     searchEffects('zzzznotfound');
     expect(screen.getByText('No effects match "zzzznotfound"')).toBeInTheDocument();
@@ -103,7 +92,7 @@ describe('EffectAdder - effects browsing', () => {
   });
 
   it('drops a selected effect back to the live browse list when the search text changes', () => {
-    render(<EffectAdder {...props} initialTab='conditions' />);
+    render(<EffectAdder {...props} />);
     openEffectsTab();
     // Selection mounts the config view (contract owned by effects-config tests;
     // used here only as the observable "selected" state before the search edit).

@@ -1,13 +1,15 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // ─── Lane: Map container context-menu wiring ──────────────────────────────────
 // OWNED here — the container seam only: how Map.jsx reacts to right-clicks.
 //   - right-click item → ONE menu, anchored at the right-clicked item's exact
 //     bytes (menuX/Y = gridCenter + 10 via the {id, gridX, gridY} payload that
 //     crosses the PlacedItems→Map seam); re-right-click swaps, never stacks
-//   - right-click empty canvas → no context menu mounts (target specificity)
+//   - right-click empty canvas → no context menu mounts (target specificity,
+//     with a same-render positive arm so the absence is never vacuous)
 //   - close paths → menu unmounts: ✕ and left-click canvas both hit
-//     handleCloseMenu (no Escape handler is authored; no tool-mode suppression
-//     is authored — hit areas answer right-click under every tool)
+//     handleCloseMenu (no tool-mode suppression is authored — hit areas answer
+//     right-click under every tool; the Escape activation seam is owned by
+//     ItemContextMenu.keyboard.test.jsx)
 //   - end-to-end rename flow and View Stats modal open/close (delegated here
 //     by ItemContextMenu.test.jsx's header)
 //
@@ -21,11 +23,14 @@
 //   placed-item mutations (hide/delete/rotate)          → hooks/usePlacedItems (#909)
 //   fog                                                  → #901/#904
 //
-// Old→new: 3 tests → 5. 'shows Rename option' re-anchored from menu content
-//   (#918 owns labels) to open/anchor/swap wiring; rename flow strengthened
-//   with not-renamed sibling + menu-closed byte; modal flow strengthened with
-//   close/unmount and synced-store clear. Added: empty-canvas no-menu,
-//   ✕/canvas-click close paths.
+// Old→new: 6 tests → 5. The two rename tests consolidated into ONE execution
+//   path (same-named sibling AND distinct-named sibling both pinned un-renamed,
+//   plus prefill, menu-close-on-open, popover unmount); empty-canvas no-menu
+//   gained a same-render positive arm and shed its cross-lane label queries;
+//   selectors moved to the ARIA canon (menu census via role=menu, hit areas
+//   via placed-hit-area; option CLICKS stay on the glyph <text> because the
+//   onClick mouse seam lives there — role=menuitem rows are the keyboard
+//   seam, owned by ItemContextMenu.keyboard.test.jsx).
 
 import { render, fireEvent, act, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -260,11 +265,17 @@ const resetState = () => {
     mockLoadMonsters.mockImplementation(() => Promise.resolve([]));
 };
 
+// The shipped hit-area class (PlacedItems.hit-area-classes.test.jsx owns its
+// existence) — the right-click target the container seam must answer.
 const npcHitAreas = (container) =>
-    container.querySelectorAll('g.npc-group rect[fill="transparent"]');
+    container.querySelectorAll('g.npc-group rect.placed-hit-area');
 
-const menus = (container) => container.querySelectorAll('.item-context-menu');
+// ARIA canon: both context menus mount <g role="menu">, so a count of menus
+// here pins "exactly one menu, of any lane" mounted by the container.
+const menus = (container) => container.querySelectorAll('[role="menu"]');
 
+// The panel background rect is the menu's first <rect> child; its x/y are the
+// anchor bytes that pin WHICH item the selection payload named.
 const menuPanelRect = (container) => menus(container)[0]?.querySelector('rect');
 
 describe('Map container - context-menu wiring', () => {
@@ -295,15 +306,21 @@ describe('Map container - context-menu wiring', () => {
         expect(menuPanelRect(container).getAttribute('y')).toBe('150');
     });
 
-    it('right-clicking empty canvas opens no context menu', async () => {
+    it('target specificity: right-clicking empty canvas opens no menu, while an item hit-area right-click does', async () => {
         mockState.mapData = { players: [npc('p1', 'Thorin', 1, 1)], walls: new Set() };
         mockState.placedItems = [npc('npcA', 'Goblin', 5, 5)];
         const { container } = await act(async () => renderMap());
 
+        // Negative arm first: the svg root's contextmenu lane only
+        // preventDefaults — no menu of ANY kind (item or player) mounts.
         await act(async () => { fireEvent.contextMenu(container.querySelector('svg')); });
         expect(menus(container)).toHaveLength(0);
-        expect(screen.queryByText('Hide')).not.toBeInTheDocument();
-        expect(screen.queryByText('Remove from Map')).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Hide' })).not.toBeInTheDocument();
+
+        // Positive arm in the SAME render: the absence above is not vacuous —
+        // right-clicking the item's hit area does open one menu.
+        await act(async () => { fireEvent.contextMenu(npcHitAreas(container)[0]); });
+        expect(menus(container)).toHaveLength(1);
     });
 
     it('item menu closes exactly on ✕ and on canvas left-click', async () => {
@@ -314,6 +331,8 @@ describe('Map container - context-menu wiring', () => {
 
         await act(async () => { fireEvent.contextMenu(hit); });
         expect(menus(container)).toHaveLength(1);
+        // Mouse seam: the ✕ glyph's <text> node carries the onClick (the
+        // role=menuitem row is the keyboard seam — keyboard lane owns it).
         await act(async () => { fireEvent.click(screen.getByText('✕')); });
         expect(menus(container)).toHaveLength(0);
 
@@ -323,40 +342,29 @@ describe('Map container - context-menu wiring', () => {
         expect(menus(container)).toHaveLength(0);
     });
 
-    it('Rename flow: popover opens and the item menu closes; Enter commits the new name to that NPC only', async () => {
-        mockState.placedItems = [npc('npcA', 'Goblin', 5, 5), npc('npcB', 'Bogey', 2, 2)];
-        const { container } = await act(async () => renderMap());
-
-        await act(async () => { fireEvent.contextMenu(npcHitAreas(container)[0]); });
-        await act(async () => { fireEvent.click(screen.getByText('Rename')); });
-
-        expect(menus(container)).toHaveLength(0);
-        const input = container.querySelector('.monster-autocomplete-input');
-        expect(input).toBeInTheDocument();
-
-        await act(async () => {
-            fireEvent.change(input, { target: { value: 'Orc' } });
-            fireEvent.keyDown(input, { key: 'Enter' });
-        });
-
-        expect(mockState.placedItems.map(i => i.name)).toEqual(['Orc', 'Bogey']);
-        expect(container.querySelector('.monster-autocomplete-input')).not.toBeInTheDocument();
-    });
-
     // Regression (bug-map-rename-all-same-named-tokens): the palette drops
     // every unnamed NPC with the display name 'NPC', so the old name-matched
     // commit renamed ALL of them at once. Renaming by stable id must touch
-    // ONLY the right-clicked token.
-    it('Rename with duplicate names: Enter commits only to the right-clicked token id', async () => {
-        mockState.placedItems = [npc('npc-1', 'NPC', 5, 5), npc('npc-2', 'NPC', 8, 3), npc('npc-3', 'NPC', 2, 2)];
+    // ONLY the right-clicked token — pinned against both a same-named and a
+    // distinct-named sibling in one execution path.
+    it('Rename: opens from the menu then Enter commits the prefilled edit to the right-clicked token id only', async () => {
+        mockState.placedItems = [
+            npc('npc-1', 'NPC', 5, 5),      // same-named sibling — must stay
+            npc('npc-2', 'NPC', 8, 3),      // the right-clicked token
+            npc('npc-3', 'Bogey', 2, 2),    // distinct-named sibling — must stay
+        ];
         const { container } = await act(async () => renderMap());
 
-        // Right-click the MIDDLE token (npc-2 at cell 8,3) and rename it.
+        // Right-click the MIDDLE token (npc-2 at cell 8,3) and choose Rename.
         await act(async () => { fireEvent.contextMenu(npcHitAreas(container)[1]); });
         await act(async () => { fireEvent.click(screen.getByText('Rename')); });
 
+        // The item menu closes and the popover opens prefilled with its name.
+        expect(menus(container)).toHaveLength(0);
         const input = container.querySelector('.monster-autocomplete-input');
+        expect(input).toBeInTheDocument();
         expect(input.value).toBe('NPC');
+
         await act(async () => {
             fireEvent.change(input, { target: { value: 'QA Solo Rename' } });
             fireEvent.keyDown(input, { key: 'Enter' });
@@ -365,7 +373,7 @@ describe('Map container - context-menu wiring', () => {
         expect(mockState.placedItems.map(i => [i.id, i.name])).toEqual([
             ['npc-1', 'NPC'],
             ['npc-2', 'QA Solo Rename'],
-            ['npc-3', 'NPC'],
+            ['npc-3', 'Bogey'],
         ]);
         expect(container.querySelector('.monster-autocomplete-input')).not.toBeInTheDocument();
     });

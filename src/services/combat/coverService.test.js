@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // L5-003 §8.3 lane — combat/coverService.js: intervening-CREATURE half cover (+2 AC).
 //
 // Contract here (GEOMETRY + CHANNEL, not the items/walls rules-table):
@@ -50,12 +50,14 @@ beforeEach(() => {
 });
 
 describe('isCoverEnforced', () => {
-    it('off / zones-off / no campaign ⇒ false regardless of range', () => {
-        getRuntimeValue.mockReturnValue(null);
+    it('enforcement bytes-off (missing row, mode off, zones off) or no campaign ⇒ false regardless of range', () => {
+        getRuntimeValue.mockReturnValue(null);                        // no enforcement row at all
+        expect(isCoverEnforced('test-campaign', '80 ft')).toBe(false);
+        getRuntimeValue.mockReturnValue({ mode: 'off', zones: true }); // mode is what switches it on
         expect(isCoverEnforced('test-campaign', '80 ft')).toBe(false);
         getRuntimeValue.mockReturnValue({ mode: 'on', zones: false });
         expect(isCoverEnforced('test-campaign', '80 ft')).toBe(false);
-        expect(isCoverEnforced(null, '80 ft')).toBe(false);
+        expect(isCoverEnforced(null, '80 ft')).toBe(false);           // campaign gate runs first
     });
 
     it('live only beyond the 8-ft touch constant — boundary 8 false / 10 true, melee/self/unparseable never', () => {
@@ -72,14 +74,21 @@ describe('isCoverEnforced', () => {
 });
 
 describe('findInterveningCreature — ray interior (pure)', () => {
-    it('first non-combatant token on an interior cell interposes — straight, shallow, and diagonal rays', () => {
-        // straight ray interior (1,0)…(5,0): earliest along the ray wins
+    it('first third-party token on an interior cell interposes — attacker/target never self-block; straight, shallow, diagonal rays', () => {
+        // straight ray interior (1,0)…(5,0): the attacker's own token at (1,0) and the
+        // target's stale token at (2,0) are name-excluded; earliest third party Shield (4,0)
+        // beats Stray (5,0) (falsifies last-wins), while the pair falsifies self-blocking.
         const straight = findInterveningCreature({
             from, to,
-            tokens: [{ name: 'Goblin', gridX: 4, gridY: 0 }, { name: 'Shield', gridX: 2, gridY: 0 }],
+            tokens: [
+                { name: 'Hero', gridX: 1, gridY: 0 },
+                { name: 'Mage', gridX: 2, gridY: 0 },
+                { name: 'Shield', gridX: 4, gridY: 0 },
+                { name: 'Stray', gridX: 5, gridY: 0 },
+            ],
             attackerName: 'Hero', targetName: 'Mage',
         });
-        expect(straight).toEqual({ name: 'Shield', gridX: 2, gridY: 0 });
+        expect(straight).toEqual({ name: 'Shield', gridX: 4, gridY: 0 });
 
         // shallow ray hits (2,1), not the near-miss adjacent (2,0)
         const shallow = findInterveningCreature({
@@ -122,7 +131,11 @@ describe('stampCoverShot / readCoverShot channel', () => {
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', COVER_SHOT_KEY, 'test-campaign');
     });
 
-    it('wrong target / attacker / stale round ⇒ null; roundless stamp never expires; empty store ⇒ null', () => {
+    it('read keys on attacker+target+round: wrong any ⇒ null; alias/nameless context and unknown round defer to the stamp; missing target never consults the store', () => {
+        // missing target short-circuits BEFORE any store read
+        expect(readCoverShot({ attackerName: 'Hero' }, null, 'test-campaign', 1)).toBeNull();
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+
         const stamp = stampCoverShot({ campaignName: 'test-campaign', attackerName: 'Hero', targetName: 'Mage', blocker, round: 4 });
         const timeless = stampCoverShot({ campaignName: 'test-campaign', attackerName: 'Hero', targetName: 'Mage', blocker });
         expect(timeless).toEqual({ attackerName: 'Hero', targetName: 'Mage', ac: 2, blocker: 'Goblin', cell: '3,0', round: null });
@@ -133,7 +146,11 @@ describe('stampCoverShot / readCoverShot channel', () => {
         expect(readCoverShot({ attackerName: 'Hero' }, 'Other', 'test-campaign', 4)).toBeNull();
         expect(readCoverShot({ attackerName: 'SomeoneElse' }, 'Mage', 'test-campaign', 4)).toBeNull();
         expect(readCoverShot({ attackerName: 'Hero' }, 'Mage', 'test-campaign', 5)).toBeNull();
+        // the AC seam may hand any of these context shapes; all resolve the same attacker
+        expect(readCoverShot({ characterName: 'Hero' }, 'Mage', 'test-campaign', 4)).toEqual(stamp);
+        expect(readCoverShot({ playerName: 'Hero' }, 'Mage', 'test-campaign', 4)).toEqual(stamp);
         expect(readCoverShot(null, 'Mage', 'test-campaign', 4)).toEqual(stamp); // nameless context defers to stamp
+        expect(readCoverShot({ attackerName: 'Hero' }, 'Mage', 'test-campaign', null)).toEqual(stamp); // round unknown ⇒ stamp wins
 
         store[COVER_SHOT_KEY] = timeless;
         expect(readCoverShot({ attackerName: 'Hero' }, 'Mage', 'test-campaign', 99)).toEqual(timeless);
@@ -151,11 +168,6 @@ describe('stampCoverShot / readCoverShot channel', () => {
         expect(stampCoverShot({ campaignName: 'test-campaign', targetName: 'Mage', blocker })).toBeNull();
         expect(stampCoverShot({ campaignName: 'test-campaign', attackerName: 'Hero', blocker })).toBeNull();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('missing target name ⇒ read null without consulting the store', () => {
-        expect(readCoverShot({ attackerName: 'Hero' }, null, 'test-campaign', 1)).toBeNull();
-        expect(getRuntimeValue).not.toHaveBeenCalled();
     });
 });
 
