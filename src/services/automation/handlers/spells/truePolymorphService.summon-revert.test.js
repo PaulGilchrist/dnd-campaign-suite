@@ -21,9 +21,10 @@
 // (key, subKey) ONLY.
 //
 // FLAGS (production NOT touched):
-// 1. abilities-ARRAY (:88) — cross-ref #1983 flag 1: `playerStats.abilities?.CON?.bonus`
-//    reads an OBJECT property off the PROD ABILITIES ARRAY → CON never counts.
-//    Pinned honestly: array shape → DC 8+4+0 = 12; object-shape contrast → 14.
+// 1. abilities-ARRAY (:88) FIXED (2026-11-28) — cross-ref #1983 flag 1: the old
+//    `playerStats.abilities?.CON?.bonus` read an OBJECT property off the PROD
+//    ABILITIES ARRAY → CON never counted. Now reads via getAbilityModifier.
+//    Pinned fixed: array shape + CON bonus 2 → DC 8+4+2 = 14; no-CON contrast → 12.
 // 2. recast-snapshot-clobber — cross-ref #1983 flag 2: apply lanes clobber
 //    polymorphOriginal UNCONDITIONALLY. revertObjectTruePolymorph (:386-389) restores
 //    whatever the LAST snapshot held — after a recast that is the intermediate form's
@@ -110,14 +111,15 @@ const campaignName = 'TestCampaign';
 const casterName = 'TestCaster';
 const targetName = 'Goblin';
 
-// PROD-SHAPE playerStats (flag 1): abilities is an ARRAY of named entries — the
-// shape verified in test-campaign/*.json. NEVER an object with .CON here.
+// PROD-SHAPE playerStats (fixed lane): abilities is an ARRAY of named entries —
+// the shape verified in test-campaign/*.json, annotated with `bonus` at runtime by
+// abilityCalc. NEVER an object with .CON here.
 function makePlayerStats(overrides = {}) {
   return {
     name: casterName,
     level: 10,
     proficiency: 4,
-    abilities: [{ name: 'Constitution', baseScore: 14 }],
+    abilities: [{ name: 'Constitution', baseScore: 14, bonus: 2 }],
     ...overrides,
   };
 }
@@ -331,14 +333,15 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
   });
 
   it.each([
-    ['prod ARRAY abilities shape — CON never counts (flag 1)', [{ name: 'Constitution', baseScore: 14 }], 12],
-    ['object-shape contrast — documents the array divergence', { CON: { bonus: 2 } }, 14],
+    ['prod ARRAY abilities shape — CON counts via name lookup (flag 1 FIXED)', [{ name: 'Constitution', baseScore: 14, bonus: 2 }], 14],
+    ['no-Constitution-entry contrast — getAbilityModifier falls back to +0', [{ name: 'Strength', baseScore: 16, bonus: 3 }], 12],
   ])('registers concentration DC %i from %s', async (_label, abilities, expectedDc) => {
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
 
     await summonCreatureFromObject(summonArgs({ playerStats: makePlayerStats({ abilities }) }));
 
-    // :88 8 + proficiency(4) + abilities?.CON?.bonus — ARRAY has no .CON → +0.
+    // :88 8 + proficiency(4) + getAbilityModifier(abilities, 'CON') —
+    // CON entry with bonus 2 → 14; absent CON entry → ?? 0 → 12.
     expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', expectedDc);
   });
 

@@ -233,6 +233,30 @@ describe('settlements - Real PUT route (settlements.js lines 13-42)', () => {
         expect(res.body.settlement.name).toBe('Town & Country');
     });
 
+    it('should match a settlement name carrying a literal percent (%252F lane)', async () => {
+        // block-standard double-encode %252F class: the client single-encodes the
+        // raw name, so 'Ford%2FBridge' honestly ships as 'Ford%252FBridge'.
+        // Express decodes req.params once (campaignService/jsonEntityCrud
+        // envelope-truth lane); a second decode looks for 'Ford/Bridge', misses,
+        // and silently CREATES a twin row.
+        const campaign = 'real-fs-percent-slash';
+        const existingData = [
+            { name: 'Ford%2FBridge', type: 'town', population: 10, description: 'Crossing' },
+        ];
+        mockFsData.set(getFilePath(campaign), existingData);
+
+        const updatedData = { name: 'Ford%2FBridge', type: 'city', population: 12, description: 'Crossing' };
+        const app = createTestApp();
+        const res = await request(app)
+            .put(`/api/campaigns/${campaign}/settlements/Ford%252FBridge`)
+            .send(updatedData);
+
+        expect(res.status).toBe(200);
+        expect(res.body.settlement.name).toBe('Ford%2FBridge');
+        expect(mockFsData.get(getFilePath(campaign))).toHaveLength(1);
+        expect(mockFsData.get(getFilePath(campaign))[0].population).toBe(12);
+    });
+
     it('should reject case-insensitive name collisions (duplicate-name parity guard)', async () => {
         const campaign = 'real-fs-case';
         const existingData = [

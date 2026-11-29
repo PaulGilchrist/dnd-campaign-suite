@@ -39,7 +39,12 @@ export const elementalHandlers = {
             type: 'hills_tumble',
             name: feature.name,
             trigger: auto.trigger || 'melee_hit',
-            effect: auto.effect || 'prone',
+            // Disk-mandatory verbatim copy (#2105): the sole disk row (2024
+            // races.json Hill Giant "Hill's Tumble") always ships
+            // effect: 'disadvantage_next_attack' — a registered te key. The
+            // retired `|| 'prone'` default was a dead arm AND an unregistered
+            // key ('prone' is a condition-channel key, conditionUtils.js).
+            effect: auto.effect,
             uses: auto.uses || null,
             recharge: auto.recharge || 'long_rest',
             casting_time: auto.casting_time || '1 action',

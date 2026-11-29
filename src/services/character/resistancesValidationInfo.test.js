@@ -1,6 +1,8 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-11-28
 // QUARTET lane (see resistancesValidation.test.js header seam map): getResistanceInfo granted/source API —
-// who-granted attribution (Race | Class | "Race, Class" join | Unknown) and the exact { isGranted, source,
+// who-granted attribution (Race for resistances | Class for immunities | Unknown; #2051 fixed
+// resolveGrantedSources to run the race resistance extractor under the resistance category only, so the
+// old 'Race, Class' join is now unreachable) and the exact { isGranted, source,
 // isPreSelected } contract. Canonical extraction home is NOT here: race-side lives in
 // resistancesValidationLimits.test.js, class-side in resistancesValidationImmunities.test.js — per #2049 the
 // 2024 Aasimar/Dwarf extraction re-proofs were deleted here; only the attribution angle remains.
@@ -122,19 +124,23 @@ describe('getResistanceInfo granted/source attribution', () => {
     expect(result).toEqual(expected);
   });
 
-  it('joins every matching source as "Race, Class" when both reference the same type', async () => {
-    // Quirk pinned honestly: resolveGrantedSources runs the race *resistance* extractor even for the
-    // immunity category, so a race resistance to the same type contributes to an immunity attribution.
-    // The ', ' join is observable ONLY through this file — do not drop without re-pinning the join.
+  it('never sources an immunity from the race resistance extractor — Race stays on the resistance lane only', async () => {
+    // Fix re-pin (#2051): resolveGrantedSources previously ran the race *resistance*
+    // extractor even for the immunity category, so a race resistance to the same type
+    // a class immunizes against inflated the immunity attribution to 'Race, Class'.
+    // Now the race branch runs under the resistance category only: the immunity row is
+    // the pure Class output and the companion resistance row proves the race resistance
+    // still lands in the RESISTANCE attribution (no coverage loss either direction).
+    // The 'Race, Class' join is unreachable post-fix — race and class grant disjoint
+    // categories in this module, so the join lane retires with the defect.
     mockData(tieflingRaceData(), syntheticImmunityClass('Fire'));
+    const formData = baseArgs({ race: { name: 'Tiefling' }, class: { name: 'Fighter' } });
 
-    const result = await getResistanceInfo(
-      'Fire',
-      'immunity',
-      baseArgs({ race: { name: 'Tiefling' }, class: { name: 'Fighter' } }),
-    );
+    const immunity = await getResistanceInfo('Fire', 'immunity', formData);
+    expect(immunity).toEqual({ isGranted: true, source: 'Class', isPreSelected: true });
 
-    expect(result).toEqual({ isGranted: true, source: 'Race, Class', isPreSelected: true });
+    const resistance = await getResistanceInfo('Fire', 'resistance', formData);
+    expect(resistance).toEqual({ isGranted: true, source: 'Race', isPreSelected: true });
   });
 
   it('attributes 2024 grants to Race and routes the 2024 ruleset to dataLoader', async () => {

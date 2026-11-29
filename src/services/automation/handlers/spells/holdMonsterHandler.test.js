@@ -51,16 +51,16 @@ const casterName = 'TestCaster';
 const targetName = 'Goblin';
 const orcName = 'Orc';
 
-// Mirrors production PlayerStats shape: abilities is an ARRAY of {name, bonus}.
-// NOTE(seam): the handler reads playerStats.abilities?.CON?.bonus (property access on
-// an array → undefined), so concentration DC is 8 + proficiency + 0 = 12 here.
-// Pinned as-is; if abilities ever becomes an object, this pin will flag the DC change.
+// Mirrors production PlayerStats shape: abilities is an ARRAY of {name, bonus}
+// with FULL ability names (verified in public/campaigns/test-campaign/*.json and
+// abilityCalc.js output). The concentration DC lane reads it by name via
+// getAbilityModifier, so CON bonus 2 counts: 8 + proficiency(4) + 2 = 14.
 function makePlayerStats(overrides = {}) {
   return {
     name: casterName,
     level: 10,
     proficiency: 4,
-    abilities: [{ name: 'Charisma', bonus: 3 }, { name: 'CON', bonus: 2 }],
+    abilities: [{ name: 'Charisma', bonus: 3 }, { name: 'Constitution', bonus: 2 }],
     ...overrides,
   };
 }
@@ -271,8 +271,8 @@ describe('holdMonsterHandler.handle', () => {
     it('registers concentration on the caster with computed DC', async () => {
       await handleFailedSave();
 
-      // 8 + proficiency(4) + abilities.CON.bonus (array shape → 0, see fixture note)
-      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 12);
+      // 8 + proficiency(4) + CON bonus(2) via name-based array lookup
+      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 14);
     });
 
     it('records lastAttack stamp, failed target result, expiration and log entries', async () => {
@@ -422,7 +422,7 @@ describe('holdMonsterHandler.handle', () => {
       );
 
       expect(addConcentration).toHaveBeenCalledTimes(2);
-      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 12);
+      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 14);
     });
 
     it('counts unknown targets as saved (not found) without a save prompt', async () => {

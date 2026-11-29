@@ -4,6 +4,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 const BARKSKIN_BUFF_NAME = 'Barkskin';
 
@@ -11,18 +12,24 @@ function getBarkskinDuration(spell) {
     return spell.duration || 'Up to 1 hour';
 }
 
-// CLA-235 rounds-omission family: hours×600 / minutes×10 / rounds:N clock
-// (mirrors parseWebDurationRounds encoding). '1 hour' → 600; unparseable
-// durations stay Infinity (undefined rounds).
-function parseBarkskinDurationRounds(duration) {
+// Duration → expiry-clock verdict (no-timers policy T3, AGENTS.md 2026-11-16:
+// "Anything ≥1 minute is combat-scoped — lasts the whole combat, cleared by a
+// new initiative roll, a short rest, or a long rest"). Re-uses the canonical
+// parsers from zoneDurationClock.js (webAreaSaveHandler.parseWebDurationExpiry
+// twin): sub-minute "N rounds" arms a finite rounds:N clock; the disk
+// durations ('Up to 1 hour' 5e / '1 hour' 2024) and any ≥1-minute text stamp
+// the combat-scoped sentinel rounds: Infinity + until:'combat'
+// (addExpiration :9-26, wardingBondHandler SP-125 remove_active_buff twin);
+// unparseable durations stay on their honest path — rounds undefined ⇒
+// designed-immortal (queue stays silent, removal stays GM/concentration/
+// rest-owned). The retired CLA-235/CLA-334 hours×600 / minutes×10 recipe is
+// gone for the ≥1-minute legs.
+function parseBarkskinDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
-    const hourMatch = lower.match(/(\d+)\s*_?\s*hour/);
-    if (hourMatch) return parseInt(hourMatch[1], 10) * 600;
-    const minuteMatch = lower.match(/(\d+)\s*_?\s*minute/);
-    if (minuteMatch) return parseInt(minuteMatch[1], 10) * 10;
-    const roundMatch = lower.match(/(\d+)\s*_?round/);
-    if (roundMatch) return parseInt(roundMatch[1], 10);
-    return undefined;
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    return null;
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -57,7 +64,7 @@ function getActiveBuffList(targetName, campaignName) {
     return Array.isArray(activeBuffs) ? activeBuffs : [];
 }
 
-function processBarkskinTarget({ targetName, targetCharacter, casterName, duration, rounds, campaignName, skippedTargets }) {
+function processBarkskinTarget({ targetName, targetCharacter, casterName, duration, expiry, campaignName, skippedTargets }) {
     const targetAc = targetCharacter?.computedStats?.armorClass ?? targetCharacter?.armorClass ?? 10;
 
     if (targetAc >= 17) {
@@ -79,7 +86,7 @@ function processBarkskinTarget({ targetName, targetCharacter, casterName, durati
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_active_buff', buffName: BARKSKIN_BUFF_NAME }
-    ], campaignName, rounds });
+    ], campaignName, rounds: expiry?.rounds, until: expiry?.until });
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -121,7 +128,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
 
     const spell = action.spell || {};
     const duration = getBarkskinDuration(spell);
-    const rounds = parseBarkskinDurationRounds(duration);
+    const expiry = parseBarkskinDurationExpiry(duration);
     const casterName = playerStats.name;
     const csAcMap = buildTargetAcFallbackMap(campaignName);
 
@@ -135,7 +142,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
     targetCharacter,
     casterName,
     duration,
-    rounds,
+    expiry,
     campaignName,
     skippedTargets,
 })) {

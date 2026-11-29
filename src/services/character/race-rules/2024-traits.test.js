@@ -18,18 +18,21 @@
  * Darkvision/Trance land in specialActions.
  *
  * #1916-FLAG (report-not-fix): "sub_traits" appears in ZERO files under
- * public/ (not just getRace's selectedLineage branch, but getTraits'
- * sub_traits extraction 2024.js:190-209 too) — every sub_traits fixture here
- * is labeled synthetic sheet/GM-supplied shape. Related latent hazard:
- * 2024.js:190 reads playerStats.race.traits WITHOUT ?. after a runtime-only
+ * public/ — every sub_traits fixture here is labeled synthetic sheet/GM-
+ * supplied shape. getRace's selectedLineage branch was deleted as dead code
+ * under #2036 (2026-11-29 census re-confirmed zero sub_traits on disk and no
+ * runtime producer); the getTraits sub_traits extraction here (2024.js:181-
+ * 192) is a SEPARATE branch, still live-adjacent via the runtime lineage
+ * channels below, and owned by this lane. Related latent hazard:
+ * 2024.js:179 reads playerStats.race.traits WITHOUT ?. after a runtime-only
  * lineage resolves — a truthy runtime selection with no race would throw;
  * reported, not pinned here.
  *
- * RUNTIME SEAM: getTraits lineage channel (2024.js:187-189) = race.lineage ||
+ * RUNTIME SEAM: getTraits lineage channel (2024.js:176-178) = race.lineage ||
  * runtime '_gnomishLineageSelection' || resolveElfishLineage (which is
  * race.lineage || race.subrace.name || runtime '_elfishLineageSelection',
  * CLA-118). So in THIS lane gnomish runtime outranks elven subrace — an
- * asymmetry distinct from resolveGnomishLineage (2024.js:229-233, subrace
+ * asymmetry distinct from resolveGnomishLineage (2024.js:218-222, subrace
  * last) and from the elf speed lane (subrace first). getRuntimeValue is a
  * mutable vi.fn; afterEach mockReset restores the () => null baseline
  * (clearAllMocks would NOT undo mockImplementation). No ui/utils.js mock: the

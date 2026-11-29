@@ -1,6 +1,13 @@
 // @maintained-by-ai 2026-10-15
 // Barkskin handler contract: selection popup shape, AC<17 gate, activeBuffs
-// registration, rounds clock, and log entries. Fully mocked and deterministic.
+// registration, duration clock, and log entries. Fully mocked and
+// deterministic. DURATION POLICY (owner-approved 2026-11-16, AGENTS.md
+// no-timers plan T3): the disk authors 'Up to 1 hour' (5e) / '1 hour' (2024)
+// — ≥1 minute ⇒ COMBAT-SCOPED sentinel rounds: Infinity + until:'combat'
+// (zoneDurationClock.js:102 canonical, wardingBondHandler SP-125
+// remove_active_buff twin); the retired CLA-235/CLA-334 hours×600/minutes×10
+// pins are flipped. Sub-minute "N rounds" stays finite; unparseable stays
+// rounds:undefined (designed-immortal, the queue never speaks for it).
 // AC-floor arithmetic lives in targetAcComputation.test.js (which points back
 // here for buff application); confirm-lane wiring in useCustomHandlers.barkskin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -36,6 +43,9 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
+    // Read by the real-queue seam regression below (real addExpiration
+    // anchors appliedRound at the current round).
+    getCurrentCombatRound: vi.fn(() => 1),
 }));
 
 const campaignName = 'test-campaign';
@@ -157,7 +167,9 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(result.payload.description).toContain('Ally1');
 
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'TestWizard' })]), campaignName);
-        expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: 600 });
+        // Policy T3: the disk duration 'Up to 1 hour' is ≥1 minute ⇒ combat-scoped
+        // sentinel bytes (retired hours×600 rounds:600 pin flipped).
+        expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: Infinity, until: 'combat' });
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining('TestWizard cast Barkskin on Ally1') });
     });
 
@@ -257,13 +269,17 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(buffsArg).toContainEqual(expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' }));
     });
 
-    it('stamps duration text on the buff and parses the rounds clock (hours x600, minutes x10, unparseable undefined)', async () => {
+    it('stamps duration text on the buff and parses the clock (≥1min combat-scoped, sub-minute finite rounds:N, unparseable undefined)', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        for (const [duration, expectedRounds] of [
-            ['1 hour', 600],
-            ['Up to 1 hour', 600],
-            ['10 minutes', 100],
-            ['Custom duration', undefined],
+        // Policy T3 flip table (AGENTS.md 2026-11-16): the retired CLA-334
+        // legs ('1 hour'→600, 'Up to 1 hour'→600, '10 minutes'→100) are now
+        // the combat-scoped sentinel; "N rounds" stays a finite countdown.
+        for (const [duration, clock] of [
+            ['1 hour', { rounds: Infinity, until: 'combat' }],
+            ['Up to 1 hour', { rounds: Infinity, until: 'combat' }],
+            ['10 minutes', { rounds: Infinity, until: 'combat' }],
+            ['2 rounds', { rounds: 2, until: null }],
+            ['Custom duration', { rounds: undefined, until: undefined }],
         ]) {
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
             await applyFor({
@@ -271,7 +287,7 @@ describe('barkskinHandler.applyBarkskin', () => {
                 targetNames: ['Ally1'],
                 characters: [{ name: 'Ally1', computedStats: { armorClass: 9 } }],
             });
-            expect(expirations.addExpiration).toHaveBeenLastCalledWith(expect.objectContaining({ targetName: 'Ally1', rounds: expectedRounds }));
+            expect(expirations.addExpiration).toHaveBeenLastCalledWith(expect.objectContaining({ targetName: 'Ally1', ...clock }));
             const buffsArg = useRuntimeState.setRuntimeValue.mock.calls.at(-1)[2];
             expect(buffsArg.find((b) => b.name === 'Barkskin').duration).toBe(duration);
         }
@@ -366,5 +382,51 @@ describe('barkskinHandler.isBarkskinActive', () => {
     it('returns false when activeBuffs contains non-object items', () => {
         useRuntimeState.getRuntimeValue.mockReturnValue(['string', 42, { name: 'Shield', effect: 'shield' }]);
         expect(isBarkskinActive('Ally1', campaignName)).toBe(false);
+    });
+});
+
+// DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
+// twin): feed the PRODUCED stamp through the REAL expirationQueue consumer —
+// the combat-scoped remove_active_buff clock never matures at a round seam
+// and drains at the seam sweep.
+describe('barkskin combat-scoped sentinel (policy T3 regression)', () => {
+    it('never ticks at round 9999 and drains at the seam sweep', async () => {
+        vi.clearAllMocks();
+        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
+        // Fresh array PER READ (a shared mockReturnValue([]) instance would
+        // let the handler's buffs.push bleed into the queue's own read).
+        useRuntimeState.getRuntimeValue.mockImplementation(() => []);
+
+        await applyFor({
+            targetNames: ['Ally1'],
+            characters: [{ name: 'Ally1', computedStats: { armorClass: 12 } }],
+        });
+
+        const args = expirations.addExpiration.mock.calls[0][0];
+        expect(args.rounds).toBe(Infinity);
+        expect(args.until).toBe('combat');
+
+        // Producer args feed the real queue (runtime store mocked).
+        queue.addExpiration(args);
+        const armed = useRuntimeState.setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({
+            target: 'Ally1', expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+        });
+
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(queue.processExpirationList(armed, 9999, 'TestWizard', campaignName, 'Ally1'))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+
+        useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
+            (name === 'TestWizard' && key === 'pendingExpirations' ? armed : []));
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestWizard' })).toBe(1);
+        expect(useRuntimeState.setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2]).toEqual([]);
     });
 });

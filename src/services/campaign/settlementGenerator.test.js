@@ -18,7 +18,8 @@
  * roll economies:
  *   village 21 = culture+name+flavor(3)+pop+featCount+feat(2)+threat
  *                +svcCount+types(1) | 1 service x 7 | rumorCount+rumors(1)
- *   city    83   metropolis 115 (+2 guild-resolve)   no-size path +1
+ *   city    83   metropolis 115 (+2 guild-resolve, drawn BEFORE each NPC's
+ *                5 draws — guild services stay 9 total)   no-size path +1
  * Constant rigs are draw-order-blind (every draw same value), so one census
  * test swaps in an ALTERNATING keyed rig (odd draw 0 → table-first, even
  * draw ~1 → table-last, 23 draws) with every field's first/last assignment
@@ -117,10 +118,13 @@ const VILLAGE_FIRST = {
   threat: 'Bandits from the nearby hills have been raiding outlying farms with increasing boldness.',
 };
 
-// Table-last metropolis (rig ~1). Note the guild quirk pinned below: the
-// guild NPC keeps the PRE-RESOLVE shop name (guild pool last) while
-// services.name is replaced by the smugglers guild name (guild category
-// pick also lands last under this rig).
+// Table-last metropolis (rig ~1). Guild coherence: resolveServiceName runs
+// BEFORE buildNotableNpc, so the guild NPC's description and the service row
+// carry the SAME resolved guild-names.json name (category pick and name pick
+// both land last under this rig → smugglers last 'RustyHaven'). The
+// pre-resolve shop-names guild pick is still drawn (roll economy unchanged);
+// only its two resolve draws moved ahead of the NPC's role/race/gender/
+// name/descriptor draws — order-blind under this constant rig.
 const METRO_LAST = {
   name: 'Mizva Ultimate',
   size: 'metropolis',
@@ -154,9 +158,9 @@ const METRO_LAST = {
     { name: 'Zurgash 4', role: 'Butcher', description: 'The Butcher of Ribmarket. Hardworking and tired, but always has time for a conversation.' },
     { name: 'Zurgash 5', role: 'shopkeeper', description: 'The shopkeeper of The Toasty Roll. Hardworking and tired, but always has time for a conversation.' },
     { name: 'Zurgash 6', role: 'Herbalist', description: 'The Herbalist of The Purple Potion. Hardworking and tired, but always has time for a conversation.' },
-    // Guild NPC keeps the pre-resolve shop name while the service carries
-    // the smugglers guild name — current behavior, flagged to the lane log.
-    { name: 'Zurgash 7', role: 'Lieutenant', description: 'The Lieutenant of The Hidden Sentinel. Hardworking and tired, but always has time for a conversation.' },
+    // Guild NPC carries the RESOLVED smugglers-guild name — same name the
+    // service row carries (resolve hoisted above the NPC build).
+    { name: 'Zurgash 7', role: 'Lieutenant', description: 'The Lieutenant of RustyHaven. Hardworking and tired, but always has time for a conversation.' },
     { name: 'Zurgash 8', role: 'Cleric', description: 'The Cleric of Forest Garden. Hardworking and tired, but always has time for a conversation.' },
     { name: 'Zurgash 9', role: 'Warlock', description: 'The Warlock of Evocationhold. Hardworking and tired, but always has time for a conversation.' },
     { name: 'Zurgash 10', role: 'Proprietor', description: "The Proprietor of Theron's Warehouse. Hardworking and tired, but always has time for a conversation." },
@@ -253,7 +257,9 @@ describe('settlementGenerator', () => {
       const result = await generateSettlement([], { size: 'metropolis' });
 
       expect(result).toEqual(METRO_LAST);
-      // 25 head + 12 services x 7 + 2 guild-resolve + 4 rumor rolls
+      // 25 head + 12 services x 7 + 2 guild-resolve (before the NPC build)
+      // + 4 rumor rolls — reordering moves the guild pair, it never changes
+      // the economy.
       expect(randomSpy).toHaveBeenCalledTimes(115);
       // pickN from the tail skips the head type ('inn')
       expect(result.services.map((s) => s.type)).toEqual([
@@ -265,11 +271,11 @@ describe('settlementGenerator', () => {
         'Zurgash', 'Zurgash 2', 'Zurgash 3', 'Zurgash 4', 'Zurgash 5', 'Zurgash 6',
         'Zurgash 7', 'Zurgash 8', 'Zurgash 9', 'Zurgash 10', 'Zurgash 11', 'Zurgash 12',
       ]);
-      // Guild quirk cross-check (already toEqual'd byte-exact above): the
-      // service name IS guild-names.json smugglers-last while the NPC keeps
-      // the pre-resolve shop-names.json guild last.
+      // Guild coherence cross-check (already toEqual'd byte-exact above):
+      // the NPC description name IS the service row's resolved guild-names.json
+      // smugglers-last name — one name, both surfaces.
       expect(result.services[6].name).toBe(disk['/data/guild-names.json'].smugglers.at(-1));
-      expect(result.notableNPCs[6].description).toContain(disk['/data/shop-names.json'].guild.at(-1));
+      expect(result.notableNPCs[6].description).toContain(result.services[6].name);
     });
   });
 

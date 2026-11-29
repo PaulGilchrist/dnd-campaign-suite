@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-11-29
 // MA-0068: Adult Brass Dragon Sleep Breath picker behavior — sleepStaging
 // arms the SP-107 staging seams on a failed save (first fail = Incapacitated
 // staged, NOT Unconscious; zero damage; roll + condition-applied logs).
-// Damageless picker copy never prints "half damage" / "null null damage".
-// Save-success seam: roll logged, nothing staged. Data byte-pins and the
-// turn-END ladder live in MonsterCardModal.sleep-breath / sleepService tests.
+// Lane-1 (2026-11-29): the transport is the #755 combat-scoped verdict
+// { until: 'combat', unconsciousMinutes } (×10 recipe deleted); an absent
+// sentinel byte throws LOUD at the picker copy — never a fabricated
+// ?? 100-round backstop. Damageless picker copy never prints "half damage"
+// / "null null damage". Save-success seam: roll logged, nothing staged.
+// Data byte-pins and the turn-END ladder live in MonsterCardModal.sleep-
+// breath / sleepService tests.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -109,7 +113,7 @@ function renderSleepCone() {
       rangeGateFt={60}
       storeLastAttack={false}
       saveConditions={['incapacitated', 'unconscious']}
-      sleepStaging={{ unconsciousRounds: 100 }}
+      sleepStaging={{ until: 'combat', unconsciousMinutes: 10 }}
       onClose={vi.fn()}
     />
   );
@@ -139,14 +143,14 @@ describe('MA-0068 Sleep Breath staged picker', () => {
     expect(applyDamageToTarget).not.toHaveBeenCalled();
   });
 
-  it('failed NPC save stages Incapacitated once via sleepService (CON +2 pinned, no concentration, 100 rounds) — no damage, no Unconscious grant', async () => {
+  it('failed NPC save stages Incapacitated once via sleepService (CON +2 pinned, no concentration, combat-scoped transport) — no damage, no Unconscious grant', async () => {
     const { getByText, container } = renderSleepCone();
     await waitFor(() => expect(seenPicker.current.targets.map(t => t.name)).toEqual(['Thug 1']));
     fireEvent.click(getByText('Confirm'));
 
     await waitFor(() => expect(stageSleepTargets).toHaveBeenCalledWith(
       'test-campaign', 'Adult Brass Dragon 1', ['Thug 1'], 18,
-      { saveType: 'Constitution', concentrate: false, label: 'Sleep Breath', logLabel: 'Sleep Breath', unconsciousRounds: 100 },
+      { saveType: 'Constitution', concentrate: false, label: 'Sleep Breath', logLabel: 'Sleep Breath', unconsciousMinutes: 10, until: 'combat' },
     ));
     expect(stageSleepTargets).toHaveBeenCalledTimes(1);
     expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -157,7 +161,7 @@ describe('MA-0068 Sleep Breath staged picker', () => {
     expect(rollLogs[0]).toMatchObject({ targetName: 'Thug 1', saveResult: 'failure', saveDc: 18, rolls: [2], bonus: 2 });
 
     // One condition grant only (the MA-0063 one-shot spray is superseded):
-    // Incapacitated with the repeat-save ladder prose, 100 rounds → 10 min.
+    // Incapacitated with the repeat-save ladder prose, authored 10 minutes.
     const conds = conditionLogs();
     expect(conds).toHaveLength(1);
     expect(conds[0]).toMatchObject({ condition: 'Incapacitated', characterName: 'Thug 1' });
@@ -190,5 +194,39 @@ describe('MA-0068 Sleep Breath staged picker', () => {
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(conditionLogs()).toHaveLength(0);
     expect(container.textContent).not.toContain('Incapacitated until the end of its next turn');
+  });
+
+  // Lane-1 no-fallbacks transport guard. The RETIRED transport shape (the
+  // ×10 recipe's { unconsciousRounds: 100 } byte, i.e. no combat-scoped
+  // sentinel) must throw LOUD at the picker copy — the pre-fix code silently
+  // fell back to `?? 100`/`?? 10` and re-fabricated a finite backstop clock.
+  it.each([
+    ['absent sentinel bytes (retired ×10 transport)', { unconsciousRounds: 100 }],
+    ['sentinel present but minutes absent', { until: 'combat' }],
+    ['sentinel present but minutes not a positive finite number', { until: 'combat', unconsciousMinutes: 'ten' }],
+  ])('armed sleepStaging %s throws LOUD instead of fabricating a clock', (_label, sleepStaging) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => render(
+        <SaveAttackAoeModal
+          action={ACTION}
+          playerStats={{ name: 'Adult Brass Dragon 1' }}
+          campaignName="test-campaign"
+          damage={null}
+          damageType=""
+          saveType="Constitution"
+          saveDc={18}
+          dcSuccess="none"
+          rangeGateFt={60}
+          storeLastAttack={false}
+          sleepStaging={sleepStaging}
+          onClose={vi.fn()}
+        />
+      )).toThrow(/unconsciousMinutes/);
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('refusing to fabricate a clock'), expect.anything());
+      expect(stageSleepTargets).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

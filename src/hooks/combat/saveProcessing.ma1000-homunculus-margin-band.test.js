@@ -8,8 +8,9 @@
 // (per the cite-skip in MonsterCardModal.ma1000-homunculus-bite-save-rider):
 // shallow fail → POISONED only (the §214 no-over-grant holds end-to-end);
 // deep fail at the boundary → Poisoned + Unconscious on ONE merged clock at
-// the AUTHORED duration ("1 minute" → rounds:10, owner ruling 2026-11-10
-// minutes×10), zero save-leg damage (§410: autoDamageFormula null);
+// the AUTHORED duration ("1 minute" ≥1 minute ⇒ combat-scoped sentinel —
+// policy-T3 flip of the retired owner-ruling-2026-11-10 minutes×10 clock),
+// zero save-leg damage (§410: autoDamageFormula null);
 // success → zero grants, zero clock.
 // Delegated elsewhere, not re-anchored here:
 // - disk-row byte lock + save transport (DC/CON/save_margin/saveConditions):
@@ -139,7 +140,7 @@ describe('MA-1000 Homunculus Bite margin bands (live row through the real save s
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('deep fail at the boundary, margin exactly 5: row anchor + Poisoned + Unconscious, ONE merged rounds:10 clock (authored 1 minute ×10) — NO damage (§410)', async () => {
+    it('deep fail at the boundary, margin exactly 5: row anchor + Poisoned + Unconscious, ONE merged combat-scoped clock (authored 1 minute ≥1min ⇒ policy-T3 sentinel; retired ×10) — NO damage (§410)', async () => {
         // MA-1000 disk anchor: the bands below only mean what they say if the
         // structured margin is armed as authored (full byte-lock: modal test).
         expect(MARGIN).toEqual({ failsBy: 5, also: 'unconscious', duration: '1 minute' });
@@ -157,7 +158,10 @@ describe('MA-1000 Homunculus Bite margin bands (live row through the real save s
             attackerName: ATTACKER,
             targetName: TARGET,
             campaignName,
-            rounds: 10,
+            // Policy T3 flip (AGENTS.md 2026-11-16): "1 minute" is ≥1 minute
+            // ⇒ COMBAT-SCOPED — retired minutes×10 rounds:10 pin.
+            rounds: Infinity,
+            until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
                 { type: 'condition', condition: MARGIN.also },

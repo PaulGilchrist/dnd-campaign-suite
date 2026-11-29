@@ -19,8 +19,11 @@
 // routeDamageTypeChoice's elemental_affinity leg (the elementalAdept test is a passives-consumer
 // lane, not routing). Legs owned elsewhere and intentionally NOT re-pinned: routeSaveStyle/
 // routeCtPassiveBonusOrAction bonus legs (collection roster healing/buff_ally rows), primal_knowledge
-// spread (collection roster), grapple_damage (turnStartEffects lane), combat_superiority
-// bonusActionManeuvers spread (combatSuperiority* lanes), SPECIAL_AUTOMATIONS row bytes (coverage lane).
+// spread (collection roster), grapple_damage (turnStartEffects lane), SPECIAL_AUTOMATIONS
+// row bytes (coverage lane). (#2089: the routeCombatSuperiority bonusActionManeuvers spread
+// was DELETED as dead — no builder ever emits that envelope field; the live bonus-action
+// maneuver lane is maneuvers.js pushing features directly onto playerStats.bonusActions,
+// pinned in maneuvers.test.js.)
 import { describe, it, expect } from 'vitest'
 import { collectAutomationFromFeatures } from './automationCollector.js'
 import { makePlayerStats, makeFeature } from './automationService.test-utils.js'
@@ -163,14 +166,13 @@ describe('collectAutomationFromFeatures – special action types', () => {
 describe('collectAutomationFromFeatures – passive types', () => {
     const passiveTypes = [
         'land_resistance', 'psionic_sorcery', 'psionic_spells_list', 'psychic_spells',
-        'survive_and_heal',
         'shadow_step_rider',
         'cantrip_spellcasting_ability',
         'dark_ones_blessing', 'dark_ones_luck',
         'superior_hunter_prey', 'stroke_of_luck',
         'save_proficiency',
         'damage_type_choice', 'radiant_soul', 'hurl_through_hell',
-        'create_thrall_temp_hp', 'sentinel', 'potent_cantrip',
+        'create_thrall_temp_hp', 'potent_cantrip',
         'soulstitch_spells', 'empowered_evocation', 'improved_illusions',
         'overchannel', 'pass_without_trace', 'phantasmal_creatures',
         'primal_companion_double_strike', 'primal_companion_spell_share',

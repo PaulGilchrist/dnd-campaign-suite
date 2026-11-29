@@ -42,6 +42,8 @@
 // Registration-symmetry audit (2026-10-16, cluster flagged in FINAL REPORT, NOT
 // deleted): 29 HANDLER_MAP keys have zero prod producers across public/data,
 // public/campaigns runtime data, and programmatic type stamps in src/server.
+// (History: fix#25 2026-11-29 later removed 3 of the flagged keys — survive_and_heal,
+// multi_target_spread, sentinel — so the 29 reads as a point-in-time count, not current.)
 // No timers; turn-based row-click dispatch only; test-campaign only.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

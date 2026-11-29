@@ -84,11 +84,13 @@ function handleImageChange(campaign, updatedNpc, existingNpc, originalImagePath)
   }
 }
 
-// PUT /api/campaigns/:campaign/npcs/:npcName — upsert by name with image handling
+// PUT /api/campaigns/:campaign/npcs/:npcName — upsert by name with image
+// handling. req.params is already percent-decoded exactly once by Express
+// (envelope-truth convention, see jsonEntityCrud GET/DELETE); no second
+// decodeURIComponent — that was the %252F double-encode class server half.
 baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res) => {
   try {
     const { campaign, npcName } = req.params;
-    const decodedNpcName = decodeURIComponent(npcName);
     const updatedNpc = req.body;
     const npcPath = campaignDataFile(campaign, 'npcs.json');
 
@@ -100,7 +102,7 @@ baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res)
     }
     if (!Array.isArray(npcs)) npcs = [];
 
-    const existingIndex = npcs.findIndex(n => n.name === decodedNpcName);
+    const existingIndex = npcs.findIndex(n => n.name === npcName);
     const existingNpc = existingIndex !== -1 ? npcs[existingIndex] : null;
 
     // Duplicate-name guard (mirrors maps.js rename guard): a rename must not
@@ -110,7 +112,7 @@ baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res)
       return res.status(400).json({ error: 'NPC name is required' });
     }
     const nameCollision = npcs.find(n =>
-      n.name !== decodedNpcName && (n.name || '').toLowerCase() === newName.toLowerCase()
+      n.name !== npcName && (n.name || '').toLowerCase() === newName.toLowerCase()
     );
     if (nameCollision) {
       return res.status(400).json({ error: 'An NPC with that name already exists' });
@@ -125,7 +127,7 @@ baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res)
     // updatedAt proves this tab never read the current row — refuse BEFORE
     // touching image files so a rejected save is fully inert.
     if (hasUpdateConflict(existingNpc, updatedNpc)) {
-      return res.status(409).json(conflictErrorBody('NPC', decodedNpcName));
+      return res.status(409).json(conflictErrorBody('NPC', npcName));
     }
 
     // Resurrection leg (mirrors the array lane's guard): the row is gone from
@@ -133,8 +135,8 @@ baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res)
     // read while the row still existed — refuse instead of silently reviving
     // the deleted NPC. A genuine create carries no updatedAt (see
     // isResurrectionAttempt).
-    if (isResurrectionAttempt(existingNpc, updatedNpc, decodedNpcName)) {
-      return res.status(409).json(conflictErrorBody('NPC', decodedNpcName, 'created or deleted'));
+    if (isResurrectionAttempt(existingNpc, updatedNpc, npcName)) {
+      return res.status(409).json(conflictErrorBody('NPC', npcName, 'created or deleted'));
     }
 
     handleImageChange(campaign, updatedNpc, existingNpc, existingNpc?.imagePath);

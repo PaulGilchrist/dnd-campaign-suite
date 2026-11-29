@@ -46,11 +46,13 @@ export function resolveSettlementIndex(rows, param) {
   return rows.findIndex(s => s.id != null && s.id === param);
 }
 
-// PUT /api/campaigns/:campaign/settlements/:settlementName — upsert by id-or-name
+// PUT /api/campaigns/:campaign/settlements/:settlementName — upsert by id-or-name.
+// req.params is already percent-decoded exactly once by Express (envelope-truth
+// convention, see jsonEntityCrud GET/DELETE); no second decodeURIComponent —
+// that was the %252F double-encode class server half.
 baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHandler((req, res) => {
   try {
     const { campaign, settlementName } = req.params;
-    const decodedName = decodeURIComponent(settlementName);
     const updatedSettlement = req.body;
     const filePath = campaignDataFile(campaign, 'settlements.json');
 
@@ -62,7 +64,7 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
     }
     if (!Array.isArray(settlements)) settlements = [];
 
-    const existingIndex = resolveSettlementIndex(settlements, decodedName);
+    const existingIndex = resolveSettlementIndex(settlements, settlementName);
 
     // Duplicate-name guard (mirrors npcs.js PUT guard): a rename must not
     // collide case-insensitively with ANOTHER settlement's name — the
@@ -83,7 +85,7 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
     // = this tab never read the current row — refuse instead of clobbering.
     const existingSettlement = existingIndex !== -1 ? settlements[existingIndex] : null;
     if (hasUpdateConflict(existingSettlement, updatedSettlement)) {
-      const displayName = existingSettlement.name || decodedName;
+      const displayName = existingSettlement.name || settlementName;
       return res.status(409).json(conflictErrorBody(SINGULAR_DISPLAY_NAME, displayName));
     }
 
@@ -92,9 +94,9 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
     // echoes an updatedAt stamp is a stale editor reviving a settlement
     // deleted elsewhere — refuse instead of undoing the delete. A genuine
     // upsert-create carries no updatedAt, so creation stays unaffected.
-    if (isResurrectionAttempt(existingSettlement, updatedSettlement, decodedName)) {
+    if (isResurrectionAttempt(existingSettlement, updatedSettlement, settlementName)) {
       return res.status(409).json(
-        conflictErrorBody(SINGULAR_DISPLAY_NAME, updatedSettlement.name || decodedName, 'created or deleted')
+        conflictErrorBody(SINGULAR_DISPLAY_NAME, updatedSettlement.name || settlementName, 'created or deleted')
       );
     }
 

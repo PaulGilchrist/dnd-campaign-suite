@@ -127,9 +127,6 @@ function routeCombatSuperiority(info, auto, result) {
     } else {
         result.specialActions.push(info)
     }
-    if (info.bonusActionManeuvers) {
-        result.bonusActions.push(...info.bonusActionManeuvers)
-    }
 }
 
 function routeBonusByAction(info, auto, result) {
@@ -232,8 +229,13 @@ assign(ROUTES, routeCtPassiveOrReaction, [
     'bardic_inspiration_defense', 'reaction_save_heal', 'animal_aspect',
 ])
 
+// 2026-11-29: 'combat_superiority_bonus_action' dropped — its only producer
+// (maneuvers.js processManeuvers) pushes the feature directly onto
+// playerStats.bonusActions (rendered by CharBonusActions.jsx); the collector
+// default specialActions bucket is deduped away by buildUniqueSpecialActions
+// (!bonusActionNames.has), and the token never entered INTERACTIVE_HANDLER_TYPES.
 assign(ROUTES, pushTo('bonusActions'), [
-    'nature_sanctuary_move', 'combat_superiority_bonus_action', 'know_enemy', 'war_bond_summon',
+    'nature_sanctuary_move', 'know_enemy', 'war_bond_summon',
     'bulwark_of_force', 'primal_companion_bonus_action_command', 'steps_of_the_fey',
     'bonus_action_choice', 'steady_aim', 'mage_hand_control', 'fast_hands',
     'arcane_ward_bonus_action', 'third_eye', 'apply_poison',
@@ -257,14 +259,14 @@ assign(ROUTES, pushTo('specialActions'), [
 ])
 
 assign(ROUTES, pushTo('passives'), [
-    'survive_and_heal', 'shadow_step_rider', 'primal_companion_double_strike',
+    'shadow_step_rider', 'primal_companion_double_strike',
     'primal_companion_double_strike_damage', 'primal_companion_spell_share',
     'primal_companion_dodge', 'holy_nimbus_radiant_damage', 'umbral_sight',
     'naturally_stealthy', 'cantrip_spellcasting_ability', 'dark_ones_blessing',
     'dark_ones_luck', 'superior_hunter_prey', 'magical_ambush', 'versatile_trickster',
     'stroke_of_luck', 'supreme_sneak', 'save_proficiency', 'expert_divination',
     'radiant_soul', 'hurl_through_hell', 'create_thrall_temp_hp', 'divination_savant',
-    'evocation_savant', 'illusion_savant', 'arcane_ward', 'spell_breaker', 'sentinel',
+    'evocation_savant', 'illusion_savant', 'arcane_ward',
     'potent_cantrip', 'soulstitch_spells', 'empowered_evocation', 'improved_illusions',
     'overchannel', 'pass_without_trace', 'wild_magic_surge', 'wild_magic_tamed',
     'feats_of_chaos', 'phantasmal_creatures', 'shadow_arts',
@@ -281,7 +283,7 @@ assign(ROUTES, routePassiveSpecial, [
     'font_of_inspiration', 'conditional_advantage', 'conditional_replacement', 'evasion',
     'conditional_disadvantage', 'mastery_rider', 'weapon_kind_mastery', 'bewitching_magic',
     'post_cast_rider', 'post_cast_self_heal', 'post_cast_ally_heal', 'post_cast_smite_cover',
-    'post_cast_inspiring_smite', 'multi_target_spread', 'jack_of_all_trades',
+    'post_cast_inspiring_smite', 'jack_of_all_trades',
     'reliable_talent', 'divine_order', 'moonlight_step_rider', 'damage_type_modifier',
     'weapon_mastery_choice',
 ])

@@ -9,6 +9,7 @@ import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses, getNextUniqueMonsterName } from '../../../encounters/encounterToInitiative.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 function getTargetEffects() {
     const stored = getRuntimeValue('campaign', 'targetEffects');
@@ -266,12 +267,22 @@ function resolveThrallHexBonus(playerStats) {
     };
 }
 
-// Minutes are encoded as rounds app-wide (CLA-334 recipe: 10min=100 rounds).
-function summonDurationRounds(duration) {
-    const match = String(duration || '').toLowerCase().match(/(\d+)\s*(minute|hour)/);
-    if (!match) return undefined;
-    const n = parseInt(match[1], 10);
-    return match[2] === 'hour' ? n * 600 : n * 10;
+// Duration → expiry-clock verdict (no-timers policy T3, AGENTS.md 2026-11-16:
+// "Anything ≥1 minute is combat-scoped — lasts the whole combat, cleared by a
+// new initiative roll, a short rest, or a long rest"). Re-uses the canonical
+// parsers from zoneDurationClock.js (webAreaSaveHandler.parseWebDurationExpiry
+// twin): sub-minute "N rounds" arms a finite rounds:N clock; ≥1-minute
+// durations stamp the combat-scoped sentinel rounds: Infinity +
+// until:'combat' (addExpiration :9-26, zoneDurationClock.js:102 canonical);
+// indefinite/unparseable ⇒ null (MA-1215: never invent a clock). The retired
+// CLA-334 minutes×10/hours×600 recipe is gone for the ≥1-minute legs —
+// OWNER-PENDING #1822 resolved by the owner-approved duration policy.
+function summonDurationExpiry(duration) {
+    const lower = String(duration || '').toLowerCase();
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    return null;
 }
 
 function resolveSummonFlags(playerStats, action) {
@@ -342,24 +353,30 @@ async function refuseUnpaidSummon(action, playerStats, campaignName, reason) {
     };
 }
 
-// SP-114: spell-end removal clock ("up to N minute/hour" → rounds). Fires
-// remove_summoned_creatures at duration expiry; cleanupConcentrationEffects
-// consumes (and drains) this same entry on an earlier concentration break.
-// CLA-066: a Create Thrall caster drops Concentration but keeps a hard
-// 1-minute expiry (CLA-334 clock recipe: minutes×10 = rounds:10) — same
-// consumer, ONE addExpiration (§38 — no competing clocks).
+// SP-114: spell-end removal clock. no-timers policy T3 (AGENTS.md 2026-11-16):
+// sub-minute "N rounds" durations arm finite clocks; ≥1-minute durations
+// ("Concentration, up to 1 hour" et al.) stamp the combat-scoped sentinel
+// rounds: Infinity + until:'combat' — swept by the initiative/rest seams,
+// never a round countdown (the retired CLA-334 minutes×10/hours×600 recipe
+// must not be re-armed here). cleanupConcentrationEffects consumes (and
+// drains) this same entry on an earlier concentration break. CLA-066: a
+// Create Thrall caster drops Concentration but keeps the feature-law
+// "1 minute" duration — ≥1 minute ⇒ combat-scoped sentinel (§38 — no
+// competing clocks).
 function applySummonDuration({ noConcentration, createThrall, casterName, action, auto, playerStats, combatSummary, campaignName }) {
     const effects = [{ type: 'remove_summoned_creatures', spell: action.name }];
     if (!noConcentration) {
         addConcentration(combatSummary, casterName, action.name, getSpellSaveDc(playerStats));
-        addExpiration({ attackerName: casterName, targetName: casterName, effects, campaignName, rounds: summonDurationRounds(action.spell?.duration || auto.duration) });
+        const expiry = summonDurationExpiry(action.spell?.duration || auto.duration);
+        addExpiration({ attackerName: casterName, targetName: casterName, effects, campaignName, rounds: expiry?.rounds, until: expiry?.until });
         return;
     }
     // CLA-138: any no-Concentration summon with a FINITE duration carries a
     // hard expiry clock (§38: ONE addExpiration) — the no-Concentration option
     // shortens duration to 1 minute, and an unclocked finite summon never
-    // despawns. Create Thrall stamps its feature-law 1 minute (rounds:10,
-    // CLA-334 recipe); every other lane honors the stamped/disk duration value.
+    // despawns. Create Thrall's feature-law 1 minute is ≥1 minute ⇒ the
+    // combat-scoped sentinel (policy T3); every other lane honors the
+    // stamped/disk duration value.
     // fix#351(b) RAW adjudication — the `|| 10` fallback is deleted: an
     // INSTANTaneous-duration summon carries NO expiry clock. Disk BY-name law:
     // public/data/spells.json 'Find Steed' duration: "Instantaneous" AND
@@ -372,8 +389,10 @@ function applySummonDuration({ noConcentration, createThrall, casterName, action
     // default (no-fallback law).
     const durationText = String(action.spell?.duration || '');
     if (/instantaneous/i.test(durationText)) return;
-    const rounds = createThrall ? 10 : summonDurationRounds(action.spell?.duration);
-    if (rounds === undefined) {
+    const expiry = createThrall
+        ? { rounds: Infinity, until: 'combat' }
+        : summonDurationExpiry(durationText);
+    if (!expiry) {
         console.error(`[summonSpiritHandler] Unparseable no-Concentration summon duration "${durationText}" for ${action.name} — expiry clock refused, no fabricated default`);
         return;
     }
@@ -382,7 +401,8 @@ function applySummonDuration({ noConcentration, createThrall, casterName, action
         targetName: casterName,
         effects,
         campaignName,
-        rounds,
+        rounds: expiry.rounds,
+        until: expiry.until,
     });
 }
 

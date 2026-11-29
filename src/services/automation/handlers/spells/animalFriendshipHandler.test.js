@@ -7,7 +7,14 @@
 //   handle — config guards (no targets / no automation), storeSpellLastAttack aoe pin,
 //     NPC auto-roll (positional args → sendSaveResult + save_result log), player listener
 //     lane (never auto-rolled), failed-save writes (charmed state, addTargetResult,
-//     SP-002 24h rounds expiration, condition + save_result logs, campaign tracking key),
+//     SP-002 expiration (24h disk duration ⇒ combat-scoped sentinel per the
+//     owner-approved 2026-11-16 policy T3, AGENTS.md: "Anything ≥1 minute is
+//     combat-scoped — lasts the whole combat, cleared by a new initiative
+//     roll, a short rest, or a long rest" — the retired SP-002 §5 hours×600
+//     14,400-round pin is flipped; the took-damage early-end leg stays the
+//     engine's only sub-combat expiry, exactly as the old clock — which could
+//     only mature at turn boundaries and never at wall-clock 24h — always
+//     was), condition + save_result logs, campaign tracking key),
 //     slot-level target cap (lv2 caps at 2 and never touches Snake; lv3 scales to 3),
 //     SP-002 multi-Beast adjudication, all-saved no-side-effect guard.
 //   endEarly — charmed strip preserving others, tracking-key clear, inactive no-op, log.
@@ -34,6 +41,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // Reached by the real-queue seam regression below (clearExpirationEffects
+  // strips the charmed leg through the merged-write API, :62).
+  setRuntimeObject: vi.fn(),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -54,6 +64,14 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
+}));
+
+// Read by the real-queue seam regression below (the real addExpiration
+// anchors appliedRound; unmocked, combatData would fetch disk in jsdom).
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCurrentCombatRound: vi.fn(() => 1),
+  getCombatSummary: vi.fn(),
+  setCombatSummaryCache: vi.fn(),
 }));
 
 import { handle, endAnimalFriendshipEarly, isAnimalFriendshipActive } from './animalFriendshipHandler.js';
@@ -240,15 +258,22 @@ describe('animalFriendshipHandler', () => {
       });
     });
 
-    it('failed save: adds SP-002 24h expiration on the hours×600 rounds clock', async () => {
+    it('failed save: adds SP-002 expiration on the combat-scoped sentinel clock (24h ≥1min; retired 14,400-round pin flipped)', async () => {
       await castFailedSave();
 
+      // Policy T3 flip (AGENTS.md 2026-11-16): disk '24 hours' both rulesets
+      // ⇒ rounds: Infinity + until:'combat' (zoneDurationClock.js:102
+      // canonical shape; expirationQueue resolveExpirationRound never matures
+      // Infinity, sweepCombatScopedExpirations drains at the seams). The
+      // retired SP-002 §5 hours×600 countdown could never mature at turn
+      // boundaries either — no adjudicated expiry is lost.
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCaster',
         targetName: 'Wolf',
         effects: expect.arrayContaining([expect.objectContaining({ type: 'charmed', condition: 'charmed' })]),
         campaignName,
-        rounds: 24 * 60 * 10,
+        rounds: Infinity,
+        until: 'combat',
       });
     });
 
@@ -497,5 +522,52 @@ describe('animalFriendshipHandler', () => {
         expect.objectContaining({ type: 'save_result', success: false }),
       );
     });
+  });
+});
+
+// DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
+// twin): feed the PRODUCED charm stamp through the REAL expirationQueue
+// consumer — it never matures at a round seam and drains at the seam sweep,
+// which now gives the 24h charm honest combat-boundary ends (the retired
+// 14,400-round clock never matured at turn boundaries in practice).
+describe('animalFriendship combat-scoped sentinel (policy T3 regression)', () => {
+  it('never ticks at round 9999 and drains at the seam sweep', async () => {
+    vi.clearAllMocks();
+    const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
+    addEntry.mockResolvedValue({});
+    addTargetResult.mockResolvedValue({});
+
+    await castFailedSave();
+
+    const args = addExpiration.mock.calls[0][0];
+    expect(args.rounds).toBe(Infinity);
+    expect(args.until).toBe('combat');
+
+    // Producer args feed the real queue (runtime store mocked).
+    queue.addExpiration(args);
+    const armed = setRuntimeValue.mock.calls
+      .filter(c => c[1] === 'pendingExpirations')
+      .at(-1)[2];
+    expect(armed).toHaveLength(1);
+    expect(armed[0]).toMatchObject({
+      target: 'Wolf', expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+    });
+
+    // Round seam: Infinity never matures — retained SILENT, zero writes
+    // (the retired 14,400-round leg is gone for good).
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(queue.processExpirationList(armed, 9999, 'TestCaster', campaignName, 'Wolf'))
+      .toEqual({ processed: armed, expiredCount: 0, changed: false });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    // Combat-boundary seam (rest sweeper; board clear drains the same
+    // entries): the charmed leg runs, the queue empties.
+    getRuntimeValue.mockImplementation((name, key) =>
+      (name === 'TestCaster' && key === 'pendingExpirations' ? armed : undefined));
+    expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster' })).toBe(1);
+    expect(setRuntimeValue.mock.calls
+      .filter(c => c[1] === 'pendingExpirations')
+      .at(-1)[2]).toEqual([]);
   });
 });

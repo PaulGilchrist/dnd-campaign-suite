@@ -9,6 +9,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 /**
  * Web spell handler for 2024 ruleset.
@@ -22,8 +23,10 @@ import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentrati
  *   carrier's TURN START — Restrained on failure; success leaves it free.
  *   Already-Restrained creatures skip the recurring save (breaking free via
  *   a STR (Athletics) action is a GM-adjudicated residual).
- * - Expires at spell end (1 hour = 600 rounds, CLA-334 encoding) or when
- *   concentration breaks (duration:'concentration' te sweep).
+ * - Expires at the combat boundaries (authored ≥1 minute is COMBAT-SCOPED per
+ *   the no-timers duration policy — swept at a new initiative roll, short
+ *   rest, or long rest) or when concentration breaks (duration:'concentration'
+ *   te sweep).
  * Accepted gaps (no consumers in this engine): Difficult Terrain / Lightly
  * Obscured prose, STR (Athletics) break-free modal, anchoring/collapse,
  * flammability / 2d4 fire / burn-away.
@@ -74,18 +77,28 @@ function stampWebZoneEffects(campaignName, casterName, targets, dc) {
     setRuntimeValue('campaign', 'targetEffects', zoneEffects, campaignName);
 }
 
-function parseWebDurationRounds(auto, action) {
+// Duration → expiry-clock for the Web zone and its Restrained clocks.
+// no-timers policy T3 (AGENTS.md): authored durations ≥1 MINUTE are
+// COMBAT-SCOPED — they last the whole combat and end only at a new
+// initiative roll, short rest, or long rest; the retired CLA-334
+// hours×600 / minutes×10 round countdowns must never be armed here.
+// Re-uses the canonical parsers from zoneDurationClock.js and the same
+// combat-scoped stamp (rounds: Infinity + until: 'combat') that
+// armDurationClockIfEnforced :102, execution/helpers.js #1497 and
+// spiritualWeaponService.js #1420 arm — expirationQueue never matures an
+// Infinity clock (resolveExpirationRound :44) and
+// sweepCombatScopedExpirations drains until:'combat' at the seams.
+// Indefinite/unparseable duration ⇒ no clock at all (concentration te
+// sweep owns that boundary; MA-1215: never invent a clock).
+function parseWebDurationExpiry(auto, action) {
     const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 hour').toLowerCase();
-    const hourMatch = lower.match(/(\d+)\s*_?\s*hour/);
-    if (hourMatch) return parseInt(hourMatch[1], 10) * 600;
-    const minuteMatch = lower.match(/(\d+)\s*_?\s*minute/);
-    if (minuteMatch) return parseInt(minuteMatch[1], 10) * 10;
-    const roundMatch = lower.match(/(\d+)\s*_?round/);
-    if (roundMatch) return parseInt(roundMatch[1], 10);
-    return undefined;
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    return null;
 }
 
-async function restrainWebTarget({ campaignName, casterName, targetName, dc, saveResult, durationRounds }) {
+async function restrainWebTarget({ campaignName, casterName, targetName, dc, saveResult, expiry }) {
     // Apply Restrained condition
     const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
     const conditions = Array.isArray(storedConditions) ? storedConditions : [];
@@ -113,11 +126,14 @@ async function restrainWebTarget({ campaignName, casterName, targetName, dc, sav
     });
 
     // Add expiration for concentration — Restrained removed when the
-    // spell ends (600 rounds) — ONE merged entry (two sequential
+    // spell ends (combat-scoped: rounds Infinity + until:'combat', swept
+    // at the initiative/rest seams) — ONE merged entry (two sequential
     // addExpiration calls race server-side, playbook 42ab).
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'condition', condition: 'restrained' },
-    ], campaignName, rounds: durationRounds });
+    if (expiry) {
+        addExpiration({ attackerName: casterName, targetName, effects: [
+            { type: 'condition', condition: 'restrained' },
+        ], campaignName, rounds: expiry.rounds, until: expiry.until });
+    }
 
     addEntry(campaignName, {
         type: 'condition',
@@ -188,17 +204,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
     stampWebZoneEffects(campaignName, casterName, targets, dc);
 
-    // Expiration: the zone lasts at most 1 hour (600 rounds — CLA-334
-    // minutes-as-rounds encoding) even with sustained concentration; the
-    // zone te + tracking key are swept here, concentration loss sweeps the
+    // Expiration: the zone's authored duration drives ONE merged clock.
+    // ≥1 minute ("Concentration, up to 1 hour") is COMBAT-SCOPED (no-timers
+    // policy T3): rounds Infinity + until:'combat' — it lasts the whole
+    // combat and is swept here via sweepCombatScopedExpirations at a new
+    // initiative roll, short rest, or long rest (the zone te + tracking key
+    // clear effects ride the swept entry); concentration loss sweeps the
     // duration:'concentration' tes separately via cleanupConcentrationEffects.
-    const durationRounds = parseWebDurationRounds(auto, action);
+    const expiry = parseWebDurationExpiry(auto, action);
 
-    if (durationRounds) {
+    if (expiry) {
         addExpiration({ attackerName: casterName, targetName: casterName, effects: [
             { type: 'clear_runtime_value', creatureName: casterName, key: trackingKey },
             { type: 'remove_target_effect', effectKey: 'web', source: casterName },
-        ], campaignName, rounds: durationRounds });
+        ], campaignName, rounds: expiry.rounds, until: expiry.until });
     }
 
     registerSpellConcentration(campaignName, casterName, 'Web', playerStats);
@@ -233,7 +252,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             await saveSuccess({ campaignName, casterName, targetName, dc, saveResult, saveType: 'DEX', rollType: 'save-web', successDescription: `${targetName} succeeded on DEX save against Web.` });
         } else {
             affectedCount++;
-            await restrainWebTarget({ campaignName, casterName, targetName, dc, saveResult, durationRounds });
+            await restrainWebTarget({ campaignName, casterName, targetName, dc, saveResult, expiry });
             results.push(`${targetName} is Restrained.`);
         }
     }

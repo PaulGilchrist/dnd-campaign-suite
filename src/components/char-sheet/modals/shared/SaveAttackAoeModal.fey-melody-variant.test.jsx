@@ -140,6 +140,16 @@ beforeEach(() => {
 });
 
 describe('MA-1436 Fey Melody variant picker', () => {
+  // Lane-1 (2026-11-29): the modal's `saveVariant.rounds ?? 10` lenient
+  // default was unreachable — these REAL disk variants stamp their own
+  // finite clocks, which the legs below now pass through unchanged (the
+  // absent-key loud-throw + Demogorgon rounds:2 legs live in
+  // SaveAttackAoeModal.save-variant-clock.test.jsx).
+  it('disk canaries: both Fey Melody variants stamp rounds:10 (no consumer fallback remains)', () => {
+    expect(byKey.charming.rounds).toBe(10);
+    expect(byKey.frightening.rounds).toBe(10);
+  });
+
   it('Charming FAIL: charmed+incapacitated w/ meta + ONE rounds:10 clock, ZERO damage; the saving target gets NOTHING', async () => {
     spyRandom([0.01, 0.01]);
     const { getByText } = renderVariant(byKey.charming);
@@ -152,6 +162,7 @@ describe('MA-1436 Fey Melody variant picker', () => {
     const clocks = clocksFor('Bandit 1');
     expect(clocks).toHaveLength(1);
     expect(clocks[0]).toMatchObject({ attackerName: 'Satyr Revelmaster 1', campaignName: 'test-campaign', rounds: 10 });
+    expect(clocks[0]).not.toHaveProperty('until'); // authored finite clock passes through — the sentinel is never fabricated here
     expect(clocks[0].effects).toEqual([
       { type: 'condition', condition: 'charmed' },
       { type: 'condition', condition: 'incapacitated' },

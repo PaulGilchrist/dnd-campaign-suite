@@ -6,6 +6,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
+import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 
 
 function isImmuneToParalysis(targetCreature, targetConditions) {
@@ -54,7 +55,7 @@ async function applyParalyzedOnFail({ campaignName, auto, playerStats, action, c
         { type: 'condition', condition: 'paralyzed' },
     ], campaignName });
 
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + (playerStats.abilities?.CON?.bonus ?? 0);
+    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
     if (casterCreature) {
         addConcentration(cs, casterName, action.name, concentrationDc);
     }

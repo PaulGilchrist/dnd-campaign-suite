@@ -46,11 +46,17 @@
 // max source for an ally target (healingHandler.js:635/678 →
 // healingRoll.js `maxHp = targetMaxHp ?? playerStats.hitPoints`).
 //
-// NOT pinned (prod triage flag): the Healer feat (feats.json, type 'healing',
-// uses:null, healExpression '1d6 + 4 + healer_kit') lands on handleFlatHeal
-// with the raw expression STRING passed as the amount to applyHealingDirectly
-// (healingHandler.js:673, 678) — numeric-add math on a string is broken in
-// prod; deliberately NOT pinned here.
+// FIXED (string-amount HP bug, run2#1829 flag): the Healer feat (feats.json,
+// type 'healing', uses:null, healExpression '1d6 + 4 + healer_kit') used to
+// land on handleFlatHeal with the raw expression STRING passed as the amount
+// to applyHealingDirectly (old healingHandler.js:673, 678) — `currentHp +
+// string` concatenated, Math.min poisoned currentHitPoints with NaN, and the
+// NaN was written live. handleFlatHeal now resolves/rolls the expression to a
+// NUMBER (evaluate-or-roll seam shared with handleUsesExpressionHealing) and
+// refuses unparseable amounts with console.error; pinned below. NOTE the
+// residual DATA defect (out of scope): the 'healer_kit' token resolves nowhere
+// in buildDiceTokenPairs, so that feat's expression stays unrollable and
+// refuses loudly instead of healing — data fix is a separate lane.
 //
 // Sibling suites on this module (lane map in healingHandler.battleMedic.test.js):
 //   #1810 healingHandler.handOfHealing.cla159.test.js → handleMonkHealing /
@@ -458,6 +464,75 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         healingName: 'Stabilize',
         bonusDetails: [],
       }]]);
+    });
+
+    it('string-amount PROD BUG (run2#1829): a dice healExpression on the flat lane rolls to a NUMBER amount — a string never enters HP math', async () => {
+      // Healer-feat dispatch shape (uses:null → handleFlatHeal). The old code
+      // passed the raw expression STRING into applyHealingDirectly; the
+      // clamp-faithful fixture here would have produced newHp NaN and written
+      // it to the currentHitPoints bucket.
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: null });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      // rollExpression mock returns total 5 → numeric 5 + 0 bonus.
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d8');
+      const [applyPs, applyTarget, applyAmount, applyCampaign] = healingRoll.applyHealingDirectly.mock.calls[0];
+      expect([applyPs, applyTarget, applyCampaign]).toEqual([ps, 'Ally', campaignName]);
+      expect(typeof applyAmount).toBe('number');
+      expect(applyAmount).toBe(5);
+      // The clamp fixture ran REAL arithmetic: 10 + 5 = 15, not '101d8'.
+      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
+        targetName: 'Ally',
+        sourceName: 'Cure Wounds',
+        actualHeal: 5,
+        newHp: 15,
+        maxHp: 20,
+        rollInfo: '1d8=5 (5)',
+        maximize: false,
+        healingName: 'Cure Wounds',
+        bonusDetails: [],
+      }]]);
+      expect(result.payload.description).toBe('Cure Wounds: 1d8=5 (5) — Regained 5 HP');
+    });
+
+    it('unrollable healExpression (unresolved healer_kit token): refuses loudly with zero HP math, zero writes', async () => {
+      // Mirrors prod: diceRoller.rollExpression parses '1d6 + 4 + healer_kit'
+      // to null (the 'healer_kit' token resolves in no token table). The fix
+      // must return null instead of feeding the string into `currentHp +`.
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      diceRoller.rollExpression.mockReturnValue(null);
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Healer', { healExpression: '1d6 + 4 + healer_kit', uses: null });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result).toBeNull();
+      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('[healingHandler] Healer: rollExpression returned null for resolved expression'),
+      );
+      consoleError.mockRestore();
+    });
+
+    it('string healAmount with no expression is REFUSED (no silent 0, no concat) — the string-vs-number contract', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Corrupted Feat', { healAmount: '5' });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result).toBeNull();
+      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('[healingHandler] Corrupted Feat: no numeric healAmount or rollable healExpression'),
+      );
+      consoleError.mockRestore();
     });
   });
 });

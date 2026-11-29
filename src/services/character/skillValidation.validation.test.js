@@ -146,7 +146,10 @@ describe('validateSkills — warning messages', () => {
     vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
       skill_proficiencies: 'Choose 1 from Arcana', // synthetic parse-shape
       class_levels: [
-        { level: 2, features: [{ name: 'Expertise', feature_specific: { expertise: { count: 2 } } }] },
+        // Live grant shape (2024 class_feature row → namedExpertiseGrantRow, default 2);
+        // the old feature_specific.expertise.count fixture pinned a branch deleted as
+        // dead vs disk (#2059 census: key is container-only).
+        { level: 2, features: [{ name: 'Expertise', type: 'class_feature' }] },
       ],
     });
 

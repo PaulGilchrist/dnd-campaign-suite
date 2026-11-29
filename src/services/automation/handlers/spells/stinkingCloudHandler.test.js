@@ -75,7 +75,12 @@ const singleTargetCombat = { creatures: [{ name: 'EnemyGoblin' }] };
 const multiTargetCombat = { creatures: [{ name: 'EnemyGoblin' }, { name: 'EnemyOrc' }] };
 
 // ── Expected commit rows (this lane's own bytes, pinned exactly) ──────────
-const zoneExpiration = (rounds) => ({
+// Lane-2 fix 2026-11-29 (no-timers policy T3): ≥1-minute authored durations
+// are COMBAT-SCOPED — the zone clock carries rounds: Infinity + until:'combat'
+// (expirationQueue.js:9-26, swept at a new initiative roll / short rest / long
+// rest), never a CLA-334 minutes×10 countdown. Sub-minute "N rounds" keeps
+// its finite clock with an explicit until: null.
+const zoneExpiration = (rounds, until = null) => ({
   attackerName: 'TestWizard',
   targetName: 'TestWizard',
   effects: [
@@ -85,6 +90,7 @@ const zoneExpiration = (rounds) => ({
   ],
   campaignName,
   rounds,
+  until,
 });
 
 const concentrationExpiration = {
@@ -287,9 +293,11 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
       expect(writesFor('EnemyGoblin', 'activeConditions')).toEqual([]);
       expect(writesFor('EnemyGoblin', 'activeConditionMeta')).toEqual([]);
       expect(writesFor('campaign', 'targetEffects')).toEqual([]);
-      // Success path arms ONLY the zone expiration (round counter, never a
-      // wall-clock timer — CLA-334 1 minute → 10 rounds).
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(10)]]);
+      // Success path arms ONLY the zone expiration (combat-scoped sentinel:
+      // 'Concentration, up to 1 minute' is ≥1 minute — rounds Infinity +
+      // until:'combat', swept at new initiative/short rest/long rest; never
+      // a wall-clock timer, never a minutes×10 countdown).
+      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(Infinity, 'combat')]]);
       // registerSpellConcentration real chain (areaSpellUtils is unmocked).
       expect(getCombatSummary).toHaveBeenCalledWith(campaignName);
       expect(addConcentration.mock.calls).toEqual([[combatSummary, 'TestWizard', 'Stinking Cloud', 13]]);
@@ -343,7 +351,7 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
       ]);
       // Zone expiry commits first (pre-loop), then the poisoned/concentration
       // expiry for the failing creature.
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(10)], [concentrationExpiration]]);
+      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(Infinity, 'combat')], [concentrationExpiration]]);
       expect(addEntry.mock.calls).toEqual([
         castAbilityUse('EnemyGoblin', 'goblin-prompt'),
         conditionApplied('EnemyGoblin'),
@@ -411,20 +419,25 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
     });
   });
 
-  describe('zone duration policy (rounds only, never a countdown)', () => {
+  describe('zone duration policy (combat-scoped sentinel ≥1 minute, finite rounds sub-minute)', () => {
     it.each([
-      ['2_minutes', 20],
-      ['3_rounds', 3],
-    ])('encodes automation.duration %s as the zone expiry rounds:%i', async (duration, rounds) => {
+      ['2_minutes', Infinity, 'combat'],
+      ['1_minute', Infinity, 'combat'],
+      ['3_rounds', 3, null],
+      ['1_round', 1, null],
+    ])('encodes automation.duration %s as the zone expiry rounds:%s until:%s', async (duration, rounds, until) => {
       await handle(makeAction({ duration }), makePlayerStats(), campaignName, null);
 
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(rounds)]]);
+      // ≥1 minute ⇒ COMBAT-SCOPED sentinel (Lane-2 fix 2026-11-29: the
+      // retired CLA-334 minutes×10 20/10-round countdowns are gone);
+      // pure sub-minute N_rounds stays a FINITE passthrough.
+      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(rounds, until)]]);
     });
 
     it('falls back to action.spell.duration when automation omits one', async () => {
       await handle(makeAction({}, {}, { duration: '4_minutes' }), makePlayerStats(), campaignName, null);
 
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(40)]]);
+      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(Infinity, 'combat')]]);
     });
 
     it('an unmatched duration string arms no zone expiration', async () => {
@@ -464,7 +477,7 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
         ['campaign', 'targetEffects', [stinkingTe], campaignName],
         ['campaign', 'targetEffects', [blockTe], campaignName, true],
       ]);
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(10)], [concentrationExpiration]]);
+      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(Infinity, 'combat')], [concentrationExpiration]]);
       expect(addEntry.mock.calls).toEqual([
         castAbilityUse('EnemyGoblin', 'prompt-1'),
         conditionApplied('EnemyGoblin'),

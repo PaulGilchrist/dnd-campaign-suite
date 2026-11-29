@@ -4,6 +4,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
+import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { handle as runTruePolymorphHandler } from './truePolymorphHandler.js';
 import { revertPolymorph } from './polymorphService.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
@@ -85,7 +86,7 @@ function resolveSummonInitiative(casterName, campaignName) {
 }
 
 async function addCasterConcentration(cs, casterName, concentrationSpellName, playerStats, campaignName) {
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + (playerStats.abilities?.CON?.bonus ?? 0);
+    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
     addConcentration(cs, casterName, concentrationSpellName, concentrationDc);
     await storage.set('combatSummary', cs, campaignName);
     setCombatSummaryCache(cs, campaignName);

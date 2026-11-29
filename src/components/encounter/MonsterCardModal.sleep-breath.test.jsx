@@ -5,9 +5,9 @@
 // {unconscious_minutes:10} on DC 18 CON 60-ft Cone; ancient MA-0179: same
 // staged shape on DC 21 CON 90-ft Cone, NO recharge key) and the live
 // picker arm locked exact-shape BY NAME in one shot (#764 exact-shape
-// discipline): sleepStaging {unconsciousRounds:100} is THIS lane's LIVE
-// rider — sleepStagingForAction (MonsterCardModal.jsx:293-296, minutes×10
-// rounds CLA-334) — with honest nulls for every inert rider
+// discipline): sleepStaging {until:'combat', unconsciousMinutes:10} is THIS lane's
+// LIVE rider — sleepStagingForAction (MonsterCardModal.jsx, #755
+// combat-scoped verdict, retired minutes×10 CLA-334 recipe) — with honest nulls for every inert rider
 // (pushFeet/stagedParalysis/stagedPetrify/zoneTe/slowedClauses/secondary*),
 // dc_success 'none' overriding the app-wide 'half' default
 // (resolveBlockSaveDcSuccess, MonsterCardModal.jsx:283-287) and zero
@@ -21,7 +21,7 @@
 // Cite-skips (covered elsewhere, never re-anchored here):
 // • recharge gate parse / d6 turn-start recovery / tri-state:
 //   monsterRecharge.test.js:41-57 — here only live arm/spend/refusal bytes
-// • picker failed-save grant leg (stageSleepTargets 100 rounds, Incapacitated
+// • picker failed-save grant leg (stageSleepTargets sentinel transport, Incapacitated
 //   staged NOT Unconscious, never half-damage copy):
 //   SaveAttackAoeModal.staged-sleep.test.jsx:151-183 (:178 no-Unconscious)
 // • turn-END sleep ladder: sleepService.staged-breath.test.js
@@ -32,8 +32,10 @@
 // • half-damage math (never applies here — dc_success 'none'):
 //   applyDamage.save-full.test.js:18-25
 // No diceRoller mock: this lane rolls nothing in the modal (recharge d6
-// lives at the turnStartEffects seam). No wall-clock timers — sleep duration
-// is rounds at GM seams (100 rounds), never a setTimeout auto-wake.
+// lives at the turnStartEffects seam). No wall-clock timers — the ≥1-minute Unconscious
+// duration is the until:'combat' sentinel matured only at seams (new
+// initiative roll / rests), never a rounds countdown and never a setTimeout
+// auto-wake (wakeSleepOnDamage stays the real ender).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -173,7 +175,7 @@ const ADULT_ARMED = {
   titleOverride: '60-ft Cone (GM positions tokens; selection advisory)',
   excludeNames: ['Adult Brass Dragon 1'],
   rangeGateFt: 60,
-  sleepStaging: { unconsciousRounds: 100 },
+  sleepStaging: { until: 'combat', unconsciousMinutes: 10 },
   ...ARMED_RIDERS_INERT,
 };
 
@@ -187,7 +189,7 @@ const ANCIENT_ARMED = {
   titleOverride: '90-ft Cone (GM positions tokens; selection advisory)',
   excludeNames: ['Ancient Brass Dragon 1'],
   rangeGateFt: 90,
-  sleepStaging: { unconsciousRounds: 100 },
+  sleepStaging: { until: 'combat', unconsciousMinutes: 10 },
   ...ARMED_RIDERS_INERT,
 };
 
@@ -224,7 +226,7 @@ describe('MA-0068/MA-0179 Brass Dragon Sleep Breath cone lane', () => {
     });
   });
 
-  it('press lifecycle: fresh press spends at picker-open and arms the exact staged-sleep contract sleepStaging 100 rounds (zero inline roll); spent press refuses popup+log with zero spend; recharged row re-arms and refires', async () => {
+  it('press lifecycle: fresh press spends at picker-open and arms the exact staged-sleep contract sleepStaging {until:combat, unconsciousMinutes:10} (zero inline roll); spent press refuses popup+log with zero spend; recharged row re-arms and refires', async () => {
     const ui = render(<MonsterCardModal {...dragonProps(ADULT, 'Adult Brass Dragon 1', ADULT_CREATURES)} />);
 
     // press 1 — fresh: cone routes to the picker, spend stamped, spend logged.

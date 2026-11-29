@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-11-28
 // MA-1818 data lock: Yuan-ti Infiltrator Spellcasting rode the MA-0421 /
 // MA-1742 / MA-1814 markup-gap family — plain-text spell names (zero
 // affordances, row inert) while the save_dc 12 + save_type Wisdom pair sat
@@ -6,21 +6,33 @@
 // the MA-1742 YOCHLOL / MA-1814 ABOMINATION INLINE byte-shape: <strong> tier
 // headers + <em> per spell name, "; " tier delimiters preserved, NO <br>
 // (original prose was inline — adding <br> breaks stripTags byte-equality,
-// §MA-1742 pitfall). The byte-exact fixed-description lock below subsumes
-// the markup-contains, no-<br> and pre-fix strip-tags twins (any prose
-// drift fails toBe). "At Will:"/"2/Day:" headers end ":" → fake-chip guard
-// skips them (MonsterCardHelpers.js:399); "2/Day:" matches the uses-header
-// regex (:440) binding Suggestion maxUses 2. "(snakes only)" advisory paren
-// stays OUTSIDE markup (§158 unresolvable-name guard).
+// §MA-1742 pitfall). "At Will:"/"2/Day:" headers end ":" → fake-chip guard
+// skips them; "2/Day:" matches the uses-header regex binding Suggestion
+// maxUses 2. "(snakes only)" advisory paren stays OUTSIDE the <em> (§158
+// unresolvable-name guard).
 // TWIN IDENTITY (MA-1814 #727): the spell pair here is the byte-twin of the
-// Abomination's (Animal Friendship + Suggestion) — spell-DB shape (WIS dc /
-// dc_success none / damage-free / concentration split) is pinned there at
-// ma1814-...abomination-spellcasting.test.jsx:178-190 and is NOT duplicated
-// here; this file pins only the infiltrator-distinct bytes: DC 12 and the
-// 2/Day gate. Generic lanes are OWNED by spellcasting.test.jsx and not
-// re-asserted: counter badge render :275, exhausted spend + spell-named
-// refusal shape :288-302, multi-key independence :522-548, At Will null
-// store :327/:561. DC arithmetic restatement removed (row dc bytes pinned
+// Abomination's (Animal Friendship + Suggestion) — spell-DB shape (both-DB §158
+// membership, WIS dc / dc_success none / damage-free / concentration split)
+// is owned by ma1814-yuan-ti-abomination-spellcasting.test.jsx "row
+// byte-locked full-object" and is NOT duplicated here; this file pins only the
+// infiltrator-distinct bytes: DC 12 and the 2/Day gate.
+// COVERAGE SHAPE (spellcasting-twin canonical, per the yochlol/abomination
+// recipe): ONE full-row monsters.json byte-lock (complete-object toEqual with
+// the extractor exact-map + uses-map folded in) + ONE modal e2e (full chip
+// equality with the (2/Day · 2 left) counter on Suggestion only, the AF
+// cast-recast LIVE save seam with exact context bytes and zero refusals, and
+// the Suggestion spend ladder: exact record-log + store bytes, the gated lane
+// never rolling, exhausted third press refused spell-named with zero extra
+// spend, store write, or roll). Generic lanes cited, not duplicated:
+// counter badge render → spellcasting.test.jsx "renders per-day uses counter
+// on limited spells only"; exhausted spend + spell-named refusal shape →
+// "spends the 1/Day use on cast and refuses a second same-day cast with a
+// spell-named refusal log"; At Will null monsterSpellUses store → "At Will
+// spells stay advisory record-only — no spend, no refusal, ungated". Sibling
+// action rows (Multiattack/Scimitar/Poison Ray) are not this lane's
+// Spellcasting bytes — their plain-prose scope check was pruned with the
+// MA-1742 recipe (full-row toEqual already locks the one row the chips are
+// built from). DC arithmetic restatement removed (row save_dc byte pinned
 // once). diceRoller mock purged — the save seam rolls only through the fully
 // mocked useLoggedDiceRoll hook.
 import { readFileSync } from 'node:fs';
@@ -36,17 +48,16 @@ const spells2024 = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8
 const realSpells = (names) => allSpells.filter(s => names.includes(s.name));
 
 const YT_SPELLS = ['Animal Friendship', 'Suggestion'];
+const MONSTER_NAME = 'Yuan-ti Infiltrator 1';
 
 // Exact byte-lock: two <strong> headers + two <em> names, "(snakes only)"
 // OUTSIDE the <em>, "; " tier delimiter byte-kept, inline (no <br>/\n).
 // Infiltrator-distinct vs the #727 abomination twin: "spell save DC 12" and
-// "2/Day:" (that twin carries DC 15 / 3/Day). The extractor exact-map below
-// proves no fake chips (§161/§648).
+// "2/Day:" (that twin carries DC 15 / 3/Day).
 const YTI_FIXED_BYTES = 'The yuan-ti casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 12): <strong>At Will:</strong> <em>Animal Friendship</em> (snakes only); <strong>2/Day:</strong> <em>Suggestion</em>';
 
 const yuanTi = monsters.find(m => m.index === 'yuan-ti-infiltrator');
 const row = yuanTi.actions.find(a => a.name === 'Spellcasting');
-const MONSTER_NAME = 'Yuan-ti Infiltrator 1';
 
 // ── Mocks (mirror MonsterCardModal.ma1814-yuan-ti-abomination-spellcasting.test.jsx) ───
 
@@ -169,82 +180,69 @@ function renderYuanTi() {
 // ── Data lock ────────────────────────────────────────────────────────────────
 
 describe('MA-1818 monsters.json data lock: Yuan-ti Infiltrator Spellcasting row', () => {
-  it('description is byte-exact INLINE house style + numeric save_dc 12 / save_type Wisdom pair kept byte-untouched (§89)', () => {
-    expect(row.description).toBe(YTI_FIXED_BYTES);
-    expect(row.save_dc).toBe(12);
-    expect(row.save_type).toBe('Wisdom');
-  });
-
-  it('extractor harvests exactly both names and gates Suggestion only — headers and "(snakes only)" never enter the harvest (§57/§144, no fake chips §161/§648)', () => {
+  it('row byte-locked full-object (numeric save_dc 12 + save_type Wisdom pair kept byte-untouched §89, "(snakes only)" OUTSIDE the <em>, "; " tier delimiter, no other keys); extractor exact-map harvests both names in authored order gating Suggestion at 2 — headers and "(snakes only)" never enter the harvest (no fake chips §161/§648)', () => {
+    expect(row).toEqual({
+      name: 'Spellcasting',
+      description: YTI_FIXED_BYTES,
+      save_dc: 12,
+      save_type: 'Wisdom',
+    });
     expect(extractSpellNamesFromSpellcasting(row.description)).toEqual(YT_SPELLS);
     expect(extractSpellcastingSpellUses(row.description)).toEqual({ Suggestion: 2 });
   });
-
-  it('fix scoped to the Spellcasting row only: four sibling actions byte-plain', () => {
-    expect(yuanTi.actions.map(a => a.name)).toEqual(['Multiattack', 'Scimitar', 'Poison Ray', 'Spellcasting']);
-    for (const a of yuanTi.actions.filter(x => x.name !== 'Spellcasting')) {
-      expect(a.description).not.toContain('<strong>');
-      expect(a.description).not.toContain('<em>');
-    }
-  });
 });
 
-// ── Modal: chips + cast routing ──────────────────────────────────────────────
+// ── Modal e2e: chips + both cast lanes + spend ladder ───────────────────────
 
 describe('MA-1818 MonsterCardModal Yuan-ti Infiltrator Spellcasting chips', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
+    runtime.setRuntimeValue.mockImplementation((characterKey, propertyName, value) => { runtime.store[`${characterKey}.${propertyName}`] = value; return Promise.resolve(); });
+    runtime.getRuntimeValue.mockImplementation((characterKey, propertyName) => runtime.store[`${characterKey}.${propertyName}`] ?? null);
+    runtime.useRuntimeValue.mockImplementation((characterKey, propertyName) => runtime.store[`${characterKey}.${propertyName}`] ?? null);
   });
 
-  it('renders two chips in authored order — counter on Suggestion only, At Will chip bare (the zero-chip inert row is gone)', () => {
+  it('renders two chips in authored order with the (2/Day · 2 left) counter on Suggestion only and the At Will chip bare (the zero-chip inert row is gone); Animal Friendship cast-recast LIVE-routes the enforced WIS save at row DC 12 with dc_success none — "(snakes only)" never blocks resolution — zero refusals; Suggestion spends 2→0 over two casts, each logging exact record-lane bytes carrying the row DC 12 WIS and its Concentration tail plus the decrementing 2/Day counter, the gated lane never rolling; third same-day press refuses spell-named with zero extra spend, store write, or roll', async () => {
     renderYuanTi();
     expect(spellLinks().map(el => el.textContent.split('(')[0].trim())).toEqual(YT_SPELLS);
-    expect(linkByText('Suggestion').textContent).toMatch(/\(2\/Day · 2 left\)/);
+    expect(linkByText('Suggestion').textContent).toContain('(2/Day · 2 left)');
     expect(linkByText('Animal Friendship').textContent).not.toMatch(/\/Day/);
-  });
 
-  it('At Will Animal Friendship repeats ungated — each cast LIVE-routes the enforced WIS DC 12 save (dc_success none, snakes-only paren never blocks resolution), zero refusals', async () => {
-    renderYuanTi();
+    // At Will AF: repeats ungated, each press riding the live save seam.
     // ability_use lands only after the save resolves (mock never resolves);
-    // this lane's affordance proof is the save seam itself.
+    // this lane's affordance proof is the save seam itself, and its null
+    // monsterSpellUses store is owned by spellcasting.test.jsx "At Will
+    // spells stay advisory record-only — no spend, no refusal, ungated".
     for (let i = 0; i < 2; i++) {
       await act(async () => { fireEvent.click(linkByText('Animal Friendship')); });
       await waitFor(() => expect(rollSavingThrow).toHaveBeenCalledTimes(i + 1));
     }
-
     const context = rollSavingThrow.mock.calls[0][2];
     expect(context.spellName).toBe('Animal Friendship');
     expect(context.saveDc).toBe(12);
     expect(context.saveType).toBe('WIS');
     expect(context.dcSuccess).toBe('none');
     expect(refusals()).toHaveLength(0);
-    // null monsterSpellUses store is owned by spellcasting.test.jsx:328/:551.
-  });
 
-  it('Suggestion spends 2→0 over two casts (each logs a 2/Day remaining-today record carrying DC 12 WIS), refuses the 3rd zero-spend', async () => {
-    renderYuanTi();
+    // Gated Suggestion: record lane logs the DC bytes, never rolls.
     for (let i = 0; i < 2; i++) {
       await act(async () => { fireEvent.click(linkByText('Suggestion')); });
     }
-
     await waitFor(() => expect(abilityUseEntries('Suggestion').length).toBe(2));
+    expect(abilityUseEntries('Suggestion').map(e => e.description)).toEqual(
+      [1, 0].map(remaining => `Yuan-ti Infiltrator 1 casts Suggestion via Spellcasting (spell save DC 12, WIS). Concentration (Up to 8 hours). 2/Day use spent — ${remaining} remaining today (resets at a long rest, GM-enforced for monsters). Spell effect is recorded; GM-enforced for monsters.`)
+    );
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ Suggestion: 2 });
-    expect(abilityUseEntries('Suggestion')[0].description).toMatch(/casts Suggestion via Spellcasting/);
-    expect(abilityUseEntries('Suggestion')[0].description).toMatch(/spell save DC 12, WIS/);
-    // dc_success "none" gate lane logs the record (DC bytes ride the log) —
-    // no auto-roll seam; save routing on this row is owned by the AF test.
-    expect(rollSavingThrow).toHaveBeenCalledTimes(0);
-    const spends = abilityUseEntries('Suggestion').map(e => e.description).join('\n');
-    expect(spends).toMatch(/2\/Day use spent — 1 remaining today/);
-    expect(spends).toMatch(/2\/Day use spent — 0 remaining today/);
+    expect(rollSavingThrow).toHaveBeenCalledTimes(2);
 
-    // Exhausted-refuse shape owned by spellcasting.test.jsx:289-303; this
-    // pins only the 2/Day-specific refusal bytes + gate holding the record.
     await act(async () => { fireEvent.click(linkByText('Suggestion')); });
     await waitFor(() => expect(refusals('Suggestion').length).toBe(1));
-    expect(refusals('Suggestion')[0].description).toMatch(/already cast Suggestion today \(2\/Day\)/);
+    expect(refusals('Suggestion')[0].description).toBe(
+      'Yuan-ti Infiltrator 1 has already cast Suggestion today (2/Day) — Suggestion refused. Uses reset at a long rest; GM-enforced for monsters.'
+    );
     expect(abilityUseEntries('Suggestion').length).toBe(2);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ Suggestion: 2 });
+    expect(rollSavingThrow).toHaveBeenCalledTimes(2);
   });
 });

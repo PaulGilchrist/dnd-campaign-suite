@@ -47,7 +47,12 @@ const classRules = {
     getDruidMaxWildShapeChallengeRating: (playerStats) => {
             const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
             let maxWildShapeChallengeRating = classLevel?.class_specific?.wild_shape_max_cr || 0;
-            const isMoonDruid = playerStats.class?.major?.name === 'Circle of the Moon' || playerStats.class?.subclass?.name === 'Circle of the Moon';
+            // 5e disk truth (public/data/classes.json): the Druid subclass is
+            // named "Moon" — the wizard persists that exact name and getClass
+            // merges it, so the runtime subclass.name is "Moon". (The prose
+            // "Circle of the Moon" is the 2024 majors' disk name, consumed via
+            // the resolved class.major in classRules2024 — not consulted here.)
+            const isMoonDruid = playerStats.class?.subclass?.name === 'Moon';
             if (isMoonDruid && playerStats.level > 1) {
                 maxWildShapeChallengeRating = 1;
                 if (playerStats.level > 5) {

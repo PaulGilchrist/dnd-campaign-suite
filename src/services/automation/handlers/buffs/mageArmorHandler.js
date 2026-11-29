@@ -4,6 +4,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 const MAGE_ARMOR_BUFF_NAME = 'Mage Armor';
 
@@ -11,17 +12,20 @@ function getMageArmorDuration(spell) {
     return spell.duration || '8 hours';
 }
 
-// SP-074 (§38 hours×600 clock family, mirrors parseBarkskinDurationRounds):
-// '8 hours' → 4800 rounds; unparseable durations stay Infinity (undefined rounds).
-function parseMageArmorDurationRounds(duration) {
+// SP-074 (§38 clock family, mirrors parseBarkskinDurationExpiry): no-timers
+// policy T3 (AGENTS.md 2026-11-16) — the disk duration '8 hours' (BOTH
+// rulesets) is ≥1 minute ⇒ COMBAT-SCOPED, never a round countdown: the
+// retired hours×600 / minutes×10 recipe is gone; ≥1-minute text stamps the
+// combat-scoped sentinel rounds: Infinity + until:'combat' via the canonical
+// zoneDurationClock.js parsers (wardingBondHandler SP-125 remove_active_buff
+// twin). Sub-minute "N rounds" stays finite; unparseable durations stay
+// Infinity (undefined rounds — designed-immortal, honest path).
+function parseMageArmorDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
-    const hourMatch = lower.match(/(\d+)\s*_?\s*hour/);
-    if (hourMatch) return parseInt(hourMatch[1], 10) * 600;
-    const minuteMatch = lower.match(/(\d+)\s*_?\s*minute/);
-    if (minuteMatch) return parseInt(minuteMatch[1], 10) * 10;
-    const roundMatch = lower.match(/(\d+)\s*_?round/);
-    if (roundMatch) return parseInt(roundMatch[1], 10);
-    return undefined;
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    return null;
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -69,7 +73,7 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
 
     const spell = action.spell || {};
     const duration = getMageArmorDuration(spell);
-    const rounds = parseMageArmorDurationRounds(duration);
+    const expiry = parseMageArmorDurationExpiry(duration);
 
     for (const targetName of targetNames) {
         const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -84,12 +88,12 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
                 sourceCharacter: playerStats.name,
             });
             setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
-            // SP-074 D3: ONE addExpiration clock ('8 hours' → rounds 4800, §38
-            // hours×600; long-buff shape drops the anchor) registered in the same
-            // pass as the activeBuffs stamp — barkskinHandler remove_active_buff twin.
+            // SP-074 D3: ONE addExpiration clock registered in the same pass as
+            // the activeBuffs stamp — barkskinHandler remove_active_buff twin.
+            // Policy T3: '8 hours' ⇒ combat-scoped (Infinity + until:'combat').
             addExpiration({ attackerName: playerStats.name, targetName, effects: [
                 { type: 'remove_active_buff', buffName: MAGE_ARMOR_BUFF_NAME }
-            ], campaignName, rounds });
+            ], campaignName, rounds: expiry?.rounds, until: expiry?.until });
         }
 
         addEntry(campaignName, {

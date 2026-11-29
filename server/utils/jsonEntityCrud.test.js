@@ -358,6 +358,36 @@ describe('jsonEntityCrud - basic CRUD with defaults', () => {
             expect(res.status).toBe(200);
             expect(res.body.testentity.name).toBe('Encoded ID Entity');
         });
+
+        it('matches a raw id containing a literal percent through ONE decode (%252F lane)', async () => {
+            // block-standard double-encode %252F class: the client single-encodes
+            // raw ids, so the id 'e%2F1' honestly ships as 'e%252F1'. Express has
+            // already decoded req.params exactly once (campaignService/jsonEntityCrud
+            // envelope-truth lane); the route must match it WITHOUT a second decode.
+            const entities = [{ id: 'e%2F1', name: 'Literal-Percent Entity' }];
+            writeEntities(campaign, entityName, entities);
+
+            const router = createJsonEntityRouter(entityName);
+            const app = createTestApp(router);
+            const res = await request(app).get(`/api/campaigns/${campaign}/${entityName}/e%252F1`);
+
+            expect(res.status).toBe(200);
+            expect(res.body.testentity.name).toBe('Literal-Percent Entity');
+        });
+
+        it('matches a trailing-percent raw id without re-decoding the param', async () => {
+            // '100%' single-encodes to '100%25'; a second decodeURIComponent on the
+            // already-decoded '100%' is not a no-op — it throws URIError (500).
+            const entities = [{ id: '100%', name: 'Trailing-Percent Entity' }];
+            writeEntities(campaign, entityName, entities);
+
+            const router = createJsonEntityRouter(entityName);
+            const app = createTestApp(router);
+            const res = await request(app).get(`/api/campaigns/${campaign}/${entityName}/100%25`);
+
+            expect(res.status).toBe(200);
+            expect(res.body.testentity.name).toBe('Trailing-Percent Entity');
+        });
     });
 
     // DELETE by id
@@ -424,6 +454,22 @@ describe('jsonEntityCrud - basic CRUD with defaults', () => {
             const stored = JSON.parse(mockFsState.get(dataFileFor(campaign, entityName)));
             expect(stored).toHaveLength(2);
             expect(stored.map(e => e.name)).toEqual(['First', 'Third']);
+        });
+
+        it('deletes a raw id containing a literal percent via the honest %252F wire shape', async () => {
+            // Same %252F lane as the GET twin: DELETE of id 'e%2F1' rides the URL
+            // 'e%252F1' (one encodeURIComponent at the client boundary, one Express
+            // param decode) and must match the stored id, not a re-decoded 'e/1'.
+            const entities = [{ id: 'e%2F1', name: 'Percent Delete' }];
+            writeEntities(campaign, entityName, entities);
+
+            const router = createJsonEntityRouter(entityName);
+            const app = createTestApp(router);
+            const res = await request(app).delete(`/api/campaigns/${campaign}/${entityName}/e%252F1`);
+
+            expect(res.status).toBe(200);
+            const stored = JSON.parse(mockFsState.get(dataFileFor(campaign, entityName)));
+            expect(stored).toEqual([]);
         });
 
         it('should handle deleting the only entity', async () => {

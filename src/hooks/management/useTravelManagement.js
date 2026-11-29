@@ -335,6 +335,12 @@ export default function useTravelManagement({
     setDailyBudget(effectiveBudgetForPace(travelPace, weather, 0));
   }, [weather, initialTravelState, campaignName, travelPace, effectiveBudgetForPace]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Move-COST domain (budget units), NOT hours: accruedCost pairs with
+  // getDailyHexBudget (floor(hexesPerHour × 8h)), so 1 unit = one cost-1 hex
+  // = the pace's hoursPerHex hours — same pace-table law getHexTravelTime
+  // displays (ledger #2007 rate-contradiction: resolved by deleting the dead
+  // getTotalTravelTime/getHexMoveCost carriers; this lane never re-derived a
+  // rate, it consumes the canonical exports).
   const effectiveHexCost = useCallback((terrainType, q, r, w, hb) => {
     const base = getHexMoveCostWithRoad(terrainType, q, r, roads);
     if (base === null) return null;

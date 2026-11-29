@@ -623,8 +623,17 @@ export function computeAllFeatBuffs(formData, allFeats) {
         feature.automation.fallbackTypes.length > 0) {
       const resolved = resolveSaveTypeFromChoices(feature.featName, formData.featAbilityChoices);
       if (resolved) {
-        feature.automation.saveType = resolved;
-        delete feature.automation.fallbackTypes;
+        // NEVER write through the reference: on the parse-passthrough lanes (2024
+        // parse2024SavingThrow L334, 5e top-level L570) feature.automation IS the
+        // dataLoader-cached disk row's own automation object (dataCache lives for the
+        // whole SPA session). An in-place write deleted fallbackTypes FROM THE CACHE,
+        // permanently disarming this guard (L620-623 requires it) so later choice
+        // changes never applied until reload. Rebuild a fresh copy instead — the
+        // ritual branch idiom above (L617). `feature` itself is always a fresh wrapper
+        // built by this module's parse pushes, so reassigning its field is safe; the
+        // cached row stays pristine and re-resolvable on every compute.
+        feature.automation = { ...feature.automation, saveType: resolved };
+        delete feature.automation.fallbackTypes; // hits the FRESH copy only
       }
     }
   });

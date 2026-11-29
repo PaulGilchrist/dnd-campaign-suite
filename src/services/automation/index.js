@@ -37,7 +37,6 @@ import { handle as handleReactionSpell } from './handlers/reactions/reactionSpel
 import { handle as handleInterception } from './handlers/reactions/interceptionHandler.js';
 import { handle as handleBoonOfEnergyResistance, applyTypeChoice as applyBoonOfEnergyResistance } from './handlers/reactions/boonOfEnergyResistanceHandler.js';
 import { handle as handleBoonOfFate } from './handlers/reactions/boonOfFateHandler.js';
-import { handle as handleBoonOfRecovery } from './handlers/reactions/boonOfRecoveryHandler.js';
 import { handle as handleLuckyPoint } from './handlers/reactions/luckyPointHandler.js';
 import { handle as handleAttackRider } from './handlers/combat/attackRiderHandler.js';
 import { handle as handleTempHpBuff } from './handlers/buffs/tempHpBuffHandler.js';
@@ -70,7 +69,6 @@ import { handle as handleReactionSaveHeal } from './handlers/reactions/reactionS
 import { handle as handleCountercharm } from './handlers/class-bard/countercharmHandler.js';
 import { handle as handleFontOfInspiration } from './handlers/class-bard/fontOfInspirationHandler.js';
 import { handle as handleAgileStrike } from './handlers/class-bard/agileStrikeHandler.js';
-import { handle as handleMultiTarget } from './handlers/combat/multiTargetHandler.js';
 import { handle as handleDivineOrder } from './handlers/class-cleric-paladin/divineOrderHandler.js';
 import { handle as handleNaturesSanctuary, handleMove as handleNaturesSanctuaryMove } from './handlers/class-ranger/naturesSanctuaryHandler.js';
 import { handle as handleStarryForm } from './handlers/class-sorcerer/starryFormHandler.js';
@@ -267,7 +265,6 @@ import { handle as handleCompelledDuel, isCompelledDuelActive, checkCompelledDue
 import { handle as handleSanctuary, isSanctuaryActive, endSanctuary, getSanctuaryTarget } from './handlers/spells/sanctuaryHandler.js';
 import { handle as handleViciousMockery } from './handlers/spells/viciousMockeryHandler.js';
 import { handle as handleSentinelGuardian } from './handlers/combat/sentinelGuardianHandler.js';
-import { handle as handleSentinelHalt } from './handlers/combat/sentinelHaltHandler.js';
 import { handle as handleWebAreaSave } from './handlers/spells/webAreaSaveHandler.js';
 import { handle as handleEnhanceAbility, applyEnhanceAbility as applyEnhanceAbilityEffect } from './handlers/spells/enhanceAbilityHandler.js';
 import { handle as handleSavant } from './handlers/class-wizard/SavantHandler.js';
@@ -366,7 +363,6 @@ const HANDLER_MAP = {
         countercharm: handleCountercharm,
         font_of_inspiration: handleFontOfInspiration,
         agile_strike: handleAgileStrike,
-        multi_target_spread: handleMultiTarget,
         divine_order: handleDivineOrder,
         nature_sanctuary: handleNaturesSanctuary,
         nature_sanctuary_move: handleNaturesSanctuaryMove,
@@ -618,11 +614,9 @@ const HANDLER_MAP = {
         create_undead_confirm: handleCreateUndeadConfirm,
         summon_spirit: handleSummonSpirit,
         summon_spirit_confirm: handleSummonSpiritConfirm,
-        survive_and_heal: handleBoonOfRecovery,
         lucky_point: handleLuckyPoint,
         telekinetic_shove: handleTelekineticShove,
         sentinel_guardian: handleSentinelGuardian,
-        sentinel: handleSentinelHalt,
 };
 export {
     applyAidEffect, applyBaneEffect, applyBlessEffect, applyGreaterRestorationEffect, applyHeroesFeastEffect, applyLesserRestorationEffect,

@@ -360,10 +360,18 @@ export async function generateSettlement(existingSettlements = [], options = {})
   for (const svcType of serviceTypes) {
     const svcName = pickServiceName(svcType, shopNames, serviceConfig, usedShopNames);
     const svcDesc = pick(SERVICE_DESCRIPTIONS[svcType] || ['A local establishment.']);
-    notableNPCs.push(buildNotableNpc(svcType, svcName, npcNames, existingNames, notableNPCs));
+    // Resolve BEFORE the NPC build: guild services re-pick a guild-names.json
+    // name here; building the NPC from the pre-resolve shop-names pick used
+    // to persist "The Guildmaster of <name that exists nowhere>" rows. The
+    // resolved name feeds BOTH the NPC description and the service row.
+    // Draw order: guild's 2 resolveServiceName rolls now land before the
+    // NPC's role/race/gender/name/descriptor draws (non-guild short-circuits
+    // at resolveServiceName's type guard, so their sequence is unchanged).
+    const resolvedName = resolveServiceName(svcType, svcName, guildNames);
+    notableNPCs.push(buildNotableNpc(svcType, resolvedName, npcNames, existingNames, notableNPCs));
     services.push({
       type: svcType,
-      name: resolveServiceName(svcType, svcName, guildNames),
+      name: resolvedName,
       description: svcDesc,
     });
   }

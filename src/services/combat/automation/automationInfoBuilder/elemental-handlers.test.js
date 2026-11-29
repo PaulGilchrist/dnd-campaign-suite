@@ -21,12 +21,15 @@
 // copy it, not evaluate it to BASE_STATS.proficiency (tokens-are-strings,
 // #2090 canonical damage.test lane).
 //
-// ⚠ Registry-insurance-only defaults: hills_tumble's default effect 'prone'
-// and frosts_chill/stones defaults never fire from disk data — races.json
-// always ships the full automation, and 'prone' is NOT a registered key in
-// targetEffectDefinitions.js (the executor stamps the registered
-// 'disadvantage_next_attack' / 'speed_reduction' te instead). Pinned as-is,
-// flagged, survives as insurance (#1916 lane note).
+// Defaults are disk-never-firing arms EXCEPT hills_tumble's retired `effect`
+// arm (#2105 resolved): races.json always ships the full automation, and the
+// former 'prone' default was both unreachable AND an unregistered key
+// ('prone' is a condition-channel key, conditionUtils.js — never a
+// targetEffectDefinitions entry; the executor stamps the registered
+// 'disadvantage_next_attack' / 'speed_reduction' te regardless of envelope).
+// hills_tumble now copies effect verbatim (no arm); the disk-conformance +
+// registry-membership pin below proves the lane never emits an unregistered
+// te key. frosts_chill/stones defaults stay pinned as-is, flagged (#1916).
 //
 // Cited, not re-pinned here (runtime consumption is a different lane):
 //  • executor refusals/spends/te stamps: giantAncestry-firesBurn,
@@ -36,7 +39,11 @@
 //    (routeFireBurn trio + reaction pair) and the misc.js aggregator chain —
 //    consumer liveness confirmed, no dead dispatch keys here.
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { elementalHandlers } from './elemental-handlers.js'
+import { routeAutomation } from '../automationRouter.js'
+import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
 describe('elementalHandlers', () => {
@@ -61,8 +68,10 @@ describe('elementalHandlers', () => {
             exp: { type: 'frosts_chill', name: 'Test Feature', damage: '1d6', damageType: 'Cold',
                 condition: 'speed_reduction', value: '10_ft', trigger: 'hit', uses: null,
                 recharge: 'long_rest', casting_time: '1 action', hasAutomation: true } },
+        // hills_tumble effect has NO || arm (#2105): '' passes through
+        // verbatim — the falsy probe here pins that no default can resurface.
         { type: 'hills_tumble', auto: { type: 'hills_tumble', trigger: '', effect: '', uses: 0, recharge: '', casting_time: '' },
-            exp: { type: 'hills_tumble', name: 'Test Feature', trigger: 'melee_hit', effect: 'prone',
+            exp: { type: 'hills_tumble', name: 'Test Feature', trigger: 'melee_hit', effect: '',
                 uses: null, recharge: 'long_rest', casting_time: '1 action', hasAutomation: true } },
         { type: 'stones_endurance', auto: { type: 'stones_endurance', reductionExpression: '', trigger: '', uses: 0, recharge: '', casting_time: '' },
             exp: { type: 'stones_endurance', name: 'Test Feature', reductionExpression: '1d12 + CON modifier',
@@ -110,5 +119,52 @@ describe('elementalHandlers', () => {
                 recharge: 'short_rest', casting_time: '1 bonus action', hasAutomation: true } },
     ])('%type: %name — every passthrough field verbatim, exact envelope', ({ type, name, auto, exp }) => {
         expect(elementalHandlers[type](makeFeature(auto, name), BASE_STATS)).toEqual(exp)
+    })
+
+    // ── #2105 resolution pins: the hills_tumble lane is LIVE and registry-safe ──
+    // The stale half of the claim ("unreachable") dies with bytes: the sole
+    // disk row is public/data/2024/races.json Hill Giant "Hill's Tumble"
+    // (automation.type 'hills_tumble', casting_time '1 action'), and the
+    // builder→router chain below routes its info into exactly ONE actions
+    // row (routeFireBurn, automationRouter.js:218). The effect-key half died
+    // by deleting the dead `|| 'prone'` arm: the row ships an explicit
+    // REGISTERED te key and the builder copies it verbatim. ('prone' never
+    // was a targetEffectDefinitions key — it is a condition-channel key.)
+    function diskHillsTumbleAutomation() {
+        const races = JSON.parse(readFileSync(resolve('public/data/2024/races.json'), 'utf8'))
+        const found = []
+        const walk = node => {
+            if (Array.isArray(node)) { node.forEach(walk); return }
+            if (node && typeof node === 'object') {
+                if (node.automation?.type === 'hills_tumble') found.push(node.automation)
+                Object.values(node).forEach(walk)
+            }
+        }
+        walk(races)
+        return found
+    }
+
+    it('hills_tumble disk row carries an explicit effect that is a REGISTERED targetEffect key', () => {
+        const autos = diskHillsTumbleAutomation()
+        expect(autos).toHaveLength(1)
+        const auto = autos[0]
+        expect('effect' in auto).toBe(true)
+
+        const info = elementalHandlers.hills_tumble(makeFeature(auto, "Hill's Tumble"), BASE_STATS)
+        expect(info.effect).toBe('disadvantage_next_attack')
+        expect(info.effect).toBe(auto.effect) // verbatim copy — no default arm
+        expect(getEffectDefinition(info.effect)?.effect).toBe('disadvantage_next_attack')
+        // The retired default could never have been a legal envelope effect:
+        expect(getEffectDefinition('prone')).toBeUndefined()
+    })
+
+    it('hills_tumble lane is live: disk info routes into exactly 1 actions row', () => {
+        const auto = diskHillsTumbleAutomation()[0]
+        const info = elementalHandlers.hills_tumble(makeFeature(auto, "Hill's Tumble"), BASE_STATS)
+        const result = { actions: [], bonusActions: [], reactions: [], passives: [], specialActions: [] }
+        routeAutomation(info, auto, result)
+        expect(result.actions).toHaveLength(1)
+        expect(result.passives).toHaveLength(0)
+        expect(result.reactions).toHaveLength(0)
     })
 })

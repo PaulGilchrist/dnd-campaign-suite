@@ -15,23 +15,24 @@
 // NOT mocked here — it is a pure exact-name lookup (shared/featFinder.js) exercised for real
 // against the disk rows.
 //
-// CARRIED DEFECT/QUIRK PIN x4 (#2016/#2018/#2020 carry; playbook test-setup-playbook.md §13 "Feats/ASI mechanics")
-// — SPA-CACHE ROW MUTATION at featBuffService.js:626-627:
+// FIXED DEFECT (2026-11-29, SPA-cache-mutation 2024-guard-disarm class) — the resolver used to
+// write THROUGH the reference at featBuffService.js:626-627:
 //   feature.automation.saveType = resolved; delete feature.automation.fallbackTypes;
-//   feature.automation reaches the resolver as a DIRECT REFERENCE, not a copy, whenever the
-//   row carries the automation: 5e top-level feat.automation passthrough (L563-572) and 2024
-//   parse2024SavingThrow benefit.automation passthrough (L334). dataLoader.loadData caches the
-//   parsed feats.json ARRAY per version for the whole SPA session (dataCache), so the writes
-//   land on the shared cached row and persist across navigation without reload:
-//   - 5e real row has BOTH text benefits AND top-level automation → computeAllFeatBuffs
-//     emits TWO save_proficiency features per Resilient: [text-derived (FRESH automation
-//     object, safe to mutate), row-reference feature]. Resolution mutates only the second.
-//   - 2024 real row routes its ONLY save_proficiency feature through the row reference →
-//     every resolution permanently rewrites cached row.benefits[1].automation.
-//   Worse consequence pinned below: once fallbackTypes is deleted from the cached row, the
-//   resolver GUARD (L620-623 requires non-empty fallbackTypes) can never re-fire for that
-//   row — later choice changes silently never apply (stale saveType until page reload).
-//   Pinned honestly, NOT sanitized. FLAG: FINAL REPORT.
+//   feature.automation reaches the resolver as a DIRECT REFERENCE whenever the row carries the
+//   automation: 5e top-level feat.automation passthrough (L563-572) and 2024 parse2024SavingThrow
+//   benefit.automation passthrough (L334). dataLoader.loadData caches the parsed feats.json ARRAY
+//   per version for the whole SPA session (dataCache), so those writes landed on the shared cached
+//   row: once fallbackTypes was deleted from the cache, the resolver GUARD (L620-623 requires
+//   non-empty fallbackTypes) could never re-fire — choice changes silently never applied, cleared
+//   choices persisted as phantom grants, and raw junk leaked cross-character until reload.
+// THE FIX: the resolver now rebuilds a FRESH automation copy (spread idiom, mirroring the ritual
+// branch L617); `feature` is always a fresh wrapper from this module's parse pushes, so the
+// reassignment owns the write and the cached row stays pristine + re-resolvable every compute.
+// Legs below pin the FIXED contract at strongest form: output features resolve exactly, cached
+// rows keep fallbackTypes intact, `not.toBe` pins the old write-through path is gone, and
+// repeated computes over the SAME cached row re-resolve (choice change applies; cleared choice
+// reverts to the disk default). The parse seam itself still passes automation BY REFERENCE —
+// pinned pristine in computeFeatBuffs.2024.test.js; ownership transfers at the resolver.
 //
 // Non-mutation legs use FRESH cloneDeep fixtures (imported module objects are shared by
 // vitest's module registry; each test clones its own copy) so no pin depends on execution
@@ -47,9 +48,9 @@
 //
 // 2026-11-27 IMPROVE-AND-TRIM (11→9 tests):
 //   - 5e { assignment }-resolution and plain-string-resolution legs MERGED into one test
-//     with TWO independent fresh clones (each leg needs its own pristine row — the resolver
-//     writes through the row reference; only the resolveFeatChosenAbility value-shape
-//     branch differs, the L626-627 write face is identical).
+//     with TWO independent fresh clones (kept per-leg clone hygiene; since the 2026-11-29
+//     resolver fix nothing writes through the row reference, only the
+//     resolveFeatChosenAbility value-shape branch differs between the legs).
 //   - duplicate-Resilient 4-feature leg REMOVED: selection-order accumulation across
 //     repeated feats is #2019 aggregation law and the #1960 applyFeatBuffs handoff
 //     explicitly sheds multi-feat accumulation pins from this lane; its first-entry-wins
@@ -60,7 +61,7 @@
 //     startsWith→exact-match mutant in one leg, on top of the existing
 //     normalization mutant.
 //   - formData deep-equal no-write witnesses ADDED to the baseline and resolution legs
-//     (mutation is scoped to the feats row, never the caller's formData).
+//     (the resolver writes neither the caller's formData nor the passed feats rows).
 //   - Header source citations re-verified vs CURRENT bytes 2026-11-27: L583-633 compute,
 //     L614 ritual branch, L620-623 guard, L626-627 mutation, L563-572 5e passthrough,
 //     L334 parse2024SavingThrow passthrough — all match. Sibling OBSERVED count:
@@ -126,7 +127,7 @@ describe('computeAllFeatBuffs — 5e Resilient (verbatim public/data/feats.json 
         featName: 'Resilient',
       },
     ]);
-    expect(result.features[1].automation).toBe(row.automation); // direct row reference — the root of the mutation quirk
+    expect(result.features[1].automation).toBe(row.automation); // parse passthrough still by reference — read-only since the 2026-11-29 resolver fix
 
     // resolveFeatChosenAbility: no choices object → null → guard passes but nothing resolves.
     expect(row).toEqual(diskRow5e); // row untouched when unresolvable
@@ -147,10 +148,10 @@ describe('computeAllFeatBuffs — 5e Resilient (verbatim public/data/feats.json 
     expect(formData).toEqual({ rules: '5e', feats: ['Resilient'] });
   });
 
-  it('resolves saveType from BOTH featAbilityChoices value shapes — { assignment } object and plain string — each MUTATING the passed row automation in place (defect/quirk pin)', () => {
-    // Two INDEPENDENT fresh clones: each leg writes straight through the row reference
-    // (L626-627), so both need their own pristine row; the legs differ only in the
-    // resolveFeatChosenAbility value-shape branch, not the write face (merged 2026-11-27).
+  it('resolves saveType from BOTH featAbilityChoices value shapes — { assignment } object and plain string — onto FRESH automation copies, leaving the passed row pristine (cache-ownership fix pin)', () => {
+    // Two independent fresh clones keep the legs order-independent (clone hygiene). The
+    // legs differ only in the resolveFeatChosenAbility value-shape branch; post-fix the
+    // write face is a fresh spread copy for BOTH the text-derived and row-derived feature.
     const objectRow = cloneDeep(diskRow5e);
     const stringRow = cloneDeep(diskRow5e);
 
@@ -162,20 +163,27 @@ describe('computeAllFeatBuffs — 5e Resilient (verbatim public/data/feats.json 
     const feats = saveProfs(computeAllFeatBuffs(objectForm, [objectRow]));
 
     expect(feats).toHaveLength(2);
-    // Text-derived feature (FRESH automation object) resolves to the choice...
+    // Text-derived feature (already a FRESH automation object) resolves to the choice...
     expect(feats[0].automation).toEqual({ type: 'save_proficiency', saveType: 'Dexterity' });
-    // ...and the row-reference feature IS the passed row's automation: saveType
-    // overwritten, fallbackTypes DELETED straight onto the row.
-    expect(feats[1].automation).toBe(objectRow.automation);
-    expect(objectRow.automation).toEqual({ type: 'save_proficiency', saveType: 'Dexterity' });
-    // formData itself is NEVER written — the mutation is scoped to the feats row.
+    // ...and the row-derived feature resolves onto a FRESH COPY: the resolver rebuilt
+    // feature.automation instead of writing saveType/deleting fallbackTypes through the
+    // row reference (the old SPA-cache disarm path).
+    expect(feats[1].automation).not.toBe(objectRow.automation);
+    expect(feats[1].automation).toEqual({ type: 'save_proficiency', saveType: 'Dexterity' });
+    // THE CACHE PIN: the passed row keeps its disk default + intact fallback ladder.
+    expect(objectRow.automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
+    // formData itself is NEVER written — the caller's input is read-only.
     expect(objectForm).toEqual({
       rules: '5e',
       feats: ['Resilient'],
       featAbilityChoices: { 'Resilient-0': { assignment: 'Dexterity' } },
     });
 
-    // String branch: not gentler to the cache.
+    // String branch: same non-mutating write face.
     const stringFeats = saveProfs(
       computeAllFeatBuffs(
         { rules: '5e', feats: ['Resilient'], featAbilityChoices: { 'Resilient-0': 'Constitution' } },
@@ -183,7 +191,13 @@ describe('computeAllFeatBuffs — 5e Resilient (verbatim public/data/feats.json 
       )
     );
     expect(stringFeats[0].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
-    expect(stringRow.automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
+    expect(stringFeats[1].automation).not.toBe(stringRow.automation);
+    expect(stringFeats[1].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
+    expect(stringRow.automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
   });
 
   it('keeps Strength + intact fallback ladder when the choice key does not prefix-match the feat name', () => {
@@ -205,13 +219,14 @@ describe('computeAllFeatBuffs — 5e Resilient (verbatim public/data/feats.json 
     expect(row).toEqual(diskRow5e); // unresolvable → zero cache pollution
   });
 
-  it('pins resolveFeatChosenAbility quirks: loose startsWith (any "Resilient*" key wins regardless of index), first-entry-in-insertion-order wins (NOT lowest index), and assignment is returned RAW (no normalization)', () => {
+  it('pins resolveFeatChosenAbility quirks: loose startsWith (any "Resilient*" key wins regardless of index), first-entry-in-insertion-order wins (NOT lowest index), and assignment is returned RAW (no normalization) — raw junk lands on the OUTPUT only, never the passed row', () => {
     // FT-094 canonical keys are "<Feat>-<featListIndex>", but the implementation is
     // startsWith + first-entry + raw value. Pinning through this seam (abilityLookup has
     // no own unit canon). With ONE selected feat the only canonical key is 'Resilient-0',
     // yet 'Resilient-2' still matches and, being inserted first, its lowercase junk wins
     // over the lower-index key — saveType gets 'dex' verbatim (normalizeAbilityName would
-    // have said 'Dexterity') AND onto the cached row.
+    // have said 'Dexterity'). Post-fix the junk propagates ONLY onto the resolver's fresh
+    // output copy; the cached row never absorbs it (cross-character bleed closed).
     formData.featAbilityChoices = {
       'Resilient-2': { assignment: 'dex' },
       'Resilient-1': { assignment: 'Constitution' },
@@ -220,7 +235,12 @@ describe('computeAllFeatBuffs — 5e Resilient (verbatim public/data/feats.json 
     const result = computeAllFeatBuffs(formData, [row]);
 
     expect(saveProfs(result)[0].automation).toEqual({ type: 'save_proficiency', saveType: 'dex' });
-    expect(row.automation).toEqual({ type: 'save_proficiency', saveType: 'dex' });
+    expect(saveProfs(result)[1].automation).toEqual({ type: 'save_proficiency', saveType: 'dex' });
+    expect(row.automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
   });
 });
 
@@ -265,26 +285,33 @@ describe('computeAllFeatBuffs — 2024 Resilient (verbatim public/data/2024/feat
     ]);
   });
 
-  it('resolves saveType from featAbilityChoices by MUTATING the cached 2024 row itself — the only feature is the row reference (defect/quirk pin)', () => {
+  it('resolves saveType from featAbilityChoices onto a FRESH copy — the row-reference feature no longer writes the cached 2024 row (cache-ownership fix pin)', () => {
     formData.featAbilityChoices = { 'Resilient-0': { assignment: 'Constitution' } };
 
     const result = computeAllFeatBuffs(formData, [row]);
 
+    expect(saveProfs(result)[0].automation).not.toBe(row.benefits[1].automation);
     expect(saveProfs(result)[0].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
-    // QUIRK (L626-627 via parse2024SavingThrow L334 reference): the write lands on
-    // row.benefits[1].automation — in production the dataCache-cached feats row.
-    expect(row.benefits[1].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
-    expect(row.benefits[1].automation.fallbackTypes).toBeUndefined();
+    // FIX PIN (old defect rode parse2024SavingThrow L334 reference into the pre-fix
+    // resolver): the cached row keeps Strength + intact fallback ladder, so the guard
+    // stays armed for every future compute over this dataCache row.
+    expect(row.benefits[1].automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
   });
 });
 
-describe('computeAllFeatBuffs — SPA-cache persistence of the row mutation (no reload between calls)', () => {
+describe('computeAllFeatBuffs — SPA-cache re-resolvability (no reload between calls)', () => {
   // Models production faithfully: dataLoader.loadData caches the parsed feats.json per
   // version for the whole SPA session (dataCache), so the same row object flows through
-  // EVERY computeAllFeatBuffs call until reload. The same [cachedRow] array stands in
-  // for the cached allFeats; real findFeat resolves by exact name.
+  // EVERY computeAllFeatBuffs call until reload. Post-fix the cached row stays pristine
+  // (fallback ladder intact), keeping the resolver guard armed so every compute
+  // re-resolves from the CURRENT choices — the pre-fix disarm produced frozen/stale
+  // saveTypes until reload.
 
-  it('5e: second compute with a CHANGED choice returns split-brain saveTypes — fresh text feature follows the new choice, row feature is frozen at the first resolution (guard dead after fallbackTypes deleted)', () => {
+  it('5e: second compute with a CHANGED choice re-resolves BOTH features to the new choice — cached row pristine, guard still armed, no split-brain', () => {
     const cachedRow = cloneDeep(diskRow5e);
 
     const result1 = computeAllFeatBuffs(
@@ -292,6 +319,12 @@ describe('computeAllFeatBuffs — SPA-cache persistence of the row mutation (no 
       [cachedRow]
     );
     expect(result1.features.map(f => f.automation.saveType)).toEqual(['Dexterity', 'Dexterity']);
+    // The cache never absorbed call 1's resolution.
+    expect(cachedRow.automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
 
     // User changes the choice to Wisdom; no reload → same cached row object.
     const result2 = computeAllFeatBuffs(
@@ -299,36 +332,47 @@ describe('computeAllFeatBuffs — SPA-cache persistence of the row mutation (no 
       [cachedRow]
     );
 
-    // DEFECT/QUIRK pin: within ONE result the two save_proficiency features DISAGREE.
-    // Text-derived (fresh automation each parse) re-resolves to Wisdom; the row-derived
-    // feature cannot re-resolve — fallbackTypes was deleted from the cached row on call 1,
-    // so the L620-623 guard can never fire again for this row until reload.
-    expect(result2.features.map(f => f.automation.saveType)).toEqual(['Wisdom', 'Dexterity']);
-    expect(cachedRow.automation).toEqual({ type: 'save_proficiency', saveType: 'Dexterity' });
-    expect(result2.features[1].automation).toBe(cachedRow.automation);
+    // FIX PIN: fallbackTypes was never deleted from the cached row, so the guard re-fires
+    // and BOTH save_proficiency features agree on the fresh choice — the pre-fix
+    // split-brain ['Wisdom', 'Dexterity'] is gone.
+    expect(result2.features.map(f => f.automation.saveType)).toEqual(['Wisdom', 'Wisdom']);
+    expect(result2.features[1].automation).not.toBe(cachedRow.automation);
+    expect(cachedRow.automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
   });
 
-  it('2024: a cleared choice NEVER reverts — the resolved saveType sticks to the cached row forever (guard needs fallbackTypes, gone after first resolution)', () => {
+  it('2024: a cleared choice REVERTS to the disk default — the cached row never absorbed the first resolution (guard stays armed)', () => {
     const cachedRow = cloneDeep(diskRow2024);
 
-    computeAllFeatBuffs(
+    const first = computeAllFeatBuffs(
       { rules: '2024', feats: ['Resilient'], featAbilityChoices: { 'Resilient-0': 'Constitution' } },
       [cachedRow]
     );
+    expect(saveProfs(first)[0].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
 
-    // Wizard clears the selection entirely; disk default should return Strength — it cannot.
+    // Wizard clears the selection entirely; disk default Strength returns — the pre-fix
+    // guard disarm made this impossible (phantom Constitution grant persisted until reload).
     const result = computeAllFeatBuffs({ rules: '2024', feats: ['Resilient'] }, [cachedRow]);
 
-    // DEFECT/QUIRK pin: proficiency persists on the row even with NO active choice — the
-    // saveType write survives and the guard is permanently disarmed for this cached row.
     expect(result.features).toHaveLength(1);
-    expect(saveProfs(result)[0].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
-    expect(cachedRow.benefits[1].automation).toEqual({ type: 'save_proficiency', saveType: 'Constitution' });
+    expect(saveProfs(result)[0].automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
+    expect(cachedRow.benefits[1].automation).toEqual({
+      type: 'save_proficiency',
+      saveType: 'Strength',
+      fallbackTypes: FALLBACK_LADDER,
+    });
   });
 });
 
 describe('fixture isolation', () => {
-  it('after every mutation leg above, the imported disk rows are still pristine — every mutation stayed on per-test clones (no vitest-module-registry pollution)', () => {
+  it('after every resolution leg above, the imported disk rows are still pristine — every leg used per-test clones (no vitest-module-registry pollution)', () => {
     expect(diskRow5e.automation).toEqual({
       type: 'save_proficiency',
       saveType: 'Strength',

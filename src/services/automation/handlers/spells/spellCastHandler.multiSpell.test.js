@@ -10,8 +10,9 @@
 // machinery in this handler is the `spellNames.length > 1` gate at L409 feeding
 // handleMultiSpellFreeCast. There is NO twin spell, NO quickened/2-cast, and NO
 // multi_target(_spread) branch here — grep over the 418-line source finds none
-// (the vestigial multi_target_spread flow flagged deleted-from-multiTargetHandler
-// never lived in this handler either). "Multi" = automation.spell ARRAY of
+// (the vestigial multi_target_spread flow — its multiTargetHandler and
+// HANDLER_MAP key were deleted 2026-11-29 — never lived in this handler
+// either). "Multi" = automation.spell ARRAY of
 // free casts granted together by one feature activation.
 //
 // Production liveness (verified): sole registration is `free_spell: handleSpellCast`

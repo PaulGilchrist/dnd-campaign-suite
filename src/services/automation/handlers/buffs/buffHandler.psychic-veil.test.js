@@ -4,8 +4,9 @@
 // contract (Psychic Veil once-per-long-rest gate, psionic-energy-die escape
 // hatch incl. both getPsionicEnergy sources, OFF-leg no-refund/no-log,
 // no-uses gate skip, all five resolveBuffUsesMax branches). This lane never
-// reaches buffDurationToRounds (that minutes×10 helper is flight-lane only,
-// owner-pending divergence filed under buffHandler.buffDurationToRounds) —
+// reaches buffDurationToExpiry (that duration-clock helper is flight-lane
+// only — Lane-2 fix 2026-11-29 converted its ≥1-minute legs to the canonical
+// combat-scoped sentinel; owner-pending divergence resolved) —
 // no clock pin here. Adrenaline Rush's parallel uses lane
 // (resolveAdrenalineUsesMax via the bonus_action_dash delegate) and the
 // no-uses long_rest popup are pinned in buffHandler.basic-effects.test.js;

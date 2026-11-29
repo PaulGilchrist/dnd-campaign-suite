@@ -90,6 +90,25 @@ describe('raceRules 2024 - getResistances', () => {
     }
   });
 
+  it('#2052: array damage_resistance normalizes to canonical individual type strings; unknown shapes are loud and grant nothing', () => {
+    // 2024 disk rows are scalar-only, but the shared extractor contract (see
+    // damageResistanceTypes.js) must flatten array shapes like the 5e
+    // Genasi subraces instead of pushing a nested array (test-maintain #2052)
+    expect(raceRules.getResistances({
+      race: { name: 'Genasi', subrace: { name: 'Water Genasi', damage_resistance: ['Acid', 'Cold'] } }
+    })).toEqual(['Acid', 'Cold']);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // array of objects — a shape disk never carries
+      expect(raceRules.getResistances({
+        race: { name: 'Genasi', subrace: { name: 'X Genasi', damage_resistance: [{ type: 'Fire' }] } }
+      })).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('Aasimar "Celestial Resistance" (verbatim): regex captures only the first token after "Resistance to"', () => {
     // Known single-token limitation pinned: 'Radiant' in the same sentence is
     // NOT extracted (no second "Resistance to"), so the contract is exact ['Necrotic'].

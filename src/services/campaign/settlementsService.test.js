@@ -330,6 +330,26 @@ describe('settlementsService', () => {
       );
     });
 
+    it('single-encodes a raw name carrying a literal percent into the %252F wire shape', async () => {
+      // block-standard %252F audit boundary: encodeURIComponent runs EXACTLY once
+      // at this URL-assembly seam, so raw 'Port%2Fside' ships as 'Port%252Fside'
+      // (and raw 'campaign%1' as 'campaign%251') — the shape the server matches
+      // through Express's single param decode. A second encode here (%25252F) or
+      // any pre-encoded caller input would flip these exact-URL pins.
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ success: true }),
+      });
+
+      await deleteSettlement('campaign%1', 'Port%2Fside');
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/campaigns/campaign%251/settlements/Port%252Fside',
+        { method: 'DELETE' }
+      );
+    });
+
     it.each(
       errorFaces({
         generic: 'Failed to delete settlement',

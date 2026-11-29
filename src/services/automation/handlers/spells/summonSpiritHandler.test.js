@@ -18,11 +18,12 @@
 // and confirmSummonSpirit consumed by CharActionModals.SecondaryModals.jsx;
 // resolveCreateThrallRiderHit consumed by MonsterCardModal.jsx.
 // TURN-BASED ONLY: no timers in this file; Date.now is frozen ONLY as a log-byte
-// sentinel (vi.spyOn), never a game clock. Duration policy: the source encodes
-// 'Concentration, up to 1 hour' as rounds:600 and the Create Thrall 1-minute as
-// rounds:10 (CLA-334 minutes×10/hours×600 recipe). Per OWNER-PENDING divergence
-// #1822 (>=1min durations are combat-scoped canon, precedent grease #1902 /
-// sleet #1903) these are pinned as HONEST source bytes, not as endorsed policy.
+// sentinel (vi.spyOn), never a game clock. Duration policy (owner-approved
+// 2026-11-16, AGENTS.md no-timers plan T3 — resolves #1822): 'Concentration,
+// up to 1 hour' and the Create Thrall feature-law '1 minute' are ≥1 minute
+// ⇒ COMBAT-SCOPED — the pins below carry the canonical sentinel rounds:
+// Infinity + until:'combat' (zoneDurationClock.js:102 shape); the retired
+// CLA-334 minutes×10/hours×600 countdowns are flipped, never endorsed.
 // TIMESTAMP CENSUS (verified against source bytes): the stamping outlets are the
 // addEntry legs (summons, summon_refused, create_thrall_applied, rider grant/
 // refusal) and the returned result.logEntries — ALL pinned full-shape under the
@@ -309,7 +310,7 @@ describe('summonSpiritHandler', () => {
             expect(addExpiration).toHaveBeenCalledWith({
                 attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
                     { type: 'remove_summoned_creatures', spell: 'Summon Beast' },
-                ], campaignName: mockCampaignName, rounds: 600,
+                ], campaignName: mockCampaignName, rounds: Infinity, until: 'combat',
             });
             expect(setTempHpOnKey).not.toHaveBeenCalled();
             // --- storage commit: initiative-sorted exact-array census ---------
@@ -518,7 +519,7 @@ describe('summonSpiritHandler', () => {
                 },
             };
 
-            it('canonical caster WITHOUT Create Thrall: concentrates, fixed AC/HP, inert rows, no temp HP, one summons log, 600-round spell-end clock', async () => {
+            it('canonical caster WITHOUT Create Thrall: concentrates, fixed AC/HP, inert rows, no temp HP, one summons log, combat-scoped spell-end clock', async () => {
                 loadMonsters.mockResolvedValue(mockMonsters);
                 const combatSummary = getCombatSummary(mockCampaignName);
 
@@ -537,18 +538,19 @@ describe('summonSpiritHandler', () => {
                     target: 'Aberrant Spirit (Mind Flayer) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: 'concentration',
                 }]);
                 expect(addConcentration).toHaveBeenCalledWith(combatSummary, 'TestCaster', 'Summon Aberration', 13);
-                // 'Concentration, up to 1 hour' -> 600 rounds (CLA-334 hours×600 —
-                // honest source bytes; owner-pending divergence #1822, header note).
+                // 'Concentration, up to 1 hour' ≥1 minute ⇒ combat-scoped
+                // sentinel (policy T3, header note — retired CLA-334 hours×600
+                // pin flipped with #1822's resolution).
                 expect(addExpiration).toHaveBeenCalledWith({
                     attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
                         { type: 'remove_summoned_creatures', spell: 'Summon Aberration' },
-                    ], campaignName: mockCampaignName, rounds: 600,
+                    ], campaignName: mockCampaignName, rounds: Infinity, until: 'combat',
                 });
                 expect(addEntry).toHaveBeenCalledTimes(1);
                 expect(addEntry.mock.calls[0][1].type).toBe('summons');
             });
 
-            it('Create Thrall via legacy class_levels: rider transport + full-shape folded rows, exact THP, 1_minute marker, rounds:10 clock, both logs', async () => {
+            it('Create Thrall via legacy class_levels: rider transport + full-shape folded rows, exact THP, 1_minute marker, combat-scoped clock, both logs', async () => {
                 loadMonsters.mockResolvedValue(mockMonsters);
                 const combatSummary = getCombatSummary(mockCampaignName);
 
@@ -584,13 +586,15 @@ describe('summonSpiritHandler', () => {
                     target: 'Aberrant Spirit (Mind Flayer) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: '1_minute',
                 }]);
                 expect(addConcentration).not.toHaveBeenCalled();
-                // CLA-066: the no-Concentration thrall carries a hard 1-minute
-                // expiry clock (rounds:10, CLA-334 recipe — honest bytes, header
-                // #1822 note) — the old "no clock at all" pin was a defect.
+                // CLA-066: the no-Concentration thrall still carries a hard
+                // expiry clock — the old "no clock at all" pin was a defect —
+                // and its feature-law "1 minute" is ≥1 minute ⇒ the
+                // combat-scoped sentinel (policy T3 flip of the retired
+                // CLA-334 rounds:10 pin, header note).
                 expect(addExpiration).toHaveBeenCalledWith({
                     attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
                         { type: 'remove_summoned_creatures', spell: 'Summon Aberration' },
-                    ], campaignName: mockCampaignName, rounds: 10,
+                    ], campaignName: mockCampaignName, rounds: Infinity, until: 'combat',
                 });
                 // CLA-066 spend log parity: summons log THEN create_thrall_applied.
                 expect(addEntry).toHaveBeenCalledTimes(2);

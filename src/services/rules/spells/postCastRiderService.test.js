@@ -11,16 +11,18 @@
 // soulstitch/bewitching gates + envelopes + modal bridges, spell_thief discovery
 // (deferred to here by spellThiefHandler.test.js:7) + CLA-325 inertness, and the
 // multi_target_spread disk-shape mismatch quirk — RESOLVED fix#356(c): the
-// selector is dual-shape now (flat type OR passive_rule nesting); flat-shape
-// control + nested-fires + discriminating-miss arms below.
+// selector dug the passive_rule nesting; the flat type clause was RETIRED
+// 2026-11-29 (its last builder producer died with fix#17) — nested-fires +
+// discriminating-miss arms below, plus a flat-row-not-selected pin.
 // Disk provenance (2024/classes.json): riderSave producer = Bard "Beguiling Magic"
 // (riderSave byte-faithful below); bewitching = Warlock automation[0]; soulstitch /
 // empowered_evocation = Wizard; spell_thief = Rogue automation (INT save — never
 // reached here, inert CLA-325). Top-level type 'multi_target_spread' and
 // 'post_cast_rider' have ZERO disk class rows (disk nests spellFilter under
-// passive_rule.multi_target_spread on Bard "Words of Creation") — custom-only
-// producers; pinned honestly below. No clock stored by this service: duration bytes
-// ('1_minute', '1_round') pass through verbatim to the handler lane.
+// passive_rule.multi_target_spread on Bard "Words of Creation") — the spread
+// selector matches the nested shape only now; pinned honestly below. No clock
+// stored by this service: duration bytes ('1_minute', '1_round') pass through
+// verbatim to the handler lane.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { executeHandler } from '../../automation/index.js'
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
@@ -108,15 +110,21 @@ describe('postCastRiderService', () => {
   })
 
   describe('multi_target_spread selection', () => {
-    it('filters top-level type, returns first exact-name match by identity, misses null, throws on missing spellFilter', () => {
-      const spreadA = { type: 'multi_target_spread', name: 'Spread A', spellFilter: ['Fireball', 'Power Word Heal'], range: '10 ft' }
-      const spreadB = { type: 'multi_target_spread', name: 'Spread B', spellFilter: ['Fireball'], range: '5 ft' }
+    it('selects nested passive_rule rows only, returns first exact-name match by identity, misses null', () => {
+      // 2026-11-29 flat-clause retirement: the selector matches ONLY the
+      // nested passive_rule.multi_target_spread shape — the flat-type row and
+      // noise are NOT selected (honest exclusion pin folded in here). The
+      // first-match ordering + byte-exact discriminating-miss arms were
+      // relocated onto nested envelopes from the deleted flat leg.
+      const spreadA = { type: 'passive_rule', name: 'Spread A', multi_target_spread: { spellFilter: ['Fireball', 'Power Word Heal'], range: '10 ft' } }
+      const spreadB = { type: 'passive_rule', name: 'Spread B', multi_target_spread: { spellFilter: ['Fireball'], range: '5 ft' } }
       const noise = { type: 'bewitching_magic', name: 'Bewitch' }
-      const stats = { automation: { passives: [noise, spreadA, spreadB] } }
-      expect(getMultiTargetSpreads(stats)).toHaveLength(2)
-      // first-match order (both contain Fireball): spreadA wins.
-      expect(getMultiTargetSpreadForSpell(stats, 'Fireball')).toBe(spreadA)
-      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Heal')).toBe(spreadA)
+      const flatGhost = { type: 'multi_target_spread', name: 'Flat Ghost', spellFilter: ['Fireball'], range: '5 ft' }
+      const stats = { automation: { passives: [noise, flatGhost, spreadA, spreadB] } }
+      expect(getMultiTargetSpreads(stats)).toEqual([spreadA, spreadB])
+      // first-match order (both envelopes contain Fireball): spreadA's wins.
+      expect(getMultiTargetSpreadForSpell(stats, 'Fireball')).toBe(spreadA.multi_target_spread)
+      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Heal')).toBe(spreadA.multi_target_spread)
       // filter.includes is byte-exact — lowercase near-miss misses.
       expect(getMultiTargetSpreadForSpell(stats, 'fireball')).toBeNull()
       expect(getMultiTargetSpreadForSpell(stats, 'Iceball')).toBeNull()
@@ -147,21 +155,14 @@ describe('postCastRiderService', () => {
       expect(getMultiTargetSpreadForSpell(stats, 'power word kill')).toBeNull()
     })
 
-    it('fix#356(c) flat-shape-still-fires control: top-level type rows keep identity + loud-missing-filter posture', () => {
-      // Control arm - the pre-existing flat lane (custom data, builder
-      // core-handlers.js:425) is byte-neutral under the dual-shape traversal.
-      const spread = { type: 'multi_target_spread', name: 'Flat', spellFilter: ['Power Word Heal'], range: '5 ft' }
-      const stats = { automation: { passives: [spread] } }
-      expect(getMultiTargetSpreads(stats)).toEqual([spread])
-      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Heal')).toBe(spread)
-      // Nested row whose nested envelope lacks spellFilter -> same loud throw.
+    it('nested envelope lacking spellFilter throws loudly (flat-identity control retired with the flat clause)', () => {
       const badNested = { type: 'passive_rule', name: 'Bad', multi_target_spread: { range: '10 ft' } }
       expect(() => getMultiTargetSpreadForSpell({ automation: { passives: [badNested] } }, 'Power Word Heal')).toThrow('Expected array, got undefined')
     })
 
-    it('throws with console.error when a matching-passive lacks spellFilter', () => {
+    it('throws with console.error when a matching nested row lacks spellFilter', () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-      const noFilter = { type: 'multi_target_spread', name: 'NoFilter' }
+      const noFilter = { type: 'passive_rule', name: 'NoFilter', multi_target_spread: {} }
       expect(() => getMultiTargetSpreadForSpell({ automation: { passives: [noFilter] } }, 'Fireball')).toThrow('Expected array, got undefined')
       expect(spy).toHaveBeenCalledWith('[postCastRiderService] Missing array:', undefined)
     })

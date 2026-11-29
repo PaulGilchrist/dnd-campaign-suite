@@ -10,6 +10,7 @@ import { hasBardicInspirationOffense, getBardicInspirationDieSize, getBardicInsp
 import { hasEmpoweredSpell } from '../../../services/rules/spells/empoweredSpellService.js';
 import { getChaModifier } from '../../../services/rules/spells/metamagicRules.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
+import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { registerTargetEffect, getEffectDefinition, getActiveTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { addExpiration } from '../../../services/rules/effects/expirationQueue.js';
 import { handleOverchannelSelfDamage } from './handleOverchannelSelfDamage.js';
@@ -211,14 +212,29 @@ async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target
     return { applyResult: withRayReduction(primaryApplyResult, rayReduction), secondaryResult: secondaryOutcome.secondaryResult, secondaryFinalDamage: secondaryOutcome.secondaryFinalDamage };
 }
 
+// Dismiss hygiene (save-dismissed sweep family, 2026-11-05): an un-rolled
+// Dismiss broadcasts ONLY `save-dismissed` (SavePromptModal.jsx) and never a
+// save-result, so this waiter carries a promptId-gated companion that detaches
+// BOTH listeners and resolves NEUTRAL ({dismissed:true, success:true}) — the
+// same shape as StepsOfTheFeyTauntModal's waitForSaveResult. Without it the
+// damage pipeline stranded forever on an abandoned prompt and both listeners
+// leaked on the window.
 function waitForSaveResult(promptId) {
     return new Promise(resolve => {
-        const handler = (event) => {
+        const handleSaveResult = (event) => {
             if (event.detail.promptId !== promptId) return;
-            window.removeEventListener('save-result', handler);
+            window.removeEventListener('save-result', handleSaveResult);
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
             resolve(event.detail);
         };
-        window.addEventListener('save-result', handler);
+        const handleSaveDismissed = (event) => {
+            if (event.detail.promptId !== promptId) return;
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
+            window.removeEventListener('save-result', handleSaveResult);
+            resolve({ dismissed: true, success: true });
+        };
+        window.addEventListener('save-result', handleSaveResult);
+        window.addEventListener('save-dismissed', handleSaveDismissed);
     });
 }
 
@@ -243,7 +259,19 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
             disadvantage: false,
         });
         const dsSaveResult = await waitForSaveResult(promptId);
-        if (!dsSaveResult.success) {
+        if (dsSaveResult.dismissed) {
+            // Neutral refusal row (save-dismissed family): no roll was
+            // adjudicated, so damage is NOT doubled and no fabricated
+            // save_result row is written — only the honest dismissal trace.
+            await logSaveDismissed(campaignName, {
+                casterName: characterName,
+                abilityName: 'Death Strike',
+                targetName: target.name,
+                saveDc: dsSaveDc,
+                saveType: dsSaveType,
+                logPrefix: '[deathStrike]',
+            });
+        } else if (!dsSaveResult.success) {
             // CLA-080: the base damage was already applied eagerly above, so a
             // failed save pays only the EXTRA half as a delta leg — applying
             // 2× here on top of the base dealt 3× total. RAW: total = 2× base.

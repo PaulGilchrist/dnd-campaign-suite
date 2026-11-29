@@ -128,7 +128,8 @@ function spellTe(overrides = {}) {
         duration: 'concentration',
         label: 'Sleep',
         logLabel: 'Sleep spell',
-        unconsciousRounds: 10,
+        unconsciousMinutes: 1,
+        until: 'combat',
         ...overrides,
     };
 }
@@ -147,7 +148,8 @@ const BREATH_BST = {
     duration: 'staged_until_repeat_save',
     label: 'Sleep Breath',
     logLabel: 'Sleep Breath',
-    unconsciousRounds: 100,
+    unconsciousMinutes: 10,
+    until: 'combat',
 };
 const HEX = { target: T2, effect: 'hex', source: 'Someone' };
 
@@ -216,7 +218,9 @@ beforeEach(() => {
     createSaveListener.mockImplementation(() => {
         throw new Error('[test-fake] unexpected save prompt — the PC-prompt face lives in the breath twin');
     });
-    addExpiration.mockImplementation((entry) => { expirations.push(jclone(entry)); });
+    // Raw reference (NOT jclone): the combat-scoped sentinel carries
+    // rounds: Infinity, which JSON would silently flatten to null.
+    addExpiration.mockImplementation((entry) => { expirations.push(entry); });
     executeHandler.mockImplementation((action, playerStats, campaign, mapName, characters) => {
         if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on executeHandler`);
         executeCalls.push([action, playerStats, campaign, mapName, characters]);
@@ -400,7 +404,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(consulted).toEqual([]); // the player branch returns before getMonsterData
     });
 
-    it('stageSleepTargets with NO options (live sleepHandler.js:191 shape) writes the byte-exact SPELL te disk-canonical to the 2024 row (WIS + concentration-derived duration, MA-0068 rounds default 10) per target in order, appends Incapacitated without clobbering pre-existing conditions, registers caster concentration at the real DC, and its single te write is the 4-arg broadcast (#1341)', async () => {
+    it('stageSleepTargets with NO options (live sleepHandler.js:191 shape) writes the byte-exact SPELL te disk-canonical to the 2024 row (WIS + concentration-derived duration, #755 combat-scoped spell-face default: authored 1 minute + until:combat-scoped, never a rounds countdown) per target in order, appends Incapacitated without clobbering pre-existing conditions, registers caster concentration at the real DC, and its single te write is the 4-arg broadcast (#1341)', async () => {
         // 2024 disk canaries: concentration:true, dc WIS — the shape service defaults mirror.
         expect(sleep2024.level).toBe(1);
         expect(sleep2024.school).toBe('Enchantment');
@@ -419,7 +423,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(store[T2].activeConditions).toEqual(['poisoned', 'incapacitated']);
         expect(store.campaign.targetEffects).toEqual([HEX, spellTe(), spellTe({ target: T2 })]);
         expect(Object.keys(store.campaign.targetEffects[1])).toEqual([
-            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'unconsciousRounds',
+            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'unconsciousMinutes', 'until',
         ]);
         expect(tuples()).toEqual([
             [T1, 'activeConditions', ['incapacitated'], false], // applyCondition's explicit false (:126)
@@ -619,20 +623,42 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(explicitTe).toEqual(defaultTe); // coercion is identity on the spell byte
 
         // Spell-face defaults observable through the same te (drift detector for the
-        // former pure pin): label/logLabel/unconsciousRounds/duration concentration.
+        // former pure pin): label/logLabel/unconsciousMinutes/until/duration concentration.
         expect(defaultTe).toMatchObject({
             label: 'Sleep', logLabel: 'Sleep spell',
-            unconsciousRounds: 10, saveType: 'WIS', duration: 'concentration',
+            unconsciousMinutes: 1, until: 'combat', saveType: 'WIS', duration: 'concentration',
         });
 
         // concentrate:false rides ONLY the breath face: duration flips to the staged
         // sentinel and the concentration block is skipped entirely (:139 early return).
         const addC0 = addConcentration.mock.calls.length;
-        const breathTe = await stageOnce({ concentrate: false, saveType: 'CON', unconsciousRounds: 100 });
+        const breathTe = await stageOnce({ concentrate: false, saveType: 'CON', unconsciousMinutes: 10, until: 'combat' });
         expect(breathTe.duration).toBe('staged_until_repeat_save');
         expect(breathTe.saveType).toBe('CON');
-        expect(breathTe.unconsciousRounds).toBe(100);
+        expect(breathTe.unconsciousMinutes).toBe(10);
+        expect(breathTe.until).toBe('combat');
         expect(addConcentration).toHaveBeenCalledTimes(addC0); // no caster concentration on the non-concentrating face
+    });
+
+    // Lane-1 no-fallbacks producer contract: an EXPLICIT bad clock byte on the
+    // staging transport throws LOUD with ZERO state written — the retired
+    // `?? 10`/`?? 100` backstops are dead. (ABSENT bytes stay legal: the
+    // fix#343-C sparse-te census reads a keyless te as the rule-defined SPELL
+    // face — concentration, up to 1 minute — hence the until:'combat'
+    // sentinel default, not a fabricated countdown.)
+    it.each([
+        ['the retired numeric rounds byte (silently defaulting would stage the 1-minute SPELL face while the caller believes it armed the breath)', { unconsciousRounds: 100 }, /never unconsciousRounds/],
+        ['a wrong until marker', { until: 'day', unconsciousMinutes: 10 }, /until: "combat" only/],
+        ['sub-minute authored value (this seam implements no finite clock — loud refusal is the pinned conservative contract)', { until: 'combat', unconsciousMinutes: 0 }, /unconsciousMinutes >= 1/],
+        ['non-numeric minutes', { until: 'combat', unconsciousMinutes: 'ten' }, /unconsciousMinutes >= 1/],
+    ])('stageSleepTargets with %s rejects loudly and writes ZERO state', async (_label, options, expectedError) => {
+        await expect(stageSleepTargets(campaignName, CASTER, [T1], DC, options)).rejects.toThrow(expectedError);
+        expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[sleepService]'), expect.anything());
+        expect(store[T1]).toBeUndefined(); // never half-staged Incapacitated
+        expect(store.campaign.targetEffects).toEqual([]);
+        expect(writes).toHaveLength(0);
+        expect(expirations).toHaveLength(0);
+        expect(addConcentration).not.toHaveBeenCalled();
     });
 
     // fix#343 falsifiability arm (iii): sourceless sleep_staged te — REFUSED

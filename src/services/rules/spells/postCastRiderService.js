@@ -49,12 +49,14 @@ export function getSpellThiefFeatures(playerStats) {
 //  spellFilter:['Power Word Heal','Power Word Kill'], range:'10 ft'},
 //  casting_time:'passive'} — the old flat type==='multi_target_spread'
 // filter matched only the builder envelope for a FLAT disk automation
-// (automationInfoBuilder/core-handlers.js:425-433), a dispatch key with
-// ZERO disk producers (#1916 liveness audit, core-handlers-more.test.js
-// :29-36: "Disk routes them via passive_rule... Words of Creation nests
-// multi_target_spread inside a passive_rule"), so the rider was custom-data-
-// only and never fired on disk-byte casts. Traversal idiom reused from the
-// sibling riderSave dig in this same file (:32
+// (automationInfoBuilder/core-handlers.js:425-433, DELETED by fix#17), a
+// dispatch key with ZERO disk producers (#1916 liveness audit,
+// core-handlers-more.test.js :29-36: "Disk routes them via passive_rule...
+// Words of Creation nests multi_target_spread inside a passive_rule"), so the
+// rider was custom-data-only and never fired on disk-byte casts. The flat
+// clause was retired 2026-11-29 with that builder's last producer gone —
+// this selector is now the NESTED disk shape only. Traversal idiom reused
+// from the sibling riderSave dig in this same file (:32
 // `p.type === 'passive_rule' && p.riderSave`) and automationPassives.js:234
 // (`p.type === 'passive_rule' && ... && p.alsoSelfHealing?.extraHealing-
 // Expression`). Census of this file's other passives selectors: soulstitch
@@ -74,20 +76,19 @@ export function getMultiTargetSpreads(playerStats) {
         throw new Error('Expected array, got ' + rawPassives);
     }
     const passives = rawPassives;
-    return passives.filter(p => p.type === 'multi_target_spread'
-        || (p.type === 'passive_rule' && p.multi_target_spread != null));
+    return passives.filter(p => p.type === 'passive_rule' && p.multi_target_spread != null);
 }
 
 export function getMultiTargetSpreadForSpell(playerStats, spellName) {
     const spreads = getMultiTargetSpreads(playerStats);
     for (const spread of spreads) {
-        // fix#356(c): shape-discriminated filter read — the nested disk shape
-        // carries spellFilter inside spread.multi_target_spread; the flat
-        // custom/builder shape carries it top-level. Consumers read only
-        // .range off the return (useSpellMetamagicGates.js:331/:72), so the
-        // nested row returns its nested envelope; flat rows keep identity.
-        const isNested = spread.type === 'passive_rule';
-        const envelope = isNested ? spread.multi_target_spread : spread;
+        // Retirement 2026-11-29: with the flat filter clause gone (fix#17
+        // deleted its last builder producer), every matching row is a
+        // passive_rule, so the envelope is always the nested
+        // spread.multi_target_spread — the old flat-top-level identity arm of
+        // fix#356(c) was dropped with it. Consumers read only .range off the
+        // return (useSpellMetamagicGates.js:331/:72).
+        const envelope = spread.multi_target_spread;
         const rawFilter = envelope.spellFilter;
         if (rawFilter == null) {
             console.error('[postCastRiderService] Missing array:', rawFilter);

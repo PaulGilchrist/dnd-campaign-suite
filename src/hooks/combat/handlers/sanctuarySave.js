@@ -2,7 +2,7 @@
 // merging is a behavioral change, tracked in .opencode/plans/analysis_report.md (Duplication #1).
 // This file is the attack path, imported by ../useLoggedDiceRollAttack.js.
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
-import { setSavePromptBucket } from '../../../services/automation/common/savePrompt.js';
+import { setSavePromptBucket, logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import utils from '../../../services/ui/utils.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 import { addTargetResult } from '../../../services/automation/common/damageRollback.js';
@@ -51,10 +51,18 @@ export async function handleSanctuarySave(attackerName, targetName, campaignName
         sourceName: sanctuaryCaster,
     });
 
+    // Dismiss hygiene (save-dismissed sweep family, 2026-11-05): an un-rolled
+    // Dismiss broadcasts ONLY `save-dismissed` and never a save-result, so this
+    // waiter carries a promptId-gated companion that detaches BOTH listeners and
+    // resolves NEUTRAL ({dismissed:true, success:true} — StepsOfTheFeyTauntModal
+    // shape). The modal's Dismiss seam already drops the pendingSavePrompts row
+    // (dropPendingSavePrompt), so the companion writes no state — an abandoned
+    // save never blocks the attack and never strands the pipeline on a leak.
     const saveResult = await new Promise((resolve) => {
-        const handler = (event) => {
+        const handleSaveResult = (event) => {
             if (event.detail.promptId !== promptId) return;
-            window.removeEventListener('save-result', handler);
+            window.removeEventListener('save-result', handleSaveResult);
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
             const saves = { ...(getRuntimeValue('campaign', 'pendingSavePrompts') || {}) };
             delete saves[promptId];
             // Drain-to-evict: dismissing/resolving the LAST row deletes the
@@ -62,8 +70,29 @@ export async function handleSanctuarySave(attackerName, targetName, campaignName
             setSavePromptBucket(campaignName, 'pendingSavePrompts', saves);
             resolve(event.detail);
         };
-        window.addEventListener('save-result', handler);
+        const handleSaveDismissed = (event) => {
+            if (event.detail.promptId !== promptId) return;
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
+            window.removeEventListener('save-result', handleSaveResult);
+            resolve({ dismissed: true, success: true });
+        };
+        window.addEventListener('save-result', handleSaveResult);
+        window.addEventListener('save-dismissed', handleSaveDismissed);
     });
+
+    if (saveResult.dismissed) {
+        // Neutral refusal row: no roll adjudicated → Sanctuary imposes no
+        // block, the attack proceeds, only the honest dismissal trace lands.
+        await logSaveDismissed(campaignName, {
+            casterName: attackerName,
+            abilityName: 'Sanctuary',
+            targetName: attackerName,
+            saveDc: saveDc,
+            saveType: 'WIS',
+            logPrefix: '[sanctuary]',
+        });
+        return true;
+    }
 
     if (!saveResult.success) {
         await addTargetResult(campaignName, {

@@ -1,9 +1,10 @@
 // @maintained-by-ai 2026-10-19
 // Lane: handlePlainDamage — MULTI-TARGET ITERATION owner (#789 exact-order precedent).
 // Module under test: src/hooks/combat/handlers/handlePlainDamage.js (reached via
-// createLogDamageAndShow, src/hooks/combat/useLoggedDiceRollDamage.js). NOT
-// services/automation/handlers/combat/multiTargetHandler.js — the #880 damage-swallow
-// note lives there, a different module.
+// createLogDamageAndShow, src/hooks/combat/useLoggedDiceRollDamage.js). The
+// automation-side handler services/automation/handlers/combat/multiTargetHandler.js
+// (home of the #880 damage-swallow note) was deleted 2026-11-29 (fix#25) —
+// multi-target damage coverage lives here now.
 // Family map (from #940 header): .hitClause = generic MA-0010 grant owner (:304/:393/:403/:366/:381/:475);
 // .test.js = base damage resolution (currentHitPoints :1147, lastAttack :477); .ma1732 = ticket #940
 // closed (2 tests); .popupData owns the single-target apply payload bytes (:579) and twin/multi popup

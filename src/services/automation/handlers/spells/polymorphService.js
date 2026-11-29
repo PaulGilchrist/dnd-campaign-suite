@@ -4,6 +4,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
+import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { handle as runPolymorphHandler } from './polymorphHandler.js';
 
 const POLYMORPH_EFFECT = 'polymorph';
@@ -57,7 +58,7 @@ function numOr(value, fallback) {
 async function addPolymorphConcentration(cs, casterName, playerStats, spellName, campaignName) {
     const casterCreature = cs.creatures.find(c => c.name === casterName);
     if (!casterCreature) return;
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + (playerStats.abilities?.CON?.bonus ?? 0);
+    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
     addConcentration(cs, casterName, spellName, concentrationDc);
     await storage.set('combatSummary', cs, campaignName);
     setCombatSummaryCache(cs, campaignName);

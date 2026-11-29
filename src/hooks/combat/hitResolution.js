@@ -5,6 +5,7 @@ import { dispatchUnbreakableMajestySave } from './loggedDiceRollUtils.js';
 import { hasBardicInspirationDefense } from '../../services/combat/auras/bardicInspirationState.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { logSaveDismissed } from '../../services/automation/common/savePrompt.js';
 import { getCombatContext, getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js';
 import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js';
 import { computeTargetAc } from './targetAcComputation.js';
@@ -25,9 +26,10 @@ async function runUnbreakableMajesty({ target, attackerName, campaignName, logEn
         description: `${target.name}'s Unbreakable Majesty — ${attackerName} must make a CHA save (DC ${majSaveDc}) or the attack misses.`,
     });
     await new Promise((resolve) => {
-        const handler = (event) => {
+        const handleSaveResult = (event) => {
             if (event.detail.promptId !== promptId) return;
-            window.removeEventListener('save-result', handler);
+            window.removeEventListener('save-result', handleSaveResult);
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
             if (!event.detail.success) {
                 state.hit = false;
                 state.isAutoMiss = true;
@@ -47,11 +49,34 @@ async function runUnbreakableMajesty({ target, attackerName, campaignName, logEn
             }
             resolve();
         };
-        window.addEventListener('save-result', handler);
+        // Dismiss hygiene (save-dismissed sweep family, 2026-11-05): an
+        // un-rolled Dismiss broadcasts ONLY `save-dismissed` and never a
+        // save-result, so this waiter carries a promptId-gated companion that
+        // detaches BOTH listeners — without it an abandoned prompt stranded
+        // the attack pipeline forever with two leaked window listeners. The
+        // NEUTRAL outcome is no auto-miss (nothing adjudicated cannot punish
+        // the attacker); the attacker keeps the rolled hit and the lane logs
+        // the honest dismissal row instead of a fabricated save verdict.
+        const handleSaveDismissed = (event) => {
+            if (event.detail.promptId !== promptId) return;
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
+            window.removeEventListener('save-result', handleSaveResult);
+            logSaveDismissed(campaignName, {
+                casterName: attackerName,
+                abilityName: 'Unbreakable Majesty',
+                targetName: attackerName,
+                saveDc: majSaveDc,
+                saveType: 'CHA',
+                logPrefix: '[majesty]',
+            });
+            resolve();
+        };
+        window.addEventListener('save-result', handleSaveResult);
+        window.addEventListener('save-dismissed', handleSaveDismissed);
         // no-timers plan T2 (was 30s fail-open): the prompt waits INDEFINITELY
         // — the player's save is their turn to take at their own pace
-        // (AGENTS.md "No Game Timers"). The handler above removes itself on
-        // resolution; the listener never races a clock.
+        // (AGENTS.md "No Game Timers"). Each handler removes its own pair on
+        // arrival; the listener never races a clock.
     });
 }
 

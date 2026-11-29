@@ -6,12 +6,16 @@
 // public/data/monsters.json (monsters are 5e-shared only — no
 // public/data/2024/monsters.json exists, so there is no second-ruleset copy):
 // Adult Brass Dragon Sleep Breath save_dc 18 / save_type "Constitution" /
-// staged_sleep.unconscious_minutes 10 → unconsciousRounds 100 (minutes×10
-// CLA-334) is computed at PICKER-ARM by sleepStagingForAction
-// (MonsterCardModal.jsx:293-296) and passed through SaveAttackAoeModal.jsx:759-765
-// (?? 100 fallback). THIS service carries rounds only — grep-clean of
-// Date.now/setTimeout/setInterval: the 100-round clock matures exclusively at
-// turn seams via addExpiration/expirationQueue (seam-clear owners #1285/#1294).
+// staged_sleep.unconscious_minutes 10 rides PICKER-ARM as the #755
+// combat-scoped verdict { until: 'combat', unconsciousMinutes: 10 }
+// (sleepStagingForAction, MonsterCardModal.jsx) through SaveAttackAoeModal
+// VERBATIM — the retired minutes×10 CLA-334 recipe and its `?? 100` fallback
+// are DELETED (lane-1 2026-11-29): escalation arms addExpiration
+// rounds: Infinity + until: 'combat', swept only by
+// sweepCombatScopedExpirations at the combat seams (new initiative roll,
+// short/long rest); the repeat saves mature at turn seams. THIS service
+// carries no rounds countdown and stays grep-clean of
+// Date.now/setTimeout/setInterval (seam-clear owners #1285/#1294).
 // Near-miss rows never stage through this lane (NO staged_sleep key):
 // Brass Dragon Wyrmling DC 11, Young Brass Dragon DC 14; Ancient Brass
 // Dragon DC 21 stages the identical shape (drives the takeover leg below).
@@ -37,7 +41,8 @@
 // (applySleepTurnEnd :197 — capital-"Incapacitated" GM te handled:false fully
 // inert, OPPOSITE of the paralyzing twin #1390 whose capital stage rides the
 // escalate leg), condition filtering case-INsensitive (lower()); sparse GM te
-// still defaults dc ?? 10 / saveType WIS / unconsciousRounds ?? 10 / logLabel
+// still defaults dc ?? 10 / saveType WIS / authored-minutes 1 + until:'combat'
+// (the rule-defined SPELL duration — never a numeric-rounds fabrication) / logLabel
 // "Sleep spell" — the SPELL shape onto a sparse te is REGISTRY-CONSISTENT
 // (fix#343-C: the GM adder field set for sleep_staged is ['source','dc']
 // under label 'Sleep', targetEffectDefinitions.js:533, and every in-game
@@ -125,8 +130,8 @@ const T1 = 'Thug 1';
 const T2 = 'Thug 2';
 const PC = 'PlayerB';
 
-// Disk canon, programmatic (drift-proof): the exact row + minutes×10 seam the
-// picker applies at arm time (MonsterCardModal.jsx:293-296).
+// Disk canon, programmatic (drift-proof): the authored minutes the picker
+// transports VERBATIM at arm time (#755 verdict, retired ×10 seam).
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const roster = Array.isArray(monsters) ? monsters : (monsters.monsters || Object.values(monsters));
 const breathOf = (name) => {
@@ -137,7 +142,7 @@ const adultBreath = breathOf('Adult Brass Dragon');
 const ancientBreath = breathOf('Ancient Brass Dragon');
 const DISK_DC = adultBreath.save_dc; // 18
 const ANC_DC = ancientBreath.save_dc; // 21
-const DISK_ROUNDS = (Number(adultBreath.staged_sleep.unconscious_minutes) || 1) * 10; // 100
+const DISK_MINUTES = Number(adultBreath.staged_sleep.unconscious_minutes); // 10
 
 // Byte mirror of stageSleepEffect()'s producer envelope for the breath face —
 // the real caller (SaveAttackAoeModal.applyStagedSleepSave) passes exactly
@@ -154,7 +159,8 @@ function breathTe(overrides = {}) {
         duration: 'staged_until_repeat_save',
         label: 'Sleep Breath',
         logLabel: 'Sleep Breath',
-        unconsciousRounds: DISK_ROUNDS,
+        unconsciousMinutes: DISK_MINUTES,
+        until: 'combat',
         ...overrides,
     };
 }
@@ -214,7 +220,9 @@ beforeEach(() => {
     createSaveListener.mockImplementation(() => {
         throw new Error('[test-fake] unexpected save prompt — seed createSaveListener first');
     });
-    addExpiration.mockImplementation((entry) => { expirations.push(jclone(entry)); });
+    // Raw reference (NOT jclone): the combat-scoped sentinel carries
+    // rounds: Infinity, which JSON would silently flatten to null.
+    addExpiration.mockImplementation((entry) => { expirations.push(entry); });
     // Fixed-natural d20 queue: roll = floor(((n-1)/20)*20)+1 = n exactly.
     // An unstubbed roll inside this lane is a test bug — THROW.
     vi.spyOn(Math, 'random').mockImplementation(() => {
@@ -235,7 +243,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         // Disk canon canaries — invented nothing (#1362): these are the REAL rows.
         expect(adultBreath.save_dc).toBe(18);
         expect(adultBreath.save_type).toBe('Constitution');
-        expect(DISK_ROUNDS).toBe(100);
+        expect(DISK_MINUTES).toBe(10);
         expect(ancientBreath.staged_sleep.unconscious_minutes).toBe(10);
         for (const nearMiss of ['Brass Dragon Wyrmling', 'Young Brass Dragon']) {
             expect(breathOf(nearMiss).staged_sleep).toBeUndefined(); // never staged via this lane
@@ -247,7 +255,8 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
             concentrate: false,
             label: adultBreath.name,
             logLabel: adultBreath.name,
-            unconsciousRounds: DISK_ROUNDS,
+            unconsciousMinutes: DISK_MINUTES,
+            until: 'combat',
         };
 
         const staged = await stageSleepTargets(campaignName, CASTER, [T1, T2], DISK_DC, options);
@@ -255,13 +264,13 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(staged).toEqual([T1, T2]);
         expect(options).toEqual({
             saveType: 'Constitution', concentrate: false, label: 'Sleep Breath',
-            logLabel: 'Sleep Breath', unconsciousRounds: 100,
+            logLabel: 'Sleep Breath', unconsciousMinutes: 10, until: 'combat',
         }); // input purity (#1395): sleepStageSpec never mutates the caller's options
         expect(store[T1].activeConditions).toEqual(['poisoned', 'incapacitated']);
         expect(store[T2].activeConditions).toEqual(['incapacitated']);
         expect(store.campaign.targetEffects).toEqual([breathTe(), breathTe({ target: T2 })]);
         expect(Object.keys(store.campaign.targetEffects[0])).toEqual([
-            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'unconsciousRounds',
+            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'unconsciousMinutes', 'until',
         ]);
         // Write budget: per-target condition writes carry explicit skipSync:false
         // (applyCondition arg, sleepService.js:126); the single te write is 4-arg
@@ -320,7 +329,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         ]);
     });
 
-    it('NPC ladder walk COMPOSES on the live te across seams: CON consumes saveBonuses.con never wis; first fail escalates with ONE disk-canonical 100-round clock; later turn-ends are handled:false write-inert (no re-roll — rolls queue stays empty); damage 0 is read-inert, damage 4 wakes with the hardcoded "Sleep ends" reason (te label never surfaces)', async () => {
+    it('NPC ladder walk COMPOSES on the live te across seams: CON consumes saveBonuses.con never wis; first fail escalates with ONE combat-scoped sentinel clock (rounds: Infinity + until:combat-scoped); later turn-ends are handled:false write-inert (no re-roll — rolls queue stays empty); damage 0 is read-inert, damage 4 wakes with the hardcoded "Sleep ends" reason (te label never surfaces)', async () => {
         cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 1, wis: 9 } }];
         const otherLadder = breathTe({ target: T2, source: CASTER2 });
         const weakening = { target: T1, effect: 'weakening_breath', source: 'Adult Gold Dragon 1' };
@@ -348,7 +357,8 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
                 { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: CASTER, target: T1 },
             ],
             campaignName,
-            rounds: DISK_ROUNDS, // 10 min = 100 rounds, CLA-334 round counter at seams — never a clock
+            rounds: Infinity, // #755 sentinel: NEVER matures at a round seam — swept at the combat boundaries
+            until: 'combat',
         }]);
         expect(logs).toEqual([
             {
@@ -490,7 +500,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(expirations).toHaveLength(0);
     });
 
-    it('strict lowercase stage gate vs case-INsensitive condition filter: a capital-"Incapacitated" GM te is handled:false FULLY inert (OPPOSITE of the paralyzing twin #1390, whose capital stage rides the escalate leg); a sparse lowercase te falls back dc ?? 10 / saveType WIS / unconsciousRounds ?? 10 / logLabel "Sleep spell" — the SPELL shape leaks onto the DRAGON face (drift pin vs disk Constitution/100), combat-summary miss = +0, escalate spread preserves only authored keys', async () => {
+    it('strict lowercase stage gate vs case-INsensitive condition filter: a capital-"Incapacitated" GM te is handled:false FULLY inert (OPPOSITE of the paralyzing twin #1390, whose capital stage rides the escalate leg); a sparse lowercase te falls back dc ?? 10 / saveType WIS / logLabel "Sleep spell" / unconsciousMinutes 1 + until:combat-scoped — the SPELL shape (rule-defined 1-minute duration ⇒ combat-scoped sentinel, NOT the retired ?? 10 numeric) leaks onto the DRAGON face (drift pin vs disk Constitution/10 min), combat-summary miss = +0, escalate spread preserves only authored keys', async () => {
         // Gate leg: capital stage never ladders (findIndex would have matched —
         // only the stage compare at :197 sheds it).
         store.campaign.targetEffects = [{ target: T1, effect: SLEEP_TE_EFFECT, source: CASTER, condition: 'Incapacitated', stage: 'Incapacitated' }];
@@ -512,7 +522,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(result).toEqual({ handled: true, results: [{ source: CASTER, success: false, roll: 1, total: 1 }] });
         const escalatedSparse = { ...sparse, stage: 'unconscious', condition: 'unconscious' };
         // Escalate spread (:241) preserves ONLY the authored keys — no
-        // fabricated dc/saveType/label/unconsciousRounds bytes.
+        // fabricated dc/saveType/label/unconsciousMinutes bytes.
         expect(store.campaign.targetEffects).toEqual([escalatedSparse]);
         expect(tuples()).toEqual([
             ['campaign', 'targetEffects', [escalatedSparse], false],
@@ -527,7 +537,8 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
                 { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: CASTER, target: T1 },
             ],
             campaignName,
-            rounds: 10, // sleepStageSpec ?? 10 SPELL default — NOT the disk's 100: honest drift pin
+            rounds: Infinity, // sparse te = SPELL face (concentration, up to 1 minute) ⇒ combat-scoped sentinel
+            until: 'combat',
         }]);
         expect(logs).toEqual([
             {
@@ -547,7 +558,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
     // fix#343 falsifiability arm (i): TWO dragons' breath ladders on the SAME
     // target — turn-end adjudicates each at its OWN dc; the dc18 ladder
     // SUCCEEDS (strips only its own row) while the dc21 ladder FAILS and
-    // escalates its OWN row with its OWN 100-round clock. Pre-fix: one
+    // escalates its OWN row with its OWN combat-scoped sentinel clock. Pre-fix: one
     // source-blind find meant a single adjudication on the FIRST row and the
     // sibling's ladder silently inherited/hijacked the outcome.
     it('fix#343 two-dragon same-target walk: CASTER(dc18) succeeds on the 18-tie stripping ONLY its row while the guard HOLDS Incapacitated for the sibling; CASTER2(dc21) fails and escalates its OWN row with its OWN clock', async () => {
@@ -571,7 +582,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(store.campaign.targetEffects).toEqual([esc2]); // NO collateral — only ladder1 stripped
         expect(store[T1].activeConditions).toEqual(['unconscious']); // guard held Incapacitated through ladder1's end, then ladder2's escalate stripped it
         expect(expirations).toHaveLength(1); // ONLY the escalated ladder clocks
-        expect(expirations[0]).toMatchObject({ attackerName: CASTER2, targetName: T1, rounds: DISK_ROUNDS });
+        expect(expirations[0]).toMatchObject({ attackerName: CASTER2, targetName: T1, rounds: Infinity, until: 'combat' });
         expect(tuples(w0)).toEqual([
             ['campaign', 'targetEffects', [ladder2], false], // ladder1 strip; guard holds the shared condition → NO condition write here
             ['campaign', 'targetEffects', [esc2], false],     // ladder2 escalates its own row
@@ -624,7 +635,8 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(store[PC].activeConditions).toEqual(['unconscious']); // ladder1 holds it; ladder2's success must not wake the sibling's sleeper
         expect(expirations).toHaveLength(1);
         expect(expirations[0].attackerName).toBe(CASTER);
-        expect(expirations[0].rounds).toBe(DISK_ROUNDS);
+        expect(expirations[0].rounds).toBe(Infinity);
+        expect(expirations[0].until).toBe('combat');
     });
 
     // fix#343 wake adjudication (cited :269 row): the effect+target-wide strip
@@ -664,7 +676,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(rolls).toEqual([]); // refused ladder never rolls
 
         // Staging beside the orphan: strict === refuses the merge — APPEND.
-        const options = { saveType: 'Constitution', concentrate: false, label: 'Sleep Breath', logLabel: 'Sleep Breath', unconsciousRounds: DISK_ROUNDS };
+        const options = { saveType: 'Constitution', concentrate: false, label: 'Sleep Breath', logLabel: 'Sleep Breath', unconsciousMinutes: DISK_MINUTES, until: 'combat' };
         await stageSleepTargets(campaignName, CASTER, [T1], ANC_DC, options);
         expect(store.campaign.targetEffects).toEqual([orphan, breathTe({ dc: ANC_DC })]);
     });

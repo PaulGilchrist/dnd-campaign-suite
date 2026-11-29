@@ -109,26 +109,49 @@ function saveTypeWord(saveType) {
 }
 
 // MA-0068: options parameterize monster Sleep Breath staging (CON save, no
-// caster concentration, 10-minute Unconscious = 100 rounds CLA-334). Every
-// default reproduces the Sleep spell shape byte-identically.
-// fix#343-C adjudication of the cited "sparse-te spell-shape leak" (was
-// :98-99, these ?? lines): NO shape guard added — provably consistent
-// without one. Both in-game producers always stamp the FULL shape
-// (stageSleepEffect :124-138: saveType/label/logLabel/unconsciousRounds
-// every write), so a sparse te reaching a reader can ONLY be a GM manual
-// add, and the GM adder field set for sleep_staged is ['source','dc']
-// (targetEffectDefinitions.js:533) under label 'Sleep' — a badge the GM
-// added with no saveType IS the spell face by registry definition. The
-// defaults honor its declared shape; there is no byte to distinguish a
-// mis-added BREATH intent, so a guard would invent policy (owner lane:
-// adder breath-intent fields, if ever wanted).
+// caster concentration). #755 duration-owner adjudication (no-timers policy
+// T3, AGENTS.md 2026-11-16: "Anything ≥1 minute is combat-scoped — lasts the
+// whole combat, cleared by a new initiative roll, a short rest, or a long
+// rest"): BOTH faces author ≥1 minute — the Sleep spell disk duration is
+// "Concentration, up to 1 minute" and the breath disk rows author
+// unconscious_minutes:10 — so the escalation clock is ALWAYS the canonical
+// combat-scoped sentinel `rounds: Infinity, until: 'combat'`
+// (expirationQueue.js:9-26; zoneDurationClock.js:102 canonical;
+// sweepCombatScopedExpirations drains it at those seams). The retired
+// CLA-334 minutes×10 recipe is GONE — never a fabricated backstop countdown
+// (Spiritual Weapon fix#108 precedent: the sentinel never pre-empts the
+// spell's concentration break, it only removes the invented clock;
+// wakeSleepOnDamage stays the real ender for both faces either way).
+// unconsciousMinutes is DISPLAY/PROVENANCE copy riding the te verbatim; its
+// absent-key default (1) is the RULES-DEFINED Sleep-spell duration (the
+// fix#343-C sparse-te census: a te missing these keys IS the spell face —
+// the GM adder field set for sleep_staged is ['source','dc']
+// (targetEffectDefinitions.js:533) under label 'Sleep'). An explicitly
+// passed byte that is not a finite ≥1 minute is a PRODUCER BUG: throw LOUD
+// (no-fallbacks law), never silently re-arm a countdown.
 function sleepStageSpec(options = {}) { // demoted #1420 census: ZERO external importers — callers stageSleepTargets :141 / applySleepTurnEnd per-instance loop only; test pins ride the public stageSleepTargets surface (#82-class twin of fix#297's getInspiringSmitePassives)
+    // Retired ×10 transport bytes are producer bugs, never silently ignored:
+    // a caller still handing unconsciousRounds/wrong-until would otherwise
+    // stage the SPELL face (default 1) while believing it armed the breath.
+    if (options.unconsciousRounds !== undefined) {
+        console.error('[sleepService] retired unconsciousRounds byte on a staging transport — the #755 transport is { until: "combat", unconsciousMinutes }; refusing', options);
+        throw new Error('sleep staging accepts unconsciousMinutes (combat-scoped), never unconsciousRounds');
+    }
+    if (options.until !== undefined && options.until !== 'combat') {
+        console.error('[sleepService] non-combat-scoped until byte on a staging transport — both sleep faces are ≥1 minute ⇒ combat-scoped; refusing; got', options.until);
+        throw new Error('sleep staging accepts until: "combat" only');
+    }
+    if (options.unconsciousMinutes !== undefined && (!Number.isFinite(Number(options.unconsciousMinutes)) || Number(options.unconsciousMinutes) < 1)) {
+        console.error('[sleepService] refusing to stage sleep with a non-combat-scoped unconsciousMinutes byte — never a fabricated round clock; got', options.unconsciousMinutes);
+        throw new Error('sleep staging requires unconsciousMinutes >= 1 (combat-scoped sentinel)');
+    }
     const concentrate = options.concentrate !== false;
     return {
         concentrate,
         label: options.label || 'Sleep',
         logLabel: options.logLabel || 'Sleep spell',
-        unconsciousRounds: options.unconsciousRounds ?? 10,
+        unconsciousMinutes: options.unconsciousMinutes ?? 1,
+        until: 'combat',
         saveType: saveTypeAbbr(options.saveType || 'WIS').toUpperCase(),
         duration: concentrate ? 'concentration' : (options.duration || 'staged_until_repeat_save'),
     };
@@ -146,7 +169,10 @@ function stageSleepEffect(targetName, casterName, saveDc, spec) {
         duration: spec.duration,
         label: spec.label,
         logLabel: spec.logLabel,
-        unconsciousRounds: spec.unconsciousRounds,
+        // Authored minutes ride verbatim (display/provenance); the escalation
+        // clock is the until:'combat' sentinel, never a rounds countdown.
+        unconsciousMinutes: spec.unconsciousMinutes,
+        until: spec.until,
     };
 }
 
@@ -239,8 +265,9 @@ function endSleepOnSaveSuccess({ targetName, casterName, campaignName, skipSync,
     }).catch((e) => { console.error('[sleepService] Error logging condition removal:', e); });
 }
 
-// Failed stage-1 repeat save: escalate THIS source's te to Unconscious with
-// its own clock + logs (fix#343: triple-match so a sibling dragon's te on the
+// Failed stage-1 repeat save: escalate THIS source's te to Unconscious on the
+// combat-scoped sentinel clock + logs (fix#343: triple-match so a sibling
+// dragon's te on the
 // same target is never the row edited).
 function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec }) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
@@ -256,7 +283,10 @@ function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'unconscious' },
         { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: casterName, target: targetName },
-    ], campaignName, rounds: spec.unconsciousRounds });
+    // Both faces are ≥1 minute ⇒ canonical combat-scoped sentinel (fix#127;
+    // zoneDurationClock.js:102 canonical) — the retired 10/100-round
+    // backstops are never re-armed. wakeSleepOnDamage stays the real ender.
+    ], campaignName, rounds: Infinity, until: 'combat' });
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
@@ -278,8 +308,8 @@ function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec 
 // LOUDLY (no-fallbacks law; producers always stamp te.source :108).
 // Sparse te still defaults to the spell shape — registry-consistent, the
 // GM adder offers only ['source','dc'] (targetEffectDefinitions.js:533), so
-// a te missing saveType/unconsciousRounds IS the spell by definition
-// (breath producers always stamp CON/rounds). #1295's saveType-discriminator
+// a te missing saveType/unconsciousMinutes IS the spell by definition
+// (breath producers always stamp CON/authored minutes + until:'combat'). #1295's saveType-discriminator
 // note retired: source is now the ladder identity; saveType stays the badge's
 // face, never the ladder's owner.
 export async function applySleepTurnEnd(campaignName, targetName, options = {}) {
@@ -304,7 +334,7 @@ export async function applySleepTurnEnd(campaignName, targetName, options = {}) 
             saveType: sleepEffect.saveType,
             label: sleepEffect.label,
             logLabel: sleepEffect.logLabel,
-            unconsciousRounds: sleepEffect.unconsciousRounds,
+            unconsciousMinutes: sleepEffect.unconsciousMinutes,
         });
 
         const { roll, saveBonus, success } = await resolveSleepRepeatSave({ csCreature, targetName, casterName, saveDc, campaignName, spec });

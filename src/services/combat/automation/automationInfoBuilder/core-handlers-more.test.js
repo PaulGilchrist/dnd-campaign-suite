@@ -5,7 +5,7 @@ import { coreHandlers } from './core-handlers.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
 // Lane split with core-handlers.test.js (#2102): that file owns tranche 1
-// (cantrip_spellcasting_ability, auto_effect, survive_and_heal, auto_reroll,
+// (cantrip_spellcasting_ability, auto_effect, auto_reroll,
 // restore_balance, countercharm, misty_wanderer, misty_escape, steps_of_the_fey,
 // post_cast_rider, post_cast_smite_cover, post_cast_inspiring_smite, resistance,
 // land_resistance, set_condition, relentless_avenger, soul_of_vengeance,
@@ -13,7 +13,8 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // mage_hand_control, stroke_of_luck) plus moonlight_step_rider,
 // shadow_step_rider, defensive_tactics, superior_hunter_prey if it honors the
 // reciprocal split. This file owns the remaining coreHandlers tranche 2:
-// modify_d20_roll … sentinel. No double-pinned handlers between the two files.
+// modify_d20_roll … protection_from_poison. No double-pinned handlers between
+// the two files.
 //
 // Unit home for envelope VALUES only. Facade dispatch and registry liveness are
 // pinned by automationInfoBuilder.test.js (misc.js re-aggregates core-handlers.js).
@@ -26,14 +27,15 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // explicitly labelled synthetic discriminating feeds — real features never carry
 // those exact shapes; they exist to separate read-vs-hardcoded arms.
 //
-// Per-export liveness audit (#1916): multi_target_spread, spell_breaker and
-// sentinel are DEAD builder dispatch keys — no feature on disk or in
-// test-campaign carries automation.type with these values. Disk routes them via
-// passive_rule instead (2024/classes.json Words of Creation nests
-// multi_target_spread inside a passive_rule; Spell Breaker disk effect is
-// passive_rule/'spell_breaker'; feats.json Sentinel is passive_rule). Their
-// builders are flagged dead at source; defaults rows retained as registry
-// insurance, custom feeds skipped until a live feature dispatches them.
+// Per-export liveness audit (#1916, resolved 2026-11-29): multi_target_spread,
+// spell_breaker and sentinel were DEAD builder dispatch keys — no feature on
+// disk or in test-campaign ever carried automation.type with these values
+// (disk routes them via passive_rule instead: 2024/classes.json Words of
+// Creation nests multi_target_spread inside a passive_rule; Spell Breaker disk
+// effect is passive_rule/'spell_breaker' served by SPECIAL_AUTOMATIONS and
+// turnStartEffects' rule: lane; feats.json Sentinel is passive_rule). Per the
+// fix#14a survive_and_heal precedent and the no-dead-machinery policy, the
+// builders and their pins were deleted, not kept as insurance.
 // Envelope effect tokens (feats_of_chaos_active, speed_0_on_oa_hit, …) are
 // builder-envelope fields, not targetEffects — absent from
 // targetEffectDefinitions.js by design.
@@ -612,19 +614,6 @@ const DEFAULTS_CASES = [
         }
     },
     {
-        // ⚠ DEAD builder (#1916): disk routes via nested key inside a
-        // passive_rule (Words of Creation) — no automation.type dispatch
-        // reaches this handler. Row kept as registry insurance.
-        handler: 'multi_target_spread',
-        expected: {
-            type: 'multi_target_spread',
-            name: 'Test Feature',
-            spellFilter: [],
-            range: '10 ft',
-            hasAutomation: true
-        }
-    },
-    {
         handler: 'radiant_soul',
         expected: {
             type: 'radiant_soul',
@@ -686,24 +675,6 @@ const DEFAULTS_CASES = [
             uses: 1,
             pactMagicRecharge: false,
             casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        // ⚠ DEAD builder (#1916): disk Spell Breaker routes through
-        // passive_rule (effect 'spell_breaker'), never automation.type
-        // 'spell_breaker'. Row kept as registry insurance; note type is
-        // 'passive_rule', not the handler key.
-        handler: 'spell_breaker',
-        expected: {
-            type: 'passive_rule',
-            name: 'Test Feature',
-            effect: 'spell_breaker',
-            alwaysPreparedSpells: [],
-            bonusActionSpells: [],
-            dispelAbilityCheckBonus: '',
-            slotRetentionSpells: [],
-            casting_time: 'passive',
             hasAutomation: true
         }
     },
@@ -826,21 +797,6 @@ const DEFAULTS_CASES = [
             range: 'Touch',
             conditions: ['blinded', 'deafened', 'paralyzed', 'poisoned'],
             casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        // ⚠ DEAD builder (#1916): disk Sentinel feats route through
-        // passive_rule (effects 'speed_0_on_oa_hit' /
-        // 'opportunity_attack_speed_zero'), never automation.type 'sentinel'.
-        // Row kept as registry insurance.
-        handler: 'sentinel',
-        expected: {
-            type: 'sentinel',
-            name: 'Test Feature',
-            effect: 'speed_0_on_oa_hit',
-            duration: 'end_of_turn',
-            casting_time: '1 action',
             hasAutomation: true
         }
     }

@@ -9,6 +9,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 import { getEffectDefinition, registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 /**
  * Stinking Cloud spell handler.
@@ -318,18 +319,21 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         duration: auto.duration || 'Concentration, up to 1 minute',
     }, campaignName);
 
-    // Expiration: the spell lasts at most 1 minute (10 rounds) even with
-    // sustained concentration — mirrors sleetStorm's 1_minute→10 mapping and
-    // the CLA-334 minutes-as-rounds encoding. Concentration loss sweeps the
-    // 'concentration' tes separately via cleanupConcentrationEffects.
-    const durationRounds = resolveStinkingCloudDurationRounds(auto, action);
+    // Expiration: the zone's authored duration drives ONE merged clock.
+    // ≥1 minute ("Concentration, up to 1 minute") is COMBAT-SCOPED (no-timers
+    // policy T3): rounds Infinity + until:'combat' — it lasts the whole combat
+    // and is swept here via sweepCombatScopedExpirations at a new initiative
+    // roll, short rest, or long rest (the tracking key + zone tes ride the
+    // swept entry); concentration loss sweeps the 'concentration' tes
+    // separately via cleanupConcentrationEffects.
+    const expiry = resolveStinkingCloudDurationExpiry(auto, action);
 
-    if (durationRounds) {
+    if (expiry) {
         addExpiration({ attackerName: casterName, targetName: casterName, effects: [
             { type: 'clear_runtime_value', creatureName: casterName, key: trackingKey },
             { type: 'remove_target_effect', effectKey: 'stinking_cloud', source: casterName },
             { type: 'remove_target_effect', effectKey: BLOCK_TE_EFFECT, source: casterName },
-        ], campaignName, rounds: durationRounds });
+        ], campaignName, rounds: expiry.rounds, until: expiry.until });
     }
 
     registerSpellConcentration(campaignName, casterName, 'Stinking Cloud', playerStats);
@@ -432,16 +436,24 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     };
 }
 
-// Expiration: the spell lasts at most 1 minute (10 rounds) even with
-// sustained concentration — mirrors sleetStorm's 1_minute→10 mapping and the
-// CLA-334 minutes-as-rounds encoding.
-function resolveStinkingCloudDurationRounds(auto, action) {
-    const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 minute').toLowerCase();
-    const minuteMatch = lower.match(/(\d+)\s*_?minute/);
-    if (minuteMatch) return parseInt(minuteMatch[1], 10) * 10;
-    const roundMatch = lower.match(/(\d+)\s*_?round/);
-    if (roundMatch) return parseInt(roundMatch[1], 10);
-    return undefined;
+// Expiration clock for the zone (webAreaSaveHandler.parseWebDurationExpiry
+// twin, Lane-2 fix 2026-11-29): the authored duration is ≥1 MINUTE ('Concentration,
+// up to 1 minute' — disk 5e spells.json "Up to 1 minute" / 2024 spells.json
+// "Concentration, up to 1 minute", the sleetStorm sibling mirrors this lane),
+// so per the no-timers duration policy it is COMBAT-SCOPED: canonical sentinel
+// rounds: Infinity + until:'combat' (expirationQueue.js:9-26) — it lasts the
+// whole combat and is swept by sweepCombatScopedExpirations at a new initiative
+// roll, short rest, or long rest. The retired CLA-334 minutes×10 countdown
+// never arms here. Sub-minute "N rounds" still arms a finite clock;
+// indefinite/unparseable text arms NO clock (MA-1215: never invent one) — the
+// concentration-loss sweep (cleanupConcentrationEffects) owns that boundary.
+function resolveStinkingCloudDurationExpiry(auto, action) {
+    const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 minute')
+        .toLowerCase().replace(/_/g, ' ');
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    return null;
 }
 
 function buildStinkingCloudSummary(affectedCount, savedCount, immuneCount, results) {

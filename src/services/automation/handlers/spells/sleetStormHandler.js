@@ -11,6 +11,7 @@ import storage from '../../../ui/storage.js';
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 import { breakConcentration } from '../../../combat/concentration/concentrationService.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 /**
  * Sleet Storm spell handler for 2024 ruleset.
@@ -60,19 +61,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         duration: auto.duration || 'Concentration, up to 1 minute',
     }, campaignName);
 
-    // Set expiration for the sleet storm area
-    const durationRounds = (() => {
-        const lower = (auto.duration || '').toLowerCase();
-        if (lower.startsWith('1_minute')) return 10;
-        const match = lower.match(/(\d+)_round/);
-        if (match) return parseInt(match[1], 10);
-        return undefined;
+    // Set expiration for the sleet storm area (webAreaSaveHandler /
+    // stinkingCloudHandler twin, Lane-2 fix 2026-11-29): ≥1-minute authored
+    // durations ('1_minute' disk text) are COMBAT-SCOPED per the no-timers
+    // duration policy — canonical sentinel rounds: Infinity + until:'combat'
+    // (expirationQueue.js:9-26), swept by sweepCombatScopedExpirations at a
+    // new initiative roll, short rest, or long rest. The retired CLA-334
+    // 1_minute→10 (minutes×10) countdown never arms here. Sub-minute
+    // "N_rounds" still arms a finite clock; unparseable/indefinite arms NO
+    // clock (MA-1215: never invent one).
+    const expiry = (() => {
+        const lower = String(auto.duration || '').toLowerCase().replace(/_/g, ' ');
+        const rounds = clauseDurationRounds(lower);
+        if (rounds != null) return { rounds, until: null };
+        if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+        return null;
     })();
 
-    if (durationRounds) {
+    if (expiry) {
         addExpiration({ attackerName: casterName, targetName: casterName, effects: [
             { type: 'remove_sleet_storm_area', sleetKey: trackingKey }
-        ], campaignName, rounds: durationRounds });
+        ], campaignName, rounds: expiry.rounds, until: expiry.until });
     }
 
     // Register concentration for this spell

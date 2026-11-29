@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-11-28
 // HpChangeEntry damage lane (type hp_change): owned contract = DAMAGE-side entry CONTENT
 // bytes — sourceName/note RENDER (#880 fix, was swallowed by !isDamage guards; the
-// multi-target-spread fixture bytes it as multiTargetHandler authors them), knockout
+// multi-target-spread fixture bytes it mirrors the shape deleted-multiTargetHandler
+// used to author — handler + HANDLER_MAP key removed 2026-11-29), knockout
 // prefix TYPE-SPLIT (player 'Knocked Unconscious —' vs monster 'Defeated —'), zero-delta
 // honest neutral arm (#880), breakdown modifier legs (resistant/immune/reduced badges;
 // 'vulnerable' and other authored statuses render the type byte bare — honest absence
@@ -30,13 +31,15 @@ describe('Log > HpChangeEntry (damage lane)', () => {
 
   // Player damage legs: label byte (incl. knockout em-dash prefix), polarity class,
   // icon, exact delta+current/max detail bytes. #880 FIXED: damage now RENDERS the
-  // sourceName/note bytes multiTargetHandler.js:124-131 authors (was swallowed by
-  // !isDamage guards); zero delta is the honest neutral arm (was mislabeled 'Healed'
-  // via isDamage = delta < 0). Producers hit zero for real: full absorption at
-  // handlePlainDamage.js:1136 -(totalDamageDealt), delta 0 at multiTargetHandler.js:125.
+  // sourceName/note bytes multiTargetHandler.js:124-131 authored (was swallowed by
+  // !isDamage guards; that producer was deleted 2026-11-29 — the row shape stays a
+  // real log-contract fixture); zero delta is the honest neutral arm (was mislabeled
+  // 'Healed' via isDamage = delta < 0). Producers hit zero for real at
+  // handlePlainDamage.js:1136 -(totalDamageDealt) (the deleted multiTargetHandler.js:125
+  // delta-0 arm went with the handler).
   it.each([
     ['damage with authored sourceName/note — both bytes render (#880 fix, was swallow);'
-      + 'fixture is the multi-target-spread shape multiTargetHandler authors',
+      + 'fixture is the multi-target-spread shape deleted-multiTargetHandler authored',
       { sourceName: 'Zar', note: 'Burning Hands (multi-target spread)' },
       'Takes Damage (Zar)Burning Hands (multi-target spread)', 'log-hp-damage', 'fa-heart-crack', '-5 HP 20/25 remaining'],
     // Downed prefix is TYPE-SPLIT (ZA 2026-11-23 backlog): the same

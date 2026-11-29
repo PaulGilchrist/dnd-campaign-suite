@@ -102,6 +102,10 @@ export function computeRangeEffect(attackRange, distanceFt, featEffects = {}) {
     }
   }
 
+  // Producer: featRangeService derives this from the disk stamp
+  // passive_rule/spell_range_doubled (5e Spell Sniper). The || 1 is the
+  // identity default for callers with no feat lane at all (damageRoll.js:110
+  // passes {}, MonsterCardModal passes no featEffects).
   const rangeMultiplier = featEffects.rangeMultiplier || 1
   const effectiveRange = numericRange * rangeMultiplier
   // Authored dual notation (e.g. 80/320) replaces the ×2 model with the REAL

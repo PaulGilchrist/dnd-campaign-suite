@@ -788,19 +788,42 @@ function applySaveFailConditions({ saveConditions, saveSuccess, saveDc, saveType
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging save-fail condition:', e); });
 }
 
+// MA-0068/MA-0248 shared transport guard (lane-1 2026-11-29, no-fallbacks
+// law): the MonsterCardModal producers transport the #755 combat-scoped
+// verdict verbatim — sleepStaging { until: 'combat', unconsciousMinutes } /
+// stagedParalysis { until: 'combat', paralyzedMinutes }. Every staged disk
+// row authors ≥1 minute, so ≥1-minute ⇒ combat-scoped (AGENTS duration
+// policy): the modal reads the AUTHORED MINUTES for display copy and threads
+// until/minutes into the staging services, which arm
+// `rounds: Infinity, until: 'combat'` (expirationQueue.js:9-26 canonical).
+// The retired CLA-334 ×10 round clocks and their `?? 100`/`?? 10` lenient
+// defaults are DELETED — an absent/invalid key is a producer bug and throws
+// LOUD rather than fabricating a finite auto-success expiration clock (the
+// live silver-dragon defect: the until:'combat' sentinel was dropped and a
+// 10-round countdown re-appeared downstream).
+function stagedAuthoredMinutes(staging, minutesKey, lane) {
+    const minutes = Number(staging?.[minutesKey]);
+    if (staging?.until !== 'combat' || !Number.isFinite(minutes) || minutes < 1) {
+        console.error(`[SaveAttackAoeModal] ${lane}: expected combat-scoped transport { until: 'combat', ${minutesKey} } — refusing to fabricate a clock; got`, staging);
+        throw new Error(`${lane}: missing combat-scoped ${minutesKey} transport`);
+    }
+    return minutes;
+}
+
 // MA-0068: staged Sleep Breath fail (byte-inert unless sleepStaging authored).
 // A failed save STAGES the sleep (Incapacitated + sleep_staged te, SP-107
 // sleepService shape) instead of the MA-0063 one-shot all-conditions grant:
 // the turn-END seam (navigationHandlers applyOutgoingTurnEndPasses →
 // sleepService.applySleepTurnEnd) rolls the CON repeat save, and a second
-// fail escalates to Unconscious for unconsciousRounds (10 min = 100 rounds,
-// CLA-334 minutes×10). Wake-on-damage lands at the existing applyDamage
+// fail escalates to Unconscious on the combat-scoped sentinel (authored
+// minutes ≥ 1 ⇒ rounds: Infinity + until:'combat', never a ×10 countdown).
+// Wake-on-damage lands at the existing applyDamage
 // wakeSleepOnDamage seam. Shaking awake within 5 ft stays GM-enforced
 // (§7 sleep_shake residual). Zero damage — HP untouched; roll + condition
 // logs written here (no damage = no damage log — MA-0090 fingerprint).
 function applyStagedSleepSave({ sleepStaging, success, saveDc, saveType, targetName, casterName, actionName, roll, saveBonus, campaignName }) {
     const failed = success !== true;
-    const unconsciousMinutes = Math.max(1, Math.round((sleepStaging.unconsciousRounds ?? 100) / 10));
+    const unconsciousMinutes = stagedAuthoredMinutes(sleepStaging, 'unconsciousMinutes', 'Staged Sleep Breath');
     addEntry(campaignName, {
         type: 'roll',
         rollType: 'save',
@@ -820,7 +843,8 @@ function applyStagedSleepSave({ sleepStaging, success, saveDc, saveType, targetN
         concentrate: false,
         label: actionName,
         logLabel: actionName,
-        unconsciousRounds: sleepStaging.unconsciousRounds ?? 100,
+        unconsciousMinutes: sleepStaging.unconsciousMinutes,
+        until: sleepStaging.until,
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error staging sleep:', e); });
     addEntry(campaignName, {
         type: 'condition',
@@ -829,7 +853,7 @@ function applyStagedSleepSave({ sleepStaging, success, saveDc, saveType, targetN
         condition: 'Incapacitated',
         sourceName: casterName,
         sourceAbility: actionName,
-        description: `${targetName} failed ${casterName}'s ${actionName} (${saveType} save DC ${saveDc}) — Incapacitated until the end of its next turn, when it repeats the save; a second failure makes it Unconscious for ${unconsciousMinutes} minutes (ends early on damage; shaking awake is GM-enforced).`,
+        description: `${targetName} failed ${casterName}'s ${actionName} (${saveType} save DC ${saveDc}) — Incapacitated until the end of its next turn, when it repeats the save; a second failure makes it Unconscious for ${unconsciousMinutes} minutes — combat-scoped (cleared by a new initiative roll, a short rest, or a long rest); ends early on damage; shaking awake is GM-enforced).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging staged sleep condition:', e); });
 }
@@ -839,14 +863,17 @@ function applyStagedSleepSave({ sleepStaging, success, saveDc, saveType, targetN
 // (MA-0068 staged shape) instead of the MA-0063 flat both-conditions grant:
 // the turn-END seam (navigationHandlers applyOutgoingTurnEndPasses →
 // paralyzingBreathService.applyParalyzingBreathTurnEnd) rolls the CON repeat
-// save, a second fail escalates to Paralyzed with a paralyzedRounds
-// auto-success clock (1 min = 10 rounds, CLA-334), and every later repeat
+// save, a second fail escalates to Paralyzed on the combat-scoped sentinel
+// (authored paralyzed_minutes ≥ 1 ⇒ rounds: Infinity + until:'combat' — the
+// LIVE DEFECT this lane fixes: the until:'combat' transport byte was dropped
+// here by the retired `?? 10` fallback and a finite 10-round auto-success
+// clock was fabricated on every silver-dragon cone), and every later repeat
 // save ends the effect on a success. No damage-wake (not sleep) — own te
 // key keeps sleepService.wakeSleepOnDamage out of the ladder. Zero damage —
 // HP untouched; roll + condition logs written here (MA-0090 fingerprint).
 function applyStagedParalysisSave({ stagedParalysis, success, saveDc, saveType, targetName, casterName, actionName, roll, saveBonus, campaignName }) {
     const failed = success !== true;
-    const paralyzedMinutes = Math.max(1, Math.round((stagedParalysis.paralyzedRounds ?? 10) / 10));
+    const paralyzedMinutes = stagedAuthoredMinutes(stagedParalysis, 'paralyzedMinutes', 'Staged Paralyzing Breath');
     addEntry(campaignName, {
         type: 'roll',
         rollType: 'save',
@@ -865,7 +892,8 @@ function applyStagedParalysisSave({ stagedParalysis, success, saveDc, saveType, 
         saveType,
         label: actionName,
         logLabel: actionName,
-        paralyzedRounds: stagedParalysis.paralyzedRounds ?? 10,
+        paralyzedMinutes: stagedParalysis.paralyzedMinutes,
+        until: stagedParalysis.until,
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error staging paralysis:', e); });
     addEntry(campaignName, {
         type: 'condition',
@@ -874,7 +902,7 @@ function applyStagedParalysisSave({ stagedParalysis, success, saveDc, saveType, 
         condition: 'Incapacitated',
         sourceName: casterName,
         sourceAbility: actionName,
-        description: `${targetName} failed ${casterName}'s ${actionName} (${saveType} save DC ${saveDc}) — Incapacitated until the end of its next turn, when it repeats the save; a second failure Paralyzes it (repeats the save at the end of each of its turns, ending on a success; auto-succeeds after ${paralyzedMinutes} minute${paralyzedMinutes === 1 ? '' : 's'}).`,
+        description: `${targetName} failed ${casterName}'s ${actionName} (${saveType} save DC ${saveDc}) — Incapacitated until the end of its next turn, when it repeats the save; a second failure Paralyzes it (repeats the save at the end of each of its turns, ending on a success; auto-succeeds after ${paralyzedMinutes} minute${paralyzedMinutes === 1 ? '' : 's'} — combat-scoped: swept by a new initiative roll, a short rest, or a long rest).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging staged paralysis condition:', e); });
 }
@@ -904,18 +932,31 @@ function applyStagedPetrifySave({ stagedPetrify, success, saveDc, saveType, targ
 // one-shot grant untouched.
 // MA-1436: failed-save expiry clock for a GM-chosen save variant (Satyr
 // Revelmaster Fey Melody) — ONE §37 expirationQueue clock (rounds, from the
-// variant's rounds field; 1 minute = 10 rounds) covering the variant's
-// conditions (type:'condition' — clearExpirationEffects strips them via
-// removeConditionEverywhere at expiry). Successful saves arm nothing
-// (fail-only); every chooserless picker row passes saveVariant falsy and
-// stays byte-inert.
+// variant's rounds field) covering the variant's conditions (type:'condition'
+// — clearExpirationEffects strips them via removeConditionEverywhere at
+// expiry). Successful saves arm nothing (fail-only); every chooserless picker
+// row passes saveVariant falsy and stays byte-inert.
+// Lane-1 (2026-11-29, no-fallbacks law): the `?? 10` lenient default is
+// DELETED — it was unreachable (every disk save-variant row stamps rounds:
+// Demogorgon Gaze 2, Satyr Fey Melody 10), so it only ever masked a producer
+// that lost its authored clock. A genuinely-finite sub-minute clock is
+// policy-legal (AGENTS duration policy: <1 minute converts to rounds) and
+// passes through UNCHANGED — Demogorgon's rounds:2 stays a finite countdown.
+// An absent/non-finite rounds byte on an armed variant is a producer bug:
+// throw LOUD. (Same-class sibling on the PC-prompt face, saveProcessing.js
+// :562/:582 variant.rounds ?? 10, is outside this lane's file set — NEW
+// QUEUE.)
 function applySaveVariantClockGrant({ saveVariant, success, targetName, casterName, campaignName }) {
     if (success === true || !saveVariant) return;
+    if (!Number.isFinite(saveVariant.rounds)) {
+        console.error('[SaveAttackAoeModal] armed save variant without a finite authored rounds clock — refusing to fabricate one; got', saveVariant);
+        throw new Error('saveVariant requires a finite rounds clock byte');
+    }
     addExpiration({
         attackerName: casterName,
         targetName,
         campaignName,
-        rounds: saveVariant.rounds ?? 10,
+        rounds: saveVariant.rounds,
         effects: saveVariant.conditions.map(condition => ({ type: 'condition', condition })),
     });
 }
@@ -1302,27 +1343,31 @@ function aoePickerTitle(action, titleOverride) {
 // MA-0043: zoneOnly rows (Shroud of Darkness) read as save-less darkness
 // copy; every other consumer keeps the byte-identical save picker text.
 // MA-0068: staged Sleep Breath picker copy — fail stages Incapacitated
-// (repeat save at end of next turn); second fail = Unconscious for N minutes,
-// ends early on damage. No half-damage copy on this damageless row.
+// (repeat save at end of next turn); second fail = Unconscious for N AUTHORED
+// minutes (never re-counted from rounds; lane-1 transport guard throws LOUD on
+// a missing sentinel byte rather than inventing a number), ends early on
+// damage. No half-damage copy on this damageless row.
 function stagedSleepPickerCopy(head, sleepStaging, metamagicHeighten) {
-    const minutes = Math.max(1, Math.round((sleepStaging.unconsciousRounds ?? 100) / 10));
+    const minutes = stagedAuthoredMinutes(sleepStaging, 'unconsciousMinutes', 'Staged Sleep Breath picker');
     return {
         icon: 'fa-moon',
         description: head,
-        note: `On a failed save, target is Incapacitated until the end of its next turn, then repeats the save. Second failure: Unconscious for ${minutes} minutes — the effect ends if the target takes damage.${metamagicHeighten ? ' Heightened Spell: one target will have disadvantage.' : ''}`,
+        note: `On a failed save, target is Incapacitated until the end of its next turn, then repeats the save. Second failure: Unconscious for ${minutes} minutes — combat-scoped (cleared by a new initiative roll, a short rest, or a long rest); the effect ends if the target takes damage.${metamagicHeighten ? ' Heightened Spell: one target will have disadvantage.' : ''}`,
     };
 }
 
 // MA-0248: staged Paralyzing Breath picker copy — first fail stages
 // Incapacitated (repeat save at end of next turn); second fail = Paralyzed,
-// repeating each turn with auto-success after N minutes. No half-damage copy
-// on this damageless row, no flat "Incapacitated, Paralyzed" grant text.
+// repeating each turn with auto-success after N AUTHORED minutes (never
+// re-counted from rounds; lane-1 transport guard throws LOUD on a missing
+// sentinel byte). No half-damage copy on this damageless row, no flat
+// "Incapacitated, Paralyzed" grant text.
 function stagedParalysisPickerCopy(head, stagedParalysis, metamagicHeighten) {
-    const minutes = Math.max(1, Math.round((stagedParalysis.paralyzedRounds ?? 10) / 10));
+    const minutes = stagedAuthoredMinutes(stagedParalysis, 'paralyzedMinutes', 'Staged Paralyzing Breath picker');
     return {
         icon: 'fa-bolt',
         description: head,
-        note: `On a failed save, target is Incapacitated until the end of its next turn, then repeats the save. Second failure: Paralyzed — repeats the save at the end of each of its turns, ending on a success; automatically succeeds after ${minutes} minute${minutes === 1 ? '' : 's'}.${metamagicHeighten ? ' Heightened Spell: one target will have disadvantage.' : ''}`,
+        note: `On a failed save, target is Incapacitated until the end of its next turn, then repeats the save. Second failure: Paralyzed — repeats the save at the end of each of its turns, ending on a success; automatically succeeds after ${minutes} minute${minutes === 1 ? '' : 's'} (combat-scoped: swept by a new initiative roll, a short rest, or a long rest).${metamagicHeighten ? ' Heightened Spell: one target will have disadvantage.' : ''}`,
     };
 }
 
@@ -1331,8 +1376,11 @@ function stagedParalysisPickerCopy(head, stagedParalysis, metamagicHeighten) {
 // stage-1 vocabulary); a second failure Petrifies for N hours via the turn-END
 // repeater. Never the MA-0063 flat "Petrified, Restrained." grant text — that
 // copy lies about mechanics that have not resolved yet (fix#240 honest-state).
+// Policy T3 (AGENTS.md 2026-11-16): the transport carries the authored hours
+// verbatim as petrifiedHours (retired petrifiedRounds ×600 recipe) — display
+// copy only; the escalation clock is the combat-scoped sentinel.
 function stagedPetrifyPickerCopy(head, stagedPetrify, metamagicHeighten) {
-    const hours = Math.max(1, Math.round((stagedPetrify.petrifiedRounds ?? 14400) / 600));
+    const hours = Math.max(1, Number(stagedPetrify.petrifiedHours) || 24);
     return {
         icon: 'fa-diamond',
         description: head,
@@ -1555,14 +1603,18 @@ function SaveAttackAoeModal({
     // damageless condition rows (Adult Blue Dragon Sand Cloud) grant these
     // conditions on failed saves inside the picker (MA-0017 shape).
     saveConditions,
-    // MA-0068 optional staged sleep (byte-inert when unset): Adult Brass
-    // Dragon Sleep Breath — failed saves STAGE the sleep (sleepService SP-107
-    // shape) instead of the one-shot grant. { unconsciousRounds }.
+    // MA-0068 optional staged sleep (byte-inert when unset): Adult/Ancient
+    // Brass Dragon Sleep Breath — failed saves STAGE the sleep (sleepService
+    // SP-107 shape) instead of the one-shot grant. Combat-scoped transport
+    // { until: 'combat', unconsciousMinutes } (MonsterCardModal
+    // sleepStagingForAction verbatim).
     sleepStaging,
     // MA-0248 optional staged paralysis (byte-inert when unset): Ancient
     // Silver Dragon Paralyzing Breath — failed saves STAGE the ladder
     // (paralyzingBreathService MA-0068 shape, NO damage-wake) instead of the
-    // MA-0063 flat Incapacitated+Paralyzed grant. { paralyzedRounds }.
+    // MA-0063 flat Incapacitated+Paralyzed grant. Combat-scoped transport
+    // { until: 'combat', paralyzedMinutes } (MonsterCardModal
+    // stagedParalysisForAction verbatim).
     stagedParalysis,
     // MA-0079 optional failed-save push clause (byte-inert undefined default):
     // Adult Bronze Dragon Repulsion Breath — failed saves grant the registry

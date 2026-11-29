@@ -668,13 +668,43 @@ async function handleUsesExpressionHealing({ action, auto, playerStats, campaign
 }
 
 async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel) {
-    const baseHeal = typeof auto.healAmount === 'number' ? auto.healAmount : null;
-    const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
-    const totalHealAmount = baseHeal !== null ? baseHeal + bonusHeal : auto.healExpression;
-
     // Determine target for this flat-heal path
     const targetInfo = await resolveTarget(campaignName, playerStats.name);
     const targetName = targetInfo?.target?.name || playerStats.name;
+
+    const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
+
+    // The amount entering HP math MUST be a number (Healer-feat PROD BUG):
+    // the old shape passed the raw healExpression STRING straight into
+    // applyHealingDirectly, where healingRoll.js `currentHp + amount`
+    // string-concatenated, Math.min turned it into NaN, and that NaN was
+    // written live into currentHitPoints. Dice notation now evaluates-or-rolls
+    // to a number through the same seam as handleUsesExpressionHealing, and a
+    // genuinely unresolvable amount refuses loudly (no HP write, no silent 0).
+    let totalHealAmount;
+    let rollInfo;
+    if (auto.healExpression) {
+        const resolvedExpression = resolveDiceExpression(auto.healExpression, playerStats, slotLevel);
+        const maximize = hasHealingMaximizationForTarget(playerStats, targetName, campaignName);
+        const rerollOnes = hasRerollHealingOnes(playerStats);
+        const evaluated = evaluateAutoExpression(resolvedExpression, playerStats, playerStats.proficiency || 0, playerStats.level || 1, slotLevel);
+        const rollResult = typeof evaluated === 'number'
+            ? { total: evaluated, rolls: [evaluated], formula: resolvedExpression }
+            : rollHeal(resolvedExpression, maximize, rerollOnes);
+        if (!rollResult) {
+            console.error(`[healingHandler] ${action.name}: rollExpression returned null for resolved expression "${resolvedExpression}" (original: "${auto.healExpression}")`);
+            return null;
+        }
+        totalHealAmount = rollResult.total + bonusHeal;
+        rollInfo = `${resolvedExpression}=${rollResult.total} (${rollDisplay(rollResult, maximize, rerollOnes)})`;
+    } else if (typeof auto.healAmount === 'number') {
+        totalHealAmount = auto.healAmount + bonusHeal;
+        rollInfo = `${auto.healAmount}`;
+    } else {
+        console.error(`[healingHandler] ${action.name}: no numeric healAmount or rollable healExpression to heal with`);
+        return null;
+    }
+
     const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, totalHealAmount, campaignName);
 
     if (actualHeal > 0) {
@@ -683,8 +713,6 @@ async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel
             await markFortifiedHealthUsed(playerStats, campaignName);
         }
     }
-
-    const rollInfo = auto.healExpression || `${auto.healAmount}`;
 
     logHealingToSSE(campaignName, {
         targetName,

@@ -142,6 +142,22 @@ describe('sessions PUT upsert', () => {
     );
   });
 
+  it('updates an existing session whose name carries a literal percent (%252F lane)', async () => {
+    // block-standard double-encode %252F class: the client single-encodes the raw
+    // name, so 'Quest%2FRoom' honestly ships as 'Quest%252FRoom'. Express decodes
+    // req.params once (campaignService/jsonEntityCrud envelope-truth lane); a
+    // second decode looks for 'Quest/Room', misses, and silently CREATES a twin.
+    mockFsData.set(getFilePath('c1'), [{ name: 'Quest%2FRoom', status: 'planned' }]);
+    const updated = { name: 'Quest%2FRoom', status: 'played' };
+    const res = await request(createTestApp())
+      .put('/api/campaigns/c1/sessions/Quest%252FRoom')
+      .send(updated);
+    expect(res.status).toBe(200);
+    expect(mockFsData.get(getFilePath('c1'))).toEqual(
+      [{ ...updated, updatedAt: expect.any(Number) }]
+    );
+  });
+
   it('rejects an empty name', async () => {
     const res = await request(createTestApp())
       .put('/api/campaigns/c1/sessions/Whatever')

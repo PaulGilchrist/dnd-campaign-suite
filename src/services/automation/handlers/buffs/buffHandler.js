@@ -15,14 +15,18 @@ import { addEntry } from '../../../ui/logService.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { endDraconicFlightBuff } from '../../../rules/features/draconicFlightService.js';
 import { resolveHalfSpeedFeet } from '../../../rules/core/speedUtils.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 const FLY_SPEED_EFFECT = 'fly_speed_equals_walk_speed';
 
 // CLA-096: the generic temp_buff lane never registered an expiration clock,
 // so the 10-minute wings stood until a Long Rest. These helpers consume the
-// automation JSON truth generically: duration→rounds (playbook §37:
-// minutes×10, hours×600) and a long-rest-recharged used flag that survives
-// early expiry/retract so the once-per-LR gate holds even after the buff
+// automation JSON truth generically: duration→expiry-clock (Lane-2 fix 2026-11-29:
+// the retired CLA-334 minutes×10/hours×600 recipe is GONE — authored ≥1-minute
+// durations are COMBAT-SCOPED per the no-timers duration policy, stamped with the
+// canonical sentinel rounds: Infinity + until:'combat' like the fix#20 siblings
+// barkskinHandler/webAreaSaveHandler) and a long-rest-recharged used flag that
+// survives early expiry/retract so the once-per-LR gate holds even after the buff
 // is gone (the flag is re-armed via LONG_REST_RESOURCES).
 function isLongRestFlightBuff(auto) {
     return auto?.effect === FLY_SPEED_EFFECT && auto?.recharge === 'long_rest';
@@ -34,14 +38,21 @@ function longRestBuffUsedKey(actionName) {
     return `${camel}Used`;
 }
 
-function buffDurationToRounds(duration) {
-    const match = String(duration || '').match(/^(\d+)_(rounds?|minutes?|hours?)$/i);
-    if (!match) return undefined;
-    const n = parseInt(match[1], 10);
-    const unit = match[2].toLowerCase();
-    if (unit.startsWith('hour')) return n * 600;
-    if (unit.startsWith('minute')) return n * 10;
-    return n;
+// Duration → expiry-clock verdict (barkskinHandler.parseBarkskinDurationExpiry /
+// webAreaSaveHandler.parseWebDurationExpiry twin). Underscore enums normalize to
+// spaces before the canonical zoneDurationClock parsers run ('10_minutes' →
+// '10 minutes'). Pure sub-minute `N_rounds` values keep arming finite clocks;
+// the disk flight durations (Aasimar "Heavenly Wings" `1_minute`, Dragonborn
+// "Draconic Flight" `10_minutes`) and any ≥1-minute text stamp the canonical
+// combat-scoped sentinel rounds: Infinity + until:'combat' — swept ONLY by
+// sweepCombatScopedExpirations at a new initiative roll, short rest, or long
+// rest. Indefinite/unparseable ⇒ null (no clock — MA-1215: never invent one).
+function buffDurationToExpiry(duration) {
+    const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    if (clauseCombatScopedDuration(lower)) return { rounds: Infinity, until: 'combat' };
+    return null;
 }
 
 const ADRENALINE_RUSH_USES_KEY = 'adrenalineRushUses';
@@ -307,16 +318,18 @@ async function applyGenericBuffSideEffects({ action, auto, playerStats, targetNa
 
 // CLA-096: activation stamps the long-rest use flag first (awaited, then
 // the clock — full-store snapshots supersede so no §39 un-awaited race),
-// registers the ONE rounds clock (duration ×10 rounds/minute; rounds advance
-// per combat round — the verified minute-buff model, cf. CLA-048 rounds:10
-// and confirmTelepathicSpeech rounds:minutes×10), and logs the activation
-// (project rule: every automation logs).
+// registers the ONE expiry clock (Lane-2 fix 2026-11-29: disk durations
+// '1_minute'/'10_minutes' are ≥1 minute ⇒ COMBAT-SCOPED sentinel
+// rounds: Infinity + until:'combat', swept at a new initiative roll, short
+// rest, or long rest — the retired minutes×10 countdown never arms here),
+// and logs the activation (project rule: every automation logs).
 async function applyLongRestFlightActivation(action, auto, playerStats, campaignName) {
     const name = playerStats.name;
     await setRuntimeValue(name, longRestBuffUsedKey(action.name), true, campaignName);
+    const expiry = buffDurationToExpiry(auto.duration);
     addExpiration({ attackerName: name, targetName: name, effects: [
         { type: FLY_SPEED_EFFECT }
-    ], campaignName, rounds: buffDurationToRounds(auto.duration) });
+    ], campaignName, rounds: expiry?.rounds, until: expiry?.until });
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: name,

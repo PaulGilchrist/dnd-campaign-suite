@@ -16,7 +16,7 @@
 //   default, full cast-ledger shapes with real rolls, popup summary prose,
 //   activeConditionMeta happy content, concentration dc-15 leg (#1992 .main);
 //   [web] console.error catch legs (#1991 .errors — zero console pins in
-//   this file); `_web_<caster>` zone store + 600-round merged expiration
+//   this file); `_web_<caster>` zone store + combat-scoped merged expiration
 //   (#1993 .zone); recurring STR-save internals incl its own roll-less ??0
 //   legs + webTargetIsImmune (await FIXED 2026-11-23 — see #1989 / .areaSave
 //   map flag, cross-ref).

@@ -66,11 +66,7 @@ export function getHexTravelTime(terrainType, paceId, horseback = false) {
   return horseback ? time / HORSEBACK_SPEED_MULTIPLIER : time;
 }
 
-export function getHexMoveCost(terrainType) {
-  return TERRAIN_MOVE_COST[terrainType] ?? null;
-}
-
-export function isHexOnRoad(q, r, roads) {
+function isHexOnRoad(q, r, roads) {
     if (!roads || roads.length === 0) return false;
     const key = `${q},${r}`;
     return roads.some(road => road.hexes && road.hexes.includes(key));
@@ -87,22 +83,6 @@ export function getDailyHexBudget(paceId) {
   const pace = TRAVEL_PACES.find(p => p.id === paceId);
   if (!pace) return null;
   return Math.floor(pace.hexesPerHour * MAX_TRAVEL_HOURS_PER_DAY);
-}
-
-export function getTotalTravelTime(path, terrain, horseback = false) {
-  if (!path || path.length === 0) return { hours: 0, days: 0 };
-  let totalHours = 0;
-  for (const hex of path) {
-    const key = hexKey(hex.q, hex.r);
-    const t = terrain[key] || DEFAULT_TERRAIN;
-    const cost = TERRAIN_MOVE_COST[t];
-    if (cost !== null) totalHours += cost / 3; // hours at normal pace
-  }
-  if (horseback) totalHours /= HORSEBACK_SPEED_MULTIPLIER;
-  return {
-    hours: totalHours,
-    days: totalHours / MAX_TRAVEL_HOURS_PER_DAY,
-  };
 }
 
 function findLowestFScoreIndex(openSet) {

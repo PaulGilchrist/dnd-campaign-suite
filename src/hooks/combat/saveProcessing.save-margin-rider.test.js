@@ -9,9 +9,13 @@
 // and the damage-bearing leg (applySaveDamage, MA-1351). Margin = saveDc −
 // saveTotal (all bane/bless/omen folds already in saveTotal); lands at
 // margin >= failsBy, never below. ONE merged clock per grant carries both
-// legs, its rounds derived from the base clause's AUTHORED duration (owner
-// ruling 2026-11-10: 1 round = 6 seconds — minutes×10 / hours×600; fallback
-// 600 when a row authors no duration — never two racing clocks). Byte-inert for
+// legs, its expiry derived from the base clause's AUTHORED duration via the
+// canonical zoneDurationClock parsers (no-timers policy T3, AGENTS.md
+// 2026-11-16: sub-minute "N rounds" stays a finite clock; ≥1-minute
+// durations — and duration-less rows, replacing the retired 600-round
+// fallback ceiling — stamp the combat-scoped sentinel rounds: Infinity +
+// until:'combat'; the retired owner-ruling-2026-11-10 minutes×10/hours×600
+// recipe is superseded — never two racing clocks). Byte-inert for
 // every clauseless row. Genericity is proved on the Thri-Kreen Bite live row
 // (also: 'paralyzed', DC 11) — threshold AND rider condition come from data,
 // not the drow's 5/'unconscious'.
@@ -26,10 +30,20 @@ const conditionLogs = [];
 vi.mock('../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
     setRuntimeValue: (name, key, value) => { runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
+    // Recorded merged writes: the combat-scoped regression runs the REAL
+    // clearExpirationEffects, whose condition legs go through
+    // setRuntimeObject (clearExpirationEffects.js:62).
+    setRuntimeObject: (name, obj) => { runtimeStore[`${name}.__merged`] = obj; },
 }));
 
 vi.mock('../../services/ui/utils.js', () => ({
-    default: { guid: () => 'id-' + Math.random().toString(36).slice(2) },
+    default: {
+        guid: () => 'id-' + Math.random().toString(36).slice(2),
+        // Real-name passthrough: the combat-scoped regression below runs the
+        // REAL clearExpirationEffects (stripConditionsMerged uses
+        // utils.getName); identity keeps the filter honest.
+        getName: (name) => String(name ?? '').trim(),
+    },
 }));
 
 const rollExpression = vi.fn(() => ({ total: 5, rolls: [5], modifier: 0 }));
@@ -166,7 +180,7 @@ describe('save-margin-rider (generic)', () => {
         expect(addExpiration).toHaveBeenCalledTimes(clock ? 1 : 0);
     });
 
-    it('deep fail (nat 3, margin 10): full grant contract — meta, named log, ONE merged rounds:600 clock, NO damage', async () => {
+    it('deep fail (nat 3, margin 10): full grant contract — meta, named log, ONE merged combat-scoped clock, NO damage', async () => {
         await resolveNpcSave(drowContext(3));
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'unconscious']);
@@ -179,11 +193,15 @@ describe('save-margin-rider (generic)', () => {
         // data-driven template must keep emitting the canonical drow prose.
         expect(uncons.description).toBe('Bandit 1 failed the save by 10 (DC 13, total 3) — also unconscious while poisoned (1 hour; waking on damage/shake is GM-enforced).');
         expect(addExpiration).toHaveBeenCalledTimes(1);
+        // Policy T3 flip (AGENTS.md 2026-11-16, supersedes the 2026-11-10
+        // hours×600 recipe + "drow shape byte-identical at 600" pin): the
+        // authored "1 hour" is ≥1 minute ⇒ combat-scoped sentinel bytes.
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
             attackerName: DROW,
             targetName: TARGET,
             campaignName,
-            rounds: 600,
+            rounds: Infinity,
+            until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
                 { type: 'condition', condition: 'unconscious' },
@@ -202,18 +220,20 @@ describe('save-margin-rider (generic)', () => {
     // Genericity pin (bug save-margin-rider-hardcoded-log-prose, was a
     // deliberate it.fails FIXME): deep fail at the Thri-Kreen's own threshold
     // proves threshold AND rider condition come from data, the merged clock
-    // follows the row's authored duration ("1 minute" → minutes×10 =
-    // rounds:10, NOT the drow's 600), and the grant-log prose is
+    // follows the row's authored duration ("1 minute" ≥1 minute ⇒ the
+    // combat-scoped sentinel — policy T3 flip of the retired minutes×10
+    // rounds:10 pin, AGENTS.md 2026-11-16), and the grant-log prose is
     // data-derived — naming margin.also (Paralyzed), the row's duration, and
     // the row's release advisory (turn-END repeat save from the structured
     // repeat_save key) — never the drow-specific facts.
-    it('deep fail at the data threshold: paralyzed + merged rounds:10 clock + data-derived prose', async () => {
+    it('deep fail at the data threshold: paralyzed + merged combat-scoped clock + data-derived prose', async () => {
         await resolveNpcSave(thriKreenContext(TK_ROW.save_dc - 5));
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'paralyzed']);
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            rounds: 10,
+            rounds: Infinity,
+            until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
                 { type: 'condition', condition: 'paralyzed' },
@@ -233,14 +253,16 @@ describe('save-margin-rider (generic)', () => {
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    // Owner ruling 2026-11-10: the clock derives from the row's AUTHORED
-    // duration — and a row that authors NO duration keeps the legacy 600-round
-    // (1-hour) ceiling. The drow context above already proves the "1 hour" →
-    // 600 leg; this pins the duration-less fallback on one merged clock,
-    // armed through the REAL parseSaveMarginClause transport (a synthetic
+    // Duration policy T3 (AGENTS.md 2026-11-16): a row that authors NO
+    // duration no longer inherits the retired 600-round (1-hour) fallback
+    // ceiling — the merged clock stamps the combat-scoped sentinel (the
+    // policy supersedes the old owner-ruling-2026-11-10 bytes). The drow
+    // context above already proves the "1 hour" ≥1-minute leg; this pins the
+    // duration-less fallback on one merged clock, armed through the REAL
+    // parseSaveMarginClause transport (a synthetic
     // save_effect that authors no "for N" duration) rather than a hand-built
     // key clone.
-    it('margin with no authored duration falls back to the single 600-round clock', async () => {
+    it('margin with no authored duration falls back to the single combat-scoped clock (retired 600-round ceiling)', async () => {
         const durationless = parseSaveMarginClause({
             save_margin: { fails_by: 5, also: 'Unconscious' },
             save_effect: 'Failure: be poisoned.',
@@ -250,7 +272,8 @@ describe('save-margin-rider (generic)', () => {
 
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            rounds: 600,
+            rounds: Infinity,
+            until: 'combat',
             effects: [
                 { type: 'condition', condition: 'poisoned' },
                 { type: 'condition', condition: 'unconscious' },
@@ -274,5 +297,61 @@ describe('save-margin-rider (generic)', () => {
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['unconscious', 'poisoned']);
         expect(addExpiration).toHaveBeenCalledTimes(1);
+    });
+
+    // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
+    // twin): route the PRODUCED stamp (addExpiration args captured above)
+    // through the REAL expirationQueue consumer — the combat-scoped sentinel
+    // must never mature at any round seam and must drain at the seam sweep.
+    it('combat-scoped rider clock never ticks at round 9999 and drains at the seam sweep', async () => {
+        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+
+        await resolveNpcSave(drowContext(3)); // drow row: authored "1 hour"
+
+        const args = addExpiration.mock.calls[0][0];
+        expect(args.rounds).toBe(Infinity);
+        expect(args.until).toBe('combat');
+
+        // Producer args feed the real queue (mocked runtime store backend).
+        queue.addExpiration(args);
+        const armed = runtimeStore[`${DROW}.pendingExpirations`];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({
+            target: TARGET, expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+        });
+
+        // Round seam: Infinity never matures — retained SILENT, zero writes
+        // (the retired 600-round countdown leg is gone).
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(queue.processExpirationList(armed, 9999, DROW, campaignName, TARGET))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+
+        // Combat-boundary seam (rest sweeper; board clear / new initiative
+        // roll drain the same until:'combat' entries): both condition legs
+        // are cleared and the queue empties.
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: DROW })).toBe(1);
+        expect(runtimeStore[`${DROW}.pendingExpirations`]).toEqual([]);
+        // The swept entry's clearExpirationEffects ran: the merged condition
+        // write strips both legs (clearExpirationEffects.js:62 lane).
+        const cleared = runtimeStore[`${TARGET}.__merged`];
+        expect(cleared.activeConditions).toEqual([]);
+    });
+
+    it('SUB-MINUTE authored duration stays a finite rounds:N clock, never the sentinel (policy floor)', async () => {
+        const roundsMargin = parseSaveMarginClause({
+            save_margin: { fails_by: 5, also: 'Unconscious' },
+            save_effect: 'Failure: the target is poisoned for 2 rounds.',
+        });
+        expect(roundsMargin.duration).toBe('2 rounds');
+
+        await resolveNpcSave(drowContext(3, roundsMargin));
+
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+            rounds: 2,
+            until: null,
+        }));
     });
 });

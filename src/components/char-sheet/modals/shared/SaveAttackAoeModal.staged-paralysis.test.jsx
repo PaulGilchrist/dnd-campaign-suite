@@ -1,15 +1,20 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-11-29
 // MA-0248: Ancient Silver Dragon Paralyzing Breath picker lane — stagedParalysis
 // arms the multi-stage ladder seam: picker copy states the two-stage ladder
 // (never half-damage / null-damage / flat "Incapacitated, Paralyzed" grant
 // text), a failed save stages Incapacitated ONLY via paralyzingBreathService
 // (the flat saveConditions ['incapacitated','paralyzed'] spray is superseded —
 // MA-0904 clause-supersedes), a successful save grants nothing, and the row is
-// damageless either way. The MA-1469 Silver Dragon Wyrmling DC 13 twin rides
-// this byte-identical modal path — its data/props are pinned in
-// MonsterCardModal.paralyzing-breath.test.jsx (modal reads only the
-// stagedParalysis/saveDc PROPS, never action.staged_paralysis), so DC 13
-// appears here only to exercise the pass side of the same seam.
+// damageless either way. Lane-1 (2026-11-29) LIVE-DEFECT regression: the
+// transport is the #755 combat-scoped verdict { until: 'combat',
+// paralyzedMinutes: 1 } threaded modal→service; the retired `?? 10` fallback
+// that silently dropped the sentinel and fabricated a 10-round auto-success
+// clock is DELETED — an absent sentinel byte throws LOUD instead. The MA-1469
+// Silver Dragon Wyrmling DC 13 twin rides this byte-identical modal path —
+// its data/props are pinned in MonsterCardModal.paralyzing-breath.test.jsx
+// (modal reads only the stagedParalysis/saveDc PROPS, never
+// action.staged_paralysis), so DC 13 appears here only to exercise the pass
+// side of the same seam.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -122,7 +127,9 @@ function renderParalysisCone(saveDc = 24) {
       rangeGateFt={90}
       storeLastAttack={false}
       saveConditions={['incapacitated', 'paralyzed']}
-      stagedParalysis={{ paralyzedRounds: 10 }}
+      // LIVE transport bytes (MonsterCardModal stagedParalysisForAction #755
+      // verdict, verbatim): exact sentinel shape, never a round key.
+      stagedParalysis={{ until: 'combat', paralyzedMinutes: 1 }}
       onClose={vi.fn()}
     />
   );
@@ -139,6 +146,7 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
     expect(seenPicker.current.note).toContain('Incapacitated until the end of its next turn');
     expect(seenPicker.current.note).toContain('Second failure: Paralyzed');
     expect(seenPicker.current.note).toContain('automatically succeeds after 1 minute');
+    expect(seenPicker.current.note).toContain('combat-scoped');
     // Paralysis-vs-sleep and staged-vs-flat discriminators (the shared
     // never-half-damage copy discipline is pinned by the staged-sleep and
     // staged-petrify siblings): never the flat both-conditions grant text,
@@ -159,7 +167,7 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
 
     await waitFor(() => expect(stageParalysisTargets).toHaveBeenCalledWith(
       'test-campaign', 'Ancient Silver Dragon 1', ['Thug 1'], 24,
-      { saveType: 'Constitution', label: 'Paralyzing Breath', logLabel: 'Paralyzing Breath', paralyzedRounds: 10 },
+      { saveType: 'Constitution', label: 'Paralyzing Breath', logLabel: 'Paralyzing Breath', paralyzedMinutes: 1, until: 'combat' },
     ));
     expect(stageParalysisTargets).toHaveBeenCalledTimes(1);
     expect(stageSleepTargets).not.toHaveBeenCalled();
@@ -172,7 +180,7 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
 
     // One condition grant only (the flat ['incapacitated','paralyzed'] spray
     // never ran): Incapacitated with the repeat-save ladder prose, and the
-    // 10-rounds → 1-minute auto-success clock spelled out.
+    // authored 1-minute auto-success clock spelled out as combat-scoped.
     const conds = conditionLogs();
     expect(conds).toHaveLength(1);
     expect(conds[0]).toMatchObject({ condition: 'Incapacitated', characterName: 'Thug 1' });
@@ -210,5 +218,40 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
     // staged-sleep, damage-edge-cases and results-face-equation).
     await waitFor(() => expect(container.textContent).toContain('Saved'));
     expect(container.textContent).not.toContain('Incapacitated until the end of its next turn');
+  });
+
+  // Lane-1 LIVE-DEFECT regression (no-fallbacks law). Pre-fix, the modal read
+  // the ABSENT paralyzedRounds key off the #755 transport and silently fell
+  // back to `?? 10`, re-fabricating the finite 10-round auto-success clock on
+  // every silver-dragon cone. The retired transport shapes now throw LOUD at
+  // the picker copy — no clock is ever invented.
+  it.each([
+    ['the retired numeric transport (the pre-fix consumer byte)', { paralyzedRounds: 10 }],
+    ['sentinel present but minutes absent', { until: 'combat' }],
+    ['sentinel present but minutes < 1 (sub-minute refusals are pinned at the service)', { until: 'combat', paralyzedMinutes: 0 }],
+  ])('armed stagedParalysis %s throws LOUD instead of fabricating a 10-round clock', (_label, stagedParalysis) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => render(
+        <SaveAttackAoeModal
+          action={ACTION}
+          playerStats={{ name: 'Ancient Silver Dragon 1' }}
+          campaignName="test-campaign"
+          damage={null}
+          damageType=""
+          saveType="Constitution"
+          saveDc={24}
+          dcSuccess="none"
+          rangeGateFt={90}
+          storeLastAttack={false}
+          stagedParalysis={stagedParalysis}
+          onClose={vi.fn()}
+        />
+      )).toThrow(/paralyzedMinutes/);
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('refusing to fabricate a clock'), expect.anything());
+      expect(stageParalysisTargets).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

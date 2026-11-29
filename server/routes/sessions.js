@@ -31,11 +31,13 @@ const baseRouter = createJsonEntityRouter('sessions', {
   validateList: (sessions) => findDuplicateNameError(sessions, 'session'),
 });
 
-// PUT /api/campaigns/:campaign/sessions/:sessionName — upsert by name
+// PUT /api/campaigns/:campaign/sessions/:sessionName — upsert by name.
+// req.params is already percent-decoded exactly once by Express (envelope-truth
+// convention, see jsonEntityCrud GET/DELETE); no second decodeURIComponent —
+// that was the %252F double-encode class server half.
 baseRouter.put('/api/campaigns/:campaign/sessions/:sessionName', asyncHandler((req, res) => {
   try {
     const { campaign, sessionName } = req.params;
-    const decodedName = decodeURIComponent(sessionName);
     const updatedSession = req.body;
     const filePath = campaignDataFile(campaign, 'sessions.json');
 
@@ -52,26 +54,26 @@ baseRouter.put('/api/campaigns/:campaign/sessions/:sessionName', asyncHandler((r
       return res.status(400).json({ error: 'Session name is required' });
     }
     const nameCollision = sessions.find(s =>
-      s.name !== decodedName && (s.name || '').toLowerCase() === newName.toLowerCase()
+      s.name !== sessionName && (s.name || '').toLowerCase() === newName.toLowerCase()
     );
     if (nameCollision) {
       return res.status(400).json({ error: 'A session with that name already exists' });
     }
 
-    const existingIndex = sessions.findIndex(s => s.name === decodedName);
+    const existingIndex = sessions.findIndex(s => s.name === sessionName);
 
     // Concurrent-save guard (mirrors jsonEntityCrud POST): stale echoed stamp
     // = this tab never read the current row — refuse instead of clobbering.
     const existingSession = existingIndex !== -1 ? sessions[existingIndex] : null;
     if (hasUpdateConflict(existingSession, updatedSession)) {
-      return res.status(409).json(conflictErrorBody('Session', decodedName));
+      return res.status(409).json(conflictErrorBody('Session', sessionName));
     }
 
     // Resurrection leg (mirrors the array lane's guard): row deleted elsewhere
     // but the sender echoes the stamp it read before the delete — refuse
     // instead of silently reviving it. Genuine creates carry no updatedAt.
-    if (isResurrectionAttempt(existingSession, updatedSession, decodedName)) {
-      return res.status(409).json(conflictErrorBody('Session', decodedName, 'created or deleted'));
+    if (isResurrectionAttempt(existingSession, updatedSession, sessionName)) {
+      return res.status(409).json(conflictErrorBody('Session', sessionName, 'created or deleted'));
     }
 
     const action = existingIndex !== -1 ? 'updated' : 'created';

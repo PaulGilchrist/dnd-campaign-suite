@@ -37,12 +37,12 @@ describe('miscHandlers – aggregation contract', () => {
         }
     })
 
-    it('has zero key collisions across the four unit maps (72 = 59+6+5+2)', () => {
+    it('has zero key collisions across the four unit maps (68 = 55+6+5+2)', () => {
         const allKeys = SOURCE_MAPS.flatMap(([, map]) => Object.keys(map))
         const uniqueKeys = new Set(allKeys)
         // Detector: if a future key lands in two unit maps this fails, forcing a deliberate
         // decision about the merge order above (later-map-wins) instead of a silent shadow.
-        expect(allKeys.length).toBe(72)
-        expect(uniqueKeys.size).toBe(72)
+        expect(allKeys.length).toBe(68)
+        expect(uniqueKeys.size).toBe(68)
     })
 })

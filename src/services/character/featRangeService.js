@@ -56,10 +56,43 @@ function applyPassiveRanges(passives, result) {
   }
 }
 
+// Spell-range multiplier law, derived from disk feat automation stamps:
+// 5e Spell Sniper (public/data/feats.json, automation effect
+// 'spell_range_doubled') — "When you cast a spell that requires you to make an
+// attack roll, the spell's range is doubled." The 2024 Spell Sniper row scales
+// additively instead (rangeEffects.spellRangeBonus 60) and carries no stamp —
+// only 5e feats.json has this effect on disk (verified 2026-11-29).
+const RANGE_MULTIPLIER_EFFECTS = { spell_range_doubled: 2 }
+
+function applyAutomationRangeMultiplier(feat, result) {
+  const automation = feat.automation
+  if (automation == null) return
+  // Same dual-shape normalization as featBuffService.js:564 (5e rows are
+  // arrays, 2024 rows a single object).
+  const entries = Array.isArray(automation) ? automation : [automation]
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') {
+      console.error(`[featRange] ${feat.name}: automation stamp is not an object — range multiplier skipped`)
+      continue
+    }
+    if (entry.type !== 'passive_rule') continue
+    if (typeof entry.effect !== 'string') {
+      console.error(`[featRange] ${feat.name}: passive_rule automation stamp malformed (effect is not a string) — range multiplier skipped`)
+      continue
+    }
+    const multiplier = RANGE_MULTIPLIER_EFFECTS[entry.effect]
+    if (multiplier && multiplier > result.rangeMultiplier) {
+      result.rangeMultiplier = multiplier
+    }
+  }
+}
+
 function applyFeatRangeEffects(featNames, allFeats, result) {
   for (const featName of featNames) {
     const feat = findFeat(featName, allFeats)
     if (!feat) continue
+
+    applyAutomationRangeMultiplier(feat, result)
 
     const re = feat.rangeEffects
     if (!re) continue

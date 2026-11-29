@@ -7,6 +7,11 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
     const [selected, setSelected] = useState(null);
     const [processing, setProcessing] = useState(false);
 
+    // Single source for the capability name (fix#164 interpolate-single-source):
+    // action name, ability_use log row, and header all read this one value, so
+    // a variant featureName can never make the log disagree with the action.
+    const displayName = featureName || 'Shake Out Stupor';
+
     const handleShake = useCallback(async () => {
         if (!selected) return;
         setProcessing(true);
@@ -16,7 +21,7 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
                 type: 'hypnotic_pattern_shake',
                 range: `${rangeFeet} ft`,
             },
-            name: featureName || 'Shake Out Stupor',
+            name: displayName,
         };
 
         try {
@@ -25,7 +30,7 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
                 await addEntry(campaignName, {
                     type: 'ability_use',
                     characterName: attackerName,
-                    abilityName: 'Shake Out Stupor',
+                    abilityName: displayName,
                     description: `${attackerName} used an action to shake ${selected} out of its hypnotic stupor.`,
                     targetName: selected,
                     timestamp: Date.now(),
@@ -37,7 +42,7 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
 
         setProcessing(false);
         onClose();
-    }, [selected, attackerName, campaignName, rangeFeet, featureName, onClose]);
+    }, [selected, attackerName, campaignName, rangeFeet, displayName, onClose]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -46,7 +51,7 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
         <div className="sp-overlay" ref={overlayRef}>
             <div className="sp-modal">
                 <div className="sp-header">
-                    <i className="fa-solid fa-brain"></i> {featureName || 'Shake Out Stupor'}
+                    <i className="fa-solid fa-brain"></i> {displayName}
                 </div>
                 <div className="sp-body">
                     {!processing ? (

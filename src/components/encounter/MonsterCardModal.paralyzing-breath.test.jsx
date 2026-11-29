@@ -284,9 +284,9 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
  * short/long rest via sweepRestClocks — #1348 combat-end clear); entries
  * without the marker are NEVER touched (the filter at expirationQueue.js:214).
  * Downstream stamping of rounds:Infinity + until:'combat' at the escalation
- * (SaveAttackAoeModal.jsx:816 te default, paralyzingBreathService.js:161
- * addExpiration) is OWNER QUEUED — cited in the producer comment; until it
- * lands the te keeps a vestigial numeric stamp this producer never made.
+ * (SaveAttackAoeModal transport + paralyzingBreathService.addExpiration) is
+ * DONE (lane-1, 2026-11-29): the te/expiry `?? 10` numeric defaults are
+ * deleted, so no vestigial producer-made clock survives downstream.
  */
 describe('#755 until:combat sweeper seam (owned here)', () => {
   it('combat-end clear (#1348 seams): sweepCombatScopedExpirations drains until:combat entries at a new initiative roll; unmarked legacy clocks are never swept', () => {

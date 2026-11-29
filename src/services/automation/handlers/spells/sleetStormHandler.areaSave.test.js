@@ -71,7 +71,9 @@
 //     is DELETED (one canonical shape). Pins below exercise the async
 //     contract: immunity-skips / non-immune-resolves / NPC-unaffected.
 //   • WIRED 2026-11-19 (owner "WIRE IT"): remove_sleet_storm_area expiration
-//     (rounds:10 from the '1_minute' encoding) is PRODUCED at
+//     (combat-scoped sentinel rounds:Infinity + until:'combat' since the
+//     Lane-2 fix 2026-11-29 — the '1_minute' minutes×10 rounds:10 encoding is
+//     retired) is PRODUCED at
 //     sleetStormHandler.js:72-76 (handle lane) and consumed by
 //     clearExpirationEffects.js EXPIRATION_HANDLERS — the clock nulls the
 //     tracking key (pin: clearExpirationEffects.grease-sleet-zone-expiry.test.js).

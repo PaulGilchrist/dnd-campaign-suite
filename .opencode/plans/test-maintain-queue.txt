@@ -1,4 +1,3 @@
-src/components/encounter/MonsterCardModal.ma1818-yuan-ti-infiltrator-spellcasting.test.jsx
 src/components/encounter/MonsterCardModal.ma1827-yuan-ti-malison-type-1-spellcasting.test.jsx
 src/components/encounter/MonsterCardModal.ma1830-yuan-ti-malison-type-2-spellcasting.test.jsx
 src/components/encounter/MonsterCardModal.ma1834-yuan-ti-malison-type-3-spellcasting.test.jsx

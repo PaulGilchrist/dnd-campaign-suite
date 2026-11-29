@@ -25,13 +25,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *   CreatureCard.jsx:323, truePolymorphService.js:444.
  *
  * PROD-BUG-CLASS PINS (flagged for final report — production NOT touched):
- * 1. polymorphService.js:60 `playerStats.abilities?.CON?.bonus` is an
- *    object-property access on an ABILITIES ARRAY (prod shape verified in
+ * 1. polymorphService.js:60 `playerStats.abilities?.CON?.bonus` was an
+ *    object-property access on the ABILITIES ARRAY (prod shape verified in
  *    public/campaigns/test-campaign/*.json: [{ name: 'Constitution', ... }],
- *    same defect class as holdMonster #1924). It is always undefined, so the
- *    CON modifier NEVER counts toward the concentration DC. Pinned honestly
- *    below at 8 + proficiency + 0; if prod is fixed to do a name-based array
- *    lookup (abilityCalc convention), this pin changes 12 → 14.
+ *    same defect class as holdMonster #1924). It was always undefined, so the
+ *    CON modifier NEVER counted toward the concentration DC. FIXED (2026-11-28):
+ *    the lane now reads the array via getAbilityModifier(abilities, 'CON');
+ *    the pins below assert the FIXED DC math (8 + proficiency + CON bonus).
  * 2. confirmPolymorphTransform clobbers polymorphOriginal UNCONDITIONALLY on
  *    a recast, unlike the canonical transform-MERGE sibling animalShapesService
  *    (isFirstTransform guard, maintained). Pinned honestly: a re-polymorph
@@ -101,10 +101,11 @@ const beast = {
   challenge_rating: '1/4',
 };
 
-// Prod-fidelity stats: `abilities` is an ARRAY of full-name entries
-// (verified against public/campaigns/test-campaign/*.json), `spellAbilities`
-// is an object with saveDc. Do not reshape — the array shape is the point:
-// it is what makes the :60 PROD-BUG pin honest.
+// Prod-fidelity stats: `abilities` is an ARRAY of full-name entries with the
+// computed `bonus` field (verified against public/campaigns/test-campaign/*.json
+// + abilityCalc.getAbilities), `spellAbilities` is an object with saveDc. Do not
+// reshape — the array shape is what the FIXED :60 lane reads via
+// getAbilityModifier, and the CON bonus (2) must count toward the DC.
 function makePlayerStats(overrides = {}) {
   return {
     name: casterName,
@@ -316,14 +317,14 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(effectsCall[4]).toBe(true);
   });
 
-  it('PIN: concentration DC omits the CON modifier (PROD-BUG-CLASS, polymorphService.js:60)', async () => {
-    // abilities?.CON?.bonus is object access on an ABILITIES ARRAY → always
-    // undefined → ?? 0. Honest pin of ACTUAL behavior: 8 + proficiency(4) + 0 = 12.
-    // If prod is fixed to a name-based array lookup, the honest DC is 14
-    // (CON bonus 2) and this pin must move — do not "fix" it by reshaping stats.
+  it('concentration DC counts the CON modifier via name-based array lookup (FIXED prod-bug-class, polymorphService.js:60)', async () => {
+    // The :60 object access (`abilities?.CON?.bonus`) on the ABILITIES ARRAY was
+    // the holdMonster #1924-class defect — CON silently contributed 0. Fixed to
+    // getAbilityModifier(abilities, 'CON'): array find by full name → bonus 2.
+    // Exact DC: 8 + proficiency(4) + CON bonus(2) = 14 (was 12 pre-fix).
     await confirmPolymorphTransform(baseTransform);
 
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 12);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 14);
   });
 
   it('uses the proficiency fallback for the concentration DC when stats are thin', async () => {

@@ -4,10 +4,13 @@
 // first failed CON save stages Incapacitated + the paralyzing_staged te (NO
 // caster concentration, NO damage-wake consumer); the turn-END seam
 // (navigationHandlers applyOutgoingTurnEndPasses) repeats the CON save — a
-// first fail escalates Incapacitated → Paralyzed with a 10-round auto-success
-// clock (CLA-334 minutes×10 via addExpiration, a ROUND counter that matures
-// only at turn seams), every later repeat save ends the whole effect on a
-// success (>= tie boundary pinned). Disk canon is read PROGRAMMATICALLY from
+// first fail escalates Incapacitated → Paralyzed on the #755 combat-scoped
+// sentinel clock (lane-1 2026-11-29: addExpiration rounds: Infinity +
+// until: 'combat', matured only at the sweep seams — the retired CLA-334
+// minutes×10 10-round countdown and its DEFAULT_PARALYZED_ROUNDS fabrication
+// are DELETED, a transport missing its sentinel bytes throws LOUD), every
+// later repeat save ends the whole effect on a success (>= tie boundary
+// pinned). Disk canon is read PROGRAMMATICALLY from
 // public/data/monsters.json (no transcribed tables): Ancient Silver Dragon
 // Paralyzing Breath save_dc 24 / save_type "Constitution" /
 // staged_paralysis.paralyzed_minutes 1 (Adult Silver Dragon DC 20 is the
@@ -27,7 +30,8 @@
 // dedup refuses to merge one: strict === survives it as its own row).
 //
 // Quirk pins preserved per-instance: sparse GM-added te falls back to dc 24 /
-// 'Paralyzing Breath' label / 10 rounds; the stage gate is strict lowercase
+// 'Paralyzing Breath' label (escalation clocks on the sentinel — sparse or
+// not, the retired 10-round numeric is never re-armed); the stage gate is strict lowercase
 // 'paralyzed' (a capital-'Paralyzed' stage rides the stage-1 escalate leg)
 // while condition filtering is case-INsensitive (lower(), applyCondition); a
 // combat-summary miss means +0 saveBonus; the PC prompt envelope ??0-swallow
@@ -80,15 +84,16 @@ const CASTER2 = 'Ancient Silver Dragon 2';
 const T1 = 'Thug 1';
 const T2 = 'Thug 2';
 
-// Disk canon, programmatic (drift-proof): same row + same minutes×10 seam
-// conversion MonsterCardModal.jsx:307 applies at picker-arm time.
+// Disk canon, programmatic (drift-proof): the same #755 combat-scoped bytes
+// MonsterCardModal stagedParalysisForAction transports at picker-arm time
+// (paralyzed_minutes rides VERBATIM — the retired minutes×10 seam is gone).
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const dragonRow = (Array.isArray(monsters) ? monsters : (monsters.monsters || Object.values(monsters)))
     .find(m => m.name === 'Ancient Silver Dragon');
 const breathRow = [...(dragonRow.multi_actions || []), ...(dragonRow.actions || [])]
     .find(a => a.name === 'Paralyzing Breath');
 const DISK_DC = breathRow.save_dc; // 24
-const DISK_ROUNDS = (Number(breathRow.staged_paralysis.paralyzed_minutes) || 1) * 10; // 10
+const DISK_MINUTES = Number(breathRow.staged_paralysis.paralyzed_minutes); // 1
 
 // Byte mirror of stageEffect()'s producer envelope — the real caller
 // (SaveAttackAoeModal.applyStagedParalysisSave) passes exactly these
@@ -105,7 +110,8 @@ function stagedTe(overrides = {}) {
         duration: 'staged_until_repeat_save',
         label: 'Paralyzing Breath',
         logLabel: 'Paralyzing Breath',
-        paralyzedRounds: DISK_ROUNDS,
+        paralyzedMinutes: DISK_MINUTES,
+        until: 'combat',
         ...overrides,
     };
 }
@@ -162,7 +168,9 @@ beforeEach(() => {
     createSaveListener.mockImplementation(() => {
         throw new Error('[test-fake] unexpected save prompt — seed createSaveListener first');
     });
-    addExpiration.mockImplementation((entry) => { expirations.push(jclone(entry)); });
+    // Raw reference (NOT jclone): the combat-scoped sentinel carries
+    // rounds: Infinity, which JSON would silently flatten to null.
+    addExpiration.mockImplementation((entry) => { expirations.push(entry); });
 });
 
 afterEach(() => {
@@ -180,7 +188,8 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
             saveType: breathRow.save_type, // disk 'Constitution' → abbreviation lookup is the LIVE branch
             label: breathRow.name,
             logLabel: breathRow.name,
-            paralyzedRounds: DISK_ROUNDS,
+            paralyzedMinutes: DISK_MINUTES,
+            until: 'combat',
         });
 
         expect(staged).toEqual([T1, T2]);
@@ -189,7 +198,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(store.campaign.targetEffects).toEqual([stagedTe(), stagedTe({ target: T2 })]);
         // Exact producer key-set (no fabricated concentration/damage keys).
         expect(Object.keys(store.campaign.targetEffects[0])).toEqual([
-            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'paralyzedRounds',
+            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'paralyzedMinutes', 'until',
         ]);
         // Write budget: per-target condition writes explicit skipSync:false,
         // the single te write omits skipSync (undefined) — position-audited.
@@ -205,7 +214,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         // SOURCE re-stage still replaces (ladder reset) — pinned next.
         const w0 = writes.length;
         const restaged = await stageParalysisTargets(campaignName, CASTER2, [T2], DISK_DC, {
-            saveType: breathRow.save_type, label: breathRow.name, logLabel: breathRow.name, paralyzedRounds: DISK_ROUNDS,
+            saveType: breathRow.save_type, label: breathRow.name, logLabel: breathRow.name, paralyzedMinutes: DISK_MINUTES, until: 'combat',
         });
         expect(restaged).toEqual([T2]);
         expect(store.campaign.targetEffects).toEqual([stagedTe(), stagedTe({ target: T2 }), stagedTe({ target: T2, source: CASTER2 })]);
@@ -218,7 +227,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         // — registry law registerTargetEffect :1508-1509), at the new dc.
         const w1 = writes.length;
         await stageParalysisTargets(campaignName, CASTER2, [T2], DISK_DC + 1, {
-            saveType: breathRow.save_type, label: breathRow.name, logLabel: breathRow.name, paralyzedRounds: DISK_ROUNDS,
+            saveType: breathRow.save_type, label: breathRow.name, logLabel: breathRow.name, paralyzedMinutes: DISK_MINUTES, until: 'combat',
         });
         expect(store.campaign.targetEffects).toEqual([stagedTe(), stagedTe({ target: T2 }), stagedTe({ target: T2, source: CASTER2, dc: DISK_DC + 1 })]);
         expect(tuples(w1)).toEqual([
@@ -254,7 +263,8 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
                 { type: 'remove_target_effect', effectKey: PARALYZING_STAGED_TE, source: CASTER, target: T1 },
             ],
             campaignName,
-            rounds: DISK_ROUNDS,
+            rounds: Infinity,
+            until: 'combat',
         }]);
         expect(logs).toEqual([
             {
@@ -265,7 +275,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
             {
                 type: 'condition', action: 'applied', characterName: T1, condition: 'Paralyzed',
                 reason: 'Paralyzing Breath (failed repeat save)', sourceName: CASTER,
-                note: `${T1} is Paralyzed. It repeats the save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically.`,
+                note: `${T1} is Paralyzed. It repeats the save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically (combat-scoped: swept by a new initiative roll, a short rest, or a long rest).`,
             },
         ]);
 
@@ -279,7 +289,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(logs.slice(l)).toEqual([{
             type: 'save_result', characterName: CASTER, rollType: 'save-paralyzing-repeat', targetName: T1,
             saveDc: DISK_DC, saveType: 'CON', success: false, roll: 1, total: 5, saveBonus: 4,
-            description: `${T1} failed its repeat Constitution save (DC ${DISK_DC}, rolled 1 + 4 = 5) — remains Paralyzed (auto-succeeds after 1 minute).`,
+            description: `${T1} failed its repeat Constitution save (DC ${DISK_DC}, rolled 1 + 4 = 5) — remains Paralyzed (auto-succeeds after 1 minute; combat-scoped).`,
         }]);
         expect(store.campaign.targetEffects).toEqual([escalated, unrelated]);
 
@@ -342,7 +352,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(expirations).toHaveLength(0);
     });
 
-    it('sparse GM-added te: dc ?? 24 / default label / rounds ?? 10 fallbacks; STRICT lowercase stage gate rides a capital-"Paralyzed" te through the stage-1 escalate leg while condition writes stay case-INsensitive; combat-summary miss = +0; another dragon\'s te is collateral-safe', async () => {
+    it('sparse GM-added te: dc ?? 24 / default label fallbacks, escalation clocks the SENTINEL (never the retired rounds ?? 10); STRICT lowercase stage gate rides a capital-"Paralyzed" te through the stage-1 escalate leg while condition writes stay case-INsensitive; combat-summary miss = +0; another dragon\'s te is collateral-safe', async () => {
         cs.creatures = [{ name: T2, type: 'npc', saveBonuses: { con: -1 } }]; // T1 absent → ?? 0
         const sparse = { target: T1, effect: PARALYZING_STAGED_TE, source: CASTER, condition: 'Paralyzed', stage: 'Paralyzed', saveType: 'CON' };
         const otherLadder = stagedTe({ target: T2, source: CASTER2, dc: 20 }); // Adult Silver DC 20 near-miss rides CASTER2
@@ -373,7 +383,8 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
                 { type: 'remove_target_effect', effectKey: PARALYZING_STAGED_TE, source: CASTER, target: T1 },
             ],
             campaignName,
-            rounds: DISK_ROUNDS, // te.paralyzedRounds absent → DEFAULT_PARALYZED_ROUNDS
+            rounds: Infinity, // sparse te NEVER re-arms the retired numeric clock
+            until: 'combat',
         }]);
         expect(logs).toEqual([
             {
@@ -384,7 +395,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
             {
                 type: 'condition', action: 'applied', characterName: T1, condition: 'Paralyzed',
                 reason: 'Paralyzing Breath (failed repeat save)', sourceName: CASTER,
-                note: `${T1} is Paralyzed. It repeats the save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically.`,
+                note: `${T1} is Paralyzed. It repeats the save at the end of each of its turns, ending the effect on itself on a success; after 1 minute it succeeds automatically (combat-scoped: swept by a new initiative roll, a short rest, or a long rest).`,
             },
         ]);
         expect(prompts).toHaveLength(0); // NPC auto-roll leg — never a player prompt
@@ -549,11 +560,35 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         const orphan = { target: T1, effect: PARALYZING_STAGED_TE, condition: 'incapacitated', stage: 'incapacitated', dc: 99 }; // NO source
         store.campaign.targetEffects = [orphan];
 
-        await stageParalysisTargets(campaignName, CASTER, [T1], DISK_DC, { saveType: 'CON', label: 'Paralyzing Breath', logLabel: 'Paralyzing Breath', paralyzedRounds: DISK_ROUNDS });
+        await stageParalysisTargets(campaignName, CASTER, [T1], DISK_DC, { saveType: 'CON', label: 'Paralyzing Breath', logLabel: 'Paralyzing Breath', paralyzedMinutes: DISK_MINUTES, until: 'combat' });
         expect(store.campaign.targetEffects).toEqual([orphan, stagedTe({ source: CASTER })]);
 
         // Same-source re-stage replaces ITS OWN row; the orphan stays untouched.
-        await stageParalysisTargets(campaignName, CASTER, [T1], DISK_DC + 2, { saveType: 'CON', label: 'Paralyzing Breath', logLabel: 'Paralyzing Breath', paralyzedRounds: DISK_ROUNDS });
+        await stageParalysisTargets(campaignName, CASTER, [T1], DISK_DC + 2, { saveType: 'CON', label: 'Paralyzing Breath', logLabel: 'Paralyzing Breath', paralyzedMinutes: DISK_MINUTES, until: 'combat' });
         expect(store.campaign.targetEffects).toEqual([orphan, stagedTe({ source: CASTER, dc: DISK_DC + 2 })]);
+    });
+
+    // Lane-1 no-fallbacks producer contract: stageParalysisTargets throws LOUD
+    // and stages NOTHING (zero writes, conditions untouched) when the #755
+    // combat-scoped transport bytes are absent/invalid — the retired
+    // DEFAULT_PARALYZED_ROUNDS = 10 fabrication is dead at this seam.
+    it.each([
+        ['transport absent entirely', {}],
+        ['the retired numeric byte (no sentinel)', { paralyzedRounds: 10 }],
+        ['sentinel present but minutes absent', { until: 'combat' }],
+        ['sub-minute byte — a finite clock is not implemented at this seam (loud refusal is the pinned conservative contract; if a <1-minute paralysis row is ever authored, grow this seam deliberately)', { until: 'combat', paralyzedMinutes: 0 }],
+        ['wrong until marker', { until: 'day', paralyzedMinutes: 1 }],
+    ])('stageParalysisTargets with %s rejects loudly and writes ZERO state', async (_label, options) => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(stageParalysisTargets(campaignName, CASTER, [T1], DISK_DC, options))
+            .rejects.toThrow(/until: "combat", paralyzedMinutes/);
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining(`refusing to stage ${PARALYZING_STAGED_TE} without the combat-scoped transport`),
+            options,
+        );
+        expect(store[T1]).toBeUndefined(); // never half-staged Incapacitated
+        expect(store.campaign.targetEffects).toEqual([]);
+        expect(writes).toHaveLength(0);
+        expect(expirations).toHaveLength(0);
     });
 });

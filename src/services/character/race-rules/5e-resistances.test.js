@@ -2,8 +2,8 @@
 /**
  * Lane: getResistances (5e.js) per FAMILY SEAM MAP in 2024-immunities.test.js
  * and 5e-immunities.test.js headers (cited, not edited) — CONSTANT-driven channel
- * (Dwarf/Elf/Halfling/Tiefling name equality), subrace.damage_resistance verbatim
- * push, nested Scout Halfling name check, custom playerSummary.resistances
+ * (Dwarf/Elf/Halfling/Tiefling name equality), subrace.damage_resistance canonical
+ * type-string extraction, nested Scout Halfling name check, custom playerSummary.resistances
  * merge/dedup/sort. Do not re-pin other lanes here.
  *
  * MIRROR DELTAS vs 2024-resistances (pinned from THIS lane's 5e.js:75-96,
@@ -24,9 +24,13 @@
  *    subrace.damage_resistance only); the constant Dwarf→'Poison' matches the
  *    disk trait intent "resistance against poison damage" (lowercase 'against'
  *    wording — 5e differs from 2024 'Resistance to', and no regex reads it).
- *  - Dragonborn subraces (e.g. Black Dragonborn 'Acid') and Genasi subraces
- *    are the disk population of subrace.damage_resistance; Water Genasi's is
- *    an ARRAY ['Acid','Cold'] pushed VERBATIM (no flatten) — pinned.
+ *  - Dragonborn subraces (e.g. Gold Dragonborn 'Fire') and Genasi subraces
+ *    are the disk population of subrace.damage_resistance. Disk carries exactly
+ *    two shapes: a single type string, or an array of type strings (Earth
+ *    Genasi ['Bludgeoning','Piercing','Slashing'], Water Genasi
+ *    ['Acid','Cold']) — both normalize to canonical INDIVIDUAL type strings
+ *    (test-maintain bug #2052 fix; display precedent WizardStepSubrace.jsx).
+ *    Shapes disk never carries are loud (console.error) and grant nothing.
  *  - Disk Halfling subraces are 'Lightfoot'/'Stout'; the code's poison grant
  *    name 'Scout Halfling' never appears on disk, so disk 'Stout Halfling'
  *    gets Frightened only (its poison trait text contributes nothing).
@@ -35,7 +39,7 @@
  * output to playerStats.resistances; damage pipeline consumes it, so exact
  * strings + deterministic order are the contract (exact-set toEqual).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import raceRules from './5e.js';
 
 // public/data/races.json:169-170 — Dwarf trait, verbatim. This lane has no
@@ -77,7 +81,7 @@ describe('raceRules 5e - getResistances', () => {
       .toEqual(['Frightened']);
   });
 
-  it('subrace.damage_resistance: verbatim push, beats Dwarf constant, shadows Elf constant; race-level field ignored', () => {
+  it('subrace.damage_resistance: canonical individual type strings, beats Dwarf constant, shadows Elf constant; race-level field ignored', () => {
     // branch 1 precedence: Dwarf constant wins over any subrace value
     expect(raceRules.getResistances({ race: { name: 'Dwarf', subrace: { damage_resistance: 'Fire' } } }))
       .toEqual(['Poison']);
@@ -86,15 +90,36 @@ describe('raceRules 5e - getResistances', () => {
     // else-if chain reality: subrace value shadows the Elf constant (synthetic shadow)
     expect(raceRules.getResistances({ race: { name: 'Elf', subrace: { damage_resistance: 'Fire' } } }))
       .toEqual(['Fire']);
-    // disk subrace rows: Dragonborn/Genasi ride this channel verbatim
-    expect(raceRules.getResistances({ race: { name: 'Dragonborn', subrace: { name: 'Black Dragonborn', damage_resistance: 'Acid' } } }))
-      .toEqual(['Acid']);
-    // disk array (Water Genasi) is pushed as-is — NOT flattened
+    // disk scalar row (Gold Dragonborn, races.json verbatim 'Fire')
+    expect(raceRules.getResistances({ race: { name: 'Dragonborn', subrace: { name: 'Gold Dragonborn', damage_resistance: 'Fire' } } }))
+      .toEqual(['Fire']);
+    // disk array rows (Water/Earth Genasi) normalize to canonical INDIVIDUAL
+    // type strings — never a nested array, never a joined display string
     expect(raceRules.getResistances({ race: { name: 'Genasi', subrace: { name: 'Water Genasi', damage_resistance: ['Acid', 'Cold'] } } }))
-      .toEqual([['Acid', 'Cold']]);
+      .toEqual(['Acid', 'Cold']);
+    expect(raceRules.getResistances({ race: { name: 'Genasi', subrace: { name: 'Earth Genasi', damage_resistance: ['Bludgeoning', 'Piercing', 'Slashing'] } } }))
+      .toEqual(['Bludgeoning', 'Piercing', 'Slashing']);
+    // array through the custom-resistances merge lane stays flat too
+    expect(raceRules.getResistances({ race: { name: 'Genasi', subrace: { name: 'Water Genasi', damage_resistance: ['Acid', 'Cold'] } }, resistances: ['Fire'] }))
+      .toEqual(['Acid', 'Cold', 'Fire']);
     // subrace present without damage_resistance falls through to the race constant
     expect(raceRules.getResistances({ race: { name: 'Elf', subrace: { name: 'High Elf' } } }))
       .toEqual(['Charm']);
+  });
+
+  it('shapes disk never carries are loud (console.error) and grant nothing — no silent fallback', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // keyed object — not a disk shape
+      expect(raceRules.getResistances({ race: { name: 'Genasi', subrace: { name: 'X', damage_resistance: { Fire: true } } } }))
+        .toEqual([]);
+      // array of objects — not a disk shape
+      expect(raceRules.getResistances({ race: { name: 'Genasi', subrace: { name: 'X', damage_resistance: [{ type: 'Fire' }] } } }))
+        .toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('merges custom playerSummary.resistances with dedup and default ASCII sort; empty/undefined keeps constants', () => {

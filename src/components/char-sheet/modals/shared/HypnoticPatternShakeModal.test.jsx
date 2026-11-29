@@ -17,8 +17,9 @@ import { executeHandler } from '../../../../services/automation/index.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 
 // featureName omitted so the header/payload fallback to "Shake Out Stupor" is
-// exercised by the default-prop tests; the custom-name branch is pinned in the
-// shake-success test.
+// exercised by the default-prop tests (including the ability_use log pin below);
+// the custom-name branch is pinned in the shake-success test, where the log row
+// must COHERE with the action name (fix: single-source displayName).
 const baseProps = {
   attackerName: 'Wizard1',
   campaignName: 'test-campaign',
@@ -82,7 +83,7 @@ describe('HypnoticPatternShakeModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('shakes the selected target free: custom feature name reaches header and payload, logs the ability use, and closes', async () => {
+  it('shakes the selected target free: custom feature name reaches header, action, and log payload coherently, logs the ability use, and closes', async () => {
     executeHandler.mockResolvedValue({ success: true });
     const onClose = vi.fn();
     render(<HypnoticPatternShakeModal {...makeProps({ featureName: 'Custom Shake', onClose })} />);
@@ -104,13 +105,39 @@ describe('HypnoticPatternShakeModal', () => {
       expect(addEntry).toHaveBeenCalledWith('test-campaign', {
         type: 'ability_use',
         characterName: 'Wizard1',
-        abilityName: 'Shake Out Stupor',
+        abilityName: 'Custom Shake',
         description: 'Wizard1 used an action to shake Orc Warrior out of its hypnotic stupor.',
         targetName: 'Orc Warrior',
         timestamp: expect.any(Number),
       });
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    // Log-vs-action coherence: the header text, the action name re-run through
+    // the engine, and the ability_use log row are ONE value (variant features
+    // must never log a name the action never claimed).
+    const [actionName] = executeHandler.mock.calls[0];
+    const logPayload = addEntry.mock.calls[0][1];
+    expect(logPayload.abilityName).toBe(actionName.name);
+    expect(screen.getAllByText('Custom Shake').length).toBeGreaterThan(0);
+  });
+
+  it('logs the default "Shake Out Stupor" ability name when no featureName is supplied', async () => {
+    executeHandler.mockResolvedValue({ success: true });
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+
+    fireEvent.click(screen.getAllByRole('radio')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Goblin A)' }));
+    await waitFor(() => {
+      expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'Wizard1',
+        abilityName: 'Shake Out Stupor',
+        targetName: 'Goblin A',
+      }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    expect(executeHandler.mock.calls[0][0].name).toBe('Shake Out Stupor');
   });
 
   it('replaces the target list and action buttons with a processing message, then closes when the shake resolves', async () => {

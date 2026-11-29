@@ -1,4 +1,6 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-11-28 — Moon-name-mismatch fix: 5e lane keys the Moon
+// CR formula on the disk-canonical subclass name "Moon" (classRules.js); the
+// old honest pins of the non-firing "Circle of the Moon" lookup are flipped.
 import { describe, it, expect } from 'vitest';
 import classRules from './classRules.js';
 import classes5e from '../../../public/data/classes.json';
@@ -92,6 +94,9 @@ describe('classRules (5e)', () => {
     });
 
     // Circle-of-the-Moon formula override (source: >1 → 1; >5 → floor(level/3)).
+    // Keyed on the 5e disk-canonical subclass name "Moon" (public/data/
+    // classes.json Druid subclasses are named "Land"/"Moon"; the wizard
+    // persists that exact name).
     it.each([
       [1, 0],
       [2, 1],
@@ -100,28 +105,32 @@ describe('classRules (5e)', () => {
       [9, 3],
     ])('applies Moon formula over disk at level %i', (level, expected) => {
       const playerStats = {
-        class: { name: 'Druid', subclass: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') },
+        class: { name: 'Druid', subclass: { name: 'Moon' }, class_levels: diskLevels('Druid') },
         level,
       };
       expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(expected);
     });
 
-    it('does NOT apply the Moon formula to the disk subclass name "Moon"', () => {
-      // FLAG: disk subclass is named "Moon" but the source formula keys off
-      // "Circle of the Moon" — a runtime-named Moon druid falls back to disk CR.
+    it('does NOT consult the 2024 prose name "Circle of the Moon" (no compat dual-reader)', () => {
+      // FIXED (Moon-name-mismatch): the pre-fix source keyed off the 2024
+      // majors' name, which no 5e runtime ever carries — now the disk-canonical
+      // "Moon" fires and the prose name honestly falls back to disk CR.
       const playerStats = {
-        class: { name: 'Druid', subclass: { name: 'Moon' }, class_levels: diskLevels('Druid') },
+        class: { name: 'Druid', subclass: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') },
         level: 4,
       };
       expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(0.5); // disk L4 value, not formula's 1
     });
 
-    it('applies the Moon formula via class.major.name at level 10', () => {
+    it('does NOT consult class.major in the 5e lane (2024-only resolved field)', () => {
+      // 5e getClass never attaches a resolved major and nothing persists one;
+      // the major channel belongs to classRules2024. A major-only fixture
+      // falls back to disk CR at L10.
       const playerStats = {
         class: { name: 'Druid', major: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') },
         level: 10,
       };
-      expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(3);
+      expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(1); // disk L10 value, not formula's 3
     });
 
     it('returns 0 when class_levels is missing', () => {

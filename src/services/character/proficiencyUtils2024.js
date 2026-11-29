@@ -9,10 +9,15 @@ export { getProficiencies } from './proficiencyUtils.js';
 export function getProficiencyChoiceCount(playerStats, skills = true) {
   let proficiencyChoiceCount = 0;
   if (skills && playerStats.class.skill_proficiency_choices) {
-    const match = playerStats.class.skill_proficiency_choices.match(/Choose\s+(\d+)/);
+    // Disk grammar (2024/classes.json census): "Choose N …" (Druid) and
+    // "Choose any N …" (Barbarian, Bard — count-only, choices resolved in chapter 1).
+    const phrase = playerStats.class.skill_proficiency_choices;
+    const match = phrase.match(/Choose(?: any)?\s+(\d+)/i);
     if (match) {
       proficiencyChoiceCount = parseInt(match[1], 10);
-     }
+    } else {
+      console.error(`Unrecognized skill_proficiency_choices prose, counted as 0: ${JSON.stringify(phrase)}`);
+    }
    }
 
   if (playerStats.race.starting_proficiency_options && ((skills && playerStats.race.starting_proficiency_options.from[0].startsWith('Skill: ')) || (!skills && !playerStats.race.starting_proficiency_options.from[0].startsWith('Skill: ')))) {

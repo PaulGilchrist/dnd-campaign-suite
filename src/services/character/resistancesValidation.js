@@ -429,7 +429,11 @@ async function resolveGrantedSources(type, category, formData, ruleset) {
   const sources = [];
   const subraceName = formData.race?.subrace?.name || '';
 
-  if (formData.race?.name) {
+  // Races grant resistances only (collectLimits5e/2024 never source immunities from
+  // race data), so the race RESISTANCE extractor runs under the resistance category
+  // alone (#2051: it previously ran under 'immunity' too, misattributing a race
+  // resistance as an immunity source when a class granted the same type).
+  if (formData.race?.name && category === 'resistance') {
     const raceData = await fetchRaceData(formData.race.name, ruleset);
     const extractRaceResistances = RACE_RESISTANCE_EXTRACTORS[ruleset] || extract5eRaceResistances;
     if (extractRaceResistances(raceData, subraceName).includes(type)) {

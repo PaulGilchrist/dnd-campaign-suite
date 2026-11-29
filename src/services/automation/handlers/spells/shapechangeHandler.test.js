@@ -8,8 +8,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * reads getCombatContext + runtime targetEffects/currentHitPoints + monsterUtils,
  * RETURNS popup payloads, performs ZERO writes (no-write guard pinned below).
  * Application lives in shapechangeService (#1954): confirmShapechangeTransform
- * (cs stat swap, first-form THP anchor, concentration stamp, expiryRounds:600,
- * targetEffects push), revertShapechange, revertShapechangeTempHp. SHED for #1954:
+ * (cs stat swap, first-form THP anchor, concentration stamp, expiryRounds:
+ * Infinity + until:'combat', targetEffects push), revertShapechange,
+ * revertShapechangeTempHp. SHED for #1954:
  * every cs-write, THP, concentration, pendingExpirations, revert, applyShapechange,
  * getActiveShapechanges/getShapechangeCaster lane.
  *

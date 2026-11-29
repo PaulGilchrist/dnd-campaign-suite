@@ -98,12 +98,23 @@ async function applyAnimalFriendshipCharm({ campaignName, casterName, action: _a
         appliedDamage: 0,
     });
 
-    // Add long rest expiration (24-hour duration). SP-002: rounds clock per §5
-    // (hours×600 → 24h = 14400 rounds); no anchor leg, so the long-buff clock is the
-    // sole expiry — the took-damage charm-clear stays the engine-wide early-end leg.
+    // Charm expiry (no-timers policy T3, AGENTS.md 2026-11-16: "Anything
+    // ≥1 minute is combat-scoped — lasts the whole combat, cleared by a new
+    // initiative roll, a short rest, or a long rest"). Disk BY-name law:
+    // public/data/spells.json + 2024/spells.json 'Animal Friendship'
+    // duration: "24 hours" — ≥1 minute ⇒ the combat-scoped sentinel
+    // rounds: Infinity + until:'combat' (addExpiration :9-26; SP-002 §5
+    // hours×600 = the retired 14,400-round countdown, superseded). Neither
+    // shape ever expired at wall-clock 24h: the old 14,400-round clock could
+    // only mature at turn boundaries, so the sentinel loses no expiry the
+    // lane actually adjudicated — the took-damage early-end leg
+    // (endAnimalFriendshipEarly) stays the engine's RAW "ends if you damage
+    // it" path, and the rest/new-combat sweepers now give the charm honest
+    // boundaries instead of a de-facto-immortal countdown. Never a
+    // wall-clock (AGENTS.md no-game-timers law).
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
-    ], campaignName, rounds: 24 * 60 * 10 });
+    ], campaignName, rounds: Infinity, until: 'combat' });
 
     // Track for early end on damage
     trackAnimalFriendshipTarget(casterName, targetName, campaignName);

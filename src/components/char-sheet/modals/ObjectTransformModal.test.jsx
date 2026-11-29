@@ -12,7 +12,7 @@ const OBJECT_TYPES = [
   { value: 'iron_bars', label: 'Iron Bars', icon: 'fa-grip-lines' },
   { value: 'glass_vial', label: 'Glass Vial', icon: 'fa-flask' },
   { value: 'leather_book', label: 'Leather Book', icon: 'fa-book' },
-  { value: 'bronze_statue', label: 'Bronze Statue', icon: 'fa-statue' },
+  { value: 'bronze_statue', label: 'Bronze Statue', icon: 'fa-monument' },
   { value: 'other', label: 'Other Object', icon: 'fa-circle' },
 ];
 

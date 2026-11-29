@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Liveness verification (2026-10-16) ─────────────────────────────
@@ -13,11 +13,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //    (characterKey, propertyName) — handler calls it with a 3rd campaignName
 //    arg at :34, :192, :212, :216, :223, :229. The extra arg is silently
 //    ignored (store is characterKey-scoped), so behavior is correct today.
-// 2. Toggle-off recast removes the activeBuff but ALWAYS re-adds a
-//    targetEffect (:34-41, no filter-first like sanctuary/compelledDuel) and
-//    still logs condition "applied" — automationPassives.isResilientSphereActive
-//    checks targetEffects too, so the barrier never opens on a toggle-off.
-//    Repeat casts also accumulate duplicate targetEffect entries.
+// 2. Toggle-off recast (FIXED 2026-11-28, resilientSphere toggle-off defect): the
+//    targetEffect lane was previously an unconditional re-add with no filter-first
+//    (unlike sanctuary/compelledDuel), so automationPassives.isResilientSphereActive
+//    kept the barrier up on toggle-off and repeat casts accumulated duplicate
+//    targetEffect entries. The handler now filters the sphere te when the recast
+//    toggles the enclosure off and logs an honest "removed" row.
 // 3. Name identity split (cf. antimagicField Q1): 5e data names the spell
 //    "Resilient Sphere", 2024 data "Otiluke's Resilient Sphere". The buff
 //    toggle keys on action.name, and the condition log hardcodes
@@ -387,35 +388,45 @@ describe('resilientSphereHandler', () => {
     });
 
     describe('toggle behavior (re-cast)', () => {
-      it('removes the buff and skips expiration — but currently re-adds targetEffect, keeping the barrier up (DEFECT: reported, pinned as-is)', async () => {
+      it('toggle-off clears BOTH grant channels and skips the expiration — the barrier opens (fixed resilientSphere toggle-off defect)', async () => {
+        const sphereTe = { target: targetName, effect: 'resilient_sphere', source: casterName, duration: 'concentration' };
+        const hexTe = { target: targetName, effect: 'hex', source: 'OtherCaster' };
         mockStore({
           buffs: [{ name: 'Resilient Sphere', effect: 'resilient_sphere', sourceCharacter: casterName }],
+          targetEffects: [sphereTe, hexTe],
         });
 
-        await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        // Buff removed.
+        // Buff mirror removed.
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
           targetName,
           'activeBuffs',
           [],
           campaignName,
         );
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        // DEFECT pin: the unfiltered targetEffects re-add (:34-41) means
-        // automationPassives.isResilientSphereActive still reports the sphere
-        // active, and the handler still logs an "applied" condition entry.
+        // FIX: the targetEffect lane is filter-first on toggle-off — the
+        // sphere te is evicted byte-exactly around the hex bystander, so
+        // automationPassives.isResilientSphereActive reports the barrier DOWN
+        // (previously the unfiltered re-add kept it stuck up forever).
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
           'campaign',
           'targetEffects',
-          expect.arrayContaining([
-            expect.objectContaining({ target: targetName, effect: 'resilient_sphere' }),
-          ]),
+          [hexTe],
           campaignName,
           true,
         );
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // Honest ledger + toast: a release row, not an "applied" row, and no
+        // phantom condition on the recorded target result.
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName,
+          expect.objectContaining({ type: 'condition', action: 'removed', characterName: targetName, condition: 'Resilient Sphere' }));
+        expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName,
           expect.objectContaining({ type: 'condition', action: 'applied', characterName: targetName }));
+        expect(result.payload.description).toContain('collapses');
+        expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName,
+          expect.objectContaining({ conditions: [] }));
       });
     });
   });

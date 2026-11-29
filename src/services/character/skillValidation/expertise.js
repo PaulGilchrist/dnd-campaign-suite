@@ -114,11 +114,6 @@ function consumeExpertiseFromSubclasses(subclasses, subclass, level, consumeExpe
  * @returns {Array<string>|null} Restricted skill names, or null if unrestricted
  */
 export function parseClassExpertiseSkillList(feature) {
-  const explicitList = feature?.feature_specific?.expertise?.skills;
-  if (Array.isArray(explicitList) && explicitList.length > 0) {
-    return explicitList.map(s => String(s).trim()).filter(s => s.length > 0);
-  }
-
   const desc = feature?.description || '';
   if (!/\bexpertise\b/i.test(desc)) return null;
 
@@ -139,13 +134,12 @@ export function parseClassExpertiseSkillList(feature) {
  * @returns {number} Expertise count from this feature
  */
 function countExpertiseFromFeature(feature) {
-  // Check for expertise in feature_specific
-  if (feature.feature_specific?.expertise) {
-    return feature.feature_specific.expertise.count || 0;
-  }
-
-  // Also check if the feature name contains "Expertise"
-  if (feature.name && feature.name.includes('Expertise')) {
+  // Check if the feature name contains "Expertise" — but only credit rows
+  // that actually carry a grant shape on disk (see namedExpertiseGrantRow).
+  // Passive automation rows (e.g., Assassin lv9 "Infiltration Expertise",
+  // automation {type:'passive_rule', effect:'roving_aim'}) share the name but
+  // grant no expertise slots.
+  if (namedExpertiseGrantRow(feature)) {
     // Parse the description for count
     const match = feature.description?.match(/choose\s+(\d+)/i);
     if (match) {
@@ -176,6 +170,27 @@ function countExpertiseFromFeature(feature) {
   }
 
   return 0;
+}
+
+/**
+ * Whether a feature row is a named expertise grant that actually carries an
+ * expertise slot, keyed on the structured shapes that appear on disk in
+ * public/data/classes.json and public/data/2024/classes.json:
+ *   - 5e "Expertise" rows carry feature_specific.expertise_options ({choose, from}),
+ *   - 2024 "Expertise" rows are class_feature rows (type: 'class_feature'),
+ *   - future grants may use the canonical proficiency_choices shape.
+ * A row whose only payload is automation (passive_rule mimicry, e.g., Assassin
+ * lv9 "Infiltration Expertise") carries none of these and grants nothing.
+ * @param {object} feature - The feature data object
+ * @returns {boolean}
+ */
+function namedExpertiseGrantRow(feature) {
+  if (!feature.name || !feature.name.includes('Expertise')) {
+    return false;
+  }
+  return Array.isArray(feature.proficiency_choices)
+    || Boolean(feature.feature_specific?.expertise_options)
+    || feature.type === 'class_feature';
 }
 
 /**

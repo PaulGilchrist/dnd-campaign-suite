@@ -6,7 +6,9 @@
 // setRuntimeBatch POST (backlog 2026-11-15 PW, CLA-092 write-batching), the 'healing' log entry,
 // and the gate legs proving the guard fires on lethal damage and stays silent otherwise.
 // Generic resistance/save/evasion arithmetic lives in applyDamage.helpers.test.js — not re-driven here.
-// Handler-lane ('hp_change' logs via survive_and_heal) lives in boonOfRecoveryHandler.test.js — not duplicated here.
+// Handler-lane ('hp_change' logs via survive_and_heal) lived in boonOfRecoveryHandler.test.js — deleted
+// 2026-11-29 (fix#25); the live owner is applyDamage.js checkBoonOfRecoveryLastStand + the restRules-longRest
+// recharge lane. Not duplicated here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

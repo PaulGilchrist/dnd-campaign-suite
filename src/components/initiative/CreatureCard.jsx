@@ -614,9 +614,21 @@ function ResilientSphereBadge({ creature, isLocalhost, campaignName }) {
             tooltip={`Enclosed in Resilient Sphere by ${sourceName}. Nothing passes through the barrier. Expires on concentration loss.`}
             removable={isLocalhost}
             onRemove={() => {
+                // Toggle-off must clear BOTH grant channels (the handler writes
+                // the activeBuffs mirror AND the campaign targetEffect): the
+                // barrier readers (automationPassives.isResilientSphereActive)
+                // report active from either, so leaving the buff mirror behind
+                // kept the badge and the attack-blocking immunity stuck. Same
+                // dual-channel shape as StarryFormBadge above.
+                const buffs = getRuntimeValue(creature.name, 'activeBuffs') || [];
+                if (buffs.some(b => b.effect === 'resilient_sphere')) {
+                    setRuntimeValue(creature.name, 'activeBuffs', buffs.filter(b => b.effect !== 'resilient_sphere'), campaignName);
+                }
                 const effects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const filtered = effects.filter(e => !(e.target === creature.name && e.effect === 'resilient_sphere'));
-                setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+                if (filtered.length !== effects.length) {
+                    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+                }
             }}
         />
     )

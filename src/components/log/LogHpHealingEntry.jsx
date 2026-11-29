@@ -20,9 +20,11 @@ function ThresholdChangeName({ entry }) {
 }
 
 // Label by sign with an honest zero arm (#880): delta<0 damage now RENDERS the
-// sourceName/note bytes producers author onto it (multiTargetHandler.js:129-130
-// 'Fire Bolt (multi-target spread)' style, damageReductionHandler.js:298-299 —
-// the old !isDamage guards swallowed them). delta===0 is legitimate in the
+// sourceName/note bytes producers author onto it ('Fire Bolt (multi-target
+// spread)' style as multiTargetHandler.js:129-130 used to author — deleted
+// 2026-11-29 fix#25, live multi-target producer is the handlePlainDamage lane;
+// damageReductionHandler.js:298-299 — the old !isDamage guards swallowed them).
+// delta===0 is legitimate in the
 // producer census — heals clamped to 0 at full HP (healingRoll.js logHealingToSSE
 // 'Already at full HP' path, healService.js:83, spellCast execution/index.js
 // applyMaxHeal/applyRolledHeal) and zero damage from full resistance

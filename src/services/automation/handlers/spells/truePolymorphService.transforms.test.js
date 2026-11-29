@@ -32,15 +32,15 @@
 //     'tempHp policy: THP anchored to FULL form HP regardless of wounded currentHp'.
 //   · 'persists the combat summary' (confirm) → #1983 pins storage.set(cs BY IDENTITY) +
 //     setCombatSummaryCache(cs) in 'caster absent from combat: transform still applies,
-//     concentration silently skipped' and 'concentration DC contrast: object-shaped
-//     abilities DO honor .CON.bonus — isolating the array-shape defect as strictly :88'.
+//     concentration silently skipped' and 'concentration DC contrast: array abilities
+//     WITHOUT a Constitution entry fall back to +0 (getAbilityModifier ?? 0)'.
 //   · 'adds a true_polymorph targetEffect' + 'replaces an existing true_polymorph or
 //     polymorph effect instead of duplicating' → #1983
 //     'targetEffects stamp: exact strict table — array-target entries cleaned by
 //     first-element match, unrelated effects kept, new te last, skipSync=true'.
 //   · 'registers concentration on the caster' (any(Number) weak twin) → #1983
-//     'PIN: BUG-FLAG abilities-ARRAY (:88) — concentration DC computed WITHOUT the CON
-//     modifier on prod array-shaped abilities' + object-shape contrast pin.
+//     'FIXED abilities-ARRAY (:88) — concentration DC counts the CON modifier via
+//     name-based array lookup on prod array-shaped abilities' + no-CON-entry contrast.
 //   · 'writes a true_polymorph pending expiration with infinite rounds' → #1983
 //     'pendingExpirations: Infinity-rounds marker (no clock), replace-not-duplicate,
 //     appliedRound from cs.round with 1 fallback'.
@@ -76,8 +76,8 @@
 //      SENSITIVE includes('incapacitated'), while #1985's revert filter (:396) strips
 //      case-INSENSITIVELY — a stored 'Incapacitated' therefore suppresses nothing
 //      forward and yields a duplicate append. Pinned honest.
-//   4. abilities-ARRAY (:88) cross-ref #1983 flag 1 / #1985 flag 1: object-side
-//      delegation pinned at exact DC 12 (8+prof4+CON-lost) on prod array shape.
+//   4. abilities-ARRAY (:88) FIXED (2026-11-28) cross-ref #1983 flag 1 / #1985 flag 1:
+//      object-side delegation pinned at exact DC 14 (8+prof4+CON 2) on prod array shape.
 //   5. recast-snapshot-clobber cross-ref #1983 flag 2: :221 clobbers polymorphOriginal
 //      unconditionally too; consequence (revert restores last snapshot) pinned in #1985.
 //      Object-side is benign vs stats (apply never overwrites maxHp/ac/speed — guard
@@ -158,13 +158,15 @@ const BEAR = {
   hit_points: 34, armor_class: 11, speed: '40 ft.', challenge_rating: '1',
 };
 
-// PROD ARRAY abilities shape (flag 4): .CON is undefined → DC = 8 + 4 + 0 = 12.
+// PROD ARRAY abilities shape (runtime PlayerStats fidelity: abilityCalc
+// annotates each entry with `bonus`): CON bonus 2 counts via getAbilityModifier
+// → DC = 8 + 4 + 2 = 14.
 function makePlayerStats(overrides = {}) {
   return {
     name: casterName,
     level: 10,
     proficiency: 4,
-    abilities: [{ name: 'Constitution', baseScore: 14 }],
+    abilities: [{ name: 'Constitution', baseScore: 14, bonus: 2 }],
     spellAbilities: { saveDc: 15 },
     ...overrides,
   };
@@ -428,10 +430,10 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     );
   });
 
-  it('concentration delegation: exact DC 12 on PROD ARRAY abilities (:88 flag cross-ref #1983/#1985 — CON never counts), spell.name from arg, cs persisted by identity', async () => {
+  it('concentration delegation: exact DC 14 on PROD ARRAY abilities (:88 fixed cross-ref #1983/#1985 — CON counts via getAbilityModifier), spell.name from arg, cs persisted by identity', async () => {
     await applyObjectTransform(objectArgs());
 
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 12);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
   });

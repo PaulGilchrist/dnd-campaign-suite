@@ -41,9 +41,15 @@ export const healingHandlers = {
             }
         }
 
-        const healAmount = auto.healExpression
+        // healAmount is a NUMBER-shaped field: HP math consumers must never
+        // receive a string. evaluateAutoExpression returns the verbatim string
+        // for dice formulas (the roll happens at execution time from
+        // healExpression), so only a genuinely numeric (pure-arithmetic)
+        // resolution enters the envelope — everything else reports 0.
+        const evaluated = auto.healExpression
             ? evaluateAutoExpression(auto.healExpression, playerStats, prof, level)
             : 0
+        const healAmount = typeof evaluated === 'number' && Number.isFinite(evaluated) ? evaluated : 0
         const action = auto.action || 'action'
         const usesMax = auto.uses ?? null
         return {
@@ -97,7 +103,10 @@ export const healingHandlers = {
             const hitDieSize = getHitDieSize(playerStats)
             healAmount = hitDieSize
         } else if (auto.healExpression) {
-            healAmount = evaluateAutoExpression(auto.healExpression, playerStats, prof, level)
+            // Number-shaped healAmount (see 'healing'): dice formulas resolve
+            // to a string here and stay 0 until rolled at execution.
+            const evaluated = evaluateAutoExpression(auto.healExpression, playerStats, prof, level)
+            healAmount = typeof evaluated === 'number' && Number.isFinite(evaluated) ? evaluated : 0
         }
         return {
             type: 'self_healing',

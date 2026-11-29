@@ -6,8 +6,11 @@
 // failed save → Restrained + petrifying_bite_staged te; turn-END seam
 // repeats the CON save while Restrained — success sheds Restrained and
 // retires the ladder, a second failure (repeat save OR fresh bite while
-// Restrained) Petrifies with a 24-hour clock (24×600 = 14400 rounds,
-// CLA-334 hours×600, disk canon staged_petrify.petrified_hours: 24).
+// Restrained) Petrifies on the COMBAT-SCOPED sentinel clock (disk canon
+// staged_petrify.petrified_hours: 24 — ≥1 minute ⇒ rounds: Infinity +
+// until:'combat' per the owner-approved 2026-11-16 policy T3, AGENTS.md;
+// the retired CLA-334 hours×600 14,400-round pins are flipped —
+// zoneDurationClock.js:102 canonical, zoneClock wardingBond/webArea twins).
 // All four production call sites (saveProcessing, handleNpcSaveDamage,
 // SaveAttackAoeModal picker, navigationHandlers turn-END) omit skipSync →
 // every write is pinned skipSync:false (SSE must broadcast).
@@ -15,7 +18,7 @@
 // OWNERSHIP: this file owns the service ladder legs (cited by
 // MonsterCardModal.cockatrice-regent-bite.test.jsx:12 and
 // MonsterCardModal.gorgon-breath.test.jsx:11 — the dc15 'Petrifying Breath'
-// + petrifiedRounds 14400 legs below preserve that citation). Picker wiring
+// + petrifiedHours 24 legs below preserve that citation). Picker wiring
 // lives in SaveAttackAoeModal.staged-petrify.test.jsx (which re-runs this
 // real service end-to-end), row transport in
 // MonsterCardModal.cockatrice-bite.test.jsx, registry bytes in
@@ -25,6 +28,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    // Reached by the real-queue seam regression below (clearExpirationEffects
+    // strips the petrified leg through the merged-write API, :62).
+    setRuntimeObject: vi.fn(),
 }));
 
 vi.mock('../../ui/logService.js', () => ({
@@ -33,6 +39,9 @@ vi.mock('../../ui/logService.js', () => ({
 
 vi.mock('../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
+    // Read by the real-queue seam regression below (real addExpiration
+    // anchors appliedRound at the current round).
+    getCurrentCombatRound: vi.fn(() => 1),
 }));
 
 vi.mock('../../automation/common/savePrompt.js', () => ({
@@ -59,7 +68,8 @@ const caster = 'Cockatrice 1';
 const TARGET = 'Bandit 1';
 
 // Byte mirror of stageEffect()'s authored envelope (disk-driven values:
-// dc/label/petrifiedRounds ride the call from the monsters.json row).
+// dc/label/petrifiedHours ride the call from the monsters.json row — the
+// authored hours are display copy; the clock is the combat-scoped sentinel).
 function makeStagedTe(overrides = {}) {
     return {
         target: TARGET,
@@ -71,7 +81,7 @@ function makeStagedTe(overrides = {}) {
         saveType: 'CON',
         duration: 'ladder_until_second_failure',
         label: 'Petrifying Bite',
-        petrifiedRounds: 14400,
+        petrifiedHours: 24,
         ...overrides,
     };
 }
@@ -105,7 +115,7 @@ describe('MA-0501 cockatricePetrifyService staging (failed rider-save leg)', () 
 
         const staged = await stagePetrifyingBiteTargets({
             campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11,
-            options: { saveType: 'CON', label: 'Petrifying Bite', petrifiedRounds: 14400 },
+            options: { until: 'combat', saveType: 'CON', label: 'Petrifying Bite', petrifiedHours: 24 },
         });
 
         expect(staged).toEqual([TARGET]);
@@ -131,7 +141,7 @@ describe('MA-0501 cockatricePetrifyService staging (failed rider-save leg)', () 
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    it('re-fire bite on a Restrained-staged target: second failure — ATOMIC Restrained→Petrified swap, ladder te retired, ONE 24-hour clock', async () => {
+    it('re-fire bite on a Restrained-staged target: second failure — ATOMIC Restrained→Petrified swap, ladder te retired, ONE combat-scoped clock', async () => {
         // Unrelated te alongside the ladder te must survive the splice, and
         // the store array must not be mutated in place (MA-0904: the old
         // remove→apply POST pair raced out of order in live E2E — one write).
@@ -141,7 +151,7 @@ describe('MA-0501 cockatricePetrifyService staging (failed rider-save leg)', () 
 
         const staged = await stagePetrifyingBiteTargets({
             campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11,
-            options: { saveType: 'CON', label: 'Petrifying Bite', petrifiedRounds: 14400 },
+            options: { until: 'combat', saveType: 'CON', label: 'Petrifying Bite', petrifiedHours: 24 },
         });
 
         expect(staged).toEqual([TARGET]);
@@ -155,12 +165,15 @@ describe('MA-0501 cockatricePetrifyService staging (failed rider-save leg)', () 
         expect(teWrite[0][2]).not.toBe(tes); // copy, not store mutation
 
         expect(addExpiration).toHaveBeenCalledTimes(1);
+        // Policy T3 flip: combat-scoped sentinel, never the retired
+        // 14,400-round countdown (which could never mature at turn seams).
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: caster,
             targetName: TARGET,
             effects: [{ type: 'condition', condition: 'petrified' }],
             campaignName,
-            rounds: 14400,
+            rounds: Infinity,
+            until: 'combat',
         });
 
         const condLog = logEntries().find(e => e.type === 'condition' && e.action === 'applied');
@@ -174,7 +187,7 @@ describe('MA-0501 cockatricePetrifyService staging (failed rider-save leg)', () 
 
         const staged = await stagePetrifyingBiteTargets({
             campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11,
-            options: { saveType: 'CON', label: 'Petrifying Bite', petrifiedRounds: 14400 },
+            options: { until: 'combat', saveType: 'CON', label: 'Petrifying Bite', petrifiedHours: 24 },
         });
 
         expect(staged).toEqual([]);
@@ -209,7 +222,7 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
         expect(removeLog.reason).toBe('Petrifying Bite ends (repeat save succeeded)');
     });
 
-    it('NPC auto-roll fails: second failure — atomic Petrified swap + ONE 14400-round clock, exact save/condition log copy', async () => {
+    it('NPC auto-roll fails: second failure — atomic Petrified swap + ONE combat-scoped clock, exact save/condition log copy', async () => {
         getCombatSummary.mockReturnValue({
             creatures: [{ name: TARGET, type: 'npc', saveBonuses: { con: 0 } }],
         });
@@ -233,7 +246,8 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
             targetName: TARGET,
             effects: [{ type: 'condition', condition: 'petrified' }],
             campaignName,
-            rounds: 14400,
+            rounds: Infinity,
+            until: 'combat',
         });
 
         const condLog = logEntries().find(e => e.type === 'condition' && e.action === 'applied');
@@ -273,7 +287,7 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
         ['no staged te at all', []],
         ['near-miss sibling ladder key paralyzing_staged (Silver Dragon stays inert)', [makeStagedTe({ effect: 'paralyzing_staged' })]],
         ['near-miss sibling ladder key eye_ray_petrifying (Beholder stays inert)', [makeStagedTe({ effect: 'eye_ray_petrifying' })]],
-        ['own te but Petrified stage (24h is clock-bound, never re-rolled)', [makeStagedTe({ stage: 'petrified', condition: 'petrified' })]],
+        ['own te but Petrified stage (24h is sweep-bound, never re-rolled)', [makeStagedTe({ stage: 'petrified', condition: 'petrified' })]],
         ['own te belonging to another target', [makeStagedTe({ target: 'Other' })]],
     ])('turn-END stays fully inert (%s): handled:false, zero writes/logs/clocks/prompts', async (_label, tes) => {
         seedRuntime(tes, ['restrained']);
@@ -291,10 +305,10 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
 // MA-0904: the SAME ladder consumer adjudicates picker-armed te (Gorgon
 // Petrifying Breath cone). Picker wiring is owned by
 // SaveAttackAoeModal.staged-petrify.test.jsx; this leg pins the cited
-// parametrisation — dc/label/petrifiedRounds are carried by the te, not
+// parametrisation — dc/label/petrifiedHours are carried by the te, not
 // hardcoded to the Cockatrice defaults.
 describe('MA-0904 picker-armed Gorgon cone ladder (shared MA-0501 ladder)', () => {
-    it('turn-END repeat save uses the te-carried DC 15 and Petrifying Breath copy: fail escalates to Petrified with a 14400-round clock', async () => {
+    it('turn-END repeat save uses the te-carried DC 15 and Petrifying Breath copy: fail escalates to Petrified with the combat-scoped clock', async () => {
         getCombatSummary.mockReturnValue({
             creatures: [{ name: TARGET, type: 'npc', saveBonuses: { con: -19 } }],
         });
@@ -316,11 +330,70 @@ describe('MA-0904 picker-armed Gorgon cone ladder (shared MA-0501 ladder)', () =
             targetName: TARGET,
             effects: [{ type: 'condition', condition: 'petrified' }],
             campaignName,
-            rounds: 14400,
+            rounds: Infinity,
+            until: 'combat',
         });
 
         const condLog = logEntries().find(e => e.type === 'condition' && e.action === 'applied');
         expect(condLog.condition).toBe('Petrified');
         expect(condLog.reason).toBe('Petrifying Breath (second failed save)');
+    });
+});
+
+// DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
+// twin): feed the PRODUCED escalation stamp through the REAL expirationQueue
+// consumer — the combat-scoped Petrified clock never matures at a round seam
+// and drains at the seam sweep (board clear / rest; the retired 14,400-round
+// countdown never matured at turn boundaries in practice either).
+describe('cockatrice combat-scoped sentinel (policy T3 regression)', () => {
+    it('never ticks at round 9999 and drains at the seam sweep', async () => {
+        vi.clearAllMocks();
+        const queue = await vi.importActual('../effects/expirationQueue.js');
+
+        // Store-backed so the two bites actually walk the ladder
+        // (stage 1 → second failure escalates with the sentinel clock).
+        const store = { targetEffects: [], activeConditions: [] };
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'targetEffects') return store.targetEffects;
+            if (name === TARGET && key === 'activeConditions') return store.activeConditions;
+            return null;
+        });
+        setRuntimeValue.mockImplementation((name, key, value) => {
+            if (name === 'campaign' && key === 'targetEffects') store.targetEffects = value;
+            if (name === TARGET && key === 'activeConditions') store.activeConditions = value;
+        });
+
+        const options = { until: 'combat', saveType: 'CON', label: 'Petrifying Bite', petrifiedHours: 24 };
+        await stagePetrifyingBiteTargets({ campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11, options });
+        expect(addExpiration).not.toHaveBeenCalled(); // stage 1 never clocks
+        await stagePetrifyingBiteTargets({ campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11, options });
+
+        const args = addExpiration.mock.calls[0][0];
+        expect(args.rounds).toBe(Infinity);
+        expect(args.until).toBe('combat');
+
+        // The escalation stamp rides the real queue (store read falls back to
+        // null for pendingExpirations → the queue seeds its own list).
+        queue.addExpiration(args);
+        const armed = setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({
+            target: TARGET, expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+        });
+
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(queue.processExpirationList(armed, 9999, caster, campaignName, TARGET))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+
+        getRuntimeValue.mockImplementation((name, key) =>
+            (name === caster && key === 'pendingExpirations' ? armed : null));
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: caster })).toBe(1);
+        expect(setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2]).toEqual([]);
     });
 });

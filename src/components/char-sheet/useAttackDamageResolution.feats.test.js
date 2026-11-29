@@ -13,6 +13,7 @@
  * Piercer formula token (piercer.js has no step test), and damage committing at
  * Done while rider modals hold only their rider (FT-074 lane, post
  * bug-sheet-attack-shield-bash-rider-drops-weapon-damage).
+ * Re-anchor 2026-11-29 (owner pass): the two "no step test" claims above are RETIRED — steps/features/slasher.test.js and piercer.test.js now own the step internals; the slasher/piercer legs here stay as consumer-integration pins.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';

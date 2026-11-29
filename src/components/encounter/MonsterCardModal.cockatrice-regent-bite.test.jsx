@@ -10,7 +10,8 @@
 // default owned by MonsterCard.ma1971-wing-defense.test.jsx:71; saveType 'con' map
 // + clauseless dcSuccess null owned by ma1578-tarrasque-swallow:127 /
 // ma1071-pincer DC0 gate:82. Staged ladder owned by cockatricePetrifyService.test.js
-// (:69 stage-1 Restrained-only, :167 turn-END Petrified 14400-round clock,
+// (stage-1 Restrained-only, turn-END Petrified combat-scoped clock (policy T3
+// flip of the retired 14400-round leg),
 // :284-:331 DC-15 Gorgon twin proves row-dc is a pass-through parameter —
 // DC-14 rides the same seam, no regent-specific ladder behavior).
 import { describe, it, expect } from 'vitest';
@@ -34,7 +35,9 @@ describe('MA-0503 cockatrice-regent Petrifying Bite row lock', () => {
   });
 
   it('parseStagedPetrifyClause arms the DC-14 row via the generic structured key; talons stay null', () => {
-    expect(parseStagedPetrifyClause(bite)).toEqual({ petrifiedRounds: 14400 });
+    // Policy T3 flip (AGENTS.md 2026-11-16): combat-scoped verdict replaces
+    // the retired CLA-334 petrifiedRounds 14400 pin.
+    expect(parseStagedPetrifyClause(bite)).toEqual({ until: 'combat', petrifiedHours: 24 });
     expect(talons.name).toBe('Talons');
     expect(parseStagedPetrifyClause(talons)).toBeNull();
   });

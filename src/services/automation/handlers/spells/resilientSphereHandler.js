@@ -21,7 +21,8 @@ async function resolveSphereTarget(action, campaignName, casterName) {
 }
 
 async function encloseInResilientSphere({ action, auto, casterName, targetName, dc, saveResult, campaignName }) {
-    // Failed save: apply the sphere enclosure
+    // Failed save toggles the enclosure: enclose when inactive, collapse the
+    // sphere when the target is already enclosed (re-cast lane).
     const { wasActive } = toggleResilientSphere(
         targetName,
         action.name,
@@ -30,14 +31,19 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
         campaignName
     );
 
-    // Add targetEffect for badge rendering (2024 rules)
+    // Keep the targetEffect channel in lockstep with the buff toggle (badge +
+    // 2024 rules render from targetEffects): filter-first on toggle-off, append
+    // only on a fresh enclosure. The old unconditional re-add left the barrier
+    // stuck up after a toggle-off and accumulated duplicate rows per recast.
     const allTargetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    const newEffects = [...allTargetEffects, {
-        target: targetName,
-        effect: 'resilient_sphere',
-        source: casterName,
-        duration: 'concentration',
-    }];
+    const newEffects = wasActive
+        ? allTargetEffects.filter(te => !(te.effect === 'resilient_sphere' && te.target === targetName))
+        : [...allTargetEffects, {
+            target: targetName,
+            effect: 'resilient_sphere',
+            source: casterName,
+            duration: 'concentration',
+        }];
     setRuntimeValue('campaign', 'targetEffects', newEffects, campaignName, true);
 
     if (!wasActive) {
@@ -47,7 +53,15 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
         ], campaignName });
     }
 
-    addEntry(campaignName, {
+    addEntry(campaignName, wasActive ? {
+        type: 'condition',
+        action: 'removed',
+        characterName: targetName,
+        condition: 'Resilient Sphere',
+        reason: action.name,
+        note: `${targetName}'s Resilient Sphere collapses — the barrier opens. Both channels (activeBuffs mirror and campaign targetEffect) cleared by the re-cast toggle.`,
+        timestamp: Date.now(),
+    } : {
         type: 'condition',
         action: 'applied',
         characterName: targetName,
@@ -62,7 +76,7 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
         saveResult: 'failure',
         roll: saveResult.roll ?? 0,
         total: saveResult.total ?? 0,
-        conditions: ['resilient_sphere'],
+        conditions: wasActive ? [] : ['resilient_sphere'],
         appliedDamage: 0,
     });
 
@@ -74,7 +88,9 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
         saveDc: dc,
         saveType: 'DEX',
         success: false,
-        description: `${targetName} failed DEX save against ${action.name} and is enclosed in a Resilient Sphere.`,
+        description: wasActive
+            ? `${targetName} failed DEX save against ${action.name} and the Resilient Sphere enclosing ${targetName} collapses.`
+            : `${targetName} failed DEX save against ${action.name} and is enclosed in a Resilient Sphere.`,
     }).catch((e) => { console.error("[resilientSphere] Error:", e); });
 
     return {
@@ -82,7 +98,9 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${targetName} failed DEX save and is enclosed in a Resilient Sphere. Nothing passes through the barrier. The sphere is immune to all damage. Inside can't be damaged from outside; inside can't damage outside. Creature can use action to roll sphere at half speed. Others can move it. Disintegrate destroys it.`,
+            description: wasActive
+                ? `${targetName} failed DEX save against ${action.name} and the Resilient Sphere collapses — ${targetName} is no longer enclosed. Nothing passes through the barrier while a sphere is active.`
+                : `${targetName} failed DEX save and is enclosed in a Resilient Sphere. Nothing passes through the barrier. The sphere is immune to all damage. Inside can't be damaged from outside; inside can't damage outside. Creature can use action to roll sphere at half speed. Others can move it. Disintegrate destroys it.`,
         },
     };
 }

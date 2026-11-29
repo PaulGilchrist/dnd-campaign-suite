@@ -1,8 +1,9 @@
 // @maintained-by-ai 2026-11-28
 // Lane: handlePlainDamage — popup PAYLOAD BYTES owner (#744 write count, #789/#825 byte-exact census).
 // Module under test: src/hooks/combat/handlers/handlePlainDamage.js (reached via createLogDamageAndShow,
-// src/hooks/combat/useLoggedDiceRollDamage.js). NOT services/automation/handlers/combat/multiTargetHandler.js
-// — the #880 note lives there, a different module (#941 module-identity).
+// src/hooks/combat/useLoggedDiceRollDamage.js). The automation-side handler
+// services/automation/handlers/combat/multiTargetHandler.js (the #880 note's old home, #941 module-identity)
+// was deleted 2026-11-29 (fix#25) — this lane owns the popup-bytes coverage outright.
 // Owned here: every byte the plain popup carries — roll detail (formula/rolls/total/adjustedTotal),
 // target + hp bytes, crit styling flag, dc/tavern/spell/bardic/empowered passthrough, piercer/savage
 // availability + weaponType, applyResult-derived bytes (finalDamage overwrite on intercept, holyAura),

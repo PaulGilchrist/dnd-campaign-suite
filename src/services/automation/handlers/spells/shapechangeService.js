@@ -121,10 +121,18 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
     }
 
     if (!isFormChange) {
-        // SP-103 / CLA-033 no-anchor family: "Concentration, up to 1 hour" gets a
-        // real clock (600 rounds, §37 hours×600). clearExpirationEffects.js already
-        // routes shapechange expiry → revertShapechange. Infinity JSON-serialized to
-        // null and never expired.
+        // SP-103 / CLA-033 no-anchor family + no-timers policy T3:
+        // "Concentration, up to 1 hour" is authored ≥1 minute ⇒ COMBAT-SCOPED.
+        // The retired §37 hours×600 countdown (expiryRounds: 600, live-consumed
+        // as a round clock) is replaced by the canonical combat-scoped stamp
+        // expiryRounds: Infinity + until: 'combat' (addExpiration :9-26 shape;
+        // fix#127 execution/helpers.js and fix#108 spiritualWeaponService.js
+        // mirrors; zoneDurationClock.js:102 canonical arm) — Infinity JSON-
+        // serializes to null and resolveExpirationRound :43 resolves null →
+        // Infinity, so no round seam ever matures it; sweepCombatScopedExpirations
+        // (rest seams) and clearAllExpirationEffects (initiative roll) drain it,
+        // running the shapechange clear effect (clearExpirationEffects.js →
+        // revertShapechange).
         const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
         const expList = Array.isArray(expirations) ? expirations : [];
         const filteredExp = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === SHAPECHANGE_EFFECT)));
@@ -132,8 +140,9 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
             target: targetName,
             effects: [{ type: SHAPECHANGE_EFFECT }],
             appliedRound: getCurrentCombatRound(campaignName),
-            expiryRounds: 600,
+            expiryRounds: Infinity,
             expireOnCreatureName: null,
+            until: 'combat',
         });
         setRuntimeValue(casterName, 'pendingExpirations', filteredExp, campaignName);
     }

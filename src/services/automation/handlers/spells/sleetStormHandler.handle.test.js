@@ -257,12 +257,17 @@ const sleetTe = (overrides = {}) => ({
   ...overrides,
 });
 
-const zoneExpiration = (rounds, caster = casterName, sleetKey = TRACKING_KEY) => ({
+// Lane-2 fix 2026-11-29 (no-timers policy T3): ≥1-minute durations are
+// COMBAT-SCOPED — rounds Infinity + until:'combat' (expirationQueue.js:9-26),
+// never the retired CLA-334 1_minute→10 minutes×10 countdown. Sub-minute
+// N_round stays a FINITE passthrough with an explicit until: null.
+const zoneExpiration = (rounds, caster = casterName, sleetKey = TRACKING_KEY, until = null) => ({
   attackerName: caster,
   targetName: caster,
   effects: [{ type: 'remove_sleet_storm_area', sleetKey }],
   campaignName,
   rounds,
+  until,
 });
 
 const RAW_DEFAULT_DURATION = 'Concentration, up to 1 minute';
@@ -564,22 +569,24 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
   });
 
   describe('duration parsing and expiration', () => {
-    it("pins the sleet '1_minute'→rounds:10 minutes×10 encoding as honest bytes", async () => {
-      // HONEST-BYTES PIN — owner-pending divergence #1822 (carried via #1891
-      // → #1892/#1902): sleetStormHandler.js:64-70 still encodes '1_minute'
-      // as minutes×10 → rounds 10. Repo canon (AGENTS.md) says ≥1-minute
-      // durations are combat-scoped — last the whole combat, cleared by new
-      // initiative/short rest/long rest, never a ×10 countdown. Pinned
-      // verbatim so any change trips here first; the grease twin's :106-112
-      // face is worded separately (#1922) — family distinct-bytes discipline.
-      // Source NOT fixed here.
+    it("stamps the sleet '1_minute' duration with the combat-scoped sentinel (×10 retired)", async () => {
+      // Lane-2 fix 2026-11-29 (owner-approved): the honest-bytes pin of
+      // owner-pending divergence #1822 (carried via #1891 → #1892/#1902) is
+      // FLIPPED — sleetStormHandler no longer encodes '1_minute' as
+      // minutes×10 rounds:10. Repo canon (AGENTS.md no-timers policy T3):
+      // ≥1-minute durations are combat-scoped — rounds Infinity +
+      // until:'combat' (expirationQueue.js:9-26), swept at a new initiative
+      // roll / short rest / long rest. The stinkingCloud twin converted in
+      // the same change.
       await castOnGoblin({ duration: '1_minute' });
 
       // Full addExpiration census: the WIRED remove_sleet_storm_area entry
       // (consumed since 2026-11-19 by clearExpirationEffects.js:599; sleetKey
       // ties to the tracking write). Success save → prone-condition entry
       // never queued, so this is the ONLY expiration.
-      expect(expirations.addExpiration.mock.calls).toEqual([[zoneExpiration(10)]]);
+      expect(expirations.addExpiration.mock.calls).toEqual([
+        [zoneExpiration(Infinity, casterName, TRACKING_KEY, 'combat')],
+      ]);
       // Verbatim passthrough leg: tracking stores the automation string as-is.
       const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
         (c) => c[1] === TRACKING_KEY,

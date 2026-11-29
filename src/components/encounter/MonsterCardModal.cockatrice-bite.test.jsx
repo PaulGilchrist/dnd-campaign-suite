@@ -30,14 +30,16 @@ describe('MA-0501 cockatrice Petrifying Bite transport', () => {
   });
 
   it('parseStagedPetrifyClause arms ONLY on the structured key (no prose parse)', () => {
-    expect(parseStagedPetrifyClause(bite)).toEqual({ petrifiedRounds: 14400 });
+    // Policy T3 flip (AGENTS.md 2026-11-16): the producer emits the
+    // combat-scoped verdict — retired CLA-334 petrifiedRounds 14400 pin.
+    expect(parseStagedPetrifyClause(bite)).toEqual({ until: 'combat', petrifiedHours: 24 });
     expect(parseStagedPetrifyClause({ name: 'Bite', save_effect: 'Second Failure: Petrified for 24 hours' })).toBeNull();
     expect(parseStagedPetrifyClause(undefined)).toBeNull();
   });
 
   it('transport arms both seams on the DC-11 row: NPC buildSaveOptions + PC ctx', () => {
     const opts = buildSaveOptions(bite);
-    expect(opts.stagedPetrify).toEqual({ petrifiedRounds: 14400 });
+    expect(opts.stagedPetrify).toEqual({ until: 'combat', petrifiedHours: 24 });
     expect(opts.dcSuccess).toBe('full');
     expect(opts.saveDc).toBe(11);
 
@@ -46,7 +48,7 @@ describe('MA-0501 cockatrice Petrifying Bite transport', () => {
       saveType: 'CON', dcSuccess: 'full', saveDamageFormula: '1d4 + 1', saveConditions: [],
       usesGate: null, prerequisite: null, getDamageTypesForAction: () => ['Piercing'],
     });
-    expect(ctx.stagedPetrify).toEqual({ petrifiedRounds: 14400 });
+    expect(ctx.stagedPetrify).toEqual({ until: 'combat', petrifiedHours: 24 });
     expect(ctx.saveDc).toBe(11);
     expect(ctx.dcSuccess).toBe('full');
   });

@@ -56,7 +56,8 @@ describe('computeFeatRangeEffects', () => {
     const result = await computeFeatRangeEffects(['Sharpshooter'], '5e')
     expect(result.ignoresLongRangeDisadvantage).toBe(true)
     expect(result.ignoresMeleeDisadvantage).toBe(false)
-    // rangeMultiplier is a fixed passthrough — no feat on disk mutates it
+    // Sharpshooter's disk row carries no range-scaling automation stamp —
+    // the multiplier stays at the identity 1 for this feat.
     expect(result.rangeMultiplier).toBe(1)
   })
 
@@ -65,6 +66,51 @@ describe('computeFeatRangeEffects', () => {
     const result = await computeFeatRangeEffects(['Spell Sniper'], '5e')
     expect(result.ignoresMeleeDisadvantage).toBe(true)
     expect(result.ignoresLongRangeDisadvantage).toBe(false)
+    // 5e Spell Sniper doubles spell range: the disk stamp finally reaches the
+    // rangeValidation reader (was a dormant always-1 knob before 2026-11-29).
+    expect(result.rangeMultiplier).toBe(2)
+  })
+
+  // Disk anchor (verified 2026-11-29): the multiplier producer is the row's
+  // automation stamp, not a hand-typed copy.
+  it('disk anchor: 5e Spell Sniper row stamps passive_rule/spell_range_doubled', () => {
+    const sniper = feats5e.find(f => f.name === 'Spell Sniper')
+    expect(sniper.benefits.some(t => /the spell's range is doubled/i.test(t))).toBe(true)
+    expect(sniper.automation).toContainEqual(
+      expect.objectContaining({ type: 'passive_rule', effect: 'spell_range_doubled' })
+    )
+  })
+
+  it('2024 Spell Sniper does NOT multiply — its row scales additively (+60 spellRangeBonus)', async () => {
+    vi.mocked(dataLoader.loadFeatData).mockResolvedValue(feats2024)
+    const result = await computeFeatRangeEffects(['Spell Sniper'], '2024')
+    expect(result.rangeMultiplier).toBe(1)
+    expect(result.spellRangeBonus).toBe(60)
+  })
+
+  it('loud-errors and skips malformed automation stamps', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(dataLoader.loadFeatData).mockResolvedValue([
+      { name: 'String Stamp', index: 'string-stamp', automation: 'spell_range_doubled' },
+      { name: 'Effectless Rule', index: 'effectless-rule', automation: [{ type: 'passive_rule' }] },
+    ])
+    const result = await computeFeatRangeEffects(['String Stamp', 'Effectless Rule'], '5e')
+    expect(result.rangeMultiplier).toBe(1)
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[featRange] String Stamp: automation stamp is not an object')
+    )
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[featRange] Effectless Rule: passive_rule automation stamp malformed')
+    )
+    errSpy.mockRestore()
+  })
+
+  it('unrelated passive_rule stamps leave the multiplier at 1', async () => {
+    vi.mocked(dataLoader.loadFeatData).mockResolvedValue([
+      { name: 'Cover Feat', index: 'cover-feat', automation: [{ type: 'passive_rule', effect: 'ignore_cover_ranged' }] },
+    ])
+    const result = await computeFeatRangeEffects(['Cover Feat'], '5e')
+    expect(result.rangeMultiplier).toBe(1)
   })
 
   it('combines effects from multiple feats', async () => {
@@ -313,6 +359,17 @@ describe('computeFeatRangeEffects', () => {
   })
 
   // --- computeRangeEffect integration with computed feat effects ---
+
+  it('Spell Sniper output doubles the spell-range bands end to end', async () => {
+    vi.mocked(dataLoader.loadFeatData).mockResolvedValue(feats5e)
+    const sniper = await computeFeatRangeEffects(['Spell Sniper'], '5e')
+    // Fire Bolt-style 120 ft spell: base bands 120 / 240 — ×2 gives 240 / 480.
+    expect(computeRangeEffect(120, 200, {}).mode).toBe('disadvantage')
+    expect(computeRangeEffect(120, 200, sniper).mode).toBe('normal')
+    expect(computeRangeEffect(120, 240, sniper).mode).toBe('normal')
+    expect(computeRangeEffect(120, 241, sniper).mode).toBe('disadvantage')
+    expect(computeRangeEffect(120, 481, sniper).mode).toBe('miss')
+  })
 
   it('Sharpshooter output turns a 150 ft long-range shot from disadvantage into a clean hit', async () => {
     vi.mocked(dataLoader.loadFeatData).mockResolvedValue(feats5e)

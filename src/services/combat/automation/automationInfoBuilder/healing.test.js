@@ -28,14 +28,14 @@ describe('healingHandlers.healing', () => {
         })
     })
 
-    it('LOAD-BEARING: pins the exact 2d8+4 envelope — healAmount is the verbatim dice STRING, not an evaluated number', () => {
+    it('pins the exact 2d8+4 envelope — healAmount is a NUMBER (dice strings never enter HP math; the roll happens at execution from healExpression)', () => {
         const feature = makeFeature({ type: 'healing', healExpression: '2d8+4' })
         const result = healingHandlers.healing(feature, BASE_STATS)
 
         expect(result).toEqual({
             type: 'healing',
             name: 'Test Feature',
-            healAmount: '2d8+4',
+            healAmount: 0,
             healExpression: '2d8+4',
             action: 'action',
             uses: null,
@@ -44,6 +44,15 @@ describe('healingHandlers.healing', () => {
             casting_time: '',
             hasAutomation: true
         })
+        expect(typeof result.healAmount).toBe('number')
+    })
+
+    it('keeps a pure-arithmetic expression as a numeric healAmount (2 * proficiency_bonus → 6)', () => {
+        const feature = makeFeature({ type: 'healing', healExpression: '2 * proficiency_bonus' })
+        const result = healingHandlers.healing(feature, BASE_STATS)
+
+        expect(result.healAmount).toBe(6)
+        expect(result.healExpression).toBe('2 * proficiency_bonus')
     })
 
     it('builds the healer-kit branch with a non-evaluable d? expression string and numeric 0 amount, omitting the uses fields', () => {
@@ -232,11 +241,12 @@ describe('healingHandlers.self_healing', () => {
         expect(result.usesMax).toBeNull()
     })
 
-    it('keeps a dice formula healAmount as the verbatim string', () => {
+    it('coerces a dice formula healAmount to numeric 0 — the string never enters the envelope (rolling happens at execution from healExpression)', () => {
         const feature = makeFeature({ type: 'self_healing', healExpression: '2d8+4' })
         const result = healingHandlers.self_healing(feature, BASE_STATS)
 
-        expect(result.healAmount).toBe('2d8+4')
+        expect(result.healAmount).toBe(0)
+        expect(typeof result.healAmount).toBe('number')
         expect(result.healExpression).toBe('2d8+4')
     })
 

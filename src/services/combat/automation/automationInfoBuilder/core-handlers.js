@@ -30,24 +30,6 @@ export const coreHandlers = {
         }
     },
 
-    'survive_and_heal': (feature, playerStats) => {
-        const auto = feature.automation
-        const maxHp = playerStats.hitPoints?.max || playerStats.level || 1
-        const healAmount = auto.healExpression === 'half_max_hp'
-            ? Math.floor(maxHp / 2)
-            : (auto.healExpression ? parseInt(auto.healExpression, 10) : Math.floor(maxHp / 2))
-        return {
-            type: 'survive_and_heal',
-            name: feature.name,
-            trigger: auto.trigger || 'reduced_to_0_hp',
-            effect: auto.effect || 'survive_and_heal',
-            minHp: auto.minHp || 1,
-            healAmount,
-            recharge: auto.recharge || 'long_rest',
-            hasAutomation: true
-        }
-    },
-
     'auto_reroll': (feature, _playerStats) => {
         const auto = feature.automation
         return {
@@ -422,17 +404,6 @@ export const coreHandlers = {
         }
     },
 
-    'multi_target_spread': (feature, _playerStats) => {
-        const auto = feature.automation
-        return {
-            type: 'multi_target_spread',
-            name: feature.name,
-            spellFilter: auto.spellFilter || [],
-            range: auto.range || '10 ft',
-            hasAutomation: true
-        }
-    },
-
     'bewitching_magic': (feature, _playerStats) => {
         const auto = feature.automation
         return {
@@ -518,21 +489,6 @@ export const coreHandlers = {
         return {
             type: 'memorize_spell',
             name: feature.name,
-            casting_time: auto.casting_time || 'passive',
-            hasAutomation: true
-        }
-    },
-
-    'spell_breaker': (feature, _playerStats) => {
-        const auto = feature.automation
-        return {
-            type: 'passive_rule',
-            name: feature.name,
-            effect: 'spell_breaker',
-            alwaysPreparedSpells: auto.alwaysPreparedSpells || [],
-            bonusActionSpells: auto.bonusActionSpells || [],
-            dispelAbilityCheckBonus: auto.dispelAbilityCheckBonus || '',
-            slotRetentionSpells: auto.slotRetentionSpells || [],
             casting_time: auto.casting_time || 'passive',
             hasAutomation: true
         }
@@ -746,18 +702,6 @@ export const coreHandlers = {
             name: feature.name,
             range: auto.range || 'Touch',
             duration: auto.duration || '1 hour',
-            casting_time: auto.casting_time || '1 action',
-            hasAutomation: true
-        }
-    },
-
-    'sentinel': (feature, _playerStats) => {
-        const auto = feature.automation
-        return {
-            type: 'sentinel',
-            name: feature.name,
-            effect: auto.effect || 'speed_0_on_oa_hit',
-            duration: auto.duration || 'end_of_turn',
             casting_time: auto.casting_time || '1 action',
             hasAutomation: true
         }

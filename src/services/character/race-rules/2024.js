@@ -4,6 +4,7 @@ import { mergeCategorizedFeatures, categorizeFeatures } from '../featureCategori
 import utils from '../../ui/utils.js';
 import { computePassiveSkills } from '../../shared/computePassiveSkills.js';
 import { deduplicateAndSort } from '../../shared/deduplicateAndSort.js';
+import { normalizeDamageResistanceTypes } from './damageResistanceTypes.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { resolveElfishLineage } from '../../automation/handlers/class-other/elfishLineageHandler.js';
 
@@ -85,22 +86,6 @@ const raceRules = {
                 }
             }
 
-            // 2024: Handle lineage selection if present
-        if (playerSummary.race.lineage) {
-            const lineage = playerSummary.race.lineage;
-                // Apply lineage-specific traits
-            if (race.traits) {
-                race.traits.forEach(trait => {
-                    if (trait.sub_traits) {
-                        const selectedLineage = trait.sub_traits.find(st => st.name === lineage);
-                        if (selectedLineage) {
-                            trait.selectedLineage = selectedLineage;
-                            }
-                        }
-                    });
-                }
-            }
-
             // Convert ability names if present
         if (race.ability_bonuses) {
                         race.ability_bonuses = race.ability_bonuses.map((ability_bonus) => {
@@ -121,7 +106,9 @@ const raceRules = {
         let resistances = [];
 
         if (playerSummary.race && playerSummary.race.subrace && playerSummary.race.subrace.damage_resistance) {
-            resistances.push(playerSummary.race.subrace.damage_resistance);
+            resistances.push(...normalizeDamageResistanceTypes(
+                playerSummary.race.subrace.damage_resistance,
+                `${playerSummary.race.subrace.name || playerSummary.race.name} subrace`));
         }
 
         const fiendishLegacyName = resolveFiendishLegacyName(playerSummary);

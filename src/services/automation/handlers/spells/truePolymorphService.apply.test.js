@@ -20,15 +20,15 @@
  * icon table). Byte-twin overlap there (first-snapshot swap + basic te/tempHp stamp)
  * is FINAL-REPORT consolidation fodder — no cross-file edits from this lane.
  *
- * CARRIED FLAGS (verified against source + prod data, production NOT touched):
- * 1. BUG-FLAG abilities-ARRAY (:88) — `playerStats.abilities?.CON?.bonus ?? 0` is an
- *    object-property access on the PROD ABILITIES ARRAY (verified test-campaign/*.json:
+ * CARRIED FLAGS (verified against source + prod data):
+ * 1. FIXED (2026-11-28) abilities-ARRAY (:88) — was `playerStats.abilities?.CON?.bonus ?? 0`,
+ *    an object-property access on the PROD ABILITIES ARRAY (verified test-campaign/*.json:
  *    [{ name: 'Constitution', baseScore: ... }], same defect class as polymorphService
- *    .js:60 twin, closed #1937). `.CON` is always undefined → CON modifier NEVER counts
- *    toward the concentration DC. Manifest corroborates: docs/automations-manifest.json:7026
- *    "conc-DC cosmetic divergence 14v19". Pinned honestly below: array shape → 8+prof+0;
- *    if prod gains a name-based lookup the array pin changes 12 → 14 (object-shape
- *    contrast pin stays 14).
+ *    .js:60 twin, holdMonster #1924). `.CON` was always undefined → CON modifier NEVER
+ *    counted toward the concentration DC (manifest docs/automations-manifest.json:7026
+ *    "conc-DC cosmetic divergence 14v19"). Now reads the array via
+ *    getAbilityModifier(abilities, 'CON'); pins below assert the FIXED math
+ *    (array shape + CON bonus 2 → 8+prof+2 = 14).
  * 2. FLAG recast-snapshot-clobber (:98) — applyCreatureForm clobbers polymorphOriginal
  *    UNCONDITIONALLY (no isFirstTransform guard; canonical sibling animalShapesService
  *    .js:66-73 guards, polymorphService.js:78-82 same bug class, #1937). The handler's
@@ -120,7 +120,7 @@ function makePlayerStats(overrides = {}) {
     name: casterName,
     level: 10,
     proficiency: 4,
-    abilities: { CON: { bonus: 2 } },
+    abilities: [{ name: 'Constitution', bonus: 2 }, { name: 'Charisma', bonus: 5 }],
     spellAbilities: { saveDc: 15 },
     ...overrides,
   };
@@ -355,26 +355,23 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(lastCall(setRuntimeValue, targetName, 'polymorphTempHp')[2]).toBe(22);
   });
 
-  it('PIN: BUG-FLAG abilities-ARRAY (:88) — concentration DC computed WITHOUT the CON modifier on prod array-shaped abilities', async () => {
-    // Production shape verified in public/campaigns/test-campaign/*.json:
-    // abilities is an ARRAY of { name, baseScore, ... } — `.CON` is undefined, so
-    // `abilities?.CON?.bonus ?? 0` silently contributes 0. Honest pin of ACTUAL
-    // behavior: DC = 8 + proficiency(4) + 0 = 12, NOT 8+4+2=14. A name-based fix
-    // would move this pin 12 → 14. Manifest: docs/automations-manifest.json:7026
-    // ("conc-DC cosmetic divergence 14v19"). Production NOT fixed here — pin only.
+  it('FIXED abilities-ARRAY (:88) — concentration DC counts the CON modifier via name-based array lookup on prod array-shaped abilities', async () => {
+    // Pre-fix this lane silently dropped CON (object `.CON` access on the prod
+    // ARRAY → undefined → 0, DC 12). Fixed to getAbilityModifier(abilities, 'CON'):
+    // array find by full name → bonus 2. Exact DC: 8 + proficiency(4) + 2 = 14.
     const arrayAbilitiesStats = makePlayerStats({
       abilities: [{ name: 'Constitution', bonus: 2 }, { name: 'Strength', bonus: 0 }],
     });
 
     await confirm({ playerStats: arrayAbilitiesStats });
 
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 12);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
   });
 
-  it('concentration DC contrast: object-shaped abilities DO honor .CON.bonus — isolating the array-shape defect as strictly :88', async () => {
-    await confirm({ playerStats: makePlayerStats({ abilities: { CON: { bonus: 2 } } }) });
+  it('concentration DC contrast: array abilities WITHOUT a Constitution entry fall back to +0 (getAbilityModifier ?? 0)', async () => {
+    await confirm({ playerStats: makePlayerStats({ abilities: [{ name: 'Strength', bonus: 5 }] }) });
 
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 12);
     // addCasterConcentration persists cs after the conc write, by identity
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);

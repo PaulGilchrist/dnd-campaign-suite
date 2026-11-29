@@ -1,7 +1,10 @@
 // @maintained-by-ai 2026-10-15
-// BUG CLA-099: uses economy, SP restore/refusal lanes, rounds clock, retract.
-// Handler-only lane: activation economy, 0-uses SP gate/refusal, the ONE rounds
-// clock registration, and the retract DELEGATION pin. Service internals
+// BUG CLA-099: uses economy, SP restore/refusal lanes, the combat-scoped
+// sentinel clock (Lane-2 fix 2026-11-29: ≥1 minute ⇒ rounds Infinity +
+// until:'combat'; the hours×600 clock and its fabricated 600-round
+// parse-failure fallback are retired), retract.
+// Handler-only lane: activation economy, 0-uses SP gate/refusal, the ONE
+// expiry clock registration, and the retract DELEGATION pin. Service internals
 // (endDragonWingsBuff writes, log copy, isDragonWingsBuff, formatWingsDuration)
 // are owned by dragonWingsService.test.js; LONG_REST_RESOURCES registration is
 // owned by restRules-constants.cla099-dragon-wings.test.js — not re-pinned here.
@@ -110,18 +113,58 @@ describe('CLA-099 dragonWingsHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 1, campaignName);
         });
 
-        it('registers ONE rounds clock of 600 for the 1_hour duration', async () => {
+        it('registers ONE combat-scoped sentinel clock for the 1_hour duration (×600 retired)', async () => {
             mockRuntimeGet({ [usesKey]: 1, activeBuffs: [] });
 
             await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            // Lane-2 fix 2026-11-29 (no-timers policy T3): disk duration
+            // '1_hour' is ≥1 minute ⇒ canonical COMBAT-SCOPED sentinel
+            // rounds: Infinity + until:'combat' (expirationQueue.js:9-26,
+            // swept at a new initiative roll / short rest / long rest).
+            // The retired CLA-334 hours×600 rounds:600 countdown is GONE.
+            expect(expirationQueue.addExpiration).toHaveBeenCalledWith({
+                attackerName: playerName,
+                targetName: playerName,
+                effects: [{ type: 'dragon_wings' }],
+                campaignName,
+                rounds: Infinity,
+                until: 'combat',
+            });
+        });
+
+        it('pure sub-minute N_rounds durations keep arming FINITE clocks unchanged (policy-legal passthrough)', async () => {
+            mockRuntimeGet({ [usesKey]: 1, activeBuffs: [] });
+
+            await handle(makeAction({ automation: { duration: '3_rounds' } }), makePlayerStats(), campaignName, null);
 
             expect(expirationQueue.addExpiration).toHaveBeenCalledWith({
                 attackerName: playerName,
                 targetName: playerName,
                 effects: [{ type: 'dragon_wings' }],
                 campaignName,
-                rounds: 600,
+                rounds: 3,
+                until: null,
             });
+        });
+
+        it('an unparseable authored duration throws LOUD before any economy spend — no fabricated 600-round clock (no-fallbacks law)', async () => {
+            mockRuntimeGet({ [usesKey]: 0, activeBuffs: [] });
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            await expect(
+                handle(makeAction({ automation: { duration: 'whenever the stars align' } }), makePlayerStats(), campaignName, null),
+            ).rejects.toThrow(/unparseable duration/);
+
+            // LOUD: console.error names the defect…
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[dragonWings] Unparseable authored duration "whenever the stars align" — refusing to arm a fabricated clock',
+            );
+            // …and NOTHING was consumed: no SP spend, no use writes, no clock.
+            expect(metamagic.spendSorceryPoints).not.toHaveBeenCalled();
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirationQueue.addExpiration).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
 
         it('stamps the activeBuffs entry with the full buff composition', async () => {
@@ -194,7 +237,7 @@ describe('CLA-099 dragonWingsHandler', () => {
 
             expect(metamagic.spendSorceryPoints).toHaveBeenCalledWith(playerName, 3, campaignName, 20);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 0, campaignName);
-            expect(expirationQueue.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 600 }));
+            expect(expirationQueue.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: Infinity, until: 'combat' }));
             expect(result.payload.description).toBe('Dragon Wings activated. Fly Speed 60 feet (hover) for 1 hour. (3 SP spent to restore the use)');
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 description: expect.stringContaining('restored Dragon Wings by spending 3 Sorcery Points'),

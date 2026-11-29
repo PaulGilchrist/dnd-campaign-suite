@@ -18,7 +18,8 @@
 //   • zone tracking-store + expiration shapes → #1993 .zone:
 //       'produces the _web_<caster> zone tracking key' (zone :105),
 //       'registers ONE merged zone expiration (tracking clear + web te
-//       removal) at 600 rounds' (zone :161) — canonical home of the old
+//       removal), combat-scoped (Infinity + until:combat)' (zone lane) —
+//       canonical home of the old
 //       weak 'adds expiration for initiative roll' pin (misnamed: prod has
 //       NO initiative expiration; restrainWebTarget :118 registers ONE
 //       concentration-scoped condition expiration),

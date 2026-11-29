@@ -2,14 +2,17 @@
 // MA-0904: Gorgon Petrifying Breath cone-picker threading — the row now
 // authors the MA-0501 structured staged_petrify key (petrified_hours 24),
 // so every fresh click arms SaveAttackAoeModal with stagedPetrify
-// { petrifiedRounds: 14400 } (24h×600, CLA-334). The extractor prose
+// { until: 'combat', petrifiedHours: 24 } (policy T3, AGENTS.md 2026-11-16:
+// ≥1 minute ⇒ combat-scoped — retired CLA-334 24h×600=14400 producer).
+// The extractor prose
 // word-scan still yields Petrified+Restrained (byte-unchanged) — the picker
 // SUPPRESSES that flat grant while the ladder is armed (the picker route
 // itself is exercised in SaveAttackAoeModal.staged-petrify.test.jsx).
 // Trimmed: excludeNames/storeLastAttack cite-skipped to cone/aoe shape owners
 // (recharge-cone :148-149, line-breath :148-149, paralyzing-breath, sleep-breath);
 // te ladder legs pinned by cockatricePetrifyService.test.js (dc15 'Petrifying
-// Breath' label, petrifiedRounds 14400); pro+lowercase case-insensitivity owner
+// Breath' label, petrifiedHours 24 + combat-scoped clock); pro+lowercase
+// case-insensitivity owner
 // #586 keeps the capitalized-prose legs (report ranges) and the saveConditions
 // arm leg. diceRoller + _rollSavingThrow/_setPopupHtml mock internals purged
 // (empirical: handleSaveRoll arms the stubbed picker, never rolls here).
@@ -148,7 +151,7 @@ describe('MA-0904 Gorgon Petrifying Breath data lock', () => {
 });
 
 describe('MA-0904 Petrifying Breath cone picker staged transport', () => {
-  it('click arms SaveAttackAoeModal with stagedPetrify{petrifiedRounds:14400}, dc 15 CON, no damage; extractor saveConditions ride unsuppressed upstream', async () => {
+  it('click arms SaveAttackAoeModal with stagedPetrify{until:combat,petrifiedHours:24}, dc 15 CON, no damage; extractor saveConditions ride unsuppressed upstream', async () => {
     renderGorgon();
     const link = breathLink();
     expect(link).toBeTruthy();
@@ -157,7 +160,9 @@ describe('MA-0904 Petrifying Breath cone picker staged transport', () => {
     expect(aoeProps.current.saveDc).toBe(15);
     expect(aoeProps.current.saveType).toBe('Constitution');
     expect(aoeProps.current.damage).toBe(null);
-    expect(aoeProps.current.stagedPetrify).toEqual({ petrifiedRounds: 14400 });
+    // Policy T3 flip (AGENTS.md 2026-11-16): combat-scoped verdict replaces
+    // the retired CLA-334 { petrifiedRounds: 14400 } pin.
+    expect(aoeProps.current.stagedPetrify).toEqual({ until: 'combat', petrifiedHours: 24 });
     // Extractor stays byte-unchanged: its word-scan output still rides the
     // picker as saveConditions (double-grant suppression happens INSIDE the
     // picker when the ladder is armed — see SaveAttackAoeModal.staged-petrify).

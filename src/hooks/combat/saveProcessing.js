@@ -13,7 +13,7 @@ import { getAuraConditionImmunities, splitAuraCoveredConditions, logAuraConditio
 import { spendMonsterAbilityUse } from '../../services/encounters/monsterAbilityUses.js';
 import { registerTargetEffect, getActiveTargetEffect, getEffectDefinition, abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
 import { addExpiration } from '../../services/rules/effects/expirationQueue.js';
-import { zonesClockEnforcementLive } from '../../services/rules/effects/zoneDurationClock.js';
+import { zonesClockEnforcementLive, clauseDurationRounds } from '../../services/rules/effects/zoneDurationClock.js';
 import { EXHAUSTION_LEVELS } from '../../services/combat/conditions/exhaustionRules.js';
 import { parseSuccessImmunity } from '../../components/encounter/MonsterCardHelpers.js';
 import { trackFrightfulPresence } from '../../services/rules/features/frightfulPresenceService.js';
@@ -852,18 +852,23 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
 // log. ONE addExpiration clock carrying BOTH condition legs in a single
 // merged write (§5 — never two racing clocks;
 // the clock is armed only on save_margin rows, so every legacy condition
-// grant stays byte-identical). The clock's rounds derive from the base
-// clause's AUTHORED duration (owner ruling 2026-11-10: 1 round = 6 seconds,
-// so minutes×10 / hours×600 — the CLA-334 encoding used by the sibling
-// parseBarkskinDurationRounds/summonDurationRounds parsers), NOT a hardcoded
-// ceiling: a "1 minute" row (Thri-Kreen, Homunculus) expires on a rounds:10
-// clock, a "1 hour" row (drow shape) stays byte-identical at 600, and rows
-// that author no duration fall back to 600. The grant log's prose is
+// grant stays byte-identical). The clock's expiry shape derives from the
+// base clause's AUTHORED duration via the canonical zoneDurationClock.js
+// parsers (no-timers policy T3, AGENTS.md 2026-11-16: "Anything ≥1 minute is
+// combat-scoped — lasts the whole combat, cleared by a new initiative roll,
+// a short rest, or a long rest"): sub-minute "N rounds" rows arm finite
+// rounds:N clocks; ≥1-minute rows ("1 minute" Thri-Kreen/Homunculus,
+// "1 hour" drow shape) and duration-less rows stamp the combat-scoped
+// sentinel rounds: Infinity + until:'combat' (addExpiration :9-26;
+// zoneDurationClock.js:102 canonical; wardingBondHandler SP-125 twin) —
+// the retired owner-ruling-2026-11-10 minutes×10/hours×600 recipe and its
+// 600-round fallback are GONE: the policy supersedes the former "drow shape
+// byte-identical at 600" legacy-shape pin. The grant log's prose is
 // DATA-DERIVED (bug save-margin-rider-hardcoded-log-prose): it names the
 // structured
 // margin.also condition and the base clause's authored duration
-// (margin.duration from parseSaveMarginClause; fallback = the merged clock's
-// own 600-round/1-hour ceiling), with the release advisory forked on the
+// (margin.duration from parseSaveMarginClause; duration-less rows read the
+// combat-scoped verdict), with the release advisory forked on the row's
 // row's structured repeat_save key (Thri-Kreen repeats the save at turn end)
 // vs the drow-shape wake-on-damage/shake clause. Waking early on damage
 // / a shake-awake action has no consumer app-wide (§70 "shake awake"
@@ -871,33 +876,35 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
 
 // Rider grant-clause copy builder (complexity-cap hoist out of
 // applySaveMarginRider, §45): names the base clause's authored duration
-// (margin.duration; fallback = the merged clock's own rounds:600 ceiling) and
-// forks the release advisory on the row's structured repeat_save key —
-// turn-END repeat-save rows (Thri-Kreen) vs the drow wake-on-damage/shake
-// shape. No hardcoded rider condition: margin.also is named by the caller.
+// (margin.duration; duration-less rows read the combat-scoped verdict the
+// merged clock actually stamps) and forks the release advisory on the row's
+// structured repeat_save key — turn-END repeat-save rows (Thri-Kreen) vs the
+// drow wake-on-damage/shake shape. No hardcoded rider condition: margin.also
+// is named by the caller.
 function saveMarginRiderClauseText({ margin, context }) {
-    const durationText = margin.duration || '1 hour';
+    const durationText = margin.duration || 'combat-scoped — swept at the next initiative roll or a rest';
     const releaseText = context?.repeatSave
         ? 'the poisoned target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success'
         : 'waking on damage/shake is GM-enforced';
     return `${durationText}; ${releaseText}`;
 }
 
-// Authored rider duration → merged-clock rounds (owner ruling 2026-11-10:
-// 1 round = 6 seconds — minutes×10, hours×600, same encoding as the sibling
-// parseBarkskinDurationRounds/summonDurationRounds parsers). margin.duration
-// is parseSaveMarginClause's captured "N rounds/minutes/hours" text; rows
-// that author no duration keep the legacy 600-round (1-hour) ceiling so the
-// drow shape stays byte-identical.
-function saveMarginRiderRounds(duration) {
-    const lower = String(duration || '').toLowerCase();
-    const hourMatch = lower.match(/(\d+)\s*hours?/);
-    if (hourMatch) return parseInt(hourMatch[1], 10) * 600;
-    const minuteMatch = lower.match(/(\d+)\s*minutes?/);
-    if (minuteMatch) return parseInt(minuteMatch[1], 10) * 10;
-    const roundMatch = lower.match(/(\d+)\s*rounds?/);
-    if (roundMatch) return parseInt(roundMatch[1], 10);
-    return 600;
+// Authored rider duration → merged-clock expiry verdict, reusing the
+// canonical zoneDurationClock.js parsers (no-timers policy T3, AGENTS.md
+// 2026-11-16: "Anything ≥1 minute is combat-scoped — lasts the whole
+// combat, cleared by a new initiative roll, a short rest, or a long rest").
+// margin.duration is parseSaveMarginClause's captured "N rounds/minutes/
+// hours" text: sub-minute "N rounds" stays a finite rounds:N clock; ≥1-minute
+// durations — and rows that author no duration, replacing the retired 600-
+// round/1-hour fallback ceiling — stamp the combat-scoped sentinel
+// (rounds: Infinity + until:'combat'; addExpiration :9-26,
+// zoneDurationClock.js:102 canonical). The old owner-ruling-2026-11-10
+// minutes×10/hours×600 recipe is retired for these; the retired "drow shape
+// byte-identical at 600" pin yields to the owner-approved duration policy.
+function saveMarginRiderExpiry(duration) {
+    const rounds = clauseDurationRounds(duration);
+    if (rounds != null) return { rounds, until: null };
+    return { rounds: Infinity, until: 'combat' };
 }
 
 function applySaveMarginRider({ context, saveDc, saveTotal, applyTarget, attackerName, campaignName }) {
@@ -911,11 +918,13 @@ function applySaveMarginRider({ context, saveDc, saveTotal, applyTarget, attacke
     }
     const meta = getRuntimeValue(applyTarget, 'activeConditionMeta') || {};
     setRuntimeValue(applyTarget, 'activeConditionMeta', { ...meta, [condition]: { ...(meta[condition] || {}), source: attackerName } }, campaignName);
+    const expiry = saveMarginRiderExpiry(margin.duration);
     addExpiration({
         attackerName,
         targetName: applyTarget,
         campaignName,
-        rounds: saveMarginRiderRounds(margin.duration),
+        rounds: expiry.rounds,
+        until: expiry.until,
         effects: [
             { type: 'condition', condition: 'poisoned' },
             { type: 'condition', condition },

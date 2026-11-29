@@ -32,12 +32,12 @@
 //   guards (automation_info refusals: no creatures / no target non-object / no valid target) — #1981 lane
 //
 // Flags (recorded at source, NOT pinned here — action lands in the lanes named):
-//   • abilities-ARRAY prod bug CONFIRMED same-class: truePolymorphService.js:88
-//     `playerStats.abilities?.CON?.bonus ?? 0` — prod abilities is an ARRAY (cf.
-//     polymorphService.js:60 twin, closed), so .CON is undefined and the CON bonus is
-//     silently 0 in every concentration DC. Manifest corroborates ("conc-DC cosmetic
-//     divergence 14v19", automations-manifest.json:7026). Handler never reads abilities
-//     (only playerStats.name) — handler lane clean. Pin honest array shape in #1985/#1986.
+//   • abilities-ARRAY prod bug FIXED (2026-11-28) same-class: truePolymorphService.js:88
+//     previously `playerStats.abilities?.CON?.bonus ?? 0` — prod abilities is an ARRAY,
+//     so .CON was undefined and the CON bonus was silently 0 in every concentration DC
+//     (manifest "conc-DC cosmetic divergence 14v19", automations-manifest.json:7026).
+//     Now reads via getAbilityModifier(abilities, 'CON'). Handler never reads abilities
+//     (only playerStats.name) — handler lane clean. Fixed pins in #1985/#1986 lanes.
 //   • recast-snapshot-clobber (polymorph #1937 class): applyCreatureForm (service :98)
 //     clobbers polymorphOriginal unconditionally — NO isFirstTransform guard. The
 //     already-transformed gate lives in the HANDLER (:77-99); CharSheet's

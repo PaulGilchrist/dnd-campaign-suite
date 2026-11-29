@@ -3,7 +3,8 @@
 // arm-time "Skip Concentration" choice rides the modified-spell stamp
 // (_noConcentrationChoice) produced by spellPreparationService.cla138. This
 // file owns the STAMP lane ONLY: the stamped cast's zero-concentration write,
-// the no-Conc expiry-clock legs (finite scales minutes×10, 'Instantaneous'
+// the no-Conc expiry-clock legs (≥1-minute durations ⇒ combat-scoped
+// sentinel per policy T3, 'Instantaneous'
 // = ZERO clock, unparseable = LOUD :377 console.error refusal, no fabricated
 // default — fix#351(b) deleted the `|| 10`), and the free-cast log-label
 // face. Fix commit 7f73b4a1b reverted-bug surface:
@@ -20,12 +21,18 @@
 // the returned result.logEntries BOTH stamp Date.now() — pinned full-shape
 // under a frozen NOW with runtime/log byte-parity. The popup payload carries
 // NO timestamp — pinned by exact toEqual without one.
-// DURATION POLICY: minutes×10/hours×600 (CLA-334 recipe) pinned as HONEST
-// source bytes per OWNER-PENDING #1822 (>=1min durations are combat-scoped
-// canon; precedent grease #1902 / sleet #1903), not as endorsed policy. The
-// marker/label '1_minute' literals are the CLA-138 producer contract (the
-// stamp implies 1 minute); the synthetic off-contract durations below pin
-// current bytes around that literal.
+// DURATION POLICY (owner-approved 2026-11-16, AGENTS.md no-timers plan T3 —
+// resolves the former OWNER-PENDING #1822 divergence): "Anything ≥1 minute
+// is combat-scoped — lasts the whole combat, cleared by a new initiative
+// roll, a short rest, or a long rest" — the retired CLA-334
+// minutes×10/hours×600 pins are FLIPPED to the canonical combat-scoped
+// sentinel rounds: Infinity + until:'combat' (zoneDurationClock.js:102 /
+// webAreaSaveHandler.parseWebDurationExpiry twin; expirationQueue honors it:
+// resolveExpirationRound Infinity immortal-silent,
+// sweepCombatScopedExpirations drains until:'combat'). Sub-minute "N rounds"
+// durations stay finite clocks. The marker/label '1_minute' literals are the
+// CLA-138 producer contract (the stamp implies 1 minute); the synthetic
+// off-contract durations below pin current bytes around that literal.
 // Trio split (siblings read read-only):
 //   cla138 (this file) = _noConcentrationChoice stamp lane ONLY, including
 //     the loud :377 unparseable-duration no-clock refusal. The SILENT
@@ -59,6 +66,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
     getCurrentCombatRound: vi.fn(() => 1),
+    // Reached by the real-queue seam-sweep regression below (the actual
+    // remove_summoned_creatures clear leg → summonedCreatureService.js:76).
+    setCombatSummaryCache: vi.fn(),
 }));
 
 vi.mock('../../../dice/diceRoller.js', () => ({
@@ -183,7 +193,7 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         consoleSpy.mockRestore();
     });
 
-    it('_noConcentrationChoice: NO caster concentration, one rounds:10 clock, full-shape popup + runtime/log-parity free-cast log', async () => {
+    it('_noConcentrationChoice: NO caster concentration, one combat-scoped clock, full-shape popup + runtime/log-parity free-cast log', async () => {
         // Spell shape mirrors the spellPreparationService CLA-138 stamp exactly.
         const action = summonFeyAction(
             { concentration: false, duration: '1 minute', _noConcentrationChoice: true },
@@ -223,7 +233,11 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
             targetName: CASTER,
             effects: despawnEffects,
             campaignName: CAMPAIGN,
-            rounds: 10, // '1 minute' → 1 × 10 (CLA-334; #1822 honest bytes)
+            // Policy T3 flip (AGENTS.md 2026-11-16): the CLA-138 '1 minute'
+            // stamp is ≥1 minute ⇒ combat-scoped sentinel — retired CLA-334
+            // rounds:10 (#1822 honest bytes) superseded by the policy itself.
+            rounds: Infinity,
+            until: 'combat',
         });
 
         // Exact-key pin: one targetEffects write carrying the 1_minute marker.
@@ -251,11 +265,12 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         expect(setTempHpOnKey).not.toHaveBeenCalled();
     });
 
-    it('_noConcentrationChoice with a finite stamped duration: clock scales from the duration (minutes×10), never a fabricated default (#351(b) arm)', async () => {
-        // fix#351(b) counter-arm: with the `|| 10` fallback deleted, FINITE
-        // durations must still clock exactly — CLA-334 recipe minutes×10.
-        // An unparseable-or-instantaneous spell must produce NO clock, while
-        // this 10-minute stamped shape produces 100 (#1822 honest bytes).
+    it('_noConcentrationChoice with a ≥1-minute stamped duration: combat-scoped sentinel, never a fabricated default (#351(b) arm, policy-T3 flip)', async () => {
+        // fix#351(b) counter-arm: with the `|| 10` fallback deleted, finite
+        // durations must still clock — and per the owner-approved 2026-11-16
+        // policy, "Up to 10 minutes" is ≥1 minute ⇒ COMBAT-SCOPED (retired
+        // CLA-334 minutes×10 = 100-round pin flipped; the unclocked/instant
+        // arms below keep the #351(b) truth alive).
         const action = summonFeyAction(
             { concentration: false, duration: 'Up to 10 minutes', _noConcentrationChoice: true },
             { freeCastUsed: true }
@@ -270,15 +285,39 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
             targetName: CASTER,
             effects: despawnEffects,
             campaignName: CAMPAIGN,
-            rounds: 100, // 'Up to 10 minutes' → 10 × 10, NOT the dead ||10
+            rounds: Infinity, // ≥1 minute ⇒ combat-scoped sentinel
+            until: 'combat',
         });
         // Contradicted-bytes pin: the marker literal stays '1_minute' (CLA-138
-        // producer contract) even while the clock reads 10 minutes — the clock
-        // and the marker are independent writes; neither borrows the other.
+        // producer contract) even while the stamp's own duration reads
+        // 10 minutes — the clock and the marker are independent writes;
+        // neither borrows the other.
         expect(teWrites()).toHaveLength(1);
         expect(teWrites()[0][2]).toEqual([
             { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell', duration: '1_minute' },
         ]);
+    });
+
+    it('SUB-MINUTE no-Conc stamped duration stays a finite rounds:N clock (policy floor, no sentinel)', async () => {
+        // "Sub-minute durations ('N rounds') stay finite round clocks"
+        // (AGENTS.md 2026-11-16) — clauseDurationRounds leg: 2 rounds ⇒ 2,
+        // until stays null (addExpiration stamps the marker ONLY when truthy).
+        const action = summonFeyAction(
+            { concentration: false, duration: '2 rounds', _noConcentrationChoice: true },
+            { freeCastUsed: true }
+        );
+
+        await confirmSummonSpirit(action, rangerStats(), CAMPAIGN, VARIANT);
+
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: CASTER,
+            targetName: CASTER,
+            effects: despawnEffects,
+            campaignName: CAMPAIGN,
+            rounds: 2,
+            until: null,
+        });
     });
 
     it('_noConcentrationChoice with an instantaneous stamped duration: ZERO clock, board still commits (#351(b) guard)', async () => {
@@ -325,9 +364,9 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         expect(teWrites()).toHaveLength(1);
     });
 
-    it('default (no stamp): concentration written, hours×600 expiry clock, slot log', async () => {
+    it('default (no stamp): concentration written, combat-scoped expiry clock, slot log', async () => {
         // Differential CONTROL (passes pre-fix too, by design): keeps the
-        // unstamped lane byte-identical and kills "always no-Concentration"
+        // unstamped lane honest and kills "always no-Concentration"
         // over-application of the CLA-138 fix.
         const action = summonFeyAction({}, { slotConsumed: true });
 
@@ -342,7 +381,13 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
             targetName: CASTER,
             effects: despawnEffects,
             campaignName: CAMPAIGN,
-            rounds: 600, // 'Concentration, up to 1 hour' → 1 × 600 (#1822 honest bytes)
+            // Policy T3 flip (AGENTS.md 2026-11-16): 'Concentration, up to
+            // 1 hour' is ≥1 minute ⇒ combat-scoped sentinel — retired CLA-334
+            // hours×600 rounds:600 (#1822 honest bytes) superseded. The
+            // concentration-break seam (cleanupConcentrationEffects) still
+            // drains this same entry early.
+            rounds: Infinity,
+            until: 'combat',
         });
 
         const summonLogs = summonLogCalls();
@@ -360,5 +405,52 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         expect(teWrites()[0][2]).toEqual([
             { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell', duration: 'concentration' },
         ]);
+    });
+
+    // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
+    // twin): feed the PRODUCED stamp through the REAL expirationQueue
+    // consumer — the combat-scoped despawn clock never matures at a round
+    // seam and drains at the seam sweep.
+    it('combat-scoped summon clock never ticks at round 9999 and drains at the seam sweep', async () => {
+        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
+
+        const action = summonFeyAction(
+            { concentration: false, duration: '1 minute', _noConcentrationChoice: true },
+            { freeCastUsed: true }
+        );
+        await confirmSummonSpirit(action, rangerStats(), CAMPAIGN, VARIANT);
+
+        const args = addExpiration.mock.calls[0][0];
+        expect(args.rounds).toBe(Infinity);
+        expect(args.until).toBe('combat');
+
+        // Producer args feed the real queue (runtime mocked at module level;
+        // the real addExpiration's write rides the lane's setRuntimeValue
+        // capture).
+        queue.addExpiration(args);
+        const armed = setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({
+            target: CASTER, expiryRounds: Infinity, until: 'combat', expireOnCreatureName: null,
+        });
+
+        // Round seam: Infinity never matures — retained SILENT, zero writes.
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(queue.processExpirationList(armed, 9999, CASTER, CAMPAIGN, CASTER))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+
+        // Combat-boundary seam (rest sweeper; board clear drains the same
+        // entries): the remove_summoned_creatures leg runs, queue empties.
+        getRuntimeValue.mockImplementation((entity, key) => (
+            entity === CASTER && key === 'pendingExpirations' ? armed : null
+        ));
+        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: CASTER })).toBe(1);
+        expect(setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2]).toEqual([]);
     });
 });

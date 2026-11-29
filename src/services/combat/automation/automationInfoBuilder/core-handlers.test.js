@@ -9,8 +9,8 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // previously-unowned gap handlers moonlight_step_rider, shadow_step_rider,
 // defensive_tactics, superior_hunter_prey, bewitching_magic, memorize_spell,
 // shadow_arts, illusory_reality, remove_curse, spare_the_dying,
-// protection_from_poison. Tranche 2 (modify_d20_roll … sentinel) lives in
-// core-handlers-more.test.js. No double-pinned handlers between the two files.
+// protection_from_poison. Tranche 2 (modify_d20_roll … protection_from_poison)
+// lives in core-handlers-more.test.js. No double-pinned handlers between the two files.
 //
 // Unit home for envelope VALUES only. Facade dispatch and registry liveness are
 // pinned by automationInfoBuilder.test.js (misc.js re-aggregates core-handlers.js).
@@ -27,12 +27,13 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // hardcoded arms. Rows where disk values mirror the builder defaults amend the
 // colliding fields to synthetic non-defaults so the read arm stays load-bearing.
 //
-// Per-export liveness audit (#1916): all tranche-1 + gap keys dispatch live on
-// disk EXCEPT survive_and_heal — no automation.type 'survive_and_heal' exists
-// on disk or in test-campaign; disk Last Stand (public/data/feats.json) routes
-// the same behavior through auto_effect with effect 'survive_and_heal'. Its
-// rows are flagged dead dispatch and kept as registry insurance because the
-// handler owns the only healAmount resolution arms in this file.
+// Per-export liveness audit (#1916, resolved #2102): survive_and_heal was the
+// one dead tranche-1 dispatch key — no automation.type 'survive_and_heal'
+// exists on disk or in test-campaign; disk Last Stand
+// (public/data/2024/feats.json) declares type 'auto_effect' with effect
+// 'survive_and_heal', and its half-max heal / minHp-1 behavior lives in the
+// applyDamage 0-HP interceptor (boonOfRecoveryService, matched by feature
+// name). The dead builder and its pins were deleted, not kept as insurance.
 // shadow_arts and illusory_reality are LIVE: 2024/classes.json carries both as
 // automation.type (Shadow Arts, Illusory Reality). Envelope effect tokens
 // (illusory_reality, shadow_arts, feats_of_chaos_active …) are builder-envelope
@@ -61,11 +62,12 @@ const CUSTOM_CASES = [
     },
     {
         handler: 'auto_effect',
-        // public/data/feats.json Last Stand anchor + poison: minHp and
-        // healExpression are DROPPED by this envelope (the survive_and_heal
-        // builder consumes them; disk routes Last Stand here as auto_effect).
-        // uses/value/recharge amended (absent-or-default on disk) so every
-        // read arm discriminates; duration absent falls to '' in this row.
+        // public/data/2024/feats.json Last Stand anchor + poison: minHp and
+        // healExpression are DROPPED by this envelope (nothing downstream
+        // reads them off the envelope — the heal behavior lives in the
+        // applyDamage interceptor). Uses/value/recharge amended
+        // (absent-or-default on disk) so every read arm discriminates;
+        // duration absent falls to '' in this row.
         automation: {
             type: 'poison_type',
             name: 'poison_name',
@@ -88,72 +90,6 @@ const CUSTOM_CASES = [
             recharge: 'short_rest',
             duration: '',
             casting_time: '1 action',
-            hasAutomation: true
-        }
-    },
-    {
-        // ⚠ DEAD dispatch (#1916): no automation.type 'survive_and_heal' on
-        // disk — Last Stand routes via auto_effect. Registry insurance; the
-        // healAmount arms below are the only coverage of this builder.
-        handler: 'survive_and_heal',
-        // Synthetic (disk-shape dead): explicit 'half_max_hp' arm; odd max 21
-        // pins Math.floor (10, not 10.5/11); all text fields discriminate vs
-        // defaults.
-        automation: {
-            type: 'poison_type',
-            name: 'poison_name',
-            trigger: 'when_brought_to_0',
-            effect: 'stand_and_heal',
-            minHp: 2,
-            healExpression: 'half_max_hp',
-            recharge: 'short_rest'
-        },
-        stats: { ...BASE_STATS, hitPoints: { max: 21 } },
-        expected: {
-            type: 'survive_and_heal',
-            name: 'Real Name',
-            trigger: 'when_brought_to_0',
-            effect: 'stand_and_heal',
-            minHp: 2,
-            healAmount: 10,
-            recharge: 'short_rest',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'survive_and_heal',
-        // Synthetic: numeric-string arm; max 21 (floor 10) vs parseInt('17')
-        // = 17 proves the parseInt arm, not a mis-wired half-max default.
-        automation: {
-            type: 'poison_type',
-            name: 'poison_name',
-            healExpression: '17'
-        },
-        stats: { ...BASE_STATS, hitPoints: { max: 21 } },
-        expected: {
-            type: 'survive_and_heal',
-            name: 'Real Name',
-            trigger: 'reduced_to_0_hp',
-            effect: 'survive_and_heal',
-            minHp: 1,
-            healAmount: 17,
-            recharge: 'long_rest',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'survive_and_heal',
-        // Synthetic: no-expression arm with hitPoints present → floor(30/2)=15.
-        automation: { type: 'poison_type', name: 'poison_name' },
-        stats: { ...BASE_STATS, hitPoints: { max: 30 } },
-        expected: {
-            type: 'survive_and_heal',
-            name: 'Real Name',
-            trigger: 'reduced_to_0_hp',
-            effect: 'survive_and_heal',
-            minHp: 1,
-            healAmount: 15,
-            recharge: 'long_rest',
             hasAutomation: true
         }
     },
@@ -853,22 +789,6 @@ const DEFAULTS_CASES = [
             recharge: 'long_rest',
             duration: '',
             casting_time: '',
-            hasAutomation: true
-        }
-    },
-    {
-        // ⚠ DEAD dispatch (#1916), see custom rows. BASE_STATS carries no
-        // hitPoints, so this row doubles as the maxHp → level fallback probe:
-        // healAmount = floor(level 5 / 2) = 2.
-        handler: 'survive_and_heal',
-        expected: {
-            type: 'survive_and_heal',
-            name: 'Test Feature',
-            trigger: 'reduced_to_0_hp',
-            effect: 'survive_and_heal',
-            minHp: 1,
-            healAmount: 2,
-            recharge: 'long_rest',
             hasAutomation: true
         }
     },

@@ -23,13 +23,16 @@ import {
 // add integration pins only). Weather tables and per-map weather generation
 // belong to weatherService.test.js, never here.
 //
-// DEAD-EXPORT AUDIT (2026-11-27 sweep): getTotalTravelTime and getHexMoveCost
-// have ZERO callers repo-wide (source and tests) — unpinned here, deletion
-// recommended. isHexOnRoad is exported but only consumed internally by
-// getHexMoveCostWithRoad — its behavior is pinned THROUGH that consumer below
-// (de-export recommended). getTotalTravelTime additionally carried the flagged
-// RATE-CONTRADIATION (cost/3 vs getHexTravelTime's hoursPerHex 2 x cost,
-// ledger #2011) — a second reason not to enshrine it with pins.
+// DEAD-EXPORT SWEEP (2026-11-28, ledger #2011/#2007): getTotalTravelTime and
+// getHexMoveCost had ZERO callers repo-wide (source and tests) and were
+// DELETED — getTotalTravelTime carried the RATE-CONTRADIATION (cost/3 "hours
+// at normal pace" vs the pace table's hoursPerHex 2 x cost), so the
+// contradiction dies with the dead export instead of being repaired. The pace
+// table is the single pace-truth source: getHexTravelTime (hours) and
+// getDailyHexBudget (budget) are its only live rate derivations and both
+// agree with it. isHexOnRoad was de-exported (internal-only, consumed by
+// getHexMoveCostWithRoad — its branches stay pinned THROUGH that consumer
+// below).
 
 describe('travelService', () => {
   describe('constants', () => {
@@ -126,7 +129,7 @@ describe('travelService', () => {
   });
 
   describe('getHexMoveCostWithRoad', () => {
-    // isHexOnRoad is exported-but-internal-only; its branches are exercised
+    // isHexOnRoad is a module-private helper; its branches are exercised
     // here through this consumer: road hit, road miss, null roads, and a
     // road entry missing its `hexes` array (`road.hexes &&` short-circuit).
     it('should return the base cost off-road, with null roads, and when a road entry lacks hexes', () => {

@@ -13,7 +13,7 @@
 // lane is owned by majorFeatureChoices.js / majorFeatureChoices.test.js, this file
 // pins only the direct class.major.proficiency_choices fallback branch;
 // (c) multi-digit "Choose 10" has no disk exemplar.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import classes2024 from '../../../public/data/2024/classes.json';
 import races2024 from '../../../public/data/2024/races.json';
 import { getProficiencyChoiceCount } from './proficiencyUtils2024.js';
@@ -33,13 +33,13 @@ const classOnly = (skillProficiencyChoices) => ({
 describe('proficiencyUtils2024.getProficiencyChoiceCount', () => {
   describe('class.skill_proficiency_choices "Choose N" parsing', () => {
     it.each([
-      // Disk verbatim: Druid matches only because digits directly follow "Choose".
-      ['Druid verbatim counts its skills, ignores the ": pool" suffix', 'Druid', true, 2],
-      // Disk quirk pinned honestly: the regex needs \d+ right after "Choose", so
-      // Barbarian/Bard verbatim strings yield 0 — they are NOT counted today.
-      ['Barbarian "Choose any 2 from…" is NOT counted (regex needs digits after Choose)', 'Barbarian', true, 0],
-      ['Bard "Choose any 3 (see chapter 1)" is NOT counted', 'Bard', true, 0],
+      // Disk verbatim anchors from public/data/2024/classes.json.
+      ['Druid "Choose 2: …" counts its skills, ignores the ": pool" suffix', 'Druid', true, 2],
+      ['Barbarian "Choose any 2 from…" counts 2 (any token parsed)', 'Barbarian', true, 2],
+      ['Bard "Choose any 3 (see chapter 1)" counts 3 (count-only; choices resolved in chapter 1)', 'Bard', true, 3],
       ['the same Druid string contributes nothing to the non-skill lane', 'Druid', false, 0],
+      ['Barbarian contributes nothing to the non-skill lane', 'Barbarian', false, 0],
+      ['Bard contributes nothing to the non-skill lane', 'Bard', false, 0],
     ])('%s', (_label, className, skills, expected) => {
       const playerStats = classOnly(diskClass(className).skill_proficiency_choices);
       expect(getProficiencyChoiceCount(playerStats, skills)).toBe(expected);
@@ -47,11 +47,22 @@ describe('proficiencyUtils2024.getProficiencyChoiceCount', () => {
 
     it.each([
       ['multi-digit numbers parse fully (synthetic — no disk exemplar)', 'Choose 10', 10],
+      ['"Choose any 10" multi-digit with any token (synthetic — no disk exemplar)', 'Choose any 10', 10],
       ['missing field', undefined, 0],
       ['null', null, 0],
       ['empty string', '', 0],
     ])('%s', (_label, value, expected) => {
       expect(getProficiencyChoiceCount(classOnly(value), true)).toBe(expected);
+    });
+
+    it('logs loudly when a non-empty prose phrase matches neither "Choose N" nor "Choose any N"', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(getProficiencyChoiceCount(classOnly('Choose several skills'), true)).toBe(0);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Unrecognized skill_proficiency_choices prose')
+      );
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Choose several skills'));
+      errorSpy.mockRestore();
     });
   });
 

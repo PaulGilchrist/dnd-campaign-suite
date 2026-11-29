@@ -292,13 +292,29 @@ function resolveBlockSaveDcSuccess(spellInfo, action) {
   return Number(action?.save_dc) > 0 ? (action.dc_success ?? 'half') : null;
 }
 
-// MA-0068: authored staged sleep row (Adult Brass Dragon Sleep Breath) —
-// failed saves stage the sleep inside the picker (sleepService SP-107 shape:
-// Incapacitated → turn-END repeat save → Unconscious for
-// unconscious_minutes×10 rounds, CLA-334). Byte-inert flag default.
+// MA-0068: authored staged sleep row (Adult/Ancient Brass Dragon Sleep
+// Breath) — failed saves stage the sleep inside the picker (sleepService
+// SP-107 shape: Incapacitated → turn-END repeat save → Unconscious). #755
+// duration-owner adjudication (no-timers policy T3, AGENTS.md 2026-11-16:
+// "Anything ≥1 minute is combat-scoped — lasts the whole combat, cleared by
+// a new initiative roll, a short rest, or a long rest"): the disk authors
+// unconscious_minutes:10 (Adult+Ancient rows only — the wyrmling/young
+// 1-minute rows carry NO staged_sleep, so the sub-minute boundary never
+// reaches this producer) and the retired CLA-334 minutes×10 (100-round)
+// recipe is GONE, never a fabricated round countdown. Canonical
+// combat-scoped verdict { until: 'combat', unconsciousMinutes } mirrors the
+// stagedParalysisForAction twin below — the authored minutes ride VERBATIM
+// as display copy, never re-counted into rounds here, and the lenient
+// `|| 10` default is deleted (no-fallbacks law: a missing/invalid
+// unconscious_minutes byte rides as NaN and the SaveAttackAoeModal consumer
+// throws LOUD rather than inventing a clock). Downstream honors the
+// sentinel: sleepService escalateSleepTe arms rounds: Infinity +
+// until:'combat' (expirationQueue.js:9-26; sweepCombatScopedExpirations
+// drains at those seams) and wakeSleepOnDamage stays the real ender either
+// way. Byte-inert flag default.
 function sleepStagingForAction(spellInfo, action) {
   if (spellInfo || !action?.staged_sleep) return null;
-  return { unconsciousRounds: (Number(action.staged_sleep.unconscious_minutes) || 10) * 10 };
+  return { until: 'combat', unconsciousMinutes: Number(action.staged_sleep.unconscious_minutes) };
 }
 
 // MA-0248: authored staged paralysis row (Ancient Silver Dragon Paralyzing
@@ -316,11 +332,12 @@ function sleepStagingForAction(spellInfo, action) {
 // sweepCombatScopedExpirations drains until:'combat' entries at those seams,
 // entries without it are NEVER touched (expirationQueue.js:118). The
 // authored minutes ride verbatim as paralyzedMinutes — picker display copy,
-// never re-counted into rounds here. OWNER QUEUE (downstream honor, outside
-// this modal): SaveAttackAoeModal.jsx:816 and paralyzingBreathService.js:161
-// still default the te/expiry stamp to numeric `?? 10`; required bytes there
-// are `rounds: Infinity, until: 'combat'` (fix#127 canonical). This producer
-// never manufactures a clock. NOT sleep staging — paralysis never wakes on
+// never re-counted into rounds here. Downstream honor (lane-1, 2026-11-29,
+// DONE): SaveAttackAoeModal reads paralyzedMinutes/until for its transport +
+// display copy and paralyzingBreathService arms the canonical
+// `rounds: Infinity, until: 'combat'` sentinel (fix#127; expirationQueue
+// :9-26) — the old numeric `?? 10` te/expiry defaults are DELETED. This
+// producer never manufactures a clock. NOT sleep staging — paralysis never wakes on
 // damage, so it rides its own paralyzing_staged te (paralyzingBreathService,
 // MA-0102 sibling shape). Byte-inert flag default.
 function stagedParalysisForAction(spellInfo, action) {
@@ -1608,14 +1625,24 @@ function buildAttackChipSaveOptions(action) {
 
 // MA-0501: authored staged petrify ladder key (Cockatrice Petrifying Bite) —
 // structured-only arm (never prose-parsed, playbook §67): Restrained-first →
-// turn-END repeat save → Petrified for petrified_hours×600 rounds (CLA-334).
-// Rides the save transport to BOTH failed-save seams (NPC inline
-// handleNpcSaveDamage + PC prompt saveProcessing → cockatricePetrifyService).
-// Byte-inert null for every row without the structured key.
+// turn-END repeat save → Petrified. #755-style duration-owner adjudication
+// (no-timers policy T3, AGENTS.md 2026-11-16: "Anything ≥1 minute is
+// combat-scoped — lasts the whole combat, cleared by a new initiative roll,
+// a short rest, or a long rest"): the disk authors petrified_hours:24 — the
+// retired CLA-334 hours×600 (14400-round) recipe is GONE from this producer,
+// never a fabricated round countdown. Canonical combat-scoped verdict
+// { until: 'combat', petrifiedHours } mirrors the stagedParalysisForAction
+// twin above (:326-329) — the authored hours ride verbatim as display copy,
+// never re-counted into rounds here. The honored queue (downstream,
+// converted with this producer): cockatricePetrifyService escalateToPetrified
+// arms rounds: Infinity + until:'combat' (addExpiration :9-26;
+// zoneDurationClock.js:102 canonical) and SaveAttackAoeModal reads
+// petrifiedHours for its armed copy. Byte-inert null for every row without
+// the structured key.
 // eslint-disable-next-line react-refresh/only-export-components
 export function parseStagedPetrifyClause(action) {
   if (!action?.staged_petrify) return null;
-  return { petrifiedRounds: (Number(action.staged_petrify.petrified_hours) || 24) * 600 };
+  return { until: 'combat', petrifiedHours: Number(action.staged_petrify.petrified_hours) || 24 };
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

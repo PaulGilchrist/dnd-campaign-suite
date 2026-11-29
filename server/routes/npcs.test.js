@@ -542,6 +542,44 @@ describe('npcs - PUT /api/campaigns/:campaign/npcs/:npcName (upsert)', () => {
         expect(content[0].level).toBe(5);
     });
 
+    it('should update an existing npc whose name carries a literal percent (%252F lane)', async () => {
+        // block-standard double-encode %252F class: npcsService single-encodes the
+        // raw name, so 'Boss%2F1' honestly ships as 'Boss%252F1'. Express decodes
+        // req.params once (campaignService/jsonEntityCrud envelope-truth lane);
+        // decoding again looks for 'Boss/1', misses, and silently CREATES a twin.
+        const npcsData = [
+            { name: 'Boss%2F1', alignment: 'Neutral' },
+        ];
+        setupFs({ [npcsPath('test-campaign')]: npcsData });
+
+        const updatedData = { name: 'Boss%2F1', alignment: 'Chaotic Evil' };
+        const app = createTestApp();
+        const res = await request(app)
+            .put('/api/campaigns/test-campaign/npcs/Boss%252F1')
+            .send(updatedData);
+
+        expect(res.status).toBe(200);
+
+        const content = JSON.parse(FILE_SYSTEM.get(npcsPath('test-campaign')));
+        expect(content).toHaveLength(1);
+        expect(content[0].alignment).toBe('Chaotic Evil');
+    });
+
+    it('should accept a trailing-% name without URIError (100% → wire 100%25)', async () => {
+        // A second decodeURIComponent on the already-decoded 'Tavern 100%' throws
+        // URIError → 500. The single Express decode is the whole story.
+        setupFs({ [npcsPath('test-campaign')]: '[]' });
+        const app = createTestApp();
+        const res = await request(app)
+            .put('/api/campaigns/test-campaign/npcs/Tavern%20100%25')
+            .send({ name: 'Tavern 100%', alignment: 'Neutral' });
+
+        expect(res.status).toBe(200);
+        const content = JSON.parse(FILE_SYSTEM.get(npcsPath('test-campaign')));
+        expect(content).toHaveLength(1);
+        expect(content[0].name).toBe('Tavern 100%');
+    });
+
     it('should rename an npc when name changes', async () => {
         const npcsData = [
             { name: 'Old Name', alignment: 'Neutral' },

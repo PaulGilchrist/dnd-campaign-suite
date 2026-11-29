@@ -26,7 +26,7 @@
 //   save FAILS: #1 ability_use :227 → #2 condition :130 → #3 save_result-fail :141
 //   save SUCCEEDS: #1 ability_use :227 → #2 save_result-success :51 (terminal)
 // Owns nothing else: recurring re-forces (.areaSave), zone/_web_<caster>
-// persistence + 600-round merged expiration (#1993), orchestration happy paths
+// persistence + combat-scoped merged expiration (#1993), orchestration happy paths
 // and guard shapes (#1992/#1990). Rejected logs do NOT advance game state —
 // catches only console.error (no timers anywhere; save resolves via the
 // captured createSaveListener promise, never a setTimeout).

@@ -12,12 +12,14 @@
  * result to playerStats.race, which feeds the aspect lanes above — so exact
  * merged shapes are the contract.
  *
- * DEAD-OUTPUT FLAG (#1916, report-not-fix): getRace's selectedLineage
- * attachment (2024.js lineage branch) is unreachable and unconsumed —
- * "sub_traits" appears in ZERO files under public/ and non-test grep for
- * selectedLineage hits only its producer in 2024.js (verified 2026-10-16).
+ * RETIRED (#2036, 2026-11-29): getRace's selectedLineage lineage branch was
+ * deleted as dead code — fresh census re-confirmed ZERO "sub_traits" rows
+ * under public/data (both races.json trees, any nesting) and
+ * public/campaigns, and no runtime producer injects sub_traits. No test in
+ * this lane ever pinned the branch, so no assertions were retired with it.
  * Real lineage handling lives in the getTraits/getSenses lanes via runtime
- * selection, so no test here pins the dead branch.
+ * selection (the getTraits sub_traits merge is a separate branch, still
+ * owned by 2024-traits.test.js).
  *
  * DISK ANCHOR: public/data/2024/races.json — subraces exist (Dragonborn >
  * Gold Dragonborn pinned verbatim, full string). No 2024 disk race carries

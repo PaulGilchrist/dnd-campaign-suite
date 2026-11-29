@@ -60,17 +60,44 @@ describe('getPreSelectedSpells', () => {
   });
 
   // Race extraction pulls spell names from <em> markup and "know/learn X cantrip"
-  // phrases in real disk trait text — outputs are pinned verbatim.
+  // phrases in real disk trait text. "know/learn <count> cantrips of your choice" grants
+  // are PLAYER choices and pre-select nothing (the old regex fabricated the count word
+  // itself as a spell name); definite grants surface the canonical disk-cased spell name.
   describe.each([
     {
-      label: 'Tiefling Infernal Legacy surfaces the thaumaturgy cantrip phrase verbatim (lowercase)',
+      label: '5e Tiefling Infernal Legacy "know the thaumaturgy cantrip" resolves to the disk-cased Thaumaturgy',
       formData: { rules: '5e', level: 1, race: { name: 'Tiefling' } },
-      expected: ['thaumaturgy'],
+      expected: ['Thaumaturgy'],
     },
     {
-      label: '5e Elf+High Elf resolves subrace via parent fallback; trait text "know one cantrip of your choice" yields only the bogus fragment "one" (known regex quirk — reported, not a real spell grant)',
+      label: '5e Elf+High Elf "know one cantrip of your choice" is a player choice — pre-selects nothing (never the count word "one")',
       formData: { rules: '5e', level: 1, race: { name: 'Elf', subrace: { name: 'High Elf' } } },
-      expected: ['one'],
+      expected: [],
+    },
+    {
+      label: '5e Elf+Dark Elf Drow Magic "know the dancing lights cantrip" resolves to disk-cased Dancing Lights',
+      formData: { rules: '5e', level: 1, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
+      expected: ['Dancing Lights'],
+    },
+    {
+      label: '5e Gnome+Forest Gnome Natural Illusionist "know the minor illusion cantrip" resolves to disk-cased Minor Illusion',
+      formData: { rules: '5e', level: 1, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
+      expected: ['Minor Illusion'],
+    },
+    {
+      label: '2024 Aasimar LightBearer "know the Light cantrip" keeps its canonical casing',
+      formData: { rules: '2024', level: 1, race: { name: 'Aasimar' } },
+      expected: ['Light'],
+    },
+    {
+      label: '2024 Tiefling em-table legacies + Otherworldly Presence surface disk-cased names (em-table pull of all three legacies is a separate subrace-selection quirk, not a capture bug)',
+      formData: { rules: '2024', level: 1, race: { name: 'Tiefling' } },
+      expected: ['Darkness', 'Poison Spray', 'Chill Touch', 'Fire Bolt', 'Thaumaturgy'],
+    },
+    {
+      label: '2024 Gnome "Mending and Prestidigitation cantrips" splits into both disk-cased cantrips (both subrace descriptions are scanned regardless of selection — separate selection quirk, reported)',
+      formData: { rules: '2024', level: 1, race: { name: 'Gnome' } },
+      expected: ['Minor Illusion', 'Mending', 'Prestidigitation'],
     },
     {
       label: '2024 Elf traits surface nothing (lineage traits skipped, no spell-name phrases)',
@@ -106,13 +133,25 @@ describe('getPreSelectedSpells', () => {
     { label: '2024 non-Druid classes do not', formData: { rules: '2024', level: 1, class: { name: 'Wizard' } }, expected: [] },
     { label: '2024 Fey Touched grants exactly Misty Step', formData: { rules: '2024', level: 1, feats: ['Fey Touched'] }, expected: ['Misty Step'] },
     { label: '2024 Shadow Touched grants exactly Invisibility', formData: { rules: '2024', level: 1, feats: ['Shadow Touched'] }, expected: ['Invisibility'] },
-    { label: '2024 Magic Initiate grants no real spell — only the bogus "two" fragment from "learn two cantrips" (user-chosen spells stay un-preselected; reported quirk)', formData: { rules: '2024', level: 1, feats: ['Magic Initiate'] }, expected: ['two'] },
+    { label: '2024 Magic Initiate pre-selects nothing — "learn two cantrips of your choice" is a player choice, never the fabricated count word "two" (chosen spells arrive via magicInitiateInstances)', formData: { rules: '2024', level: 1, feats: ['Magic Initiate'] }, expected: [] },
     { label: '5e Magic Initiate contributes nothing (disk descriptions are string arrays, extraction gate never fires)', formData: { rules: '5e', level: 1, feats: ['Magic Initiate'] }, expected: [] },
     { label: '5e feats scope is version-correct: Fey Touched does not exist in 5e disk data', formData: { rules: '5e', level: 1, feats: ['Fey Touched'] }, expected: [] },
   ])('hardcoded and feat grants (%s)', ({ formData, expected }) => {
     it('returns exactly the granted spell list', async () => {
       expect(await getPreSelectedSpells(formData)).toEqual(expected);
     });
+  });
+
+  it('reports loudly and pre-selects nothing for an unresolvable cantrip-grant phrase', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadFeatData.mockResolvedValue([{
+      name: 'Homebrew Spark',
+      description: 'You know the Flibbertigibbet cantrip.',
+    }]);
+    const result = await getPreSelectedSpells({ rules: '5e', level: 1, feats: ['Homebrew Spark'] });
+    expect(result).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Flibbertigibbet'));
+    errorSpy.mockRestore();
   });
 
   it('merges class, race, and feat sources in order, deduplicated', async () => {

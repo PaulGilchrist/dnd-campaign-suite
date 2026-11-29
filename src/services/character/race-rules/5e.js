@@ -4,6 +4,7 @@ import { getCategories } from '../featureCategories.js'
 import { mergeCategorizedFeatures, categorizeFeatures } from '../featureCategorizationUtils.js'
 import { computePassiveSkills } from '../../shared/computePassiveSkills.js'
 import { deduplicateAndSort } from '../../shared/deduplicateAndSort.js'
+import { normalizeDamageResistanceTypes } from './damageResistanceTypes.js'
 
 const featureCategories = getCategories('5e');
 
@@ -78,7 +79,9 @@ const raceRules = {
         if(playerSummary.race.name === "Dwarf") {
             resistances.push("Poison"); // Dwarven Resilience
         } else if(playerSummary.race.subrace && playerSummary.race.subrace.damage_resistance) {
-            resistances.push(playerSummary.race.subrace.damage_resistance);
+            resistances.push(...normalizeDamageResistanceTypes(
+                playerSummary.race.subrace.damage_resistance,
+                `${playerSummary.race.subrace.name || playerSummary.race.name} subrace`));
          } else if(playerSummary.race.name === "Elf") {
             resistances.push("Charm"); // Fey Ancestry
          } else if(playerSummary.race.name === "Halfling") {

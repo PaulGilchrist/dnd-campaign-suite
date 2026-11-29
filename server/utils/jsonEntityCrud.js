@@ -319,11 +319,14 @@ export function createJsonEntityRouter(entityName, options = {}) {
     }
   }));
 
-  // GET /api/campaigns/:campaign/[entityName]/:id — get one by idField
+  // GET /api/campaigns/:campaign/[entityName]/:id — get one by idField.
+  // req.params is ALREADY percent-decoded exactly once by Express (envelope-truth
+  // convention, mirrors the character routes in routes/campaigns-character.js);
+  // decodeURIComponent on top is the server half of the %252F double-encode class
+  // — it mangles raw ids carrying '%' ('e%2F1' → 'e/1' 404, '100%' → URIError 500).
   router.get(`/api/campaigns/:campaign/${entityName}/:id`, asyncHandler((req, res) => {
     try {
       const { campaign, id } = req.params;
-      const decodedId = decodeURIComponent(id);
       const filePath = getFilePath(campaign);
 
       if (!fs.existsSync(filePath)) {
@@ -332,7 +335,7 @@ export function createJsonEntityRouter(entityName, options = {}) {
 
       const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
       const entities = Array.isArray(data) ? data : [];
-      const entity = entities.find(e => e[idField] === decodedId);
+      const entity = entities.find(e => e[idField] === id);
 
       if (!entity) {
         return res.status(404).json({ error: `${singularDisplayName} not found` });
@@ -356,11 +359,11 @@ export function createJsonEntityRouter(entityName, options = {}) {
     }
   }));
 
-  // DELETE /api/campaigns/:campaign/[entityName]/:id — delete one by idField
+  // DELETE /api/campaigns/:campaign/[entityName]/:id — delete one by idField.
+  // Single Express param decode is the whole story (see the GET twin above).
   router.delete(`/api/campaigns/:campaign/${entityName}/:id`, asyncHandler((req, res) => {
     try {
       const { campaign, id } = req.params;
-      const decodedId = decodeURIComponent(id);
       const filePath = getFilePath(campaign);
 
       if (!fs.existsSync(filePath)) {
@@ -369,7 +372,7 @@ export function createJsonEntityRouter(entityName, options = {}) {
 
       const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
       const entities = Array.isArray(data) ? data : [];
-      const entity = entities.find(e => e[idField] === decodedId);
+      const entity = entities.find(e => e[idField] === id);
 
       // Missing-id deletes 404 like missing files (run-G backlog): a silent
       // 200 lied about deleting. Returning here keeps the request fully inert
@@ -381,10 +384,10 @@ export function createJsonEntityRouter(entityName, options = {}) {
       if (onDelete) {
         onDelete(entity, campaign);
       }
-      const filtered = entities.filter(e => e[idField] !== decodedId);
+      const filtered = entities.filter(e => e[idField] !== id);
 
       fs.writeFileSync(filePath, JSON.stringify(filtered, null, 2));
-      if (broadcast) broadcast('deleted', campaign, { name: decodedId });
+      if (broadcast) broadcast('deleted', campaign, { name: id });
 
       res.json({ success: true });
     } catch (error) {

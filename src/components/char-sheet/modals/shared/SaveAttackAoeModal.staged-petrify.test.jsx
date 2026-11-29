@@ -9,6 +9,11 @@
 // discriminator 'Petrifying Breath', dc 15 — the generic saveConditions
 // auto-grant is SUPPRESSED, §108 clause-supersedes); a successful save
 // grants nothing; disarmed, the MA-0063 flat grant stays byte-inert.
+// DURATION POLICY (owner-approved 2026-11-16, AGENTS.md no-timers plan T3):
+// the prop shape is the combat-scoped verdict { until: 'combat',
+// petrifiedHours } — the retired CLA-334 { petrifiedRounds: 14400 } bytes
+// are flipped; the escalation clock is rounds: Infinity + until:'combat'
+// (cockatricePetrifyService), swept at the initiative/rest seams.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -110,7 +115,7 @@ beforeEach(() => {
   seenPicker.current = null;
 });
 
-function renderBreath(stagedPetrify = { petrifiedRounds: 14400 }, overrides = {}) {
+function renderBreath(stagedPetrify = { until: 'combat', petrifiedHours: 24 }, overrides = {}) {
   return render(
     <SaveAttackAoeModal
       action={gorgonRow()}
@@ -164,7 +169,8 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
       saveType: 'CON',
       duration: 'ladder_until_second_failure',
       label: 'Petrifying Breath', // cone-vs-bite discriminator
-      petrifiedRounds: 14400,
+      petrifiedHours: 24, // policy T3: authored hours ride the te as display
+                           // copy; the clock is the combat-scoped sentinel
     });
     // reason/condition carry the CONE's action-name label discriminator
     // (bite-vs-cone); the ladder's note vocabulary is pinned by

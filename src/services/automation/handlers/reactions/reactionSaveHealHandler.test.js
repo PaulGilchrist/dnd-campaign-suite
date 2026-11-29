@@ -17,7 +17,9 @@
 //
 // SEAM MAP: relentlessRageService.js (rules/features/) is a DISTINCT parallel
 // module intercepted by applyDamage.js — its five *.test.js lanes own that
-// surface. boonOfRecoveryHandler owns the survive_and_heal direct-write lane;
+// surface. The survive_and_heal direct-write lane (boonOfRecoveryHandler) was
+// deleted 2026-11-29 — the live owner is applyDamage.js's
+// checkBoonOfRecoveryLastStand interceptor (+ restRules-longRest recharge);
 // reactionDebuffHandler.uses owns keyed-budget router math (this lane's budget
 // is a hardcoded maxUses=1). No heal helper is mocked because none exists.
 //

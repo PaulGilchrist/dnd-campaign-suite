@@ -202,6 +202,60 @@ describe('CreatureCard - badge removal dispatch', () => {
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(4);
     });
 
+    it('Resilient Sphere removal clears BOTH grant channels — buff mirror and campaign targetEffect (toggle-off defect fix)', () => {
+        // Grant (resilientSphereHandler encloseInResilientSphere) writes BOTH
+        // Alice.activeBuffs AND campaign targetEffects; isResilientSphereActive
+        // reports the barrier from EITHER. A removal that misses the buff
+        // mirror leaves the badge and the attack-blocking immunity stuck.
+        const bless = { name: 'Bless' };
+        const sphereBuff = { name: 'Resilient Sphere', effect: 'resilient_sphere', duration: 'Concentration, up to 1 minute', sourceCharacter: 'Wizard' };
+        const sphereTe = { id: 'te-sphere', target: 'Alice', effect: 'resilient_sphere', source: 'Wizard', duration: 'concentration' };
+        const hexTe = { id: 'te-hex', target: 'Alice', effect: 'hex', source: 'Zed' };
+        automationPassives.isResilientSphereActive.mockReturnValue(true);
+        automationPassives.getResilientSphereSource.mockReturnValue('Wizard');
+        setState({
+            runtime: { 'Alice.activeBuffs': [sphereBuff, bless] },
+            campaignEffects: [sphereTe, hexTe],
+        });
+        render(<CreatureCard {...props} />);
+
+        fireEvent.click(removeBtnFor('Resilient Sphere'));
+
+        // Exactly two writes: each channel's survivor list posted byte-exact
+        // around its bystander; nothing else touched.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'activeBuffs', [bless], CAMPAIGN);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [hexTe], CAMPAIGN);
+    });
+
+    it('Resilient Sphere removal never echoes an unchanged channel when only one holds the sphere', () => {
+        const bless = { name: 'Bless' };
+        const sphereBuff = { name: 'Resilient Sphere', effect: 'resilient_sphere', sourceCharacter: 'Wizard' };
+        const sphereTe = { id: 'te-sphere', target: 'Alice', effect: 'resilient_sphere', source: 'Wizard', duration: 'concentration' };
+
+        // Buff-only (5e cast left the te already evicted): the untouched
+        // campaign list must NOT be re-posted.
+        automationPassives.isResilientSphereActive.mockReturnValue(true);
+        automationPassives.getResilientSphereSource.mockReturnValue('Wizard');
+        setState({ runtime: { 'Alice.activeBuffs': [sphereBuff, bless] }, campaignEffects: [] });
+        render(<CreatureCard {...props} />);
+        fireEvent.click(removeBtnFor('Resilient Sphere'));
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'activeBuffs', [bless], CAMPAIGN);
+
+        // te-only (GM manual add via EffectAdder): the buffs lane stays silent.
+        runtimeState.setRuntimeValue.mockClear();
+        const zara = { ...alice, name: 'Zara' };
+        setState({ runtime: { 'Zara.activeBuffs': [] }, campaignEffects: [{ ...sphereTe, target: 'Zara' }] });
+        render(<CreatureCard {...props} creature={zara} allCreatures={[alice, zara]} />);
+        // Both mounted cards show a 'Resilient Sphere' badge (Alice's from the
+        // buff, Zara's from the te) — the last one is Zara's card.
+        const zaraBadge = screen.getAllByText('Resilient Sphere', { selector: '.creature-badge' }).at(-1);
+        fireEvent.click(within(zaraBadge.parentElement).getByTitle('Remove effect'));
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], CAMPAIGN);
+    });
+
     it('routes per-owner store removals to the exact key with filtered value retained around it', () => {
         const bless = { name: 'Bless' };
         const deathWard = { name: 'Death Ward', effect: 'death_ward', sourceCharacter: 'Bob' };

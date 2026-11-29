@@ -1,5 +1,70 @@
 import { loadClassData, loadRaceData, loadFeatData } from '../ui/dataLoader.js';
 
+// Canonical spell-name casing for prose extraction, keyed by lowercase name.
+// Values match the disk spell rows in public/data/[2024/]spells.json, so the wizard's
+// exact-match consumer (preSelected.includes(spell.name) in WizardStepSpells.jsx) hits.
+const KNOWN_CANTRIPS = [
+  'Light', 'Prestidigitation', 'Druidcraft', 'Dancing Lights', 'Mending',
+  'Minor Illusion', 'Thaumaturgy', 'Blade Ward', 'Friends', 'Guidance',
+  'Illusory Script', 'Message', 'Resistance', 'Virtue', 'War Cry',
+  'Fire Bolt', 'Ray of Frost', 'Shocking Grasp', 'Acid Splash', 'Poison Spray',
+  'Sacred Flame', 'Toll the Dead', 'Word of Radiance', 'Chill Touch',
+  'Eldritch Blast', 'True Strike', 'Vicious Mockery', 'Produce Flame',
+  'Shillelagh', 'Magic Stone', 'Thorn Whip', 'Frostbite', 'Gust',
+  'Infestation', 'Mage Hand', 'Shape Water', 'Control Flames',
+];
+
+const KNOWN_SPELLS = [
+  'Beast Sense', 'Speak with Animals', 'Detect Magic', 'Faerie Fire', 'Longstrider',
+  'Darkness', 'Misty Step', 'Pass Without Trace', 'Invisibility',
+  'Silent Image', 'Cursed Hunt', 'Ensnaring Strike',
+  'Bless', 'Cure Wounds', 'Command', 'Identify', 'Burning Hands',
+  'Shield of Faith', 'Divine Favor', 'Fog Cloud', 'Thunderwave',
+  'Charm Person', 'Disguise Self', 'Animal Friendship', 'Sanctuary',
+  'Heroism', 'Protection from Evil and Good', 'Purify Food and Drink',
+];
+
+const CANONICAL_CANTRIP_BY_LOWER = new Map(KNOWN_CANTRIPS.map(n => [n.toLowerCase(), n]));
+const CANONICAL_SPELL_BY_LOWER = new Map(KNOWN_SPELLS.map(n => [n.toLowerCase(), n]));
+
+// Words that mark a "know/learn <N> cantrips of your choice" grant: the PLAYER picks the
+// spells at the wizard spell step, so pre-selection must fabricate no choice token from them.
+const CHOICE_WORDS = new Set([
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'a', 'an', 'another', 'additional', 'extra', 'different',
+  'other', 'others',
+]);
+
+function pushUnique(list, name) {
+  if (!list.includes(name)) {
+    list.push(name);
+  }
+}
+
+function isChoiceGrant(phrase) {
+  const words = phrase.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.every(word => CHOICE_WORDS.has(word));
+}
+
+// Resolves a captured "know/learn <phrase> cantrip(s)" phrase to canonical cantrip names.
+// Handles choice grants (yields nothing) and definite multi-grants like "Mending and
+// Prestidigitation"; an unresolvable phrase is reported loudly and yields nothing —
+// never a token-garbage string like 'one' or a wrong-case name like 'thaumaturgy'.
+function resolveCantripGrant(phrase, description, result) {
+  if (isChoiceGrant(phrase)) return;
+
+  const names = phrase.split(/\s*(?:,| and )\s*/i).filter(Boolean);
+  const canonical = names.map(name => CANONICAL_CANTRIP_BY_LOWER.get(name.toLowerCase()));
+  if (canonical.every(Boolean)) {
+    canonical.forEach(name => pushUnique(result.cantrips, name));
+    return;
+  }
+
+  console.error(
+    `[getPreSelectedSpells] Unresolvable cantrip grant "${phrase}" in "${description.slice(0, 140)}" — pre-selecting nothing`
+  );
+}
+
 function extractSpellsFromDescription(description, result) {
   if (!description) return;
 
@@ -8,45 +73,20 @@ function extractSpellsFromDescription(description, result) {
 
   while ((match = emPattern.exec(description)) !== null) {
     const spellName = match[1].trim();
-
-    const knownCantrips = [
-      'Light', 'Prestidigitation', 'Druidcraft', 'Dancing Lights', 'Mending',
-      'Minor Illusion', 'Thaumaturgy', 'Blade Ward', 'Friends', 'Guidance',
-      'Illusory Script', 'Message', 'Resistance', 'Virtue', 'War Cry',
-      'Fire Bolt', 'Ray of Frost', 'Shocking Grasp', 'Acid Splash', 'Poison Spray',
-      'Sacred Flame', 'Toll the Dead', 'Word of Radiance', 'Chill Touch',
-      'Eldritch Blast', 'True Strike', 'Vicious Mockery', 'Produce Flame',
-      'Shillelagh', 'Magic Stone', 'Thorn Whip', 'Frostbite', 'Gust',
-      'Infestation', 'Mage Hand', 'Shape Water', 'Control Flames',
-    ];
-
-    const knownSpells = [
-      'Beast Sense', 'Speak with Animals', 'Detect Magic', 'Faerie Fire', 'Longstrider',
-      'Darkness', 'Misty Step', 'Pass Without Trace', 'Invisibility',
-      'Silent Image', 'Cursed Hunt', 'Ensnaring Strike',
-      'Bless', 'Cure Wounds', 'Command', 'Identify', 'Burning Hands',
-      'Shield of Faith', 'Divine Favor', 'Fog Cloud', 'Thunderwave',
-      'Charm Person', 'Disguise Self', 'Animal Friendship', 'Sanctuary',
-      'Heroism', 'Protection from Evil and Good', 'Purify Food and Drink',
-    ];
-
-    if (knownCantrips.includes(spellName)) {
-      if (!result.cantrips.includes(spellName)) {
-        result.cantrips.push(spellName);
-      }
-    } else if (knownSpells.includes(spellName)) {
-      if (!result.spells.includes(spellName)) {
-        result.spells.push(spellName);
-      }
+    const cantrip = CANONICAL_CANTRIP_BY_LOWER.get(spellName.toLowerCase());
+    if (cantrip) {
+      pushUnique(result.cantrips, cantrip);
+      continue;
+    }
+    const spell = CANONICAL_SPELL_BY_LOWER.get(spellName.toLowerCase());
+    if (spell) {
+      pushUnique(result.spells, spell);
     }
   }
 
-  const cantripPattern = /(?:know|learn)\s+(?:the\s+)?([\w\s]+?)\s+cantrip/gi;
+  const cantripPattern = /\b(?:know|learn)\s+(?:the\s+)?([\w\s]+?)\s+cantrips?\b/gi;
   while ((match = cantripPattern.exec(description)) !== null) {
-    const spellName = match[1].trim();
-    if (!result.cantrips.includes(spellName) && !result.spells.includes(spellName)) {
-      result.cantrips.push(spellName);
-    }
+    resolveCantripGrant(match[1].trim(), description, result);
   }
 }
 
