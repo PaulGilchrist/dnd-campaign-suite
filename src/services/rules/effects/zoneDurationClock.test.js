@@ -393,6 +393,45 @@ describe('no-timers T4 — combat-duration sweeps (new initiative roll / rests)'
         expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [], 'test-campaign');
     });
 
+    it('rest-sweep audit copy is class-neutral "timed effects" for rest-only, longRest-only, and mixed drains (backlog 2026-11-30 — never call an hour/day-scale drain "combat-scoped")', async () => {
+        const marked = (until) => ({ ...combatEntry(), until });
+        const cases = [
+            // Short rest drains the 'rest' rung alone.
+            {
+                restKind: 'short',
+                entries: [marked('rest')],
+                want: "Short rest: Dragon's 1 timed effect ended (enforcement: zones).",
+            },
+            // Long rest drains the 'longRest' rung alone (day-scale, e.g. 24 h immunity).
+            {
+                restKind: 'long',
+                entries: [marked('longRest')],
+                want: "Long rest: Dragon's 1 timed effect ended (enforcement: zones).",
+            },
+            // Long rest drains a MIX of all three rungs — no single class
+            // label would stay honest, so the row names no class at all.
+            {
+                restKind: 'long',
+                entries: [marked('combat'), marked('rest'), marked('longRest')],
+                want: "Long rest: Dragon's 3 timed effects ended (enforcement: zones).",
+            },
+        ];
+        for (const { restKind, entries, want } of cases) {
+            vi.clearAllMocks();
+            getRuntimeValue.mockImplementation((name, key) =>
+                (name === 'Dragon' && key === 'pendingExpirations' ? entries : null));
+            expect(await sweepRestClocks('test-campaign', restKind, 'Dragon')).toBe(entries.length);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                automationType: 'enforcement_clock_expired',
+                characterName: 'Dragon',
+                description: want,
+            }));
+            // The exact-row pin above already excludes the stale class label;
+            // this guard fails loudly if the copy ever re-borrows it.
+            expect(addEntry.mock.calls[0][1].description).not.toContain('combat-scoped');
+        }
+    });
+
     it('a rest with no resting-creature name sweeps nobody (defensive guard)', async () => {
         getRuntimeValue.mockImplementation((name, key) =>
             (name === 'Dragon' && key === 'pendingExpirations' ? [combatEntry()] : null));

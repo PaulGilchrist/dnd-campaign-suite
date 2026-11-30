@@ -194,11 +194,19 @@ export async function sweepRestClocks(campaignName, restKind, restCharacterName)
     const seam = restKind === 'long' ? 'longRest' : 'shortRest';
     const swept = sweepCombatScopedExpirations({ campaignName, ownerName: restCharacterName, seam });
     if (swept > 0) {
+        // Audit COPY law (backlog 2026-11-30): a rest drains a MIX of ladder
+        // classes (short: 'combat' + 'rest'; long: all three), so the row
+        // never names a class — neutral "timed effects" keeps an 8-hour
+        // Foresight from being logged as "combat-scoped". The sweeper
+        // returns a plain count; per-class labels would need it to leak the
+        // drain breakdown, which this copy-only change must not touch. The
+        // board-clear seam above keeps "combat-scoped" — it drains ONLY the
+        // 'combat' class by ladder law, so the label is class-true there.
         await addEntry(campaignName, {
             type: 'automation',
             automationType: 'enforcement_clock_expired',
             characterName: restCharacterName,
-            description: `${restKind === 'long' ? 'Long' : 'Short'} rest: ${restCharacterName}'s ${swept} combat-scoped effect${swept === 1 ? '' : 's'} ended (enforcement: zones).`,
+            description: `${restKind === 'long' ? 'Long' : 'Short'} rest: ${restCharacterName}'s ${swept} timed effect${swept === 1 ? '' : 's'} ended (enforcement: zones).`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[zoneDurationClock:rest-sweep-log]', e); });
     }

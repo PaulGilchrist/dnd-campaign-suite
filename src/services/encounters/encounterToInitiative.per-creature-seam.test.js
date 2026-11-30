@@ -177,7 +177,7 @@ describe('EB Join is never a board-wide clear seam (owner ruling 2026-11-10)', (
     expect(store.get('MindFlayer|pendingExpirations')).toEqual([DOMINATED_QUEUE]);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       characterName: 'Thorin',
-      description: expect.stringContaining("Short rest: Thorin's 1 combat-scoped effect ended"),
+      description: expect.stringContaining("Short rest: Thorin's 1 timed effect ended"),
     }));
   });
 });
