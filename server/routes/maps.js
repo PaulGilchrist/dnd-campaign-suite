@@ -87,6 +87,17 @@ function refuseOutdoorEditorWriteUnlessGm(req, res) {
   res.status(403).json({ error: 'Access denied: GM-only feature' });
 }
 
+// PUT authority decision in one seam (behavioral twin of the inline branch
+// it was extracted from): indoor docs are wholly GM-only; outdoor docs keep
+// the narrow all-tab party-travel lane and 403 only editor-scope deltas
+// (see outdoorEditorDelta). Returns true when the response was refused.
+function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor) {
+  if (!isOutdoor) return !refuseUnlessGm(req, res);
+  if (isLocalhost(req) || !outdoorEditorDelta(storedData, req.body)) return false;
+  refuseOutdoorEditorWriteUnlessGm(req, res);
+  return true;
+}
+
 // Shape refusal on the GM editor-scope outdoor PUT (mirrors the type-field 400
 // and the gridSize clamp: validity, not authority). Indoor docs and non-GM
 // tabs return early — the narrow visitor lane cannot change terrain at all
@@ -375,6 +386,54 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
   return 'Map save rejected: a whole-map save must include the '
     + `${quoteFields(missing)} ${single ? 'field' : 'fields'} — `
     + `${single ? 'without it' : 'without them'} ${harms}.`;
+}
+
+// Canonical whole-doc shape (owner ruling 2026-11-30): the ONE top-level key
+// set a map document may carry. The general PUT rejects any key outside it
+// with a 400 naming every offender (wholeMapUnknownFieldError) — a tolerated
+// second input form is exactly what the no-legacy doctrine forbids. The view
+// law is FLAT: zoom/panX/panY live at the TOP LEVEL (the create builders
+// stamp them; hex useMapLoader/hexViewMath persist them), so a nested
+// `view:{zoom,panX,panY}` object — which the loader silently ignored while
+// the 200 claimed success — is the foot-gun this guard exists to name.
+// Key provenance (inventoried live 2026-11-30 against the create builders,
+// every client PUT producer and the stored docs under public/campaigns/** —
+// the indoor editor echoes the WHOLE GET doc back, so every key disk can
+// hand out must be listed or honest saves would 400):
+//   • shared identity/meta: displayName, name, type, gridSize, description,
+//     seed, generationOpts, generationMode, draft, revealed (fog-of-war
+//     cells the save seam prunes) + the flat view trio zoom/panX/panY;
+//   • indoor (buildIndoorMapData + editor spread): walls, placedItems,
+//     paintCells, items, players, fog, parentHex, parentTerrain, bgFill,
+//     and rooms — the dungeon layout room list legacy stored docs carry and
+//     the whole-doc spread echoes (no current consumer strips it, so a
+//     GET→PUT round-trip must not 400 on it);
+//   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
+//     roads, marchingOrder, partyPosition, weather, travelState + the
+//     mount-fit stamp fitVersion (hexViewMath.js).
+export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
+  'displayName', 'name', 'type', 'gridSize', 'description', 'seed',
+  'generationOpts', 'generationMode', 'draft', 'revealed',
+  'zoom', 'panX', 'panY',
+  'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
+  'parentHex', 'parentTerrain', 'bgFill', 'rooms',
+  'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
+  'weather', 'travelState', 'fitVersion',
+]));
+
+// Returns a plain-English 400 naming EVERY top-level body key outside
+// MAP_DOC_TOP_LEVEL_KEYS (one refusal, one round-trip — the erasure guard's
+// whole-list register), or null when the body shape is legal. Non-object
+// bodies (arrays/null) are not policed here — the existing guards keep their
+// current answers for them.
+export function wholeMapUnknownFieldError(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const unknown = Object.keys(body).filter((key) => !MAP_DOC_TOP_LEVEL_KEYS.has(key));
+  if (unknown.length === 0) return null;
+  const listed = unknown.map((key) => `"${key}"`).join(', ');
+  return `Map save rejected: unknown map field(s): ${listed} — a map document `
+    + 'carries only its known top-level fields, and the view is FLAT top-level '
+    + '"zoom"/"panX"/"panY" (never a nested "view" object).';
 }
 
 // players[] token-id normalization (backlog 2026-11-04 CQ): the editor keys
@@ -992,10 +1051,17 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // unreadable file falls back to the claimed body type (deny-safe on unknown).
   const storedData = readStoredMapDocument(filePath);
   const isOutdoor = storedData ? storedData.type === 'outdoor' : req.body?.type === 'outdoor';
-  if (!isOutdoor) {
-    if (!refuseUnlessGm(req, res)) return;
-  } else if (!isLocalhost(req) && outdoorEditorDelta(storedData, req.body)) {
-    return refuseOutdoorEditorWriteUnlessGm(req, res);
+  if (refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor)) return;
+
+  // Unknown-field guard (owner ruling 2026-11-30): AFTER the authority gates
+  // (so the GM-only 403s above stay byte-identical) and BEFORE every write
+  // side effect, GM and visitor alike. A body key outside the canonical doc
+  // shape — e.g. a nested `view:{zoom,panX,panY}` the loader never reads —
+  // refuses with the key names instead of silently 200-ing nothing.
+  const unknownFieldError = wholeMapUnknownFieldError(req.body);
+  if (unknownFieldError) {
+    console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${unknownFieldError}`);
+    return res.status(400).json({ error: unknownFieldError });
   }
 
   // Erasure guard (backlog 2026-11-12 WY, generalized 2026-11-21): ONE refusal

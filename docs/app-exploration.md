@@ -52,8 +52,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-improve consumes and REMOVES them. -->
 
-- (2026-11-30 explore) Hex map docs silently tolerate a nested `view:{zoom,panX,panY}` object that the loader ignores (the real shape is flat top-level fields) — an authoring foot-gun for API-level tools: a whole-doc PUT carrying only the nested shape 200s and persists nothing useful. Consider rejecting/naming unknown top-level keys in the map PUT, or normalizing nested `view` into the flat fields. File: `server/routes/maps.js` (+ `services/maps/hexViewMath.js`).
-
 ## Blocked / not verified (replaced this run)
 
 - Faithful Hound bite row, GZ subset handlers, Wind Walk faces, Forcecage teleport gate — shipped TODAY (`970a9a7ea`/`eb70c6dc7`); live rides each need a caster-build + combat rig that exceeded this cycle's budget after the ladder/badge/seeded descents. Not infrastructure-blocked — they are the Priority Target #1 above.
