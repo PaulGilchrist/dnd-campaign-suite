@@ -80,12 +80,18 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
         timestamp: Date.now(),
     }).catch((e) => { console.error("[confusion] Error:", e); });
 
-    // Register expirations: remove conditions + remove target effect badge + confusion turn-start behavior
+    // Register expirations: remove conditions + remove the confusion target
+    // effect badge. The te leg is ALSO what stops the 1d10 turn-start behavior
+    // roll (confusionTurnStartHandler.handleConfusionTurnStart early-returns
+    // once the confusion te is gone) — there is deliberately no
+    // 'confusion_turn_start' leg here: that type belongs to the turnStartEffects
+    // key registry (turnStartEffects.js TURN_START_HANDLERS), not the
+    // pendingExpirations effects list, where no EXPIRATION_HANDLERS entry could
+    // ever consume it.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
         { type: 'speed_zero', condition: 'speed_zero' },
         { type: 'remove_target_effect', effectKey: 'confusion', target: targetName, source: casterName },
-        { type: 'confusion_turn_start', name: 'Confusion' },
     ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Track Confusion effect with DC for cleanup

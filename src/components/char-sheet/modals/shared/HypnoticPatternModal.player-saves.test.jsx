@@ -176,7 +176,7 @@ describe('HypnoticPatternModal - Player Saves', () => {
                 targetName: 'PlayerAlly',
                 effects: [
                     { type: 'charmed', condition: 'charmed' },
-                    { type: 'incapacitated', condition: 'incapacitated' },
+                    { type: 'condition', condition: 'incapacitated' },
                     { type: 'speed_zero', condition: 'speed_zero' },
                 ],
                 campaignName,

@@ -59,7 +59,7 @@ async function applyHypnoticPatternCharm({ campaignName, casterName, targetName,
     // G2 D1=B backstop clock pin — see concentrationBackstopClock doc above.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
-        { type: 'incapacitated', condition: 'incapacitated' },
+        { type: 'condition', condition: 'incapacitated' },
         { type: 'speed_zero', condition: 'speed_zero' },
     ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 

@@ -8,7 +8,7 @@
  *        roll/total fallback, the success no-write guard, and the addEntry .catch
  *        resilience), and on FAILURE: the charmed+speed_zero condition write
  *        (filter-then-append-at-end order, dedupe, survivor casing), the exact
- *        own-composition 'condition applied' log string, the strict 4-effect
+ *        own-composition 'condition applied' log string, the strict 3-effect
  *        addExpiration tuple, and the campaign targetEffects te write
  *        ('campaign' owner-key, 4-arg arity, replace-in-place semantics).
  *        Production liveness verified 2026-10-16: handle dispatched via
@@ -548,8 +548,10 @@ describe('confusionHandler - save results', () => {
       await handle(action, ps, campaignName, null);
 
       // Strict tuple: remove_target_effect carries the target+source cleanup
-      // matchers, and confusion_turn_start is the dispatch key
-      // turnStartEffects.js L181 hands to confusionTurnStartHandler (#1891).
+      // matchers AND doubles as the behavior-roll stopper — the clock's drain
+      // removes the confusion te that confusionTurnStartHandler gates on
+      // (#1891), so no separate expiration leg is armed for the turn-start
+      // lane (that type belongs to the turnStartEffects key registry).
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: casterName,
         targetName: 'Goblin',
@@ -557,7 +559,6 @@ describe('confusionHandler - save results', () => {
           { type: 'charmed', condition: 'charmed' },
           { type: 'speed_zero', condition: 'speed_zero' },
           { type: 'remove_target_effect', effectKey: 'confusion', target: 'Goblin', source: casterName },
-          { type: 'confusion_turn_start', name: 'Confusion' },
         ],
         campaignName,
         rounds: 10,

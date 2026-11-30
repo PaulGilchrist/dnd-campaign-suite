@@ -6,13 +6,15 @@
  * CONSUMED INPUT (from #1889 confusionHandler.saveResults failure path): the te
  * {target, effect:'confusion', source, dc, conditions, duration:'concentration'} —
  * this lane pins CONSUMPTION of that te (identity match target+effect, dc read),
- * not its production. Producer verified 2026-10-16: confusionHandler.js L79 also
- * registers the 'confusion_turn_start' expiration consumed by the dispatcher below.
+ * not its production. Producer verified 2026-10-16: the clock's
+ * 'remove_target_effect' leg (confusionHandler.js) is also what ENDS this
+ * lane's fire — the dispatcher below stops reaching applyConfusionTurnStart
+ * once the victim's turnStartEffects key/registry carries no
+ * 'confusion_turn_start' entry and the te is gone.
  *
  * LIVE lane (full pins maintained): handleConfusionTurnStart — production chain
- * verified at source 2026-10-16:
- *   confusionHandler.js L79 addExpiration 'confusion_turn_start'
- *   → rules/effects/turnStartEffects.js L181 dispatcher entry
+ * verified at source 2026-10-16 (turn-start leg only):
+ *   turnStartEffects.js TURN_START_HANDLERS 'confusion_turn_start' entry
  *   → applyConfusionTurnStart L618 → handleConfusionTurnStart call L619.
  * Every other consumer suite (turnStartEffects.*.test.js, expirations_*.test.js)
  * vi.mocks this module with a handleConfusionTurnStart stub only, so THIS file is

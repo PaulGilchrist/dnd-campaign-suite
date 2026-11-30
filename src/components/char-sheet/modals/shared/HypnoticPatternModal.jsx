@@ -105,7 +105,7 @@ function HypnoticPatternModal({
                             applyHypnoticConditionsToTarget(targetName, campaignName);
                             addExpiration({ attackerName: casterName, targetName, effects: [
                                 { type: 'charmed', condition: 'charmed' },
-                                { type: 'incapacitated', condition: 'incapacitated' },
+                                { type: 'condition', condition: 'incapacitated' },
                                 { type: 'speed_zero', condition: 'speed_zero' },
                             ], campaignName, rounds: concentrationBackstopClock.rounds, until: concentrationBackstopClock.until });
                         },
@@ -167,7 +167,7 @@ function HypnoticPatternModal({
             applyHypnoticConditionsToTarget(targetName, campaignName);
             addExpiration({ attackerName: casterName, targetName, effects: [
                 { type: 'charmed', condition: 'charmed' },
-                { type: 'incapacitated', condition: 'incapacitated' },
+                { type: 'condition', condition: 'incapacitated' },
                 { type: 'speed_zero', condition: 'speed_zero' },
             ], campaignName, rounds: concentrationBackstopClock.rounds, until: concentrationBackstopClock.until });
 

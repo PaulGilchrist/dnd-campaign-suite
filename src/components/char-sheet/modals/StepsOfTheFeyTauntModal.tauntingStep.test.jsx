@@ -222,7 +222,7 @@ describe('StepsOfTheFeyTauntModal - Taunting Step', () => {
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'FeyTrickster',
             targetName: 'Goblin1',
-            effects: [{ type: 'targetEffect', effect: 'taunting_step', target: 'Goblin1' }],
+            effects: [{ type: 'remove_target_effect', effectKey: 'taunting_step', source: 'FeyTrickster', target: 'Goblin1' }],
             campaignName: 'test-campaign',
             rounds: undefined,
             expireOnCreatureName: 'FeyTrickster',
@@ -347,12 +347,12 @@ describe('StepsOfTheFeyTauntModal - Taunting Step', () => {
         expect(addExpiration).toHaveBeenCalledTimes(2);
         expect(addExpiration).toHaveBeenNthCalledWith(1, {
             attackerName: 'FeyTrickster', targetName: 'Goblin1',
-            effects: [{ type: 'targetEffect', effect: 'taunting_step', target: 'Goblin1' }],
+            effects: [{ type: 'remove_target_effect', effectKey: 'taunting_step', source: 'FeyTrickster', target: 'Goblin1' }],
             campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'FeyTrickster',
         });
         expect(addExpiration).toHaveBeenNthCalledWith(2, {
             attackerName: 'FeyTrickster', targetName: 'Orc1',
-            effects: [{ type: 'targetEffect', effect: 'taunting_step', target: 'Orc1' }],
+            effects: [{ type: 'remove_target_effect', effectKey: 'taunting_step', source: 'FeyTrickster', target: 'Orc1' }],
             campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'FeyTrickster',
         });
 

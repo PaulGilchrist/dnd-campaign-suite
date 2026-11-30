@@ -468,6 +468,26 @@ function handleRemoveAuraOfLifeBuff(effect, targetName, attackerName, campaignNa
     }
 }
 
+// Rally (Fighter superiority maneuver): the anchor clock armed by
+// executeRallyChoice (combatSuperiorityUtils.js) fires at the maneuver
+// holder's next turn start and clears the granted temp HP here. A silent
+// no-op when the temp HP was already spent (mirrors the absent-condition
+// silence in removeConditionWithExpiryLog); otherwise one tempHp write +
+// one audit row (every automation logs).
+function handleRallyClear(_effect, targetName, attackerName, campaignName) {
+    const tempHp = Number(getRuntimeValue(targetName, 'tempHp', campaignName) || 0);
+    if (tempHp <= 0) return;
+    setRuntimeValue(targetName, 'tempHp', 0, campaignName);
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: targetName,
+        abilityName: 'Rally',
+        sourceName: attackerName,
+        description: `${targetName}'s Rally temporary hit points end (${attackerName}'s maneuver duration expired) — ${tempHp} temp HP lost.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[clearExpirationEffects:rally-clear-log-error]', e); });
+}
+
 function handleBaitAndSwitchClear(_effect, targetName, _attackerName, campaignName) {
     const wasActive = getRuntimeValue(targetName, 'baitAndSwitchActive');
     if (wasActive) {
@@ -601,6 +621,7 @@ const EXPIRATION_HANDLERS = {
     'calm_emotions_end': handleCalmEmotionsEnd,
     'aura_of_life_hp_protection_end': (_effect, targetName, _attackerName, campaignName) => setRuntimeValue(targetName, 'auraOfLifeHpMaxProtected', false, campaignName),
     'bait_and_switch_clear': handleBaitAndSwitchClear,
+    'rally_clear': handleRallyClear,
     'clear_runtime_value': (effect, _targetName, _attackerName, campaignName) => setRuntimeValue(effect.creatureName, effect.key, null, campaignName),
     'remove_smite_of_protection': handleRemoveSmiteOfProtection,
     'clear_silence_zone': handleClearSilenceZone,

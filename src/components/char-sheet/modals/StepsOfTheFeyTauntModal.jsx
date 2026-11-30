@@ -362,7 +362,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 await setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
 
                 addExpiration({ attackerName: playerName, targetName, effects: [
-                    { type: 'targetEffect', effect: 'taunting_step', target: targetName }
+                    { type: 'remove_target_effect', effectKey: 'taunting_step', source: playerName, target: targetName }
                 ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
 
                 addEntry(campaignName, {
