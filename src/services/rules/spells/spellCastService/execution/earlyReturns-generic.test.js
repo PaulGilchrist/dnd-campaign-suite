@@ -285,7 +285,7 @@ describe('executeSpellCast — generic automation lane (:710 consumption / :712 
   /*  gate. Counts pinned as of the 2026-10-21 disk state.           */
   /* ---------------------------------------------------------------- */
 
-  it('consumes EVERY real-gate-passing automation.type disk row at :710 — exact census 43 (5e) + 77 (2024), and every consumed cast runs the merged post-cast block exactly once (:712 merge, fix#121(a), #1459/#1463)', async () => {
+  it('consumes EVERY real-gate-passing automation.type disk row at :710 — exact census 44 (5e) + 78 (2024), and every consumed cast runs the merged post-cast block exactly once (:712 merge, fix#121(a), #1459/#1463)', async () => {
     // Declines are the SERVICE_HANDLED-name rows (real triggerSpells.js set)
     // and the effects.fail/success rows. Exact list, not just counts, so a
     // disk row silently gaining/losing generic consumption fails loudly.
@@ -301,9 +301,15 @@ describe('executeSpellCast — generic automation lane (:710 consumption / :712 
     // savePath-aoe-condition.test.js) and the recurring lane by the
     // grease_area_save special-action row.
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
+    // LANE WW1 (W-WALK owner sanction 2026-11-30): 'Wind Walk' JOINED consumed
+    // in BOTH editions — the sanctioned automation block (type 'wind_walk') is
+    // now on both disk rows (public/data/spells.json wind-walk hunk +
+    // public/data/2024/spells.json wind-walk hunk), and HANDLER_MAP registers
+    // wind_walk (automation/index.js). 43→44 / 77→78 / 120→122, extended not
+    // weakened: the exact-list machinery above is untouched.
     const EXPECTED = [
-      { rules: undefined, rows: spells5e, consumed: 43, declined: DECLINED_5E },
-      { rules: '2024', rows: spells2024, consumed: 77, declined: DECLINED_2024 },
+      { rules: undefined, rows: spells5e, consumed: 44, declined: DECLINED_5E },
+      { rules: '2024', rows: spells2024, consumed: 78, declined: DECLINED_2024 },
     ];
 
     executeHandler.mockResolvedValue(POPUP);
@@ -363,7 +369,7 @@ describe('executeSpellCast — generic automation lane (:710 consumption / :712 
       totalConsumed += ruleConsumed;
     }
 
-    expect(totalConsumed).toBe(120);
+    expect(totalConsumed).toBe(122);
   });
 
   /* ---------------------------------------------------------------- */

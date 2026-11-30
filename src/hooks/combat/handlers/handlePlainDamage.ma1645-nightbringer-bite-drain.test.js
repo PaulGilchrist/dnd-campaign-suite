@@ -163,7 +163,7 @@ describe('MA-1645 Nightbringer Bite attack-lane drain + regain', () => {
             VICTIM,
             'hp_max_reduce',
             ATTACKER,
-            { baseMax: 999, reduced: 9, max: 990, duration: 'until_long_rest' },
+            { baseMax: 999, reduced: 9, max: 990, duration: 'until_cured' },
         );
         expect(addExpiration).not.toHaveBeenCalled();
         const grant = logs().find(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Max HP Reduced');
@@ -185,7 +185,7 @@ describe('MA-1645 Nightbringer Bite attack-lane drain + regain', () => {
     });
 
     it('ACCUMULATE: standing ledger + second hit — max drops another 16, attacker climbs 109 → 125', async () => {
-        const standing = { target: VICTIM, effect: 'hp_max_reduce', baseMax: 999, reduced: 9, max: 990, source: ATTACKER, duration: 'until_long_rest' };
+        const standing = { target: VICTIM, effect: 'hp_max_reduce', baseMax: 999, reduced: 9, max: 990, source: ATTACKER, duration: 'until_cured' };
         getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [standing] : null));
         const cs = freshCs();
         cs.creatures.find(c => c.name === ATTACKER).currentHp = 109;
@@ -201,7 +201,7 @@ describe('MA-1645 Nightbringer Bite attack-lane drain + regain', () => {
             VICTIM,
             'hp_max_reduce',
             ATTACKER,
-            { baseMax: 999, reduced: 25, max: 974, duration: 'until_long_rest' },
+            { baseMax: 999, reduced: 25, max: 974, duration: 'until_cured' },
         );
         expect(attacker.currentHp).toBe(125);
         expect(recoverLogs()[0].description).toContain('regains 16 Hit Points');

@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { rollbackDamage, findAttackRollAgainstTarget } from '../../common/damageRollback.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const USES_KEY = 'illusorySelfUses';
 
@@ -61,6 +62,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[illusorySelf] Error:", e); });
             } else {
+                // W13=G12c promotion (G11-a list): press-path exhausted-uses
+                // refusals were popup-only; log before the popup (nothing spent).
+                logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining_no_slots', why: `no uses remaining and no level ${auto.spellSlotRestore.minLevel || 2}+ spell slot available to restore one (recharges on a Short or Long Rest).` });
                 return {
                     type: 'popup',
                     payload: {
@@ -72,6 +76,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 };
             }
         } else {
+            // W13=G12c promotion (G11-a list): sibling exhausted-uses arm.
+            logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Short or Long Rest).' });
             return {
                 type: 'popup',
                 payload: {

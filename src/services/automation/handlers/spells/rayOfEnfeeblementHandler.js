@@ -6,7 +6,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Ray of
 // Enfeeblement authored 'Up to 1 minute' (disk 5e spells.json,
@@ -17,7 +17,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // untouched); the end-of-turn repeat-CON-save lane ends it earlier by RAW; the
 // anchored disadvantage_next_attack leg below keeps its expireOnCreatureName
 // shape (not a hold — untouched); first seam wins.
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -105,7 +105,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // backstop clock {10,'combat'} — see concentrationBackstopClock doc)
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'ray_of_enfeeble_debuff', source: playerStats.name },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     addEntry(campaignName, {
         type: 'condition',

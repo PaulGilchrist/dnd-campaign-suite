@@ -535,7 +535,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 </div>
                 <div className="sp-body">
                     <p>Use <b>Disappearing Step</b>?</p>
-                    <p style={{ color: '#ccc' }}>You gain the Invisible condition until the start of your next turn.</p>
+                    <p className="fey-taunt-confirm-detail">You gain the Invisible condition until the start of your next turn.</p>
                 </div>
                 <div className="sp-actions">
                     <button className="sp-roll-btn" onClick={applyDisappearingStep}>
@@ -555,7 +555,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 </div>
                 <div className="sp-body">
                     <p>Use <b>Refreshing Step</b>?</p>
-                    <p style={{ color: '#ccc' }}>You gain 1d10 Temporary Hit Points.</p>
+                    <p className="fey-taunt-confirm-detail">You gain 1d10 Temporary Hit Points.</p>
                 </div>
                 <div className="sp-actions">
                     <button className="sp-roll-btn" onClick={applyRefreshingStep}>

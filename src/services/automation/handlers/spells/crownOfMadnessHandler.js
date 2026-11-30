@@ -9,7 +9,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { rollNpcSave } from './charmSpellUtils.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Crown of
 // Madness (2024-only spell; 5e disk carries no row) authored 'Concentration, up
@@ -17,7 +17,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // until:'combat'} (canonical parser ×10). BACKSTOP ONLY — CONCENTRATION remains
 // the primary ender (clearPendingExpirations, concentrationService.js:289,
 // untouched); the repeat-WIS-save lane ends it earlier by RAW; first seam wins.
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
     sendSaveResult(campaignName, targetName, {
@@ -91,7 +91,7 @@ async function applyCrownCharm({ campaignName, casterName, action, playerStats, 
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     const combatSummary = getCombatSummary(campaignName);
     if (combatSummary) {

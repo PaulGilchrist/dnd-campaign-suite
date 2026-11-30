@@ -154,7 +154,7 @@ describe('Sacred Weapon row activation → fingerprint delegation (CLA-301, pair
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(playerName, 'activeBuffs', expect.anything(), campaignName);
     });
 
-    it('disk row click at 0 Channel Divinity refuses through the dispatcher — zero writes, no expiry, no log', async () => {
+    it('disk row click at 0 Channel Divinity refuses through the dispatcher — zero writes, no expiry, one sacred_weapon_refused row (W13=A)', async () => {
         mockRuntime({ activeBuffs: [], channelDivinityCharges: 0 });
         const playerStats = makePlayerStats();
         const row = makeRowEntry(playerStats);
@@ -165,7 +165,17 @@ describe('Sacred Weapon row activation → fingerprint delegation (CLA-301, pair
         expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=A (owner ruling 2026-11-30): the refusal is TABLE VISIBLE — exactly one
+        // sacred_weapon_refused automation row naming character + reason, zero spend.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'sacred_weapon_refused',
+            reason: 'no_channel_divinity_charges',
+            characterName: playerName,
+            abilityName: 'Sacred Weapon',
+            description: 'Sacred Weapon refused: no Channel Divinity charges remaining. Nothing spent.',
+        }));
     });
 
     it('fingerprint matrix: temp_buff WITHOUT the sacred_weapon effect stays on the generic toggle path (disk Reckless Attack foil)', async () => {

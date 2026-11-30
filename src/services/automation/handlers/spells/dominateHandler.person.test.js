@@ -274,7 +274,7 @@ describe('dominateHandler.handle (Dominate Person — name-variant lane, trio cl
   // the row's OWN higher_level prose ("6th-level slot → 10 minutes; 7th-level
   // → 1 hour; 8th level or higher → 8 hours"). The engine picks the HIGHEST
   // AUTHORED RUNG ≤ action.spellSlotLevel and parses it through the canonical
-  // clauseCombatScopedDuration. The G2 leg above is the slot-5 base rung,
+  // clauseDurationClock. The G2 leg above is the slot-5 base rung,
   // byte-identical. The 2024 row authors NO upcast prose — 2024 casts ride
   // the base byte at every slot (a rung is never invented — MA-1215).
   describe('G5 upcast-ladder boundary legs (Person disk ladder)', () => {

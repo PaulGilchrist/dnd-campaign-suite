@@ -176,7 +176,7 @@ describe('MA-1547 save seam — both RAW faces, ledger accumulation, legacy iner
         expect(storageSet).toHaveBeenCalledWith('combatSummary', cs, campaignName);
 
         expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, TARGET, 'hp_max_reduce', SUCCUBUS, {
-            baseMax: 200, reduced: 20, max: 180, duration: 'until_long_rest',
+            baseMax: 200, reduced: 20, max: 180, duration: 'until_cured',
         });
         const face = faceLogs();
         expect(face.length).toBe(1);
@@ -195,7 +195,7 @@ describe('MA-1547 save seam — both RAW faces, ledger accumulation, legacy iner
         expect(csB().maxHitPoints).toBe(190);
         expect(csB().currentHp).toBe(190);
         expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, TARGET, 'hp_max_reduce', SUCCUBUS, {
-            baseMax: 200, reduced: 10, max: 190, duration: 'until_long_rest',
+            baseMax: 200, reduced: 10, max: 190, duration: 'until_cured',
         });
         const face = faceLogs();
         expect(face.length).toBe(1);
@@ -214,7 +214,7 @@ describe('MA-1547 save seam — both RAW faces, ledger accumulation, legacy iner
         await resolveSave(kissContext(parseSaveHpMaxReduce(KISS)), { d20: 5, bonus: 0 });
         expect(csB().maxHp).toBe(170);
         expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, TARGET, 'hp_max_reduce', SUCCUBUS, {
-            baseMax: 200, reduced: 30, max: 170, duration: 'until_long_rest',
+            baseMax: 200, reduced: 30, max: 170, duration: 'until_cured',
         });
     });
 

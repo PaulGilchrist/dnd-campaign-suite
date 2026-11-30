@@ -424,7 +424,7 @@ describe('conditionHandler.handle', () => {
       });
     });
 
-    it('does not call addEntry when no charges remain', async () => {
+    it('writes one divine_smite_refused refusal row when no charges remain (W13=A)', async () => {
       const ps = makePlayerStats();
       const action = makeAction({});
 
@@ -432,7 +432,15 @@ describe('conditionHandler.handle', () => {
 
       await handle(action, ps, CAMPAIGN_NAME, null);
 
-      expect(addEntry).not.toHaveBeenCalled();
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        type: 'automation',
+        automationType: 'divine_smite_refused',
+        reason: 'no_channel_divinity_charges',
+        characterName: 'TestHero',
+        abilityName: 'Divine Smite',
+        description: 'Divine Smite refused: no Channel Divinity charges remaining. Nothing spent.',
+      }));
     });
   });
 

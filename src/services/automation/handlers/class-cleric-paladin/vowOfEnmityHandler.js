@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
@@ -13,6 +14,8 @@ export async function handle(action, playerStats, campaignName) {
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): vow_of_enmity_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

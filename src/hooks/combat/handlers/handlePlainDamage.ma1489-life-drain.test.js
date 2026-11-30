@@ -23,8 +23,10 @@
 //     reaching 0 clamps lethal via the canonical applyDamageToTarget choke
 //     point with the pre-clamp currentHp; (7) zero-damage rider hits and
 //     unauthored rows are zero-write (zero logs honestly);
-//     (8) the LR restore runs BEFORE the ledger clear (the LR row-clear
-//     behavior itself is covered by restRules-longRest-special.test.js).
+//     (8) W22=A (owner ruling 2026-11-30): NO long-rest seam restores or
+//     clears the drain — class 5, manual GM only (the former LR-restore
+//     order pin flipped to the survives-the-seam leg below; the refund
+//     lives in hpMaxReduceManualEnd.js manualEndHpMaxReduce).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 
@@ -170,7 +172,11 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
         const def = getEffectDefinition('hp_max_reduce');
         expect(def).toBeTruthy();
         expect(def.description).toMatch(/Hit Point maximum/i);
-        expect(def.description).toMatch(/long rest/i);
+        // W22=A (owner ruling 2026-11-30) FLIPPED the former /long rest/i
+        // pin: class-5 copy truth — the drain persists until a manual cure,
+        // the description may no longer claim a long-rest ender.
+        expect(def.description).toMatch(/persists until cured/i);
+        expect(def.description).not.toMatch(/ends? (on|with) a long rest/i);
     });
 
     it('HIT: cs maxHp drops by exactly the damage taken, currentHp clamps, te ledger + old→new grant log land, NO clock; *HitPoints variants stamped too (§296/§298)', async () => {
@@ -185,7 +191,7 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
             'Bandit 1',
             'hp_max_reduce',
             'Specter 1',
-            { baseMax: 11, reduced: 7, max: 4, duration: 'until_long_rest' },
+            { baseMax: 11, reduced: 7, max: 4, duration: 'until_cured' },
         );
         expect(grantLog().reason).toBe('Life Drain — max HP 11 → 4 (−7, equal to damage taken)');
         expect(addExpiration).not.toHaveBeenCalled();
@@ -196,7 +202,7 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
     });
 
     it('ACCUMULATE: a standing ledger accumulates without re-reading the base (prevMax from te, reduced sums)', async () => {
-        const standing = { target: 'Bandit 1', effect: 'hp_max_reduce', baseMax: 11, reduced: 3, max: 8, source: 'Specter 1', duration: 'until_long_rest' };
+        const standing = { target: 'Bandit 1', effect: 'hp_max_reduce', baseMax: 11, reduced: 3, max: 8, source: 'Specter 1', duration: 'until_cured' };
         getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [standing] : null));
 
         const bandit = await resolveHit({ finalDamage: 5 });
@@ -207,7 +213,7 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
             'Bandit 1',
             'hp_max_reduce',
             'Specter 1',
-            { baseMax: 11, reduced: 8, max: 3, duration: 'until_long_rest' },
+            { baseMax: 11, reduced: 8, max: 3, duration: 'until_cured' },
         );
         expect(grantLog().reason).toBe('Life Drain — max HP 8 → 3 (−5, equal to damage taken)');
     });
@@ -231,7 +237,7 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
     });
 
     it('DEATH CLAMP: max reaching 0 rides the canonical applyDamageToTarget choke point + logs hp_max_reduce_lethal', async () => {
-        const standing = { target: 'Bandit 1', effect: 'hp_max_reduce', baseMax: 11, reduced: 9, max: 2, source: 'Specter 1', duration: 'until_long_rest' };
+        const standing = { target: 'Bandit 1', effect: 'hp_max_reduce', baseMax: 11, reduced: 9, max: 2, source: 'Specter 1', duration: 'until_cured' };
         getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [standing] : null));
         const cs = freshCs();
         cs.creatures[0].currentHp = 5;
@@ -271,20 +277,20 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
         expect(deps.logEntry.mock.calls.map(c => c[0]).some(e => (e.automationType || '').startsWith('hp_max_reduce') || e.condition === 'Max HP Reduced')).toBe(false);
     });
 
-    it('LR ORDER: hp_max_reduce is a long-rest clear key and the drain restore runs BEFORE the ledger clear (restore reads the ledgers the clear wipes)', () => {
-        // Row-clear BEHAVIOR (the resting creature's owned hp_max_reduce te
-        // row is removed) is covered end-to-end by
-        // restRules-longRest-special.test.js; this pins only the ledger-first
-        // ordering that behavior test cannot observe from the residue alone.
+    it('W22=A: the long-rest seam never restores or clears hp_max_reduce — refund lives ONLY in the manual lane', () => {
+        // FLIPPED pre-W22 'LR ORDER' pin 2026-11-30 (owner ruling W22=A):
+        // the RAW row states no end ⇒ indeterminate ⇒ class 5 (manual GM
+        // only, AGENTS.md duration law) — the superseded MA-1489 te
+        // convention ("long-rest restore") is gone. restRules-longRest.js
+        // must carry neither the key, the old restore function, nor its
+        // call site; the refund lives in hpMaxReduceManualEnd.js's
+        // manualEndHpMaxReduce (badge-✕ lane, behavior-pinned by
+        // hpMaxReduceManualEnd.test.js).
         const src = readFileSync('src/services/rules/effects/restRules-longRest.js', 'utf8');
         const clearArray = src.match(/const LONG_REST_TARGET_EFFECT_CLEAR_KEYS = \[[\s\S]*?\n\]/)[0];
-        expect(clearArray).toContain("'hp_max_reduce'");
-        // Line-anchored so function-definition lines (which start with
-        // `function`) cannot shadow the call sites; indent-agnostic.
-        const restoreCall = src.search(/^[ \t]*restoreHpMaxDrainsOnLongRest\(campaignName, name\)/m);
-        const clearCall = src.search(/^[ \t]*clearLongRestCampaignTargetEffects\(campaignName, name\)/m);
-        expect(restoreCall).toBeGreaterThan(-1);
-        expect(clearCall).toBeGreaterThan(-1);
-        expect(restoreCall).toBeLessThan(clearCall);
+        expect(clearArray).not.toContain("'hp_max_reduce'");
+        expect(src).not.toMatch(/restoreHpMaxDrainsOnLongRest/);
+        const manual = readFileSync('src/services/rules/features/hpMaxReduceManualEnd.js', 'utf8');
+        expect(manual).toMatch(/export function manualEndHpMaxReduce/);
     });
 });

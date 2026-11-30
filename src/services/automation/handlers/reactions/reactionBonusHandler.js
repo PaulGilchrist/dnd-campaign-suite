@@ -6,8 +6,9 @@ import { spendSorceryPoints, getCurrentSorceryPoints } from '../../../../hooks/c
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getClassFeatures } from '../../../../services/character/classFeatures.js';
 import { executeHandler } from '../../index.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { toggleBuff } from '../../common/buffToggle.js';
@@ -452,7 +453,7 @@ async function handleAcBonus(action, playerStats, campaignName) {
 // the live producer is the Unbreakable Majesty class row (2024 classes.json,
 // Bard/College of Glamour): "duration": "1_minute" — ≥1 MINUTE ⇒ the canonical
 // FINITE minutes×10 count (1×10 = 10 rounds) carrying the until:'combat' sweep
-// marker (expirationQueue.js:7-22; clauseCombatScopedDuration,
+// marker (expirationQueue.js:7-22; clauseDurationClock,
 // zoneDurationClock.js:75-80), so a new initiative roll, short rest, or long
 // rest drains it even before the count matures. The CLA-033
 // parseDurationRounds() || 10 recipe is GONE IN BOTH HALVES: the minute-token-0
@@ -466,7 +467,7 @@ function majestyDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[unbreakableMajesty] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     throw new Error(`reactionBonusHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);
@@ -677,6 +678,9 @@ async function handleInspiringMovement(action, playerStats, campaignName, _mapNa
     if (usesMax > 0) {
         const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
         if (currentUses <= 0) {
+            // W13=G12c promotion (G11-b list): press-path zero-uses refusal was
+            // popup-only; log before the popup (nothing spent).
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
             return {
                 type: 'popup',
                 payload: {

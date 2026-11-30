@@ -13,7 +13,7 @@ import { getAuraConditionImmunities, splitAuraCoveredConditions, logAuraConditio
 import { spendMonsterAbilityUse } from '../../services/encounters/monsterAbilityUses.js';
 import { registerTargetEffect, getActiveTargetEffect, getEffectDefinition, abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
 import { addExpiration, sweepClassForRounds, sweepClassEarlyEndCopy } from '../../services/rules/effects/expirationQueue.js';
-import { zonesClockEnforcementLive, clauseDurationRounds, clauseCombatScopedDuration } from '../../services/rules/effects/zoneDurationClock.js';
+import { zonesClockEnforcementLive, clauseDurationRounds, clauseDurationClock } from '../../services/rules/effects/zoneDurationClock.js';
 import { EXHAUSTION_LEVELS } from '../../services/combat/conditions/exhaustionRules.js';
 import { parseSuccessImmunity } from '../../components/encounter/MonsterCardHelpers.js';
 import { trackFrightfulPresence } from '../../services/rules/features/frightfulPresenceService.js';
@@ -729,7 +729,7 @@ async function applyTransportAndMovementClauseGrants({ context, campaignName, at
 // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds)
 // splits the sweep marker by the clause's authored magnitude, mirroring the
 // save-margin-rider fork in this file (:874-886, clauseDurationRounds /
-// clauseCombatScopedDuration canonical split, zoneDurationClock.js:44-80):
+// clauseDurationClock canonical split, zoneDurationClock.js:44-80):
 // the SUB-MINUTE next-turn fork (rounds:2) stays a plain finite L1–4 clock
 // (until:null); the authored-1-minute ≥1-minute fork (rounds:10) carries the
 // until:'combat' sweep marker (expirationQueue.js:7-22) so a new initiative
@@ -911,7 +911,7 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
 // ≥1-minute rows ("1 minute" Thri-Kreen, "1 hour" drow/Pseudodragon shapes)
 // arm the FINITE count at that rate (minutes×10 / hours×600 — 10 / 600
 // rounds) carrying the until:'combat' sweep marker (expirationQueue.js:7-22;
-// clauseCombatScopedDuration canonical; maturity OR sweep, whichever seam
+// clauseDurationClock canonical; maturity OR sweep, whichever seam
 // hits first). `rounds: Infinity` is RETIRED — never emitted here. A row
 // that authors NO numeric duration (Homunculus "until the end of the
 // homunculus's next turn" prose; the duration-less fallback) has no count to
@@ -969,7 +969,7 @@ function saveMarginRiderClauseText({ margin, context, expiry }) {
 // parseSaveMarginClause's captured "N rounds/minutes/hours" text: sub-minute
 // "N rounds" stays a plain finite rounds:N clock (no sweep marker — it
 // matures inside the round cadence); ≥1-minute durations arm the canonical
-// FINITE count via clauseCombatScopedDuration (minutes×10 / hours×600 —
+// FINITE count via clauseDurationClock (minutes×10 / hours×600 —
 // Thri-Kreen "1 minute" ⇒ 10, drow/Pseudodragon "1 hour" ⇒ 600) carrying the
 // until:'combat' sweep marker (expirationQueue.js:7-22; maturity OR sweep,
 // whichever hits first). A row that authors NO numeric duration has no count
@@ -979,7 +979,7 @@ function saveMarginRiderClauseText({ margin, context, expiry }) {
 function saveMarginRiderExpiry(duration) {
     const rounds = clauseDurationRounds(duration);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(duration);
+    const combatScoped = clauseDurationClock(duration);
     if (combatScoped) return combatScoped;
     return { rounds: null, until: 'combat' };
 }
@@ -1740,8 +1740,9 @@ async function maybeApplyThresholdKillLeg({ context, characterName, campaignName
 // hpMaxReduction byte-symmetry, te ledger {baseMax,reduced,max}, zero/
 // refusal/lethal logs) via hpMaxReduceService; saveOutcome names the
 // face on the automation hp_max_reduce log. NO addExpiration clock —
-// RAW ends at greater restoration; LR restore rides the ledger
-// (LONG_REST_TARGET_EFFECT_CLEAR_KEYS already pins hp_max_reduce).
+// W22=A (owner ruling 2026-11-30): class 5, the drain ends ONLY by manual
+// GM cure (the former LR-restore convention is superseded; no seam clears
+// the ledger — see hpMaxReduceManualEnd.js manualEndHpMaxReduce).
 // MA-1639: rider amount resolution. On the dual-damage Vampire Bite the RAW
 // scopes BOTH riders ("decreases by an amount equal to the Necrotic damage
 // taken, and the vampire regains Hit Points equal to that amount") to the

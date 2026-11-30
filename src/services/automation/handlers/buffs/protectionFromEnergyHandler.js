@@ -5,7 +5,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const PROTECTION_FROM_ENERGY_KEY = 'protectionFromEnergyDamageType';
 
@@ -85,7 +85,7 @@ export async function applyProtectionFromEnergy(action, playerStats, campaignNam
     // seam wins (a new initiative roll must never drain this hour-scale clock).
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_active_buff', buffName: action.name }
-    ], campaignName, ...clauseCombatScopedDuration(duration) });
+    ], campaignName, ...clauseDurationClock(duration) });
 
     const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
     const combatSummary = getCombatSummary(campaignName);

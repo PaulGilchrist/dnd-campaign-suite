@@ -454,8 +454,9 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
       expect(rollAttack).toHaveBeenCalledTimes(0);
       expect(addEntry).toHaveBeenCalledTimes(1); // generic cast log — bytes owned by early-resolutions :492
       expect(getTargetInfo).toHaveBeenCalledTimes(3); // block probe, cast log, duel hook; :510 short-circuits on metaCtx.targetName
-      // getRuntimeValue full-call census incl the arity-2 'campaign' read (antimagic + sanctuary share it).
+      // getRuntimeValue full-call census incl the arity-2 'campaign' read (antimagic + sanctuary share it; W19=A prepends the teleport-gate te read).
       expect(getRuntimeValue.mock.calls).toEqual([
+        ['campaign', 'targetEffects'],
         ['campaign', 'targetEffects'],
         ['TestWizard', 'activeConditions', 'test-campaign'],
         ['TestWizard', 'featsOfChaosActive', 'test-campaign'],

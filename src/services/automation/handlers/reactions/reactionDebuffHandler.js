@@ -8,6 +8,7 @@ import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getActiveCreatureName, getCombatSummary, getCurrentCombatRound, loadCombatSummary } from '../../../encounters/combatData.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { createSaveListener } from '../../common/savePrompt.js';
@@ -757,6 +758,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const budget = resolveUsesBudget(auto, playerStats, featureName);
 
     if (budget.effectiveUsesMax > 0 && currentUsesFor(playerName, budget) <= 0) {
+        // W13=G12c promotion (G11-b list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${rechargeLabel(auto)}).` });
         return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a ${rechargeLabel(auto)}.`, auto);
     }
 

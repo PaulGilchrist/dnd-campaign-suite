@@ -15,7 +15,7 @@ import { spendSorceryPoints, getCurrentSorceryPoints } from '../../../../hooks/c
 import { getClassFeatures } from '../../../character/classFeatures.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import {
     DRAGON_WINGS_BUFF_NAME,
     DRAGON_WINGS_EFFECT,
@@ -30,7 +30,7 @@ import {
 // webAreaSaveHandler.parseWebDurationExpiry twin): the canonical parsers in
 // zoneDurationClock.js run on underscore-normalized text — pure sub-minute
 // `N_rounds` keeps arming a finite clock; ≥1-minute text ('1_hour' on disk)
-// rides clauseCombatScopedDuration's canonical owner-law shape — FINITE
+// rides clauseDurationClock's canonical owner-law shape — FINITE
 // 1×600 = 600 rounds at 1 round = 6 seconds + the UNIVERSAL ELAPSED-TIME
 // LADDER class (sweepClassForRounds: '1_hour' ⇒ until:'rest' — lane C)
 // (expirationQueue.js — the rest sweeps can drain it before
@@ -43,7 +43,7 @@ function wingsDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[dragonWings] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     throw new Error(`dragonWingsHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);

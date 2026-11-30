@@ -7,6 +7,7 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const USES_KEY = 'searingVengeanceUses';
 
@@ -62,6 +63,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const storedUses = getRuntimeValue(playerName, USES_KEY, campaignName);
     const currentUses = storedUses != null ? Number(storedUses) : (auto.usesMax || 1);
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log the '<feature>_refused' row before the popup.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (must finish a Long Rest to regain).' });
         return {
             type: 'popup',
             payload: {

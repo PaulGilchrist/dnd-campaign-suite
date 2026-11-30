@@ -352,7 +352,7 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L12
     expect(logService.addEntry.mock.calls[0][1].description).toContain('activated War God\'s Blessing for 1 minute');
   });
 
-  it('block-at-zero upstream: charges spent → automation_info block, neither the stamp nor the reset nor any log fires', async () => {
+  it('block-at-zero upstream: charges spent → automation_info block + one war_gods_blessing_refused row, neither the stamp nor the reset fires', async () => {
     // Charge-block payload content is #1970's — identity discrimination only.
     storedTable({ 'channelDivinityCharges': 0 });
     const action = warGodsBlessing({ perSpellTracking: true });
@@ -362,7 +362,17 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L12
     expect(result.payload.type).toBe('automation_info');
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(nullWrites()).toEqual([]);
-    expect(logService.addEntry).not.toHaveBeenCalled();
+    // W13=A (owner ruling 2026-11-30): the block is table-visible — exactly one
+    // refusal row and NO other log, zero state writes.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry.mock.calls[0]).toEqual([campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'war_gods_blessing_refused',
+      reason: 'no_channel_divinity_charges',
+      characterName: 'TestWizard',
+      abilityName: "War God's Blessing",
+      description: "War God's Blessing refused: no Channel Divinity charges remaining. Nothing spent.",
+    })]);
   });
 });
 

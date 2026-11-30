@@ -1,7 +1,8 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const CONSTELLATION_OPTIONS = ['Archer', 'Chalice', 'Dragon'];
 
@@ -21,7 +22,7 @@ const CONSTELLATION_OPTION_DESCRIPTIONS = {
 // class-feature parsers naturesSanctuaryHandler.js:29-37 /
 // beguilingTwistHandler.js:23-30 / dragonWingsHandler.js:42-50): pure
 // sub-minute 'N_rounds' keeps a plain finite clock; ≥1-minute text rides
-// clauseCombatScopedDuration's canonical owner-law shape — FINITE minutes×10
+// clauseDurationClock's canonical owner-law shape — FINITE minutes×10
 // count at 1 round = 6 seconds + the UNIVERSAL ELAPSED-TIME LADDER marker
 // DERIVED via sweepClassForRounds ('10_minutes' on disk ⇒ {rounds:100,
 // until:'combat'}; NEVER hardcode a marker for a derived count, AGENTS.md
@@ -37,7 +38,7 @@ function starryDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[starryForm] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     return null;
@@ -86,6 +87,9 @@ export async function handle(action, playerStats, campaignName) {
         if (usesMax > 0) {
             const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
             if (currentUses <= 0) {
+                // W13=G12c promotion (G11-a list): press-path zero-uses refusal
+                // was popup-only; log before the popup (nothing spent).
+                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining.' });
                 return {
                     type: 'popup',
                     payload: {
@@ -103,6 +107,9 @@ export async function handle(action, playerStats, campaignName) {
             const storedResource = getRuntimeValue(playerName, resourceKey, campaignName);
             const currentResource = storedResource != null ? Number(storedResource) : maxWildShapeUses;
             if (currentResource <= 0) {
+                // W13=G12c promotion (G11-a list): sibling wild-shape-economy
+                // arm — same popup-only promotion.
+                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_wild_shape_uses', why: 'no Wild Shape uses remaining.' });
                 return {
                     type: 'popup',
                     payload: {

@@ -73,7 +73,14 @@ describe('tirelessHandler', () => {
             expect(result.payload.description).toBe('Tireless has no uses remaining. Regains all on a Long Rest.');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=G12c promotion: refusal row logged exactly once, zero game writes.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'tireless_refused',
+                reason: 'no_uses_remaining',
+                description: 'Tireless refused: no uses remaining (regains all on a Long Rest). Nothing spent.',
+            }));
         });
     });
 

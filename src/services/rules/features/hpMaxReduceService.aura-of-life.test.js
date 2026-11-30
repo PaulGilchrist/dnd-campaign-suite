@@ -23,7 +23,7 @@
 //
 // NO-CLOCK audit: CLEAN — blocked path writes nothing at all (zero-write
 // budget pinned); unflagged ledger duration is the flag string
-// 'until_long_rest' (:204, GM-enforced), no countdowns, no timers;
+// 'until_cured' (:204, GM-enforced), no countdowns, no timers;
 // Date.now log stamps ride fake clocks only.
 // Quirks pinned honestly: zero-damage pre-gate runs BEFORE the protection
 // check (:153 vs :157) — protected + damage 0 pays the legacy zero log,
@@ -189,7 +189,7 @@ describe('SP-008 Aura of Life blocks HP max reduction (preGate seam, :152-162)',
             target: 'ElderPaladin',
             effect: 'hp_max_reduce',
             source: SPECTER.name,
-            extra: { baseMax: 40, reduced: 10, max: 30, duration: 'until_long_rest' },
+            extra: { baseMax: 40, reduced: 10, max: 30, duration: 'until_cured' },
         }]);
         expect(logs[0]).toEqual({
             type: 'condition',
@@ -197,7 +197,7 @@ describe('SP-008 Aura of Life blocks HP max reduction (preGate seam, :152-162)',
             characterName: 'ElderPaladin',
             condition: 'Max HP Reduced',
             reason: 'Life Drain — max HP 40 → 30 (−10, equal to damage taken)',
-            note: "ElderPaladin's Hit Point maximum decreased by 10 — ends on a long rest (Greater Restoration can restore early); dies if the maximum reaches 0.",
+            note: "ElderPaladin's Hit Point maximum decreased by 10 — persists until cured, no rest ends it automatically (Greater Restoration can restore early; GM badge ✕ refunds any victim); dies if the maximum reaches 0.",
             timestamp: FIXED_TS,
         });
         expect(applyDamageToTarget).toHaveBeenCalledTimes(0); // damage resolves upstream, never here

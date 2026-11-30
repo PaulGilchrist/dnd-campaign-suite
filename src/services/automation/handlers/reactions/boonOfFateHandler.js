@@ -3,6 +3,7 @@ import { rollExpression } from '../../../dice/diceRoller.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { applyD20Modifier } from './reactionBonusHandler.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const RANGE_FT = 60;
 
@@ -26,6 +27,9 @@ export async function handle(action, playerStats, campaignName) {
 
     const boonUsed = getRuntimeValue(playerName, boonKey, campaignName);
     if (boonUsed) {
+        // W13=G12c promotion (G11-b list): press-path latch-exhausted refusal
+        // was popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on Initiative or a Short or Long Rest).' });
         return infoPopup(action.name, `${action.name} has no uses remaining. Recharges on Initiative or Short or Long Rest.`, auto);
     }
 

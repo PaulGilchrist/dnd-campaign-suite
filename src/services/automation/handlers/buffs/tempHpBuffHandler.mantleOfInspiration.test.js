@@ -133,6 +133,14 @@ describe('handleMantleOfInspiration — exhausted uses', () => {
     expect(result.payload.description).toContain('no uses remaining');
     expect(result.payload.description).toContain('Long Rest');
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    // W13=G12c promotion (G11-a list): exactly one refusal row.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'second_wind_refused',
+      reason: 'no_uses_remaining',
+      description: 'Second Wind refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+    }));
   });
 });
 

@@ -35,7 +35,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { chargeSlot, refundSlot, chargeMovement } from './chargeEconomy.js';
+import { chargeSlot, refundSlot, chargeMovement, chargeSlotState } from './chargeEconomy.js';
 import { emptyTurnEntry } from './turnState.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -134,5 +134,52 @@ describe('chargeEconomy store bridge (L5-002)', () => {
         expect(chargeMovement({ ...MOVE, feet: -20 })).toBe(0);
         expect(chargeMovement({ ...MOVE, feet: 'x' })).toBe(0);
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    });
+});
+
+// G8a=B (lane GY, owner ruling 2026-11-30) — the read-only FORECAST beside
+// the boolean bridge. chargeSlot's false cannot tell "enforcement off (no-op)"
+// from "economy exhausted (deny)" — the shake modals' confirm-time deny needs
+// that distinction, and the two truthiness consumers (assertCanAct,
+// opportunityTrigger) pin the boolean shape, so the classifier is additive.
+// Pure-read discipline: every leg below asserts ZERO writes.
+describe('chargeSlotState — G8a=B tri-state forecast (pure)', () => {
+    it("'inactive' on every off-switch: enforcement off, actionEconomy off, missing args — never a deny signal", () => {
+        bridgeStore({
+            'campaign.enforcement': OFF,
+            'campaign.turnState': { Rakan: { ...emptyTurnEntry(), actionsUsed: 1 } },
+        });
+        expect(chargeSlotState(SLOT)).toBe('inactive');
+
+        bridgeStore({
+            'campaign.enforcement': { mode: 'on', actionEconomy: false, movementBudget: true },
+            'campaign.turnState': { Rakan: { ...emptyTurnEntry(), actionsUsed: 1 } },
+        });
+        expect(chargeSlotState(SLOT)).toBe('inactive');
+
+        expect(chargeSlotState({ ...SLOT, creatureName: null })).toBe('inactive');
+        expect(chargeSlotState({ ...SLOT, campaignName: null })).toBe('inactive');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it("'available' vs 'exhausted' tracks the SAME budget seam chargeSlot spends, and forecasting does not spend", () => {
+        const map = { 'campaign.enforcement': ON, 'campaign.turnState': null };
+        bridgeStore(map);
+        expect(chargeSlotState(SLOT)).toBe('available');
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // forecast wrote nothing
+
+        expect(chargeSlot(SLOT)).toBe(true); // spend once (1 write)
+        expect(chargeSlotState(SLOT)).toBe('exhausted');
+        expect(chargeSlotState(SLOT)).toBe('exhausted'); // repeat forecasts, still zero extra writes
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(map['campaign.turnState']).toEqual({ Rakan: { ...emptyTurnEntry(), actionsUsed: 1 } });
+    });
+
+    it("free/special buckets are 'available' (mirror of chargeSlot's succeed-without-writing leg)", () => {
+        bridgeStore({ 'campaign.enforcement': ON, 'campaign.turnState': {} });
+        for (const bucket of ['free', 'special']) {
+            expect(chargeSlotState({ ...SLOT, bucket })).toBe('available');
+        }
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 });

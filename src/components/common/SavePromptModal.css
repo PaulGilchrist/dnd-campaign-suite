@@ -99,6 +99,12 @@
   opacity: 0.8;
 }
 
+/* Exhausted-uses warning note (was inline style={{ color: '#f87171' }} on the
+   ClairvoyantCombatantModal sp-note, tidy batch B 2026-11-30). */
+.sp-note.sp-note-danger {
+  color: #f87171;
+}
+
 .sp-source {
   font-size: 0.85em;
   opacity: 0.7;

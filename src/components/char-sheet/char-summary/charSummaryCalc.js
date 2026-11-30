@@ -4,10 +4,14 @@ import { getProtectionFromEnergyDamageType } from '../../../services/automation/
 import { getResistanceDamageType } from '../../../services/automation/handlers/buffs/resistanceHandler.js'
 import { getStoneSkinDamageTypes } from '../../../services/automation/handlers/buffs/stoneSkinHandler.js'
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js'
+import { hasSeeInvisibleBuff, hasTrueSeeingBuff } from '../../../services/combat/buffs/sightBuffs.js'
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import { elfishLineageSpeedBonus } from '../../../services/automation/handlers/class-other/elfishLineageHandler.js'
 
-const NON_GENERIC_FLY_EFFECTS = ['fly_speed_20_hover', 'telekinetic_leap', 'avenging_angel_flight', 'dragon_wings']
+// CLA-099 family: these carry their OWN flySpeed number and must not be
+// stomped by the generic walk-speed fly seam. wind_walk joins it (WW1): the
+// gaseous form flies 300 ft, not at walk speed.
+const NON_GENERIC_FLY_EFFECTS = ['fly_speed_20_hover', 'telekinetic_leap', 'avenging_angel_flight', 'dragon_wings', 'wind_walk']
 
 const RAGE_RESISTANCE_BUFF_NAMES = ['Rage', 'Rage of the Wilds', 'Rage of the Gods', 'Superior Defense']
 
@@ -26,7 +30,7 @@ function computeFlyBuffInfo(activeBuffs) {
     // CLA-099: dragon_wings is non-generic (own flySpeed) but must surface its
     // own named badge, same as the Draconic Flight precedent (CLA-096).
     const flyBuff = Array.isArray(activeBuffs)
-        ? activeBuffs.find(b => b.effect === 'fly_speed_equals_walk_speed' || b.effect === 'dragon_wings' || isGenericFlyBuff(b))
+        ? activeBuffs.find(b => b.effect === 'fly_speed_equals_walk_speed' || b.effect === 'dragon_wings' || b.effect === 'wind_walk' || isGenericFlyBuff(b))
         : null
     return { flyBuffActive: !!flyBuff, flyBuffName: flyBuff?.name || '' }
 }
@@ -205,6 +209,11 @@ function computeResistances(playerStats, activeBuffs, campaignName, auraComboEff
         ...laterResistances,
         ...stoneSkinDamageTypes,
         ...resistancesFromBuffs(activeBuffs, b => b.effect === 'warding_bond'),
+        // LANE WW2 W1: Wind Walk's disk resistanceTypes byte rides the buff
+        // stamp (applyDamage addBuffResistances consumes it mechanically); the
+        // sheet DISPLAY folds it like the Starry Form/warding_bond effect-keyed
+        // siblings — no new token, the established damage-type grammar.
+        ...resistancesFromBuffs(activeBuffs, b => b.effect === 'wind_walk'),
         ...resistancesFromBuffs(activeBuffs, b => b.name === 'Starry Form')
     ])]
 
@@ -232,6 +241,10 @@ const buffEffectHandlers = new Map([
     ['ice_walk', (buff, acc) => { acc.iceWalkActive = true }],
     ['glistening_flight', (buff, acc) => { acc.hasFlySpeedBuff = true; acc.glisteningFlightHover = true }],
     ['dragon_wings', (buff, acc) => { acc.flySpeed = buff.flySpeed || 60; acc.dragonWingsHover = true }],
+    // LANE WW1 (W-WALK sanction 2026-11-30): gaseous cloud form — Fly Speed
+    // rides the buff stamp (disk 300); hover is authored on the 2024 row ONLY
+    // (5e prose has no hover clause — prose law, windWalkHandler header).
+    ['wind_walk', (buff, acc) => { acc.flySpeed = buff.flySpeed || 300; acc.windWalkHover = buff.hover === true }],
     ['aquatic_adaptation', (buff, acc) => { acc.swimSpeed = acc.speed * 2 }],
     ['tremorsense_60ft', (buff, acc) => { acc.tremorsenseActive = true }]
 ])
@@ -283,7 +296,7 @@ function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, sp
         hasteAcBonus: 0, shieldAcBonus: 0, defensiveDuelistBonus: 0,
         barkskinActive: false, mageArmorActive: false, mageArmorAc: 0,
         iceWalkActive: false, glisteningFlightHover: false, dragonWingsHover: false,
-        starryFormHover: false, tremorsenseActive: false
+        starryFormHover: false, tremorsenseActive: false, windWalkHover: false
     }
     activeBuffs.forEach(buff => applyBuffEffect(buff, acc))
 
@@ -312,11 +325,15 @@ function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, sp
         barkskinActive: acc.barkskinActive, mageArmorActive: acc.mageArmorActive, mageArmorAc: acc.mageArmorAc,
         iceWalkActive: acc.iceWalkActive, glisteningFlightHover: acc.glisteningFlightHover,
         dragonWingsHover: acc.dragonWingsHover, starryFormHover: acc.starryFormHover,
+        windWalkHover: acc.windWalkHover,
         tremorsenseActive: acc.tremorsenseActive,
         acrobaticMovementActive, largeFormActive, huntersMarkActive,
         shieldOfFaithActive, shieldOfFaithBonus,
         dexBonus: playerStats.abilities?.find(a => a.name === 'Dexterity')?.bonus ?? 0,
-        seeInvisibilityActive: Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'see_invisibility'),
+        // LANE GZ: seeInvisibilityActive now accepts truesight (True Seeing
+        // subsumes See Invisibility — sightBuffs.buffGrantsSeeInvisible).
+        seeInvisibilityActive: hasSeeInvisibleBuff(activeBuffs),
+        trueSeeingActive: hasTrueSeeingBuff(activeBuffs),
         totalSpeedWithBuff
     }
 }

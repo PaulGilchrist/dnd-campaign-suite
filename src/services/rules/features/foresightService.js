@@ -1,4 +1,6 @@
 import { setRuntimeValue, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { addExpiration } from '../effects/expirationQueue.js';
+import { sweepClassForRounds } from '../effects/durationLadder.js';
 
 export async function triggerForesight(spell, metaCtx, playerStats, campaignName, _mapName) {
     const isForesight = (spell.name || '').toLowerCase() === 'foresight';
@@ -64,6 +66,46 @@ export async function triggerForesight(spell, metaCtx, playerStats, campaignName
     };
     filtered.push(foresightEffect, attackAdvEffect, saveAdvEffect, checkAdvEffect);
     setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+
+    // GX1=A (lane GY, owner ruling 2026-11-30) — the grant arms its clock.
+    // Disk authors '8 hours' with concentration FALSE on BOTH rulesets
+    // (public/data/spells.json + public/data/2024/spells.json) ⇒ hour-scale
+    // elapsed-time ladder class (< 24 h): FINITE 4,800 rounds at 1 round = 6
+    // seconds + the class DERIVED via sweepClassForRounds(4800) ⇒ 'rest' — a
+    // SHORT or LONG rest sweeps the foresight set early (whichever rest hits
+    // first), an initiative roll NEVER drains an hour-scale clock, and count
+    // maturity at +4,800 is the whichever-first partner (AGENTS.md Duration
+    // policy; the Aid lane aidHandler.js:104-106 is the sibling template,
+    // '8 hours' literal 4800 + derived class). The drain effects are the
+    // exact inverse of the stamps above: the target's 'Foresight' buff row by
+    // name, and every te row keyed to THIS caster + target (other casters'
+    // advantage_* rows are never collateral — handleRemoveTargetEffect
+    // matches effectKey + source + target).
+    //
+    // Re-grant hygiene (SF3 revert-then-arm, starryFormHandler.js:58 shape):
+    // a re-cast already replaces the caster's te rows and buff row above, so
+    // a lingering OLD clock would early-sweep the FRESH grant at its older
+    // seam — cancel this caster's own foresight clock entries BEFORE arming
+    // the new one. The 'pendingExpirations' store byte rides the lane
+    // literal (starryFormHandler.js:52-56 note: importing KEY from the
+    // expirations barrel would pull the whole engine into this graph).
+    const pending = getRuntimeValue(playerStats.name, 'pendingExpirations', campaignName);
+    if (Array.isArray(pending)) {
+        const kept = pending.filter(en => !(Array.isArray(en?.effects)
+            && en.effects.some(ef => ef.type === 'remove_target_effect'
+                && ef.effectKey === 'foresight' && ef.source === playerStats.name)));
+        if (kept.length !== pending.length) {
+            setRuntimeValue(playerStats.name, 'pendingExpirations', kept, campaignName);
+        }
+    }
+
+    addExpiration({ attackerName: playerStats.name, targetName, effects: [
+        { type: 'remove_active_buff', buffName: 'Foresight' },
+        { type: 'remove_target_effect', effectKey: 'foresight', target: targetName, source: playerStats.name },
+        { type: 'remove_target_effect', effectKey: 'advantage_attacks', target: targetName, source: playerStats.name },
+        { type: 'remove_target_effect', effectKey: 'advantage_saves', target: targetName, source: playerStats.name },
+        { type: 'remove_target_effect', effectKey: 'advantage_abilities', target: targetName, source: playerStats.name },
+    ], campaignName, rounds: 4800, until: sweepClassForRounds(4800) });
 
     return {
         type: 'popup',

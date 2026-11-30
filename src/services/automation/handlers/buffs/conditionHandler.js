@@ -1,5 +1,6 @@
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
@@ -53,6 +54,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentCharges = resolveChannelDivinityCharges(playerStats);
 
     if (gatedByChannelDivinityCharges && currentCharges <= 0) {
+        // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

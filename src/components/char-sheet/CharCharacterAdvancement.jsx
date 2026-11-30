@@ -34,18 +34,17 @@ function CharCharacterAdvancement({ playerStats, campaignName }) {
                 return <div key={feature.name || `character-advancement-${feature.index || ''}`}>
                       <b>{displayName}:</b> <span dangerouslySetInnerHTML={{ __html: sanitizeHtml(feature.description) }}></span>
                       {options && options.length > 1 && (
-                          <div style={{ marginTop: '4px', fontSize: '0.9em' }}>
-                              <span style={{ opacity: 0.7 }}>Choice: </span>
+                          <div className="choice-line">
+                              <span className="choice-label">Choice: </span>
                               {options.map((opt, i) => {
                                   // currentOption is always an option NAME (clicks persist names via
                                   // handleChoiceClick; the fallback resolves options[0].name)
                                   // - highlight compares name-vs-name; identity never matches objects.
                                   const optName = typeof opt === 'object' ? opt.name : opt;
                                   return <span key={optName}>
-                                      {i > 0 && <span style={{ opacity: 0.4 }}> | </span>}
+                                      {i > 0 && <span className="choice-separator"> | </span>}
                                       <span
-                                           className="clickable"
-                                           style={optName === currentOption ? { fontWeight: 'bold', textDecoration: 'underline' } : { opacity: 0.6 }}
+                                           className={`clickable choice-option${optName === currentOption ? ' selected' : ''}`}
                                            onClick={(e) => handleChoiceClick(feature, optName, e)}
                                        >
                                            {optName}

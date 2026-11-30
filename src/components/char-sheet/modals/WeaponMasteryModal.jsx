@@ -3,6 +3,7 @@ import { MASTERY_EFFECTS, applyMasteryEffect } from '../../../services/automatio
 import { loadWeaponMasteries } from '../../../hooks/combat/useActionPopup.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../services/rules/combat/damageUtils.js';
 import '../CharSheet.css';
+import './WeaponMasteryModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerStats, campaignName, targetName: targetNameProp, damageTotal, onClose }) {
@@ -80,7 +81,7 @@ function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerSta
                 </div>
                 <div className="sp-body">
                     <p>Choose a mastery property to activate{targetName ? <> against <b>{targetName}</b></> : ''}:</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="wm-mastery-list">
                         {allMasteries.map((m, i) => {
                             const effect = MASTERY_EFFECTS[m.name];
                             const isSelected = selected === m.name;
@@ -88,25 +89,20 @@ function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerSta
                             const isVexOrSlow = m.name === 'Vex' || m.name === 'Slow';
                             if (isVexOrSlow && !canShowDamageMasteries) return null;
                             return (
-                                <label key={i} style={{
-                                    display: 'block', padding: '8px 12px', margin: '4px 0',
-                                    borderRadius: '6px', cursor: 'pointer',
-                                    background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent',
-                                    border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
-                                }}>
+                                <label key={i} className={`wm-mastery-option${isSelected ? ' selected' : ''}`}>
                                     <input
                                         type="radio"
                                         name="masteryOption"
                                         checked={isSelected}
                                         onChange={() => setSelected(m.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="wm-mastery-radio"
                                     />
                                     <strong>{effect?.label || m.name}</strong>
                                     {m.source === 'feature' && (
-                                        <span className="automation-badge" style={{ marginLeft: '8px', fontSize: '0.75em' }}>Feature</span>
+                                        <span className="automation-badge wm-mastery-feature-badge">Feature</span>
                                     )}
                                     {desc && (
-                                        <div style={{ opacity: 0.8, fontSize: '0.85em', marginTop: '4px', paddingLeft: '24px' }}>
+                                        <div className="wm-mastery-desc">
                                             {desc}
                                         </div>
                                     )}
@@ -114,7 +110,7 @@ function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerSta
                             );
                         })}
                     </div>
-                    <p style={{ opacity: 0.7, fontSize: '0.85em', marginTop: '8px' }}>
+                    <p className="wm-mastery-hint">
                         You can activate one mastery property per hit.
                     </p>
                 </div>

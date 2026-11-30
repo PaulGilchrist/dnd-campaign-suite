@@ -1,8 +1,9 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 const SANCTUARY_KEY = 'naturesSanctuaryActive';
@@ -31,7 +32,7 @@ function sanctuaryDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[naturesSanctuary] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     throw new Error(`naturesSanctuaryHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);
@@ -60,6 +61,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const maxWS = resolveWildShapeMax(playerStats);
     const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
     if (currentWS <= 0) {
+        // W13=A refusal row (popup kept): natures_sanctuary_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_wild_shape_uses', why: 'no Wild Shape uses remaining.' });
         return {
             type: 'popup',
             payload: {

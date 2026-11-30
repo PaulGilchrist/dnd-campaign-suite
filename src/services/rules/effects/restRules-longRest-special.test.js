@@ -213,10 +213,15 @@ describe('restRules - long rest special features', () => {
       // so final residue proves a row was skipped. Rows are owned/placed ON
       // 'Test Hero' (the resting creature) — per-creature seam law (owner
       // ruling 2026-11-10): the same effect on OTHER creatures survives.
+      // W22=A (owner ruling 2026-11-30, FLIPS the former pins here): the
+      // ability_score_drain and hp_max_reduce owned rows now SURVIVE the
+      // long rest — class 5, indeterminate RAW, cleared only by a manual GM
+      // action (AGENTS.md duration law; superseded MA-1451/MA-1489
+      // long-rest-restore conventions). They ride the residue bytes below.
       const owned = (effect) => ({ effect, target: 'Test Hero', source: 'Test Hero' })
+      const drainRows = [owned('ability_score_drain'), owned('hp_max_reduce')]
       let tes = [
-        owned('ability_score_drain'),
-        owned('hp_max_reduce'),
+        ...drainRows,
         owned('clairvoyant_combatant'),
         owned('pass_without_trace_bonus'),
         owned('blur'),
@@ -237,7 +242,11 @@ describe('restRules - long rest special features', () => {
         if (name === 'campaign' && key === 'targetEffects') tes = value
       })
       await applyLongRest(makeStats(), CAMPAIGN)
-      expect(tes).toEqual([{ effect: 'blur', target: 'Other', source: 'Other' }, { effect: 'bless' }])
+      expect(tes).toEqual([
+        ...drainRows,
+        { effect: 'blur', target: 'Other', source: 'Other' },
+        { effect: 'bless' },
+      ])
     })
 
     it('does not write skipSync targetEffects clears when no campaign effect matches a row', async () => {

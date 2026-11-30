@@ -12,7 +12,7 @@
 // rounds: 4800 at 1 round = 6 seconds, carrying the UNIVERSAL ELAPSED-TIME
 // LADDER class until:'rest' (lane C: ≥1h <24h — drains at a short OR long
 // rest only, never at an initiative roll)
-// sweep marker (zoneDurationClock.js clauseCombatScopedDuration canonical,
+// sweep marker (zoneDurationClock.js clauseDurationClock canonical,
 // wardingBondHandler SP-125 / barkskinHandler twins); the 2026-10 rounds:
 // Infinity sentinel is RETIRED and the SP-074 §38 hours×600 rounds:4800
 // pins return as parser-riding finite counts. Sub-minute "N rounds"

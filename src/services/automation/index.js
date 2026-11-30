@@ -203,6 +203,10 @@ import { handle as handleBanishment } from './handlers/spells/banishmentHandler.
 import { handle as handlePolymorph } from './handlers/spells/polymorphHandler.js';
 import { handle as handleTruePolymorph } from './handlers/spells/truePolymorphHandler.js';
 import { handle as handleShapechange } from './handlers/spells/shapechangeHandler.js';
+// LANE WW1 (W-WALK sanction 2026-11-30): Wind Walk disk automation token
+// (both rulesets carry the sanctioned block — unlike the GZ synthesized rows,
+// the collector DOES see this one; ROUTES must stay clean for it).
+import { handle as handleWindWalk } from './handlers/spells/windWalkHandler.js';
 import { handle as handleMaze } from './handlers/spells/mazeHandler.js';
 import { handle as handleFriends } from './handlers/spells/friendsHandler.js';
 import { handle as handleForesight } from './handlers/spells/foresightHandler.js';
@@ -265,6 +269,14 @@ import { handle as handleSavant } from './handlers/class-wizard/SavantHandler.js
 import { handle as handleFaerieFire } from './handlers/spells/faerieFireHandler.js';
 import { handle as handleForcecage } from './handlers/spells/forcecageHandler.js';
 import { handle as handleSleetStorm } from './handlers/spells/sleetStormHandler.js';
+// LANE GZ (GX4=C owner ruling 2026-11-30) — hour-scale spell lanes with
+// code-synthesized automation tokens (their disk rows carry no automation
+// block; public/** off-limits): see trueSeeingHandler / armorOfAgathysHandler
+// / guardianOfFaithHandler / faithfulHoundHandler for the row quotes.
+import { handle as handleTrueSeeing } from './handlers/buffs/trueSeeingHandler.js';
+import { handle as handleArmorOfAgathys } from './handlers/buffs/armorOfAgathysHandler.js';
+import { handle as handleGuardianOfFaith } from './handlers/spells/guardianOfFaithHandler.js';
+import { handle as handleFaithfulHound } from './handlers/spells/faithfulHoundHandler.js';
 
 const SAVANT_SCHOOLS = {
     abjuration_savant: 'Abjuration',
@@ -508,6 +520,7 @@ const HANDLER_MAP = {
         animal_shapes: handleAnimalShapes,
         true_polymorph: handleTruePolymorph,
         shapechange: handleShapechange,
+        wind_walk: handleWindWalk,
         maze: handleMaze,
         friends: handleFriends,
         foresight: handleForesight,
@@ -579,6 +592,14 @@ const HANDLER_MAP = {
         lucky_point: handleLuckyPoint,
         telekinetic_shove: handleTelekineticShove,
         sentinel_guardian: handleSentinelGuardian,
+        // LANE GZ (GX4=C 2026-11-30) — tokens synthesized in
+        // spellCastService/execution/triggerSpells.js (no disk automation
+        // rows; the collector never sees these — ROUTES stays clean, same as
+        // longstrider/mage_armor below).
+        true_seeing: handleTrueSeeing,
+        armor_of_agathys: handleArmorOfAgathys,
+        guardian_of_faith: handleGuardianOfFaith,
+        faithful_hound: handleFaithfulHound,
 };
 export {
     applyAidEffect, applyBaneEffect, applyBlessEffect, applyGreaterRestorationEffect, applyHeroesFeastEffect, applyLesserRestorationEffect,

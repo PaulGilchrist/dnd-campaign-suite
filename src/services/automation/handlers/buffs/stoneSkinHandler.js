@@ -3,7 +3,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const STONE_SKIN_KEY = 'stoneSkinDamageTypes';
 
@@ -48,7 +48,7 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
     // seam wins (a new initiative roll must never drain this hour-scale clock).
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_active_buff', buffName: action.name }
-    ], campaignName, ...clauseCombatScopedDuration(duration) });
+    ], campaignName, ...clauseDurationClock(duration) });
 
     const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
     const combatSummary = getCombatSummary(campaignName);

@@ -45,3 +45,10 @@
     text-align: center;
     margin-top: 8px;
 }
+
+/* Confirm-step detail copy (was inline style={{ color: '#ccc' }} on the
+   Disappearing/Refreshing confirm bodies, tidy batch B 2026-11-30, pass #2038/
+   #2044 flagged). */
+.fey-taunt-confirm-detail {
+    color: #ccc;
+}

@@ -157,7 +157,7 @@ describe('MA-1728 Wraith Life Drain hp_max_reduce producer', () => {
             'Bandit 1',
             'hp_max_reduce',
             'Wraith 1',
-            { baseMax: 11, reduced: 7, max: 4, duration: 'until_long_rest' },
+            { baseMax: 11, reduced: 7, max: 4, duration: 'until_cured' },
         );
         const grant = deps.logEntry.mock.calls.map(c => c[0]).find(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Max HP Reduced');
         expect(grant.reason).toBe('Life Drain — max HP 11 → 4 (−7, equal to damage taken)');

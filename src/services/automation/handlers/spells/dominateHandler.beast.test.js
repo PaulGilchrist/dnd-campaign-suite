@@ -499,7 +499,7 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
   // G5 (owner ruling W3=A 2026-11-30): Beast's 5e disk row authors
   // upcast_at_slot_level byte-true to its higher_level prose ("9th level slot
   // → 8 hours"; base 'Up to 1 minute' at 4th–8th). Highest authored rung ≤
-  // action.spellSlotLevel, parsed via the canonical clauseCombatScopedDuration.
+  // action.spellSlotLevel, parsed via the canonical clauseDurationClock.
   describe('G5 upcast-ladder boundary legs (Beast disk ladder)', () => {
     const BEAST_LADDER = { 4: '1_minute', 5: '1_minute', 6: '1_minute', 7: '1_minute', 8: '1_minute', 9: '8_hours' };
 

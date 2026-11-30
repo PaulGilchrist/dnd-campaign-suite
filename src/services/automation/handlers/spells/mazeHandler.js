@@ -6,7 +6,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Maze
 // authored 'Up to 10 minutes' (disk 5e spells.json, concentration:true) / 2024
@@ -16,7 +16,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // remains the primary ender (clearPendingExpirations, concentrationService.js:289,
 // untouched); the DC-20 Intelligence (Investigation) escape lane is the RAW
 // early ender; first seam wins.
-const MAZE_BACKSTOP_AUTHORED_DURATION = 'Up to 10 minutes'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const MAZE_BACKSTOP_AUTHORED_DURATION = 'Up to 10 minutes'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function mazePopup(name, description) {
     return {
@@ -156,7 +156,7 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'incapacitated' },
         { type: 'remove_target_effect', effectKey: 'maze', target: targetName, source: casterName },
-    ], campaignName, ...clauseCombatScopedDuration(MAZE_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(MAZE_BACKSTOP_AUTHORED_DURATION) });
 
     // Track concentration
     if (casterCreature) {

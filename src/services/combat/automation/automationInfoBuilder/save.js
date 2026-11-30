@@ -314,7 +314,12 @@ export const saveHandlers = {
             name: feature.name,
             saveType: auto.saveType || 'CHA',
             saveDc: (auto.saveDc === 'ability') ? getSaveDc(playerStats, auto.saveAbility || 'CHA', playerStats.proficiency) : auto.saveDc || 10,
-            duration: auto.duration || 'Concentration, up to 1 hour',
+            // GF-2 kill (lane G12a, no-fallbacks law): this default was RULESET-BLIND —
+            // it fabricated the 2024 text 'Concentration, up to 1 hour' for rows that
+            // author nothing, while the divergent 5e disk row is '1 hour' NON-
+            // concentration (D3=B textbook verification). Both disk rows author their
+            // duration; absent renders '' per the sibling idiom in this file.
+            duration: auto.duration || '',
             concentration: !!auto.concentration,
             ruleset: auto.ruleset || '5e',
             hasAutomation: true,

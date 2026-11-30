@@ -159,7 +159,7 @@ describe('sacredWeaponHandler', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
     });
 
-    it('refuses at zero charges: popup, no spend, no expiry, no log (CLA-301)', async () => {
+    it('refuses at zero charges: popup, no spend, no expiry, one sacred_weapon_refused row (CLA-301 + W13=A)', async () => {
       mockRuntime({ activeBuffs: [], channelDivinityCharges: 0 });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -170,7 +170,15 @@ describe('sacredWeaponHandler', () => {
       expect(result.payload.automationType).toBe('temp_buff');
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(addExpiration).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'sacred_weapon_refused',
+        reason: 'no_channel_divinity_charges',
+        characterName: 'TestHero',
+        description: 'Sacred Weapon refused: no Channel Divinity charges remaining. Nothing spent.',
+      }));
     });
   });
 

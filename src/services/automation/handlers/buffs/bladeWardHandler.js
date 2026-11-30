@@ -1,6 +1,6 @@
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 
@@ -30,7 +30,7 @@ import { addEntry } from '../../../ui/logService.js';
 // Both clocks carry the FULL revert arm (buff AND the self-source bane_penalty
 // te; enemy-cast Bane te rows carry a foreign source and are never matched).
 const BLADE_WARD_AUTHORED_5E = '1 round';
-const BLADE_WARD_AUTHORED_2024 = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const BLADE_WARD_AUTHORED_2024 = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 const BLADE_WARD_CLOCK_5E = { rounds: 2 };
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -52,7 +52,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (!wasActive) {
         // FACET 3 (D3): per-ruleset clock + te bytes (see file-header law block).
         const is2024Ruleset = (playerStats.rules || '5e') === '2024';
-        const clock = is2024Ruleset ? clauseCombatScopedDuration(BLADE_WARD_AUTHORED_2024) : BLADE_WARD_CLOCK_5E;
+        const clock = is2024Ruleset ? clauseDurationClock(BLADE_WARD_AUTHORED_2024) : BLADE_WARD_CLOCK_5E;
         addExpiration({ attackerName: playerName, targetName: playerName, effects: [
             { type: 'remove_active_buff', buffName },
             { type: 'remove_target_effect', effectKey: 'bane_penalty', source: playerName, target: playerName },

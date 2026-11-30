@@ -200,6 +200,8 @@ describe('illusorySelfHandler', () => {
             expect(result.payload.description).toBe(
                 'Illusory Self has no uses remaining. Recharges on a Short or Long Rest.',
             );
+            // W13=G12c promotion (G11-a list): one refusal row on this arm too.
+            expect(addEntry).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -225,7 +227,15 @@ describe('illusorySelfHandler', () => {
             });
             expect(damageRollback.rollbackDamage).not.toHaveBeenCalled();
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=G12c promotion (G11-a list): exactly one refusal row, zero
+            // game-state writes.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'illusory_self_refused',
+                reason: 'no_uses_remaining',
+                description: 'Illusory Self refused: no uses remaining (recharges on a Short or Long Rest). Nothing spent.',
+            }));
         });
     });
 

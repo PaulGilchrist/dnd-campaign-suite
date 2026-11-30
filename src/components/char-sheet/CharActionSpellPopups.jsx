@@ -42,6 +42,13 @@ const ALLY_SELECTION_MODAL_SPECS = [
         title: 'Pass Without Trace', icon: 'fa-ghost', confirmLabel: 'Cast Pass Without Trace',
         description: 'A veil of shadows and silence radiates from you, masking you and your companions from detection. Choose creatures within 30 feet of you. Each chosen creature has a +10 bonus to Dexterity (Stealth) checks and can\'t be tracked except by magical means.',
     },
+    {
+        // LANE WW1 (W-WALK sanction 2026-11-30): maxTargets rides the disk byte
+        // (10) through pending state — CreatureSelectionModal caps the chooser.
+        pending: 'actionPendingWindWalk', onConfirm: 'actionHandleWindWalkConfirm', onSkip: 'actionHandleWindWalkSkip',
+        title: 'Wind Walk', icon: 'fa-wind', confirmLabel: 'Cast Wind Walk',
+        description: 'You and up to ten willing creatures you can see within range assume gaseous cloud forms for 8 hours (Fly Speed 300 feet). Choose the creatures to transform.',
+    },
 ];
 
 const TOUCH_TARGET_MODAL_SPECS = [

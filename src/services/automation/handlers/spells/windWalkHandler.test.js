@@ -1,0 +1,346 @@
+// LANE WW1 (W-WALK owner sanction 2026-11-30) — Wind Walk handler pins.
+// Form-STATE lane (no creature record: gaseous is a form, not a monsters.json
+// entry). Pins: picker popup shape (disk maxTargets byte consumed), the exact
+// per-target activeBuffs/targetEffects stamps, the {4800,'rest'} ladder clock
+// DERIVED off the disk '8 hours' duration text via the REAL clauseDurationClock
+// parser (raw addExpiration args — never a per-spell constant), the drain
+// matrix legs ('rest' class: short/long rest yes, initiative roll NEVER), the
+// multi-target loop, and the MA-1215 no-fabrication legs (unparseable duration
+// and missing flySpeed/maxTargets bytes log LOUD).
+// hover is authored on the 2024 row ONLY — the 5e prose grants 300 fly with no
+// hover clause (prose law), pinned both ways below.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+  getRuntimeValue: vi.fn(),
+  setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+}));
+
+vi.mock('../../../rules/effects/expirations.js', () => ({
+  addExpiration: vi.fn(),
+  KEY: 'pendingExpirations',
+}));
+
+vi.mock('../../../rules/combat/rangeValidation.js', () => ({
+  rangeToFeet: vi.fn(() => 30),
+}));
+
+vi.mock('../../common/targetResolver.js', () => ({
+  resolveMapPositions: vi.fn(),
+}));
+
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(),
+  getCurrentCombatRound: vi.fn(() => 5),
+}));
+
+import { handle, applyWindWalk } from './windWalkHandler.js';
+import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import * as expirations from '../../../rules/effects/expirations.js';
+import * as combatData from '../../../encounters/combatData.js';
+import * as logPoster from '../../../ui/logService.js';
+import { entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
+
+const CAMPAIGN_NAME = 'test-campaign';
+const CASTER = 'Druid Alice';
+
+// The sanctioned disk bytes (public/data/spells.json + 2024/spells.json,
+// Wind Walk rows) — fixture mirrors them verbatim (WW2 W1 added
+// resistanceTypes per each row's own prose).
+const AUTO_5E = {
+  type: 'wind_walk',
+  target: 'multi_willing_creature',
+  maxTargets: 10,
+  form: 'gaseous',
+  flySpeed: 300,
+  resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+  conditionWhileReverting: 'incapacitated',
+  revertRounds: 10,
+  actionRestriction: 'dash_or_revert',
+  descentOnEnd: '60ft_per_round_10_rounds',
+};
+const AUTO_2024 = { ...AUTO_5E, hover: true, conditionWhileReverting: 'stunned' };
+const SPELL_ROW = { name: 'Wind Walk', range: '30 feet', duration: '8 hours', concentration: false, level: 6 };
+
+const makeAction = (auto) => ({ name: 'Wind Walk', spell: SPELL_ROW, automation: auto });
+const casterStats = { name: CASTER };
+
+function runtimeByStore(stores) {
+  runtimeState.getRuntimeValue.mockImplementation((name, key) => stores[`${name}.${key}`]);
+}
+
+const buffWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'activeBuffs');
+const teWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'targetEffects');
+
+describe('windWalkHandler (lane WW1)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe('handle — picker lane (greaterInvisibility/trueSeeing twin)', () => {
+    it('returns the wind_walk_target_selection popup with the disk maxTargets byte', async () => {
+      combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Ally1' }, { name: CASTER }] });
+
+      const result = await handle(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null);
+
+      expect(result).toStrictEqual({
+        type: 'popup',
+        payload: {
+          type: 'wind_walk_target_selection',
+          name: 'Wind Walk',
+          creatureTargets: ['Ally1', CASTER],
+          maxTargets: 10,
+          range: '30 feet',
+          rangeFt: 30,
+          duration: '8 hours',
+          attackerPos: null,
+        },
+      });
+    });
+
+    it('LOUD default on a missing maxTargets byte (prose "up to ten"), never a silent guess', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      combatData.getCombatSummary.mockReturnValue({ creatures: [] });
+      const noCap = { ...AUTO_5E };
+      delete noCap.maxTargets;
+
+      const result = await handle(makeAction(noCap), casterStats, CAMPAIGN_NAME, null);
+
+      expect(result.payload.maxTargets).toBe(10);
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no numeric maxTargets'));
+      spy.mockRestore();
+    });
+  });
+
+  describe('applyWindWalk — form stamps + {4800,rest} law clock', () => {
+    it('stamps the exact gaseous buff shape per target (5e row: hover FALSE — prose law)', () => {
+      runtimeByStore({ [`${CASTER}.activeBuffs`]: null, 'campaign.targetEffects': [] });
+
+      const popup = applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(buffWrites()[0]).toStrictEqual([
+        'Bard Bo',
+        'activeBuffs',
+        [{
+          name: 'Wind Walk',
+          effect: 'wind_walk',
+          duration: '8 hours',
+          flySpeed: 300,
+          hover: false,
+          // WW2 W1: disk resistanceTypes byte rides the stamp (applyDamage
+          // addBuffResistances + charSummaryCalc display consume it).
+          resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+          // WW2 W3: the actionRestriction byte drives the established
+          // blocksSpellcasting leg (checkBlockedBySpellcastingBuff).
+          blocksSpellcasting: true,
+          sourceCharacter: CASTER,
+        }],
+        CAMPAIGN_NAME,
+      ]);
+      expect(popup).toStrictEqual({
+        type: 'popup',
+        payload: { type: 'automation_info', name: 'Wind Walk', description: 'Bard Bo assumes gaseous cloud form (Wind Walk).' },
+      });
+    });
+
+    it('2024 row byte hover:true reaches the buff stamp', () => {
+      runtimeByStore({});
+
+      applyWindWalk(makeAction(AUTO_2024), casterStats, CAMPAIGN_NAME, null, [CASTER]);
+
+      expect(buffWrites()[0][2][0].hover).toBe(true);
+    });
+
+    it('stamps the campaign targetEffects mirror and keeps foreign rows', () => {
+      runtimeByStore({
+        'campaign.targetEffects': [
+          { target: 'Other Guy', source: 'Shady Sam', effect: 'hex' },
+          { target: 'Bard Bo', source: 'Shady Sam', effect: 'wind_walk' }, // different caster — kept
+        ],
+      });
+
+      applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      const [, , written] = teWrites()[0];
+      expect(written).toStrictEqual([
+        { target: 'Other Guy', source: 'Shady Sam', effect: 'hex' },
+        { target: 'Bard Bo', source: 'Shady Sam', effect: 'wind_walk' },
+        { target: 'Bard Bo', source: CASTER, effect: 'wind_walk', duration: '8 hours', flySpeed: 300, hover: false },
+      ]);
+    });
+
+    it('re-cast refreshes the same caster+target te row exactly once', () => {
+      runtimeByStore({
+        'campaign.targetEffects': [
+          { target: 'Bard Bo', source: CASTER, effect: 'wind_walk', duration: '8 hours', flySpeed: 300, hover: false },
+        ],
+      });
+
+      applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      const [, , written] = teWrites()[0];
+      expect(written.filter(te => te.effect === 'wind_walk' && te.target === 'Bard Bo' && te.source === CASTER)).toHaveLength(1);
+    });
+
+    it('arms ONE ladder clock per target from the disk byte: raw args {rounds:4800, until:rest} + both drain legs', () => {
+      runtimeByStore({});
+
+      applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo', 'Rogue Roz']);
+
+      expect(expirations.addExpiration.mock.calls).toHaveLength(2);
+      expect(expirations.addExpiration.mock.calls[0]).toStrictEqual([{
+        attackerName: CASTER,
+        targetName: 'Bard Bo',
+        effects: [
+          { type: 'wind_walk_cloud_end' },
+          { type: 'remove_active_buff', buffName: 'Wind Walk' },
+          { type: 'remove_target_effect', effectKey: 'wind_walk', source: CASTER, target: 'Bard Bo' },
+        ],
+        campaignName: CAMPAIGN_NAME,
+        rounds: 4800,
+        until: 'rest',
+      }]);
+      expect(expirations.addExpiration.mock.calls[1][0].targetName).toBe('Rogue Roz');
+      expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(4800);
+    });
+
+    it("drain matrix: the armed 'rest' class drains at short AND long rest, NEVER at an initiative roll", () => {
+      runtimeByStore({});
+      applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+      const entry = { until: expirations.addExpiration.mock.calls[0][0].until, expiryRounds: expirations.addExpiration.mock.calls[0][0].rounds };
+
+      expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(false);
+    });
+
+    it('logs one ability_use row per target naming form, fly speed and the 1-minute revert', () => {
+      runtimeByStore({});
+
+      applyWindWalk(makeAction(AUTO_2024), casterStats, CAMPAIGN_NAME, null, ['Bard Bo', 'Rogue Roz']);
+
+      const rows = logPoster.addEntry.mock.calls.map(c => c[1]);
+      expect(rows).toHaveLength(2);
+      expect(rows[0].type).toBe('ability_use');
+      expect(rows[0].characterName).toBe(CASTER);
+      expect(rows[0].abilityName).toBe('Wind Walk');
+      expect(rows[0].description).toContain('Bard Bo assumes a gaseous cloud form (Wind Walk, 8 hours) — Fly Speed 300 feet (hover)');
+      expect(rows[1].description).toContain('Rogue Roz assumes a gaseous cloud form');
+    });
+
+    it('refuses an empty or non-array target list with zero writes and no popup', () => {
+      expect(applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, [])).toBeNull();
+      expect(applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, undefined)).toBeNull();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+    });
+
+    it('MA-1215: unparseable duration text is LOUD and arms NO clock (stamps still land)', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeByStore({});
+      const action = { name: 'Wind Walk', spell: { ...SPELL_ROW, duration: 'Until dispelled' }, automation: AUTO_5E };
+
+      applyWindWalk(action, casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('Unparseable authored duration "Until dispelled"'));
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(buffWrites()).toHaveLength(1);
+      expect(teWrites()).toHaveLength(1);
+      spy.mockRestore();
+    });
+
+    it('MA-1215: a missing flySpeed byte is LOUD and falls to the prose 300, never a silent guess', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeByStore({});
+      const noFly = { ...AUTO_5E };
+      delete noFly.flySpeed;
+
+      applyWindWalk(makeAction(noFly), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no numeric flySpeed'));
+      expect(buffWrites()[0][2][0].flySpeed).toBe(300);
+      spy.mockRestore();
+    });
+
+    it('re-cast on an already-formed target does not duplicate the buff', () => {
+      runtimeByStore({
+        'Bard Bo.activeBuffs': [{ name: 'Wind Walk', effect: 'wind_walk', duration: '8 hours', flySpeed: 300, hover: false, sourceCharacter: CASTER }],
+      });
+
+      applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      // No second buff write (clock + te still refresh).
+      expect(buffWrites()).toHaveLength(0);
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    });
+
+    // ── LANE WW2 cast-lane legs (anchor + W1 bytes + SF3 re-cast cancel) ────
+
+    const formWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'windWalkForm');
+
+    it('WW2: stamps the machine anchor with the full byte set (phase gaseous)', () => {
+      runtimeByStore({});
+
+      applyWindWalk(makeAction(AUTO_2024), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(formWrites()[0]).toStrictEqual(['Bard Bo', 'windWalkForm', {
+        phase: 'gaseous',
+        direction: null,
+        target: 'Bard Bo',
+        source: CASTER,
+        duration: '8 hours',
+        flySpeed: 300,
+        hover: true,
+        resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+        condition: 'stunned',
+        revertRounds: 10,
+        restriction: 'dash_or_revert',
+        descent: '60ft_per_round_10_rounds',
+      }, CAMPAIGN_NAME]);
+    });
+
+    it('WW2 W1 LOUD: a missing resistanceTypes byte falls to the prose B/P/S triple', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeByStore({});
+      const noRes = { ...AUTO_5E };
+      delete noRes.resistanceTypes;
+
+      applyWindWalk(makeAction(noRes), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no resistanceTypes array'));
+      expect(buffWrites()[0][2][0].resistanceTypes).toStrictEqual(['Bludgeoning', 'Piercing', 'Slashing']);
+      spy.mockRestore();
+    });
+
+    it('MA-1215 LOUD: a missing conditionWhileReverting byte honestly arms NO condition (rulesets disagree — never guessed)', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeByStore({});
+      const noCond = { ...AUTO_5E };
+      delete noCond.conditionWhileReverting;
+
+      applyWindWalk(makeAction(noCond), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no conditionWhileReverting byte'));
+      expect(formWrites()[0][2].condition).toBeNull();
+      spy.mockRestore();
+    });
+
+    it('WW2 SF3: a re-cast cancels the target\u2019s stale caster-store cloud clock before re-arming', () => {
+      const stale = { target: 'Bard Bo', effects: [{ type: 'wind_walk_cloud_end' }, { type: 'remove_active_buff', buffName: 'Wind Walk' }], expiryRounds: 4800, until: 'rest' };
+      const foreign = { target: 'Rogue Roz', effects: [{ type: 'remove_active_buff', buffName: 'Wind Walk' }], expiryRounds: 4800, until: 'rest' };
+      runtimeByStore({ [`${CASTER}.pendingExpirations`]: [stale, foreign] });
+
+      applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      const clockWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'pendingExpirations');
+      expect(clockWrites).toHaveLength(1);
+      expect(clockWrites[0][2]).toStrictEqual([foreign]);
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    });
+  });
+});

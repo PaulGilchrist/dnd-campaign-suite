@@ -2,7 +2,7 @@ import { buildSaveDc } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const EFFECT_OPTIONS = [
     { key: 'asleep', label: 'Asleep', condition: 'unconscious' },
@@ -16,7 +16,7 @@ const EFFECT_OPTIONS = [
 // "duration": "1_minute" ("Concentration, up to 1 minute"; the concentration
 // seam ends it EARLIER, the authored minute count is its ceiling). ≥1 MINUTE ⇒
 // the canonical FINITE minutes×10 count (10 rounds) carrying the until:'combat'
-// sweep marker (expirationQueue.js:7-22; clauseCombatScopedDuration,
+// sweep marker (expirationQueue.js:7-22; clauseDurationClock,
 // zoneDurationClock.js:75-80; postCastRiderHandler.riderDurationToExpiry twin,
 // fix#31). The payload used to hardcode durationRounds: 10 with no marker and
 // no consumer (EyebiteEffectModal emitted the RETIRED rounds-less Infinity
@@ -29,7 +29,7 @@ function eyebrowiteDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[eyebiteHandler] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     throw new Error(`eyebiteHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);

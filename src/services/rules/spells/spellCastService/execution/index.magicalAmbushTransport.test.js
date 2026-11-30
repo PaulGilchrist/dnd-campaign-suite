@@ -309,17 +309,19 @@ function baseOpts(playerStats) {
 }
 
 /* Exact store-read censuses for the three lanes (order-bearing):
- * every cast pays the antimagic hub read (:91) and the ambush read
+ * every cast pays the W19=A teleport-gate te read (runCastBlockChecks, cages
+ * empty → pass), the antimagic hub read (:91) and the ambush read
  * (:124); no-damage and fallback lanes then pay the sanctuary read
  * (:566) after the chain exit; the damage lane additionally pays the
  * REAL duel read (:177) and the CLA-134 feats read (:741). */
+const TELEPORT_GATE = ['campaign', 'targetEffects'];
 const ANTIMAGIC = ['campaign', 'targetEffects'];
 const SANCTUARY = ['campaign', 'targetEffects'];
 const AMBUSH_READ = [CASTER, 'activeConditions', CAMPAIGN];
 const FEATS_READ = [CASTER, 'featsOfChaosActive', CAMPAIGN];
-const NO_DAMAGE_CENSUS = [ANTIMAGIC, AMBUSH_READ, SANCTUARY];
-const DAMAGE_CENSUS = [ANTIMAGIC, AMBUSH_READ, ANTIMAGIC, FEATS_READ, SANCTUARY];
-const FALLBACK_CENSUS = [ANTIMAGIC, AMBUSH_READ, FEATS_READ, SANCTUARY];
+const NO_DAMAGE_CENSUS = [TELEPORT_GATE, ANTIMAGIC, AMBUSH_READ, SANCTUARY];
+const DAMAGE_CENSUS = [TELEPORT_GATE, ANTIMAGIC, AMBUSH_READ, ANTIMAGIC, FEATS_READ, SANCTUARY];
+const FALLBACK_CENSUS = [TELEPORT_GATE, ANTIMAGIC, AMBUSH_READ, FEATS_READ, SANCTUARY];
 /* The only fold-lane-adjacent write is the CLA-399 lastActionSpellCast
  * stamp (:63) — the fold itself (:680) must add ZERO writes (#1484). */
 const WRITE_CENSUS = [[CASTER, 'lastActionSpellCast', 1, CAMPAIGN]];

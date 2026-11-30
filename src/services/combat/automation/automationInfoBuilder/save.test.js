@@ -233,7 +233,10 @@ const BARE = {
         name: NAME,
         saveType: 'CHA',
         saveDc: 10,
-        duration: 'Concentration, up to 1 hour',
+        // GF-2 (lane G12a): ruleset-blind 'Concentration, up to 1 hour' fallback killed —
+        // 5e disk is '1 hour' NON-concentration / 2024 is the concentration text; both
+        // author their own byte, absent now renders '' (sibling idiom).
+        duration: '',
         concentration: false,
         ruleset: '5e',
         hasAutomation: true

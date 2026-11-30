@@ -6,7 +6,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { spellNoticePopup } from './areaSpellUtils.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): authored
 // 'Concentration, up to 1 minute' (disk 2024 spells.json; 5e 'Up to 1 minute',
@@ -15,7 +15,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // (clearPendingExpirations, concentrationService.js:289, untouched); whichever
 // seam/clock hits first ends it (target repeats WIS save each turn — that lane
 // is untouched too).
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 /**
  * Tasha's Hideous Laughter spell handler for 2024 ruleset.
@@ -93,7 +93,7 @@ async function tashaSaveFailure(campaignName, casterName, targetName, dc, saveRe
         { type: 'condition', condition: 'prone' },
         { type: 'condition', condition: 'incapacitated' },
         { type: 'tashas_laughter_expiration' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Register the spell badge targetEffect for concentration tracking
     const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];

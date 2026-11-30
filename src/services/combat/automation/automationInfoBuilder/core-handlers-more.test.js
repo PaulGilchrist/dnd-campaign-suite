@@ -439,8 +439,9 @@ const CUSTOM_CASES = [
     {
         handler: 'celestial_revelation',
         // Verbatim public/data/2024/races.json Celestial Revelation + poison:
-        // options array and chooseOne:true discriminate; duration absent on
-        // disk falls to the '1_minute' default inside this same row.
+        // options array and chooseOne:true discriminate; the disk row authors
+        // NO duration byte (only its child option rows do) so the arm renders
+        // '' (WW2 pre-item P2, G12d ITEM-2 sibling policy — never fabricate).
         automation: {
             type: 'poison_type',
             name: 'poison_name',
@@ -455,7 +456,7 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             options: ['Heavenly Wings', 'Inner Radiance', 'Necrotic Shroud'],
             chooseOne: true,
-            duration: '1_minute',
+            duration: '',
             action: 'bonus_action',
             casting_time: '1 bonus action',
             recharge: 'long_rest',
@@ -751,7 +752,7 @@ const DEFAULTS_CASES = [
             name: 'Test Feature',
             options: [],
             chooseOne: false,
-            duration: '1_minute',
+            duration: '',
             action: 'bonus_action',
             casting_time: '1 bonus action',
             recharge: 'long_rest',

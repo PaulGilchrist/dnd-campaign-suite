@@ -273,7 +273,7 @@ describe('CharReactions — CLA-034 Beguiling Twist confirm', () => {
 // OWNER DURATION LAW (2026-11-29) completion lane (fix#31 family): the old
 // CLA-033 parseDurationRounds() || 10 recipe always fabricated 10 from a
 // non-reading array-path access masked by the fallback. The recipe is gone:
-// the authored reaction_save byte resolves through clauseCombatScopedDuration
+// the authored reaction_save byte resolves through clauseDurationClock
 // (above: FINITE 10 + until:'combat'), and a missing/unparseable byte throws
 // LOUD (fix#24; saveProcessing:561-566 idiom). The resolver runs at the top of
 // handleBeguilingTwistConfirm — BEFORE createSaveListener/addEntry/

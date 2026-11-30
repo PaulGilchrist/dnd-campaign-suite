@@ -11,7 +11,7 @@
  * - .summary.test.jsx — onClose invocation + expiration log copy VARIANTS.
  * This lane owns:
  *   1. the DERIVATION proof — the arm rides the authored automation row
- *      through clauseCombatScopedDuration (a different authored duration must
+ *      through clauseDurationClock (a different authored duration must
  *      produce a different clock — proves nothing is hardcoded);
  *   2. LOUD refusal before any write when the row carries no parseable
  *      ≥1-minute duration (no-clock law; zero-write census);
@@ -118,7 +118,7 @@ import * as combatData from '../../../services/encounters/combatData.js';
 import * as logService from '../../../services/ui/logService.js';
 import { clearExpirationEffects } from '../../../services/rules/effects/clearExpirationEffects.js';
 import { addExpiration, processExpirationList, sweepCombatScopedExpirations } from '../../../services/rules/effects/expirationQueue.js';
-import { clauseCombatScopedDuration } from '../../../services/rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../services/rules/effects/zoneDurationClock.js';
 
 const { cells } = runtime;
 const { arms } = expirations;
@@ -225,7 +225,7 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
 
     it('the canonical parser passes the EXACT disk enum through to the class-2 law shape {100,combat}', () => {
         const row = find2024EARow();
-        expect(clauseCombatScopedDuration(row.automation.duration)).toEqual({ rounds: 100, until: 'combat' });
+        expect(clauseDurationClock(row.automation.duration)).toEqual({ rounds: 100, until: 'combat' });
     });
 
     it('5e classes.json carries NO elemental_attunement automation row (no 5e counterpart to migrate)', () => {

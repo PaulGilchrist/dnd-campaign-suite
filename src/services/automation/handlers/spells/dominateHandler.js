@@ -7,7 +7,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollNpcSave } from './charmSpellUtils.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { sweepClassEarlyEndCopy } from '../../../rules/effects/durationLadder.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock, SLOT/SPELL-
@@ -25,7 +25,7 @@ import { sweepClassEarlyEndCopy } from '../../../rules/effects/durationLadder.js
 // (prose: 9th→8 hours). The 2024 rows author NO upcast prose at all (quoted in
 // the G5 report) — Data Authority: silence is not a license to invent a ladder,
 // so 2024 casts ride the base byte at every slot. PICK THE HIGHEST AUTHORED
-// RUNG ≤ slot level, parse via the canonical clauseCombatScopedDuration; base
+// RUNG ≤ slot level, parse via the canonical clauseDurationClock; base
 // casts byte-behave exactly as the G2 legs ({10,'combat'} / Monster {600,
 // 'rest'}). Unparseable/missing text is LOUD and arms NO clock (MA-1215 never-
 // fabricate). DOCTRINE: BACKSTOP ONLY — CONCENTRATION remains the primary
@@ -49,7 +49,7 @@ function resolveAuthoredDuration(spell, slotLevel) {
 }
 
 function resolveDominateClock(authoredDuration) {
-    const clock = clauseCombatScopedDuration(authoredDuration);
+    const clock = clauseDurationClock(authoredDuration);
     if (!clock) {
         console.error(`[dominateHandler] Unparseable authored duration "${authoredDuration}" — no backstop clock armed (concentration/repeat-save enders remain)`);
     }

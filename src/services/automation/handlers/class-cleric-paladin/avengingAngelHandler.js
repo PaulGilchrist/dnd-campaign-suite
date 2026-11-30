@@ -32,7 +32,7 @@ const AURA_RANGE_FT = 30;
 // lane G6): the 5e row's automation.duration BYTE has been corrected
 // '10_minutes' → '1_hour' in public/data/classes.json, so the row is now
 // internally consistent (byte == its own "For 1 hour" prose == this table's
-// 5e window; clauseCombatScopedDuration('1_hour') ⇒ {600,'rest'} matches).
+// 5e window; clauseDurationClock('1_hour') ⇒ {600,'rest'} matches).
 // The byte stays unconsumed by this clock (rules-field windows above remain
 // the authority); the automationInfoBuilder temp.js row echoes it for
 // display. The buff stamp + activation-log time-words follow the ruleset too ('1_hour'/'1 hour' vs

@@ -11,6 +11,10 @@ import { rollMonsterRecharges } from '../../encounters/monsterRecharge.js';
 import { applyInfernalWoundBleedTurnStart } from '../../rules/features/infernalWoundService.js';
 import { applyConstrictGrappleTurnStart } from '../features/constrictGrappleService.js';
 import { applyWhirlwindTurnStart } from '../features/whirlwindService.js';
+// LANE GZ (GX4=C owner ruling 2026-11-30): Guardian of Faith turn-start
+// save tick — the G10-sibling pre-playerStats seam named in the lane brief
+// (see guardianOfFaithHandler for the disk row quotes).
+import { applyGuardianOfFaithTurnStart } from '../../automation/handlers/spells/guardianOfFaithHandler.js';
 import utils from '../../ui/utils.js';
 import storage from '../../ui/storage.js';
 
@@ -263,6 +267,12 @@ export async function applyTurnStartEffects(activeName, playerStats, campaignNam
         // same pre-playerStats seam as MA-0367/MA-0610 — PC AND monster
         // victims tick alike; release stops with the Grappled condition).
         await applyConstrictGrappleTurnStart(activeName, campaignName);
+        // LANE GZ: Guardian of Faith — a creature that starts its turn
+        // within 10 feet of a caster's standing guardian owes a Dexterity
+        // save for 20 Radiant (half on success); the prompt waits
+        // indefinitely (non-blocking listener), the 60-damage pool is
+        // decremented on resolution, and the guardian vanishes at 0.
+        await applyGuardianOfFaithTurnStart(activeName, campaignName, characters);
     }
 
     if (!activeName || !playerStats) {

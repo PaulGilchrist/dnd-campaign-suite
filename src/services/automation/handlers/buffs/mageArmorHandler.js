@@ -4,7 +4,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const MAGE_ARMOR_BUFF_NAME = 'Mage Armor';
 
@@ -27,7 +27,7 @@ function parseMageArmorDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     return null;
 }
@@ -94,7 +94,10 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
             setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
             // SP-074 D3: ONE addExpiration clock registered in the same pass as
             // the activeBuffs stamp — barkskinHandler remove_active_buff twin.
-            // Owner duration law: '8 hours' ⇒ 4800 rounds + until:'combat' marker.
+            // Owner duration law: '8 hours' ⇒ 4800 rounds + until:'rest' marker
+            // (≥1 h <24 h rung, lane C fix#43 reclass — this comment line
+            // carried the stale pre-ladder 'combat' claim until the G12a
+            // relabel 2026-11-30; an initiative roll never drains it).
             addExpiration({ attackerName: playerStats.name, targetName, effects: [
                 { type: 'remove_active_buff', buffName: MAGE_ARMOR_BUFF_NAME }
             ], campaignName, rounds: expiry?.rounds, until: expiry?.until });

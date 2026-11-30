@@ -79,6 +79,20 @@ function refusalRow(reason) {
   }];
 }
 
+// W13=A fleet refusal-row family shape (refusalLog.js): '<feature-slug>_refused'
+// rides automationType for the Channel Divinity spent arm.
+function cdRefusalRow() {
+  return [campaignName, {
+    type: 'automation',
+    automationType: 'divine_spark_refused',
+    reason: 'no_channel_divinity_charges',
+    characterName: 'TestHero',
+    abilityName: 'Divine Spark',
+    description: 'Divine Spark refused: no Channel Divinity charges remaining. Nothing spent.',
+    timestamp: FROZEN_NOW,
+  }];
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('divineSparkHandler.handle', () => {
@@ -108,7 +122,8 @@ describe('divineSparkHandler.handle', () => {
         armed: undefined,
         description: 'No Channel Divinity charges remaining.',
         targetCalls: [],
-        logCalls: [],
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row.
+        logCalls: [cdRefusalRow()],
       },
       {
         label: 'derived pool is zero (lv1, no class entry, key absent) — same refusal',
@@ -117,7 +132,7 @@ describe('divineSparkHandler.handle', () => {
         armed: undefined,
         description: 'No Channel Divinity charges remaining.',
         targetCalls: [],
-        logCalls: [],
+        logCalls: [cdRefusalRow()],
       },
       {
         label: 'no target armed — refuses with reason no_target',

@@ -9,7 +9,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import storage from '../../../ui/storage.js';
 import { SLOW_TE_EFFECTS } from '../../../combat/conditions/slowEffects.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Slow
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -18,7 +18,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // BACKSTOP ONLY — CONCENTRATION remains the primary ender
 // (clearPendingExpirations, concentrationService.js:289, untouched); the
 // end-of-turn repeat-WIS-save lane ends it earlier by RAW; first seam wins.
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 export { SLOW_TE_EFFECTS, removeSlowEffectsForTarget } from '../../../combat/conditions/slowEffects.js';
 
@@ -75,7 +75,7 @@ async function applySlowToTarget({ campaignName, action, casterName, targetName,
     // the primary ender)
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'slow' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Store target effects for the slow debuffs with condition reference for concentration cleanup
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];

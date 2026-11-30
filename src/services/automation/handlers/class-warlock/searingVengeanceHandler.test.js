@@ -132,7 +132,15 @@ describe('searingVengeanceHandler.handle', () => {
       },
     });
     expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
+    // W13=G12c promotion (G11-a list): exactly one refusal row before the
+    // combat read (nothing spent, nothing else logged).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'searing_vengeance_refused',
+        reason: 'no_uses_remaining',
+        description: 'Searing Vengeance refused: no uses remaining (must finish a Long Rest to regain). Nothing spent.',
+    }));
   });
 
   it('returns a popup when no combat is active', async () => {

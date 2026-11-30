@@ -122,7 +122,12 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         expect(result.payload.description).toContain('no uses remaining');
         // Real 0 round-trips as 0 — ?? (not ||) semantics — and nothing is mutated
         expect(store.get('darkOnesLuckUses')).toBe(0);
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=G12c promotion (G11-a list): one refusal row, state unmutated.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'dark_ones_own_luck_refused',
+            reason: 'no_uses_remaining',
+        }));
     });
 
     it('should reject and leave player state untouched when campaign store has no lastAttack', async () => {

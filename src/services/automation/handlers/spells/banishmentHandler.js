@@ -9,7 +9,7 @@ import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Banishment
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -19,7 +19,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // concentrationService.js:289, untouched); whichever seam/clock hits first ends
 // it. The permanent-type (extraplanar) branch and the return leg riding the
 // anchor entry are untouched law (fix#33/#36 lane).
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function getBanishmentEffects() {
     return (getRuntimeValue('campaign', 'targetEffects') || []).filter(te => te.effect === 'banishment');
@@ -141,7 +141,7 @@ async function banishFailingTarget({ campaignName, casterName, action, targetNam
         { type: 'condition', condition: 'incapacitated' },
         { type: 'remove_target_effect', effectKey: 'banishment', target: targetName, source: casterName },
         { type: 'break_concentration', spell: action.name },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     addEntry(campaignName, {
         type: 'save_result',

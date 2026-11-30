@@ -3,7 +3,7 @@ import { addExpiration } from '../effects/expirations.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js';
-import { clauseCombatScopedDuration } from '../effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../effects/zoneDurationClock.js';
 
 const HEROISM_BUFF_NAME = 'Heroism';
 
@@ -100,7 +100,7 @@ async function applyHeroismToTarget({ targetName, campaignName, casterName, dura
     // breaks the temp-HP buff reverts via remove_heroism_buff; first seam wins.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_heroism_buff', buffName: HEROISM_BUFF_NAME },
-    ], campaignName, ...clauseCombatScopedDuration(duration) });
+    ], campaignName, ...clauseDurationClock(duration) });
 
     if (combatSummary) {
         addConcentration(combatSummary, casterName, 'Heroism', dc, targetName);

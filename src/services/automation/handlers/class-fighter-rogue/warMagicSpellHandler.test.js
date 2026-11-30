@@ -133,6 +133,20 @@ function makePlayerStats(overrides = {}) {
 
 const logEntries = () => addEntry.mock.calls.map(c => c[1])
 
+// W13=G12c (G11-a promotion): every warMagic refusal (chooser + confirm) now
+// logs exactly one '<war_magic>_refused' row via common/refusalLog.js before
+// any spend — game-state writes stay zero, the refusal census converts from
+// "nothing logged" to "exactly the one refusal row".
+const refusalRow = (reason) => ({
+    type: 'automation',
+    automationType: 'war_magic_refused',
+    reason,
+    characterName: 'TestFighter',
+    abilityName: 'War Magic',
+    description: expect.stringContaining('War Magic refused:'),
+    timestamp: expect.any(Number),
+})
+
 function setupConfirm({ spells = [magicMissile], target = { name: 'Wight 1' }, inRange = true, slots = 3, targetBuffs = [] } = {}) {
     loadSpellData.mockResolvedValue(spells)
     getCombatSummary.mockReturnValue(combatSummary)
@@ -239,7 +253,7 @@ describe('warMagicSpellHandler', () => {
                     description: 'No Wizard spells available.',
                 },
             })
-            expect(addEntry.mock.calls).toEqual([])
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_spells_available')]])
         })
 
         it.each([
@@ -291,7 +305,7 @@ describe('warMagicSpellHandler', () => {
                 payload: { type: 'automation_info', name: 'War Magic', description },
             })
             expect(loadSpellData.mock.calls).toEqual([])
-            expect(addEntry.mock.calls).toEqual([])
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_spell_selected')]])
             expect(setRuntimeValue.mock.calls).toEqual([])
             expect(applyDamageToTarget.mock.calls).toEqual([])
         })
@@ -309,7 +323,7 @@ describe('warMagicSpellHandler', () => {
                     description: 'Spell "Unknown Spell" not found.',
                 },
             })
-            expect(addEntry.mock.calls).toEqual([])
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('spell_not_found')]])
             expect(setRuntimeValue.mock.calls).toEqual([])
             expect(applyDamageToTarget.mock.calls).toEqual([])
         })
@@ -320,6 +334,7 @@ describe('warMagicSpellHandler', () => {
                 setup: { spells: [{ ...magicMissile, name: 'Shield', casting_time: 'Reaction' }] },
                 spellName: 'Shield',
                 description: 'Shield casts as Reaction — War Magic replaces the Attack action, so only action-casting spells qualify.',
+                reason: 'non_action_casting_time',
                 noCombatLookup: true,
             },
             {
@@ -327,12 +342,14 @@ describe('warMagicSpellHandler', () => {
                 setup: { target: null },
                 spellName: 'Magic Missile',
                 description: 'War Magic requires a target — set the Target dropdown on your initiative card first.',
+                reason: 'no_armed_target',
             },
             {
                 label: 'an armed target out of range',
                 setup: { inRange: false },
                 spellName: 'Magic Missile',
                 description: 'Wight 1 is out of range for Magic Missile (120 feet).',
+                reason: 'out_of_range',
                 expectRangeFeet: 120,
             },
             {
@@ -340,8 +357,9 @@ describe('warMagicSpellHandler', () => {
                 setup: { slots: 0 },
                 spellName: 'Magic Missile',
                 description: 'No level 1 spell slots available to cast Magic Missile.',
+                reason: 'no_spell_slots',
             },
-        ])('refuses $label with a side-effect-free popup and zero spend', async ({ setup, spellName, description, noCombatLookup, expectRangeFeet }) => {
+        ])('refuses $label with a side-effect-free popup and zero spend', async ({ setup, spellName, description, reason, noCombatLookup, expectRangeFeet }) => {
             setupConfirm(setup)
 
             const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, spellName)
@@ -350,7 +368,7 @@ describe('warMagicSpellHandler', () => {
                 type: 'popup',
                 payload: { type: 'automation_info', name: 'War Magic', description },
             })
-            expect(addEntry.mock.calls).toEqual([])
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow(reason)]])
             expect(setRuntimeValue.mock.calls).toEqual([])
             expect(applyDamageToTarget.mock.calls).toEqual([])
             if (noCombatLookup) {

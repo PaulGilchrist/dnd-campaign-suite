@@ -202,7 +202,18 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
       // The block stops the cast BEFORE the damage lookup (#1966 lane).
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(globalThis.fetch).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): the block is table-visible — exactly one
+      // radiant_authority_refused refusal row, nothing else logged.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'radiant_authority_refused',
+        reason: 'no_channel_divinity_charges',
+        characterName: 'TestWizard',
+        abilityName: 'Radiant Authority',
+        description: 'Radiant Authority refused: no Channel Divinity charges remaining. Nothing spent.',
+      }));
+      logService.addEntry.mockClear();
     }
   });
 

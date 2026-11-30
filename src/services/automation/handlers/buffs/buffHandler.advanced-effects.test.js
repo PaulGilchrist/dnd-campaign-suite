@@ -160,7 +160,10 @@ describe('buffHandler.handle - advanced effects', () => {
         campaignName,
         ps.name
       );
-      expect(result.payload.description).toBe('Test Buff activated on yourself (10 min)');
+      // BATCH-D (lane G12d, G12c-2=A): lawful flip of the fabricated
+      // `(10 min)` display — a durationless row renders NO duration segment
+      // (the 6 features' ABSENT-display idiom in the temp.js builder arm).
+      expect(result.payload.description).toBe('Test Buff activated on yourself');
     });
 
     it('returns toggled OFF description when wasActive is true', async () => {

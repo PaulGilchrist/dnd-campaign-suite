@@ -7,6 +7,12 @@ import { revertPolymorph } from '../../automation/handlers/spells/polymorphServi
 import { revertAnimalShapes } from '../../automation/handlers/spells/animalShapesService.js';
 import { revertTruePolymorph } from '../../automation/handlers/spells/truePolymorphService.js';
 import { revertShapechange } from '../../automation/handlers/spells/shapechangeService.js';
+// LANE WW2 (owner dispatch 2026-11-30): the Wind Walk revert/descent machine —
+// same shapechange/polymorph service-on-expiry lineage (a maturing clock must
+// WRITE form state, which the static clear legs cannot do). windWalkService
+// stays barrel-free (raw 'pendingExpirations' writes), so this import adds no
+// cycle through the expirations family.
+import { completeWindWalkRevert, endWindWalkCloud, finishWindWalkDescent } from '../../automation/handlers/spells/windWalkService.js';
 import { addEntry } from '../../ui/logService.js';
 import { removeSummonedCreatures } from '../../combat/summons/summonedCreatureService.js';
 
@@ -567,6 +573,12 @@ const EXPIRATION_HANDLERS = {
     'remove_cosmic_omen': clearFlagKeys(['cosmicOmenEffect']),
     'condition': (effect, targetName, attackerName, campaignName, clock) => removeConditionWithExpiryLog(targetName, effect.condition, attackerName, campaignName, clock),
     'polymorph': (_effect, targetName, _attackerName, campaignName) => revertPolymorph(targetName, campaignName),
+    // LANE WW2 clock legs (windWalkService is the single converger — the
+    // revert/descent drains at count maturity OR any sweep seam all run these
+    // same functions; W-RULE-2 rest-clean endings are the same legs).
+    'wind_walk_cloud_end': (effect, targetName, attackerName, campaignName, clock) => endWindWalkCloud(effect, targetName, attackerName, campaignName, clock),
+    'wind_walk_revert_end': (effect, targetName, attackerName, campaignName, clock) => completeWindWalkRevert(effect, targetName, attackerName, campaignName, clock),
+    'wind_walk_descent_end': (effect, targetName, attackerName, campaignName) => finishWindWalkDescent(effect, targetName, attackerName, campaignName),
     'animal_shapes': (_effect, targetName, _attackerName, campaignName) => revertAnimalShapes(targetName, campaignName),
     'true_polymorph': (_effect, targetName, _attackerName, campaignName) => revertTruePolymorph(targetName, campaignName),
     'shapechange': (_effect, targetName, _attackerName, campaignName) => revertShapechange(targetName, campaignName),

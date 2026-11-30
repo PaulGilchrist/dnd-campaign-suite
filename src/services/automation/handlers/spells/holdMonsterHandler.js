@@ -7,7 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Hold
 // Person/Monster authored 'Up to 1 minute' (disk 5e spells.json, both
@@ -15,7 +15,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // ×10 ⇒ {rounds:10, until:'combat'}. BACKSTOP ONLY — CONCENTRATION remains the
 // primary ender (clearPendingExpirations, concentrationService.js:289,
 // untouched), and the repeat-WIS-save end lane is untouched; first seam wins.
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 
 function isImmuneToParalysis(targetCreature, targetConditions) {
@@ -62,7 +62,7 @@ async function applyParalyzedOnFail({ campaignName, auto, playerStats, action, c
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'paralyzed' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
     if (casterCreature) {

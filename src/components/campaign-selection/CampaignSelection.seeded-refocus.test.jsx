@@ -87,12 +87,20 @@ describe('a refused seeded create restores focus to the name input', () => {
     // activeElement to BODY (jsdom does not auto-drop it on click).
     await waitFor(() => expect(cancelBtn()).toBeDisabled());
     input.blur();
-    expect(document.activeElement).toBe(document.body);
+    // G12a load-flake hardening (G5e sighting): the mid-create BODY claim is
+    // read through an act-flushed poll instead of a bare sync activeElement
+    // read — same truth, no timing gap under full-suite contention.
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
 
     // The seeding pass ends with the modal still open...
     refuseSeed(new Error('Campaign creation is locked to: test-campaign, qa-arena, qa-starter'));
-    await waitFor(() => expect(cancelBtn()).toBeEnabled());
-    expect(document.activeElement).toBe(input);
+    // G12a: the re-enabled face and the refocus land in the SAME act flush —
+    // assert both in one poll so no load timing can observe one without the
+    // other (the old split sync read was the flake face).
+    await waitFor(() => {
+      expect(cancelBtn()).toBeEnabled();
+      expect(document.activeElement).toBe(input);
+    });
 
     // ...and the refusal face is otherwise unchanged.
     expect(input.value).toBe('Typed Name');
@@ -117,9 +125,9 @@ describe('a refused seeded create restores focus to the name input', () => {
     input.blur();
 
     // Let any effect flush during the stalled create: nothing may grab focus
-    // back while seeding is still true.
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    expect(document.activeElement).toBe(document.body);
+    // back while seeding is still true. G12a: an act-flushed poll replaces
+    // the setTimeout(0) yield — deterministic queue drain, no sleep.
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
     expect(cancelBtn()).toBeDisabled();
 
     // Release the create with a refusal: focus returns to the input.

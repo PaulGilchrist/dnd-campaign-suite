@@ -139,13 +139,17 @@ function celestialStats(overrides = {}) {
   })
 }
 
-// Mirrors SHORT_REST_TARGET_EFFECT_CLEAR_KEYS (restRules-shortRest.js:27-37) —
+// Mirrors SHORT_REST_TARGET_EFFECT_CLEAR_KEYS (restRules-shortRest.js) —
 // membership proof: every registered key must be swept, each in its own
-// skipSync=true read/filter/write cycle after the batch.
+// skipSync=true read/filter/write cycle after the batch. GX1=A (lane GY
+// 2026-11-30): the foresight multi-key row joined — Foresight authors
+// '8 hours' concentration FALSE, hour-scale rung 'rest' ⇒ a SHORT rest
+// clears the set exactly like the long-rest lane (whichever rest first).
 const SR_TARGET_EFFECT_KEYS = [
   'clairvoyant_combatant', 'pass_without_trace_bonus', 'blur', 'regenerate',
   'beacon_of_hope', 'resistance_damage_reduction', 'barkskin', 'enhance_ability',
   'circle_of_power',
+  'foresight', 'advantage_attacks', 'advantage_saves', 'advantage_abilities',
 ]
 
 describe('applyShortRest', () => {
@@ -429,6 +433,31 @@ describe('applyShortRest', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'campaign', 'targetEffects', [foreign, haste], CAMPAIGN, true,
       )
+    })
+
+    it('GX1=A: the foresight multi-key row clears all four keys of the resting creature in one cycle, foreign rows byte-untouched', async () => {
+      // Mirror of the long-rest lane's foresight row (restRules-longRest-
+      // special.test.js residue proof): one read/filter/write cycle carries
+      // 'foresight' + the three advantage_* carriers. Rows on OTHER creatures
+      // survive (per-creature seam law), as does the same-caster unrelated
+      // row.
+      const owned = (effect) => ({ effect, target: 'Test Hero', source: 'Wizard' })
+      const foreignSet = (effect) => ({ effect, target: 'Other', source: 'Wizard' })
+      const unrelated = { effect: 'bless', target: 'Test Hero', source: 'Cleric' }
+      let tes = [
+        owned('foresight'), owned('advantage_attacks'), owned('advantage_saves'), owned('advantage_abilities'),
+        foreignSet('foresight'), foreignSet('advantage_attacks'), foreignSet('advantage_saves'), foreignSet('advantage_abilities'),
+        unrelated,
+      ]
+      vi.mocked(getRuntimeValue).mockImplementation((_name, key) => (key === 'targetEffects' ? tes : undefined))
+      vi.mocked(setRuntimeValue).mockImplementation((name, key, value) => {
+        if (name === 'campaign' && key === 'targetEffects') tes = value
+      })
+      await applyShortRest(makeStats(), CAMPAIGN)
+      expect(tes).toEqual([
+        foreignSet('foresight'), foreignSet('advantage_attacks'), foreignSet('advantage_saves'), foreignSet('advantage_abilities'),
+        unrelated,
+      ])
     })
   })
 

@@ -22,8 +22,12 @@
  *
  * Ruleset posture: the service stamps identical literals for BOTH rulesets and never
  * reads disk; the disk-canon block below proves hardcode-vs-disk PARITY for both rows
- * (family #1365 class). No clocks: durations are static labels (disk says 8 hours,
- * concentration FALSE both rulesets, no save/dc — RAW), never a countdown.
+ * (family #1365 class). GX1=A (lane GY 2026-11-30): the grant now ARMS the clock —
+ * disk '8 hours', concentration FALSE both rulesets ⇒ FINITE 4800 rounds (1 round = 6 s)
+ * + the sweep class DERIVED via sweepClassForRounds (AGENTS.md Duration policy). The
+ * raw-arg pin + revert-then-arm cancel live in the clock describe below; the drain-
+ * matrix semantics of the {4800,'rest'} shape ride the ladder's own pins
+ * (expirationQueue.test.js) — cited, not re-pinned as ladder law.
  * skipSync: N/A — standalone setRuntimeValue POST lane, not setRuntimeObject SSE echo.
  * console.error: none in this service — the preflight catch is the caller's lane.
  */
@@ -34,10 +38,18 @@ import spells2024 from '../../../../public/data/2024/spells.json';
 
 const mockGetRuntimeValue = vi.fn();
 const mockSetRuntimeValue = vi.fn();
+const mockAddExpiration = vi.fn();
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (...args) => mockGetRuntimeValue(...args),
     setRuntimeValue: (...args) => mockSetRuntimeValue(...args),
+}));
+
+// Lane-GX sibling idiom (paralyzingBreathService/infernalWoundService import
+// addExpiration straight from expirationQueue.js): mock the queue module so
+// the clock CALL is captured raw and the engine graph never mounts here.
+vi.mock('../effects/expirationQueue.js', () => ({
+    addExpiration: (...args) => mockAddExpiration(...args),
 }));
 
 const campaignName = 'TestCampaign';
@@ -61,10 +73,11 @@ const popupFor = (target) => ({
 });
 
 // Argument-keyed store fake (deterministic; unknown read keys are a test failure).
-function fakeStore(buffs, effects) {
+function fakeStore(buffs, effects, pending = null) {
     mockGetRuntimeValue.mockImplementation((key, key2) => {
         if (key2 === 'activeBuffs') return buffs;
         if (key === 'campaign' && key2 === 'targetEffects') return effects;
+        if (key2 === 'pendingExpirations') return pending;
         throw new Error(`unexpected getRuntimeValue("${key}", "${key2}")`);
     });
 }
@@ -155,10 +168,13 @@ describe('foresightService — triggerForesight stamps', () => {
 
         const result = await triggerForesight({ name: 'foresight' }, metaCtx, playerStats, campaignName, mapName);
 
-        // reads: buff on TARGET, te on 'campaign' with EXACT 2-arg arity (SP-052 convention)
-        expect(mockGetRuntimeValue).toHaveBeenCalledTimes(2);
+        // reads: buff on TARGET, te on 'campaign' with EXACT 2-arg arity (SP-052
+        // convention), then the GX1=A revert-then-arm cancel read on the CASTER
+        // (null store ⇒ inert, no pendingExpirations write).
+        expect(mockGetRuntimeValue).toHaveBeenCalledTimes(3);
         expect(mockGetRuntimeValue.mock.calls[0]).toEqual(['Fighter', 'activeBuffs', campaignName]);
         expect(mockGetRuntimeValue.mock.calls[1]).toEqual(['campaign', 'targetEffects']);
+        expect(mockGetRuntimeValue.mock.calls[2]).toEqual(['Wizard', 'pendingExpirations', campaignName]);
 
         // buff write: Bless preserved, Foresight deduped and re-stamped, source stays the CASTER
         expect(mockSetRuntimeValue.mock.calls[0]).toEqual(['Fighter', 'activeBuffs', [bless, BUFF], campaignName]);
@@ -195,5 +211,80 @@ describe('foresightService — triggerForesight stamps', () => {
 
         expect(mockSetRuntimeValue.mock.calls[0]).toEqual([target, 'activeBuffs', [BUFF], campaignName]);
         expect(mockSetRuntimeValue.mock.calls[1]).toEqual(['campaign', 'targetEffects', teStamps(target), campaignName]);
+    });
+});
+
+// GX1=A (lane GY, owner ruling 2026-11-30) — the grant arms its clock. Disk
+// quotes: BOTH public/data/spells.json and public/data/2024/spells.json
+// author Foresight duration '8 hours' with concentration false (the disk-canon
+// block above re-proves it); hour-scale ladder rung ⇒ FINITE 4800 rounds at
+// 1 round = 6 s + the class DERIVED via sweepClassForRounds (never
+// hand-classified). Seam behavior of the {4800,'rest'} row (survives
+// newCombat, drains at shortRest AND longRest, matures exactly at
+// appliedRound+4800) is driven over this pinned shape by the house real-table
+// drain matrix (concentrationBackstopDrainMatrix.test.js Foresight row) —
+// cited, not duplicated here.
+describe('foresightService — GX1=A grant-armed clock', () => {
+    const CLOCK_EFFECTS = (target) => ([
+        { type: 'remove_active_buff', buffName: 'Foresight' },
+        { type: 'remove_target_effect', effectKey: 'foresight', target, source: 'Wizard' },
+        { type: 'remove_target_effect', effectKey: 'advantage_attacks', target, source: 'Wizard' },
+        { type: 'remove_target_effect', effectKey: 'advantage_saves', target, source: 'Wizard' },
+        { type: 'remove_target_effect', effectKey: 'advantage_abilities', target, source: 'Wizard' },
+    ]);
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+    });
+
+    it('arms addExpiration with raw args {rounds:4800, until:derived-rest} + the exact inverse drain set (target Fighter)', async () => {
+        fakeStore(undefined, undefined);
+
+        await triggerForesight({ name: 'Foresight' }, { targetName: 'Fighter' }, playerStats, campaignName, mapName);
+
+        expect(mockAddExpiration).toHaveBeenCalledTimes(1);
+        const [arg] = mockAddExpiration.mock.calls[0];
+        expect(arg).toEqual({
+            attackerName: 'Wizard',
+            targetName: 'Fighter',
+            effects: CLOCK_EFFECTS('Fighter'),
+            campaignName,
+            rounds: 4800,
+            until: 'rest', // derived: sweepClassForRounds(4800) — hour-scale rung
+        });
+    });
+
+    it('re-grant is revert-then-arm (SF3 shape): the caster\'s stale foresight clock entry is cancelled before the fresh arm; unrelated entries byte-untouched', async () => {
+        const staleForesightClock = {
+            target: 'OldTarget',
+            effects: CLOCK_EFFECTS('OldTarget'),
+            appliedRound: 3,
+            expiryRounds: 4800,
+            expireOnCreatureName: null,
+            until: 'rest',
+        };
+        const foreignClock = { target: 'Fighter', effects: [{ type: 'remove_target_effect', effectKey: 'forcecage', source: 'Wizard' }], appliedRound: 4, expiryRounds: 600, until: 'rest' };
+        const otherCasterClock = { target: 'OldTarget', effects: [{ type: 'remove_target_effect', effectKey: 'foresight', source: 'Cleric' }], appliedRound: 5, expiryRounds: 4800, until: 'rest' };
+        fakeStore(undefined, undefined, [staleForesightClock, foreignClock, otherCasterClock]);
+
+        await triggerForesight({ name: 'Foresight' }, { targetName: 'Fighter' }, playerStats, campaignName, mapName);
+
+        // one extra write: the cancelled list, on the CASTER store, BEFORE the
+        // addExpiration arm — exactly the SF3 cancelStarryFormClock shape.
+        expect(mockSetRuntimeValue).toHaveBeenCalledTimes(3);
+        expect(mockSetRuntimeValue.mock.calls[2]).toEqual([
+            'Wizard', 'pendingExpirations', [foreignClock, otherCasterClock], campaignName,
+        ]);
+        expect(mockAddExpiration).toHaveBeenCalledTimes(1);
+    });
+
+    it('non-array/absent pendingExpirations reads are inert (no cancel write, clock still arms)', async () => {
+        fakeStore(undefined, undefined, 'stale-garbage');
+
+        await triggerForesight({ name: 'Foresight' }, {}, playerStats, campaignName, mapName);
+
+        expect(mockSetRuntimeValue).toHaveBeenCalledTimes(2); // buff + te only
+        expect(mockAddExpiration).toHaveBeenCalledTimes(1);
+        expect(mockAddExpiration.mock.calls[0][0]).toMatchObject({ rounds: 4800, until: 'rest' });
     });
 });

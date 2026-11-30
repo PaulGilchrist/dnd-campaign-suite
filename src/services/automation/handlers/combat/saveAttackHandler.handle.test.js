@@ -17,6 +17,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
+  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -56,6 +57,11 @@ vi.mock('../../../maps/spellOverlayService.js', async (importOriginal) => {
   return { ...actual, fetchSpellOverlays: vi.fn() };
 });
 
+// W13=A refusal rows (refusalLog.js) ride logService — mocked for call capture.
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './saveAttackHandler.js';
@@ -67,6 +73,7 @@ import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as spellOverlayService from '../../../maps/spellOverlayService.js';
+import { addEntry } from '../../../ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -252,6 +259,7 @@ describe('saveAttackHandler - handle', () => {
         automation: { resourceCost: 'channel_divinity' },
         seed: { channelDivinityCharges: 0 },
         description: 'No Channel Divinity charges remaining.',
+        refusal: { reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' },
       },
       {
         title: 'insufficient wild shape uses (singular copy)',
@@ -259,6 +267,7 @@ describe('saveAttackHandler - handle', () => {
         automation: { resourceCost: 'wild_shape' },
         seed: { wildShapeUses: 0 },
         description: 'Breath Weapon: Not enough Wild Shape uses remaining. 1 use required.',
+        refusal: { reason: 'not_enough_wild_shape_uses', why: 'not enough Wild Shape uses remaining (1 use required).' },
       },
       {
         title: 'doubleEmanation requires 2 uses (plural copy)',
@@ -266,8 +275,9 @@ describe('saveAttackHandler - handle', () => {
         automation: { resourceCost: 'wild_shape', doubleEmanation: true },
         seed: { wildShapeUses: 1 },
         description: 'Breath Weapon: Not enough Wild Shape uses remaining. 2 uses required.',
+        refusal: { reason: 'not_enough_wild_shape_uses', why: 'not enough Wild Shape uses remaining (2 uses required).' },
       },
-    ])('refuses with full popup and spends nothing when $title', async ({ ps: psOverrides, automation, seed, description }) => {
+    ])('refuses with full popup and spends nothing when $title', async ({ ps: psOverrides, automation, seed, description, refusal }) => {
       seedRuntime(seed);
 
       const action = makeAction(automation);
@@ -285,6 +295,17 @@ describe('saveAttackHandler - handle', () => {
       // zero-spend census: refusal halts before any write or roll
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): one table-visible breath_weapon_refused row.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'breath_weapon_refused',
+        reason: refusal.reason,
+        characterName: 'TestCaster',
+        abilityName: 'Breath Weapon',
+        description: `Breath Weapon refused: ${refusal.why} Nothing spent.`,
+      }));
+      addEntry.mockClear();
     });
 
     it.each([
@@ -336,7 +357,7 @@ describe('saveAttackHandler - handle', () => {
           campaignName,
           // LANE G4 (owner ruling D6=A, 2026-11-29 — parseDurationRounds
           // RETIRED): the authored byte routes straight through the CANONICAL
-          // ladder parser clauseCombatScopedDuration (zoneDurationClock.js:84-
+          // ladder parser clauseDurationClock (zoneDurationClock.js:84-
           // 90) — the G1 interim backfill (0-sentinel → convert) is collapsed.
           // '1_minute_rounds' converts to FINITE rounds:10 + the DERIVED
           // sweepClassForRounds marker ('combat' at 10 rounds). Drain matrix
@@ -402,7 +423,7 @@ describe('saveAttackHandler - handle', () => {
 
     it('D6=A LOUD error, NO clock armed, when the authored byte names no canonical clause', async () => {
       // Day-scale text ('special_day') parses through NEITHER canonical
-      // parser (clauseCombatScopedDuration matches minute|hour clauses only,
+      // parser (clauseDurationClock matches minute|hour clauses only,
       // clauseDurationRounds matches finite counts only) → never fabricate a
       // clock (MA-1215): loud error + no expiration entry armed. Lane G4
       // flipped this pin off the retired parseDurationRounds 0-sentinel route.

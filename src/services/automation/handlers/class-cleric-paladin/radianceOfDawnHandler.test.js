@@ -172,10 +172,18 @@ describe('radianceOfDawnHandler.handle', () => {
         automation: action.automation,
       },
     });
-    // Zero-spend census: no charge write, no combat read, no log, no roll.
+    // Zero-spend census: no charge write, no combat read, no roll; ONE
+    // radiance_of_the_dawn_refused row (W13=A table-visible refusal).
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
     expect(combatData.loadCombatSummary.mock.calls).toEqual([]);
-    expect(logService.addEntry.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'radiance_of_the_dawn_refused',
+      reason: 'no_channel_divinity_charges',
+      characterName: 'TestCleric',
+      abilityName: 'Radiance of the Dawn',
+      description: 'Radiance of the Dawn refused: no Channel Divinity charges remaining. Nothing spent.',
+    })]]);
     expect(diceRoller.rollExpression.mock.calls).toEqual([]);
   });
 

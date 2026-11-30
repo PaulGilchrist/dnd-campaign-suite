@@ -14,7 +14,7 @@
 //
 // :0-swallow FIXED (#1420, was #1345-class pinned-as-is) and LANE G4
 // (owner ruling D6=A, 2026-11-29): parseDurationRounds is RETIRED — the ONLY
-// duration route is the canonical ladder parser clauseCombatScopedDuration
+// duration route is the canonical ladder parser clauseDurationClock
 // (zoneDurationClock.js:84-90; 1 round = 6 seconds, 1 minute → rounds: 10 +
 // the sweepClassForRounds marker 'combat', drained at a new initiative roll,
 // short rest, or long rest — owner duration law). The fix#20-era
@@ -211,7 +211,7 @@ describe('activateSpiritualWeaponForce', () => {
 
         // #1420 flipped pin (was :0-swallow pinned-as-is), LANE G4 canonical
         // route: the disk duration's minute clause converts through
-        // clauseCombatScopedDuration (zoneDurationClock.js:84-90) to the
+        // clauseDurationClock (zoneDurationClock.js:84-90) to the
         // FINITE 10-round clock + until: 'combat' sweep marker (the retired
         // parseDurationRounds 0-sentinel and the rounds:Infinity sentinel are
         // both GONE).

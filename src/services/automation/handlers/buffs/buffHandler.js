@@ -16,7 +16,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { endDraconicFlightBuff } from '../../../rules/features/draconicFlightService.js';
 import { resolveHalfSpeedFeet } from '../../../rules/core/speedUtils.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 const FLY_SPEED_EFFECT = 'fly_speed_equals_walk_speed';
@@ -27,7 +27,7 @@ const FLY_SPEED_EFFECT = 'fly_speed_equals_walk_speed';
 // AGENTS.md restated 2026-11-29 — supersedes the 2026-10 Infinity sentinel:
 // authored ≥1-minute durations store the canonical FINITE count at 1 round = 6
 // seconds (minutes×10 / hours×600) carrying the until:'combat' sweep marker,
-// exactly what clauseCombatScopedDuration returns — like the siblings
+// exactly what clauseDurationClock returns — like the siblings
 // barkskinHandler/webAreaSaveHandler) and a long-rest-recharged used flag that
 // survives early expiry/retract so the once-per-LR gate holds even after the buff
 // is gone (the flag is re-armed via LONG_REST_RESOURCES).
@@ -47,7 +47,7 @@ function longRestBuffUsedKey(actionName) {
 // '10 minutes'). Pure sub-minute `N_rounds` values keep arming finite clocks;
 // the disk flight durations (Aasimar "Heavenly Wings" `1_minute` → 10 rounds,
 // Dragonborn "Draconic Flight" `10_minutes` → 100 rounds) and any ≥1-minute text
-// ride clauseCombatScopedDuration's canonical owner-law shape — FINITE
+// ride clauseDurationClock's canonical owner-law shape — FINITE
 // minutes×10 / hours×600 count + until:'combat' sweep marker (a new initiative
 // roll, short rest, or long rest drains it even before the count matures;
 // rounds: Infinity is RETIRED — never emitted or shadowed here).
@@ -56,7 +56,7 @@ function buffDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     return null;
 }
@@ -348,7 +348,11 @@ async function applyLongRestFlightActivation(action, auto, playerStats, campaign
 
 function buildBuffTogglePopup({ action, auto, playerStats, targetName, wasActive, usesKey, usesAfterActivation }) {
     const displayTarget = targetName === playerStats.name ? 'yourself' : targetName;
-    let durationDisplay = auto.duration || '10 min';
+    // BATCH-D (lane G12d, G12c-2=A): the `|| '10 min'` code-side word was a
+    // fabricated display for the 6 durationless temp_buff rows (Shadow Step
+    // family) whose builder duration is now the ABSENT '' idiom. Absent
+    // renders NO duration segment (usesDisplay conditional twin).
+    let durationDisplay = auto.duration || '';
     if (auto.effect === 'shape_shift' && durationDisplay === 'half_druid_level_hours') {
         durationDisplay = `${Math.floor((playerStats.level || 0) / 2)} hours`;
     }
@@ -364,7 +368,7 @@ function buildBuffTogglePopup({ action, auto, playerStats, targetName, wasActive
             automationType: auto.type,
             description: wasActive
                 ? `${action.name} toggled OFF`
-                : `${action.name} activated on ${displayTarget} (${durationDisplay})${usesDisplay}`,
+                : `${action.name} activated on ${displayTarget}${durationDisplay ? ` (${durationDisplay})` : ''}${usesDisplay}`,
             automation: auto,
         },
     };

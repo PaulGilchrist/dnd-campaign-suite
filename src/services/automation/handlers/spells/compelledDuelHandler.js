@@ -5,7 +5,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Compelled
 // Duel authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
@@ -14,7 +14,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // actually TRUE). BACKSTOP ONLY — CONCENTRATION remains the primary ender
 // (clearPendingExpirations, concentrationService.js:289, untouched); the
 // end-of-turn repeat-WIS-save lane ends it earlier by RAW; first seam wins.
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 const SPELL_NAME = 'Compelled Duel';
 const EFFECT_KEY = 'compelled_duel';
@@ -114,7 +114,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // concentrationBackstopClock doc; concentration stays the primary ender).
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: EFFECT_KEY, source: playerStats.name },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     addEntry(campaignName, {
         type: 'condition',

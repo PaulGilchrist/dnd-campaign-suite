@@ -4,7 +4,9 @@ import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
 
 // Lane map: this file owns the buff-clearing MECHANICS of the initiative seam —
-// clearBuffByName exact-name matching, clearActiveBuffsWhere predicate matching,
+// clearBuffByName exact-name matching, the see_invisibility SURVIVAL pin
+// (W20=A, 2026-11-30: authored '1 hour' ⇒ 'rest' rung, no initiative clear —
+// this describe replaced the former clearActiveBuffsWhere predicate-clear pin),
 // the starry_form clearSourceEffects campaign lane, the write-only-if-changed
 // guard, and the buff-absent no-write negatives (the sibling "active state
 // clearing" and "buildInitiativeUpdates batch payload" describes cite this file
@@ -196,20 +198,28 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
         });
     });
 
-    describe('clearActiveBuffsWhere predicate matching (See Invisibility)', () => {
-        it('clears see_invisibility by effect predicate regardless of buff name in one write', () => {
-            store.set(`TestMonk|${BUFFS_KEY}`, [
+    describe('See Invisibility buff SURVIVES the initiative roll (W20=A)', () => {
+        // Owner ruling 2026-11-30 W20=A FLIPS the pre-fix pins that lived in
+        // this describe (they byte-pinned the initiative-side clear). Disk 5e
+        // spells.json 'See Invisibility' duration '1 hour' non-concentration
+        // (2024 row identical) ⇒ 'rest' sweep class (AGENTS.md duration law):
+        // an initiative roll must never end the buff — the removed lane was
+        // clearActiveBuffsWhere(b => b.effect !== 'see_invisibility') at
+        // useInitiativeEffects.js:446. Rest-side enders (shortRest.js:335-336
+        // buff sweep, longRest.js:108 full wipe) are the law's rung. The
+        // predicate-clear MECHANICS stay exercised by the vow_of_enmity lane
+        // (useInitiativeEffects.js:185).
+        it('writes no activeBuffs when initiative rolls with see_invisibility buffs present', () => {
+            const survivors = [
                 buff('See Invisibility', 'see_invisibility'),
                 buff('Owl Sight', 'see_invisibility'),
                 PRESERVED,
-            ]);
+            ];
+            store.set(`TestMonk|${BUFFS_KEY}`, survivors);
             renderHookWithStats();
             rollInitiative();
-            // The 'Owl Sight' entry passes only under the effect predicate — a
-            // name-matching regression would leave it and change these bytes.
-            expect(activeBuffsWrites()).toEqual([
-                ['TestMonk', BUFFS_KEY, [PRESERVED], campaignName],
-            ]);
+            expect(activeBuffsWrites()).toHaveLength(0);
+            expect(activeBuffs()).toEqual(survivors);
         });
     });
 
@@ -256,9 +266,13 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
             renderHookWithStats();
             rollInitiative();
             // Each pass re-reads the previous write (production store is synchronous),
-            // so ONE final-state assertion proves the whole five-clear chain: any
+            // so ONE final-state assertion proves the whole clear chain: any
             // dropped clear or stale-write resurrection breaks these bytes.
-            expect(activeBuffs()).toEqual([PRESERVED]);
+            // 'Owl Sight' (effect see_invisibility) SURVIVES per W20=A
+            // (2026-11-30, owner ruling: authored '1 hour' ⇒ 'rest' rung —
+            // no initiative clear); it rides the final-state bytes as the
+            // anti-clear proof beside the four cleared buff types.
+            expect(activeBuffs()).toEqual([buff('Owl Sight', 'see_invisibility'), PRESERVED]);
             expect(targetEffects()).toEqual([ALLY_STARRY_TE]);
         });
     });

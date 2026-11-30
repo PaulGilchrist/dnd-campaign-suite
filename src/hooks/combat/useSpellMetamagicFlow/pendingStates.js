@@ -45,6 +45,8 @@ export function buildPendingStates(getPending) {
     pendingAuraOfVitality: getPending('auraOfVitality'),
     pendingForesight: getPending('foresight'),
     pendingLongstrider: getPending('longstrider'),
+    pendingTrueSeeing: getPending('trueSeeing'),
+    pendingWindWalk: getPending('windWalk'),
     pendingSpareTheDying: getPending('spareTheDying'),
     pendingPrismaticSpray: getPending('prismatic_spray'),
     pendingConfusion: getPending('confusion'),

@@ -51,6 +51,11 @@ vi.mock('../../maps/mapsService.js', () => ({
     loadMapData: vi.fn().mockResolvedValue(null),
 }));
 
+// W13=A refusal rows (refusalLog.js) ride logService — mocked for call capture.
+vi.mock('../ui/logService.js', () => ({
+    addEntry: vi.fn().mockResolvedValue(undefined),
+}));
+
 // Capture CustomEvents dispatched by the handler
 const dispatchedEvents = {};
 const originalDispatch = window.dispatchEvent.bind(window);
@@ -64,6 +69,7 @@ window.dispatchEvent = vi.fn((event) => {
 import { executeHandler } from './index.js';
 import { isInteractiveAutomation } from '../combat/automation/automationService.js';
 import * as useRuntimeState from '../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../ui/logService.js';
 
 const campaignName = 'test-campaign';
 const playerName = 'TestPaladin';
@@ -164,5 +170,13 @@ describe('Inspiring Smite row activation → modal dispatch (CLA-200)', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Channel Divinity');
         expect(dispatchedEvents['inspiring-smite-pending']).toBeUndefined();
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'inspiring_smite_refused',
+            reason: 'no_channel_divinity_charges',
+            characterName: playerName,
+            description: 'Inspiring Smite refused: no Channel Divinity charges remaining. Nothing spent.',
+        }));
     });
 });

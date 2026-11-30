@@ -354,14 +354,16 @@ const TARGET_EFFECT_DEFINITIONS = [
     // app-wide, §942/§107). Granted BY the hit-clause consumer
     // (handlePlainDamage.applyHitAbilityDrain) with the rolling ledger on
     // the payload: baseScore + cumulative drained + current score. RAW row
-    // text states no end ("The drained Strength returns…" absent); the te
-    // convention for unspecified-duration debuffs is long-rest restore
-    // (enhance_ability family twins) — cleared from targetEffects by the
-    // campaign long-rest filter (restRules-longRest.js). The die roll +
-    // per-hit delta + score are logged on every landed hit.
+    // text states no end — owner ruling W22=A (2026-11-30): indeterminate
+    // duration ⇒ class 5 on the AGENTS.md duration law ⇒ MANUAL GM ONLY.
+    // The former long-rest auto-clear convention is SUPERSEDED: no seam
+    // (initiative, short rest, long rest) clears this te; the badge ✕
+    // eviction (te-only state — removal restores the score overlay) or a
+    // GM adjudicated cure ends it. The die roll + per-hit delta + score are
+    // logged on every landed hit.
     effect: 'ability_score_drain',
     label: 'Ability Score Drain',
-    description: 'The creature\'s ability score is reduced by a cumulative drained total (payload: baseScore, drained, score). The score returns when the drain ends — long rest (GM-enforced; Greater Restoration can restore early). If the score reaches 0 the target dies.',
+    description: 'The creature\'s ability score is reduced by a cumulative drained total (payload: baseScore, drained, score). The score persists until cured — no rest ends it automatically (W22=A, class 5: manual GM cure only — badge ✕ restores the score, Greater Restoration on player characters). If the score reaches 0 the target dies.',
     icon: 'fa-arrow-down',
     cls: 'effect-debuff',
     group: 'Saves & Checks',
@@ -373,15 +375,16 @@ const TARGET_EFFECT_DEFINITIONS = [
     // structured hit_hp_max_reduce:{equal_to:"damage"}; handlePlainDamage.
     // applyHitHpMaxReduce reduces cs maxHp by the applied damage, clamps
     // currentHp, and registers this ledger te carrying the full state:
-    // baseMax + cumulative reduced + current max. RAW row states no end;
-    // the te convention for unspecified-duration debuffs is long-rest
-    // restore (MA-1451 byte-twin) — cleared by the campaign long-rest
-    // filter (restRules-longRest.js restores maxHp from this ledger). PC
-    // victims additionally carry the per-char numeric hpMaxReduction key
-    // that greaterRestorationHandler consumes.
+    // baseMax + cumulative reduced + current max. RAW row states no end —
+    // owner ruling W22=A (2026-11-30): class 5, MANUAL GM ONLY. The former
+    // long-rest restore/clear convention is SUPERSEDED (restRules-longRest
+    // no longer touches this key); the badge ✕ lane runs
+    // hpMaxReduceManualEnd.js manualEndHpMaxReduce (cs maxHp + PC hitPoints/
+    // hpMaxReduction refund + ledger eviction) and Greater Restoration
+    // restores player characters via the per-char hpMaxReduction key.
     effect: 'hp_max_reduce',
     label: 'HP Max Reduced',
-    description: 'The creature\'s Hit Point maximum is reduced by a cumulative total equal to life-drain damage taken (payload: baseMax, reduced, max). The maximum returns when the drain ends — long rest (GM-enforced; Greater Restoration can restore early on player characters).',
+    description: 'The creature\'s Hit Point maximum is reduced by a cumulative total equal to life-drain damage taken (payload: baseMax, reduced, max). The maximum persists until cured — no rest ends it automatically (W22=A, class 5: manual GM cure only — badge ✕ refunds the maximum, Greater Restoration on player characters).',
     icon: 'fa-heart-crack',
     cls: 'effect-debuff',
     group: 'Saves & Checks',
@@ -594,7 +597,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'forcecage',
     label: 'Forcecage',
-    description: 'Trapped in an immobile, invisible prison of magical force. Cannot leave by nonmagical means. No repeat save (W17=A): a CHA save (DC indicated) is forced only when the creature ATTEMPTS teleportation or interplanar travel — success exits, failure wastes the magic (GM-adjudicated). Cage extends into the Ethereal Plane, blocking ethereal travel. Can\'t be dispelled by Dispel Magic. Expires at duration end (1 hour = 600 rounds; 2024 also ends on concentration loss), on a rest sweep, or by manual GM removal.',
+    description: 'Trapped in an immobile, invisible prison of magical force. Cannot leave by nonmagical means. No repeat save (W17=A): a CHA save (DC indicated) is forced only when the creature ATTEMPTS teleportation or interplanar travel — the engine gates such casts (W19=A): success exits (this creature\'s badge ends, the cage stands for everyone else), failure wastes the magic and the creature remains trapped; casting Etherealness inside is blocked outright (the cage extends into the Ethereal Plane). Can\'t be dispelled by Dispel Magic. Expires at duration end (1 hour = 600 rounds; 2024 also ends on concentration loss), on a rest sweep, or by manual GM removal.',
     icon: 'fa-dungeon',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -1094,6 +1097,52 @@ const TARGET_EFFECT_DEFINITIONS = [
     cls: 'effect-buff',
     group: 'Spells',
     fields: ['source', 'beastName'],
+  },
+  {
+    // LANE WW1 (W-WALK sanction 2026-11-30): gaseous cloud-form mirror of the
+    // activeBuffs wind_walk row (form STATE, not a creature swap — Wind Walk
+    // has no monsters.json entry; it is a form, not a creature). flySpeed/
+    // hover ride the disk-derived buff stamp (300; hover authored 2024-only
+    // per prose law). Ends by the {4800,'rest'} ladder clock (disk '8 hours'),
+    // whose legs run the WW2 machine clear + remove_active_buff +
+    // remove_target_effect, or a manual GM removal.
+    effect: 'wind_walk',
+    label: 'Wind Walk (Cloud Form)',
+    description: 'The target is in a gaseous cloud form (Wind Walk): Fly Speed 300 feet, the only actions available are Dash or a 1-minute reversion to normal form. Ends when the 8-hour duration lapses or at a rest.',
+    icon: 'fa-wind',
+    cls: 'effect-buff',
+    group: 'Spells',
+    fields: ['source'],
+  },
+  {
+    // LANE WW2 (owner dispatch 2026-11-30): the 1-minute staged reversion in
+    // progress (either direction — disk byte conditionWhileReverting:
+    // incapacitated 5e / Stunned 2024). Stamped by pressWindWalkRevert, taken
+    // down by the {10,'combat'} revert clock's converging cleanup
+    // (count maturity OR initiative/short-rest/long-rest sweep, whichever-
+    // first — W-RULE-2: a rest ends the whole machine cleanly).
+    effect: 'wind_walk_revert',
+    label: 'Wind Walk (Reverting)',
+    description: 'The target is mid-1-minute Wind Walk transformation (10 rounds at 1 round = 6 seconds): incapacitated (5e) / Stunned (2024), and the form change completes when the count matures or a new initiative roll or a rest sweeps the clock. Direction: to normal form or back to cloud form.',
+    icon: 'fa-arrows-rotate',
+    cls: 'effect-neutral',
+    group: 'Spells',
+    fields: ['source', 'direction'],
+  },
+  {
+    // LANE WW2 W4 descent (prose: "descends 60 feet per round for 1 minute
+    // until it lands, which it does safely"): armed ONLY when the cloud clock
+    // matures on its authored count while the target was in gaseous form
+    // (never at an early rest sweep — rests end everything cleanly). No
+    // altitude state in the engine: the 60-ft math is GM narrative; the
+    // badge marks the 10-round safe-landing window.
+    effect: 'wind_walk_descent',
+    label: 'Wind Walk (Descending)',
+    description: 'Wind Walk ended while the target was in cloud form and flying: it descends 60 feet per round for 1 minute (10 rounds) until it lands, which it does safely (no falling damage). If it cannot land in time, it falls the remaining distance — GM-enforced (no altitude state in this engine).',
+    icon: 'fa-angle-down',
+    cls: 'effect-neutral',
+    group: 'Spells',
+    fields: ['source'],
   },
   {
     effect: 'polymorph',

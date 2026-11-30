@@ -38,7 +38,9 @@
  *   shakeOutPlayer logs any of the two NOT in the filtered result — so it phantom-logs
  *   'Incapacitated' when only Unconscious was present. Pinned as-is; do not "fix" silently.
  * - handleConfirm ignores its action arg entirely: ability name and popup literals are hardcoded
- *   'Shake Asleep'; an overridden action.name must NOT leak into any output (pinned).
+ *   'Shake Awake'; an overridden action.name must NOT leak into any output (pinned).
+ *   (G12a 2026-11-30: the factory default was unified to the UI truth 'Shake Awake' — these
+ *   pins flipped literal-only; the ignore-the-arg STRUCTURE they guard is unchanged.)
  * - No timers in this lane: addEntry calls are fire-and-forget with .catch; assertions use
  *   exact-key pins and call-shape guards only.
  */
@@ -85,7 +87,7 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-function makeAction(automation = {}, name = 'Shake Asleep') {
+function makeAction(automation = {}, name = 'Shake Awake') {
   return {
     name,
     automation: {
@@ -134,7 +136,7 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
           type: 'condition',
           action: 'removed',
           characterName: 'AllyPlayer',
-          reason: 'Shake Asleep (Sleep spell)',
+          reason: 'Shake Awake (Sleep spell)',
         }),
       );
       expect(addEntry).toHaveBeenCalledWith(
@@ -142,13 +144,13 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
         expect.objectContaining({
           type: 'ability_use',
           characterName: 'TestCaster',
-          abilityName: 'Shake Asleep',
+          abilityName: 'Shake Awake',
           targetName: 'AllyPlayer',
           description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
         }),
       );
       expect(result.type).toBe('popup');
-      expect(result.payload.name).toBe('Shake Asleep');
+      expect(result.payload.name).toBe('Shake Awake');
       expect(result.payload.description).toBe('AllyPlayer is no longer affected by Sleep.');
     });
 
@@ -210,11 +212,11 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
         campaignName,
         expect.objectContaining({
           type: 'ability_use',
-          abilityName: 'Shake Asleep',
+          abilityName: 'Shake Awake',
           description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
         }),
       );
-      expect(result.payload.name).toBe('Shake Asleep');
+      expect(result.payload.name).toBe('Shake Awake');
     });
   });
 
@@ -234,7 +236,7 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
         type: 'condition',
         action: 'removed',
         characterName: 'Goblin',
-        reason: 'Shake Asleep (Sleep spell)',
+        reason: 'Shake Awake (Sleep spell)',
       });
       expect(result.type).toBe('popup');
     });
@@ -297,7 +299,7 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
           expect.objectContaining({
             type: 'ability_use',
             characterName: 'TestCaster',
-            abilityName: 'Shake Asleep',
+            abilityName: 'Shake Awake',
             targetName: 'Ghost',
           }),
         );

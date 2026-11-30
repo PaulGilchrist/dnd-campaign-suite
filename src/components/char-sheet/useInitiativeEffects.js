@@ -443,8 +443,19 @@ export default function useInitiativeEffects(playerStats, campaignName, rollDama
             // Clear Haste buff on initiative roll (new combat)
             clearBuffByName(playerStats.name, 'Haste', campaignName);
 
-            // Clear See Invisibility buff on initiative roll (new combat)
-            clearActiveBuffsWhere(playerStats.name, b => b.effect !== 'see_invisibility', campaignName);
+            // See Invisibility buff initiative clear REMOVED 2026-11-30
+            // (owner ruling W20=A, exact shape W18=A condemned for Forcecage/
+            // Regenerate): disk 5e spells.json 'See Invisibility' duration
+            // '1 hour' non-concentration (the 2024 row is byte-identical) ⇒
+            // 'rest' sweep class on the universal elapsed-time ladder
+            // (AGENTS.md duration law) — an initiative roll must NEVER end
+            // an hour-scale effect. Rest-side enders stay as-written: the
+            // short-rest activeBuffs sweep (restRules-shortRest.js:335-336
+            // keeps only Mage Armor/shape_shift) and the long-rest full
+            // wipe (restRules-longRest.js:108) both drop see_invisibility
+            // buffs, and manual toggle-off ends it. The Third Eye 'until
+            // start of Short or Long Rest' regrant semantics are unchanged
+            // (no clock rides this buff — generic temp_buff lane, MA-1215).
 
             // Perfect Focus (Monk level 15)
             recoverPerfectFocus(playerStats, campaignName);

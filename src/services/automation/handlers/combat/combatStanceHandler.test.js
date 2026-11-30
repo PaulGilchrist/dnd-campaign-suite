@@ -19,6 +19,7 @@ import { handle, applyStanceOption } from './combatStanceHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 import * as tempTeleport from '../class-warlock/tempTeleportHandler.js';
+import { addEntry } from '../../../ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -223,6 +224,16 @@ describe('combatStanceHandler - resource exhaustion', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'rage_refused',
+            reason: 'no_channel_divinity_charges',
+            characterName: 'TestBarbarian',
+            abilityName: 'Rage',
+            description: 'Rage refused: no Channel Divinity charges remaining. Nothing spent.',
+        }));
     });
 
     it('blocks activation when custom resource is exhausted', async () => {

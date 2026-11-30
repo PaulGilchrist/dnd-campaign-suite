@@ -619,7 +619,14 @@ export const coreHandlers = {
             name: feature.name,
             options: auto.options || [],
             chooseOne: !!auto.chooseOne,
-            duration: auto.duration || '1_minute',
+            // LANE WW2 PRE-ITEM P2 (G12d ITEM-2 sibling policy, owner 2026-11-30):
+            // the disk row (public/data/2024/races.json Celestial Revelation) authors
+            // NO duration byte on its automation block — only its child option rows
+            // (Heavenly Wings/Inner Radiance/Necrotic Shroud) author '1_minute' on
+            // their own temp_buff/damage_aura rows. The old '1_minute' default here
+            // fabricated a byte the parent row never authored (MA-1215); absent now
+            // renders nothing (G12c-2=A conversion, save.js/healing.js `|| ''`).
+            duration: auto.duration || '',
             action: auto.action || 'bonus_action',
             casting_time: auto.casting_time || '1 bonus action',
             recharge: auto.recharge || 'long_rest',

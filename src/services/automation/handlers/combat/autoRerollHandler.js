@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { automationInfoPopup } from '../../../shared/popupResponse.js';
 import { infoPopup } from '../../common/infoPopup.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -121,13 +122,15 @@ function handleSaveRoll(action, bonus, lastAttack) {
     return infoPopup(action.name, description, auto);
 }
 
-async function consumeChannelDivinity(auto, playerStats, campaignName) {
+async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
     const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
     const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return infoPopup(playerStats.name, 'No Channel Divinity charges remaining.', auto);
     }
 
@@ -135,12 +138,14 @@ async function consumeChannelDivinity(auto, playerStats, campaignName) {
     return null;
 }
 
-async function consumeFocusPoints(auto, playerStats, campaignName) {
+async function consumeFocusPoints(action, auto, playerStats, campaignName) {
     const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
     const maxFocus = classLevel?.focus_points || getClassFeatures(playerStats)?.maxFocusPoints || 0;
     const currentFocus = Number(getRuntimeValue(playerStats.name, 'focusPoints') ?? maxFocus);
 
     if (currentFocus <= 0) {
+        // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_focus_points', why: 'no Focus Points remaining.' });
         return infoPopup(playerStats.name, 'No Focus Points remaining.', auto);
     }
 
@@ -148,12 +153,12 @@ async function consumeFocusPoints(auto, playerStats, campaignName) {
     return null;
 }
 
-async function consumeResourceCost(auto, playerStats, campaignName) {
+async function consumeResourceCost(action, auto, playerStats, campaignName) {
     if (auto.resourceCost === 'channel_divinity') {
-        return consumeChannelDivinity(auto, playerStats, campaignName);
+        return consumeChannelDivinity(action, auto, playerStats, campaignName);
     }
     if (auto.resourceCost === 'focus_points') {
-        return consumeFocusPoints(auto, playerStats, campaignName);
+        return consumeFocusPoints(action, auto, playerStats, campaignName);
     }
     return null;
 }
@@ -230,7 +235,7 @@ async function handleGuardedMind(action, auto, playerName, lastAttack, campaignN
 }
 
 async function handleSavingThrowReroll({ action, auto, playerName, playerStats, lastAttack, campaignName }) {
-    const costError = await consumeResourceCost(auto, playerStats, campaignName);
+    const costError = await consumeResourceCost(action, auto, playerStats, campaignName);
     if (costError) return costError;
 
     const isSave = lastAttack?.rollType === 'save';
@@ -285,6 +290,9 @@ async function handleBardicInspiration({ action, auto, playerName, playerStats, 
     if (usesMax > 0) {
         currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);
         if (currentUses <= 0) {
+            // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+            // popup-only; log the '<feature>_refused' row before the popup.
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
             return infoPopup(action.name, `${action.name} has no uses remaining. Recharges on a Long Rest.`, auto);
         }
     }
@@ -479,7 +487,7 @@ async function rerollAttackLeg({ action, bonus, attackEvent, playerName, playerS
 async function handleBonusReroll({ action, auto, playerName, playerStats, lastAttack, campaignName, _mapName }) {
     const bonus = Number(auto.bonus);
 
-    const costError = await consumeResourceCost(auto, playerStats, campaignName);
+    const costError = await consumeResourceCost(action, auto, playerStats, campaignName);
     if (costError) return costError;
 
     const { attackFresh, abilityFresh } = isFreshPlayerRoll(lastAttack, playerName);

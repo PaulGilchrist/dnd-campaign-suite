@@ -370,6 +370,13 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
     expect(diceRoller.rollDie).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
     expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
-    expect(logService.addEntry).not.toHaveBeenCalled();
+    // W13=G12c promotion (G11-b list): one refusal row before the popup.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'cutting_words_refused',
+      reason: 'no_uses_remaining',
+      description: 'Cutting Words refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+    }));
   });
 });

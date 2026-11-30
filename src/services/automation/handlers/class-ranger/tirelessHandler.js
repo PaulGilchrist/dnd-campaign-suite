@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { resolveDiceExpression } from '../../../combat/automation/automationExpressions.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -16,6 +17,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentUses = storedUses != null ? Number(storedUses) : maxUses;
 
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (regains all on a Long Rest).' });
         return {
             type: 'popup',
             payload: {

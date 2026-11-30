@@ -67,9 +67,11 @@ const raceLoserBanner = async ({ findByText, findByRole }, { name, action, serve
   groupsFixture = { ...groupsFixture, npcs: [], factions: [] };
   fireEvent.click(rowButton(name, action === 'reject' ? 'button.ct-btn-danger' : 'button.ct-btn-primary'));
   // Reject arms the shared DeleteConfirmModal gate first — the DELETE only
-  // fires from the modal's confirm (backlog 2026-11-13 ZC).
+  // fires from the modal's confirm (backlog 2026-11-13 ZC). G12a flake fix
+  // (G5e): await the modal mount — the sync getByText raced the dialog's
+  // commit under full-suite load.
   if (action === 'reject') {
-    fireEvent.click(screen.getByText('Yes, Delete Permanently'));
+    fireEvent.click(await screen.findByText('Yes, Delete Permanently'));
   }
   const alert = await findByRole('alert');
   // Resync contract holds: the list re-fetched after the failure (mount +
@@ -144,7 +146,8 @@ describe('CampaignBuilder drafts-lane race-loser copy', () => {
     await findByText('QA Race NPC');
     groupsFixture = { ...groupsFixture, npcs: [] };
     fireEvent.click(rowButton('QA Race NPC', 'button.ct-btn-danger'));
-    fireEvent.click(screen.getByText('Yes, Delete Permanently'));
+    // G12a flake fix (G5e): await the DeleteConfirmModal mount before confirm.
+    fireEvent.click(await screen.findByText('Yes, Delete Permanently'));
     await waitFor(() => expect(rejectDraft).toHaveBeenCalled());
     expect(queryByRole('alert')).toBeNull();
   });

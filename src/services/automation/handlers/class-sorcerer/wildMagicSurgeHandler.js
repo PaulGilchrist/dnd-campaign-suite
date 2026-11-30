@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { rollD20, rollDie } from '../../../dice/diceRoller.js';
 
@@ -137,6 +138,9 @@ export async function handleTamedSurge(action, playerStats, campaignName, _mapNa
     const normalizedUses = currentUses === null || currentUses === undefined ? 1 : Number(currentUses);
 
     if (normalizedUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges after a Long Rest).' });
         return {
             type: 'popup',
             payload: {

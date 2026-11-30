@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
@@ -64,6 +65,8 @@ export async function handle(action, playerStats, campaignName) {
     const currentCharges = getRemainingCharges(playerStats, campaignName);
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): sacred_weapon_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

@@ -37,6 +37,7 @@ import { isBuffActive } from '../../../services/automation/common/buffToggle.js'
 import { isUnbreakableMajestyActive, getUnbreakableMajestySaveDc } from '../../../services/combat/auras/unbreakableMajesty.js';
 import { endDraconicFlightBuff } from '../../../services/rules/features/draconicFlightService.js';
 import { endDragonWingsBuff } from '../../../services/rules/features/dragonWingsService.js';
+import { readWindWalkForm, pressWindWalkRevert } from '../../../services/automation/handlers/spells/windWalkService.js';
 import { computeCharSummaryContext } from './charSummaryCalc.js';
 import utils from '../../../services/ui/utils.js';
 
@@ -129,12 +130,12 @@ function ArmorClassSummary({ playerStats, conditionEffects, ctx, showArmorClassF
 
 function speedSuffixText(ctx) {
     const { flySpeed, swimSpeed, climbSpeed, auraSpeedBonus,
-        iceWalkActive, acrobaticMovementActive, glisteningFlightHover, dragonWingsHover, starryFormHover } = ctx;
+        iceWalkActive, acrobaticMovementActive, glisteningFlightHover, dragonWingsHover, starryFormHover, windWalkHover } = ctx;
     let text = '';
     if (climbSpeed) text += `, climb ${climbSpeed} ft.`;
     if (swimSpeed !== null) text += `, swim ${swimSpeed} ft.`;
     if (flySpeed !== null) {
-        const hoverSuffix = (glisteningFlightHover || dragonWingsHover || starryFormHover) ? ' (hover)' : '';
+        const hoverSuffix = (glisteningFlightHover || dragonWingsHover || starryFormHover || windWalkHover) ? ' (hover)' : '';
         text += `, fly ${flySpeed + auraSpeedBonus} ft. ${hoverSuffix}`;
     }
     if (iceWalkActive) text += ', ice walk';
@@ -268,11 +269,11 @@ function SummaryBadges({ playerStats, campaignName, activeMapName, characters, e
     );
 }
 
-function StatListsBlock({ playerStats, seeInvisibilityActive }) {
+function StatListsBlock({ playerStats, seeInvisibilityActive, trueSeeingActive }) {
     return (
         <>
             {playerStats.vulnerabilities != null && playerStats.vulnerabilities.length > 0 && <span><b>Vulnerabilities: </b>{playerStats.vulnerabilities.join(', ')}</span>}
-            {playerStats.senses != null && playerStats.senses.length > 0 && <div><b>Senses: </b>{[...playerStats.senses.map((sense) => `${sense.name} ${sense.value}`), ...(seeInvisibilityActive ? ['See Invisibility'] : [])].join(', ')}</div>}
+            {playerStats.senses != null && playerStats.senses.length > 0 && <div><b>Senses: </b>{[...playerStats.senses.map((sense) => `${sense.name} ${sense.value}`), ...(seeInvisibilityActive ? [trueSeeingActive ? 'Truesight 120 ft. (True Seeing)' : 'See Invisibility'] : [])].join(', ')}</div>}
             {playerStats.proficiencies?.length > 0 && <div><b>Proficiencies: </b>{[...playerStats.proficiencies.filter(p => !/^(\d+) from: (.+)$/.test(p)), ...(playerStats.toolProficiencies || [])].join(', ')}</div>}
             {playerStats.languages != null && playerStats.languages.length > 0 && <span><b>Languages: </b>{playerStats.languages.join(', ')}</span>}<br />
         </>
@@ -323,7 +324,39 @@ function ContextFeatureBadges({ ctx, playerName, campaignName }) {
         { show: huntersMarkActive, icon: 'fa-crosshairs', label: "Hunter's Mark Active", cls: 'effect-neutral' },
         { show: tremorsenseActive, icon: 'fa-ear', label: 'Tremorsense 60 ft.', cls: 'effect-buff' },
     ];
-    return badgeSpecs.map((badge) => badge.show && <CreatureBadge key={badge.icon} icon={badge.icon} label={badge.label} cls={badge.cls} removable={badge.removable} onRemove={badge.onRemove} />);
+    // LANE WW2 W2 affordance (owner dispatch 2026-11-30): the same badge-press
+    // family (CLA-096/099 retract precedent) drives the staged Wind Walk
+    // revert. Gaseous ⇒ press begins the 1-minute reversion to normal form;
+    // reverted (normal form, spell clock live — prose: "Until the spell ends,
+    // a creature can revert to cloud form, which also requires the 1-minute
+    // transformation") ⇒ press begins the trip back; mid-transformation and
+    // no-form presses refuse through refusalLog rows (the badge change itself
+    // rides the SSE te/anchor refresh).
+    const windWalkState = readWindWalkForm(playerName, campaignName);
+    const windWalkBadge = (() => {
+        if (!windWalkState) return null;
+        if (windWalkState.phase === 'gaseous') {
+            return { label: 'Wind Walk — Revert (1 min)', tooltip: 'Click to begin the 1-minute reversion to normal form (the target is incapacitated/Stunned throughout; a short or long rest ends the whole spell).' };
+        }
+        if (windWalkState.phase === 'reverted') {
+            return { label: 'Wind Walk — Return to Cloud (1 min)', tooltip: 'Wind Walk is still active: click to begin the 1-minute transformation back to cloud form (no new casting — the prose window stays open until the spell ends).' };
+        }
+        return { label: windWalkState.direction === 'to_cloud' ? 'Wind Walk — Reverting to Cloud…' : 'Wind Walk — Reverting to Normal…', tooltip: 'A 1-minute transformation is underway (incapacitated/Stunned until it completes or a new initiative roll or a rest sweeps it).' };
+    })();
+    return (
+        <>
+            {badgeSpecs.map((badge) => badge.show && <CreatureBadge key={badge.icon} icon={badge.icon} label={badge.label} cls={badge.cls} removable={badge.removable} onRemove={badge.onRemove} />)}
+            {windWalkBadge && (
+                <CreatureBadge
+                    icon='fa-wind'
+                    label={windWalkBadge.label}
+                    cls='effect-buff'
+                    tooltip={windWalkBadge.tooltip}
+                    onClick={() => pressWindWalkRevert({ name: playerName }, campaignName)}
+                />
+            )}
+        </>
+    );
 }
 
 function ResistanceImmunityLines({ allResistances, allImmunities, auraResistances, auraResistanceSource }) {
@@ -653,7 +686,7 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
     const ctx = computeCharSummaryContext({ playerStats, campaignName, characters, conditionEffects, auraComboEffects, exhaustionLevel });
     const {
         allImmunities, allResistances, auraResistances, auraResistanceSource,
-        seeInvisibilityActive, effectiveInitiative,
+        seeInvisibilityActive, trueSeeingActive, effectiveInitiative,
     } = ctx;
     const allTargetEffects = useRuntimeValue('campaign', 'targetEffects');
     const myTargetEffects = React.useMemo(() => filterMyTargetEffects(allTargetEffects, playerStats.name), [allTargetEffects, playerStats.name]);
@@ -770,7 +803,7 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
                 </div>
       </div>
           <ResistanceImmunityLines allResistances={allResistances} allImmunities={allImmunities} auraResistances={auraResistances} auraResistanceSource={auraResistanceSource} />
-          <StatListsBlock playerStats={playerStats} seeInvisibilityActive={seeInvisibilityActive} />
+          <StatListsBlock playerStats={playerStats} seeInvisibilityActive={seeInvisibilityActive} trueSeeingActive={trueSeeingActive} />
             {showShortRest && (
                 <ShortRestModal
                     playerStats={playerStats}

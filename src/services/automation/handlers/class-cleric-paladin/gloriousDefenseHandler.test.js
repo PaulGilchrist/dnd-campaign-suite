@@ -107,6 +107,16 @@ describe('gloriousDefenseHandler.handle — guards', () => {
         expect(result).toEqual(popupFor('Glorious Defense', 'Glorious Defense has no uses remaining. Recharges on a Long Rest.', action.automation));
         expect(findLastAttack).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // W13=G12c promotion (G11-a list): exactly one refusal row, zero
+        // game-state writes.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'glorious_defense_refused',
+            reason: 'no_uses_remaining',
+            characterName: playerName,
+            description: 'Glorious Defense refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+        }));
     });
 
     it('denies when there is no recent attack — missing record or null attackEvent', async () => {

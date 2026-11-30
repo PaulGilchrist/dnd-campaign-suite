@@ -167,6 +167,14 @@ describe('clockworkCavalcadeHandler', () => {
                 'You need 7 Sorcery Points to restore it, but you only have 5.'
             );
             expect(spendSorceryPoints).not.toHaveBeenCalled();
+            // W13=G12c promotion (G11-a list): exactly one refusal row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'clockwork_cavalcade_refused',
+                reason: 'no_uses_insufficient_sorcery_points',
+                description: 'Clockwork Cavalcade refused: no uses remaining (recharges on a Long Rest) and only 5 Sorcery Points available to restore it (7 required). Nothing spent.',
+            }));
         });
 
         it('does not spend SP or touch uses when reopening at 0 uses with sufficient SP', async () => {

@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { spendSorceryPoints, getCurrentSorceryPoints } from '../../../../hooks/combat/useMetamagic.js';
 import { getClassFeatures } from '../../../character/classFeatures.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
@@ -47,6 +48,9 @@ export async function handle(action, playerStats, campaignName) {
         const maxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
         const currentSP = getCurrentSorceryPoints(playerName, maxSP);
         if (currentSP < restoreCost) {
+            // W13=G12c promotion (G11-a list): press-path no-uses-and-cannot-
+            // restore refusal was popup-only; log before the popup (nothing spent).
+            logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_insufficient_sorcery_points', why: `no uses remaining (recharges on a Long Rest) and only ${currentSP} Sorcery Points available to restore it (${restoreCost} required).` });
             return notConsumedPopup(action, `${featureName} has no uses remaining (recharges on a Long Rest). You need ${restoreCost} Sorcery Points to restore it, but you only have ${currentSP}.`);
         }
     }

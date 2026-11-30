@@ -2,6 +2,7 @@ import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { registerPendingSavePrompt } from '../../../combat/auras/pendingSaveRegistry.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { loadCombatSummary } from '../../../encounters/combatData.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
@@ -58,6 +59,8 @@ async function activateWrathEmanation(action, auto, playerStats, playerName, cam
     const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
 
     if (currentWS <= 0) {
+        // W13=A refusal row (popup kept): wrath_of_the_sea_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_wild_shape_uses', why: 'no Wild Shape uses remaining.' });
         return {
             type: 'popup',
             payload: {

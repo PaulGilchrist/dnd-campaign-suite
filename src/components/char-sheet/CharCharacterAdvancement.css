@@ -7,6 +7,32 @@
     background-color: var(--background-color-body);
 }
 
+/* Choice rows (tidy batch B 2026-11-30: exact-value migration of the former
+   inline styles at :37-47-era, run2#31 flag). The current-option highlight
+   rides the .selected modifier class. */
+.char-character-advancement .choice-line {
+    margin-top: 4px;
+    font-size: 0.9em;
+}
+
+.char-character-advancement .choice-label {
+    opacity: 0.7;
+}
+
+.char-character-advancement .choice-separator {
+    opacity: 0.4;
+}
+
+.char-character-advancement .choice-option {
+    opacity: 0.6;
+}
+
+.char-character-advancement .choice-option.selected {
+    opacity: 1;
+    font-weight: bold;
+    text-decoration: underline;
+}
+
 @media print {
     .char-character-advancement {
         display: none;

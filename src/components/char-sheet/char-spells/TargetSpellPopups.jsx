@@ -195,6 +195,17 @@ const TARGET_SPELL_POPUP_RENDERERS = [
             confirmIcon="fa-boot"
         />
     ),
+    (p) => p.pendingTrueSeeing && (
+        <SecondaryTargetModal
+            title="True Seeing"
+            targets={p.pendingTrueSeeing.creatureTargets.map(name => ({ name, type: 'creature' }))}
+            onTargetSelected={(targetName) => p.handleTrueSeeingConfirm([targetName])}
+            onSkip={p.handleTrueSeeingSkip}
+            description="Choose a willing creature you touch. For 1 hour the target has truesight with a range of 120 feet: it sees invisible creatures, sees through illusions, and sees into the Ethereal Plane."
+            confirmLabel="Cast True Seeing"
+            confirmIcon="fa-eye"
+        />
+    ),
     (p) => p.pendingSpareTheDying && (
         <SecondaryTargetModal
             title="Spare the Dying"

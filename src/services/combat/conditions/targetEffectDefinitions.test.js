@@ -142,6 +142,14 @@ const CENSUS = [
   ['sleet_storm', 'Sleet Storm', 'fa-snowflake', 'effect-debuff', 'Spells', ['source', 'dc']],
   ['stinking_cloud', 'Stinking Cloud', 'fa-smog', 'effect-debuff', 'Spells', ['source', 'dc']],
   ['warding_bond', 'Warding Bond', 'fa-ring', 'effect-buff', 'Spells', ['source']],
+  // LANE WW1 (W-WALK owner sanction 2026-11-30): gaseous cloud-form mirror —
+  // golden bytes transcribed verbatim from the live module (intended friction
+  // of the #820 golden-once mandate; census 136 → 137).
+  ['wind_walk', 'Wind Walk (Cloud Form)', 'fa-wind', 'effect-buff', 'Spells', ['source']],
+  // LANE WW2 (owner dispatch 2026-11-30): staged revert + descent markers —
+  // golden bytes transcribed verbatim from the live module (census 137 → 139).
+  ['wind_walk_revert', 'Wind Walk (Reverting)', 'fa-arrows-rotate', 'effect-neutral', 'Spells', ['source', 'direction']],
+  ['wind_walk_descent', 'Wind Walk (Descending)', 'fa-angle-down', 'effect-neutral', 'Spells', ['source']],
   ['web', 'Web', 'fa-spider', 'effect-debuff', 'Spells', ['source', 'dc']],
   ['whirlwind', 'Whirlwind (Zone)', 'fa-hurricane', 'effect-debuff', 'Spells', ['source', 'dc', 'saveType']],
   ['lair_dream_plane', 'Dream Plane (Lair)', 'fa-cloud-moon', 'effect-debuff', 'Lair', ['source']],

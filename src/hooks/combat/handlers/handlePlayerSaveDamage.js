@@ -10,6 +10,8 @@ import { computeConditionEffects } from '../../../services/combat/conditions/con
 import { isCircleOfPowerActive } from '../../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { isDeathWardActive } from '../../../services/automation/handlers/buffs/deathWardHandler.js';
 import { hasBuffEffect } from '../../../services/automation/common/buffToggle.js';
+// LANE GZ (GX4=C 2026-11-30): shared see-invisible/truesight predicate.
+import { buffGrantsSeeInvisible } from '../../../services/combat/buffs/sightBuffs.js';
 import { registerPendingSavePrompt } from '../../../services/combat/auras/pendingSaveRegistry.js';
 import { registerPendingPopupSetter } from '../../../services/combat/auras/pendingPopupRegistry.js';
 import utils from '../../../services/ui/utils.js';
@@ -196,7 +198,9 @@ function resolveTargetSaveContext({ charactersRef, campaignName, target, attacke
     const targetBuffs = getRuntimeValue(target.name, 'activeBuffs', campaignName) || [];
     const isRaging = hasBuffMatching(targetBuffs, b => b.damageBonusExpression);
     const shapeShiftActive = hasBuffMatching(targetBuffs, b => b.effect === 'shape_shift');
-    const seeInvisibilityActive = hasBuffMatching(targetBuffs, b => b.effect === 'see_invisibility');
+    // LANE GZ: truesight (True Seeing) subsumes See Invisibility — shared
+    // predicate in combat/buffs/sightBuffs.buffGrantsSeeInvisible.
+    const seeInvisibilityActive = hasBuffMatching(targetBuffs, buffGrantsSeeInvisible);
     const isLivingLegendActive = getRuntimeValue(target.name, 'livingLegendActive', campaignName) === true;
     const isElderChampionActive = getRuntimeValue(target.name, 'elderChampionActive', campaignName) === true;
     const effectiveAttackerName = attackerName || characterName;

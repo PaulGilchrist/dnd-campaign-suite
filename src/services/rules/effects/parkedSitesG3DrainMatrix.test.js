@@ -9,7 +9,7 @@
  * 'Duration policy', universal elapsed-time ladder):
  *   1. DERIVATION — the emitter's pinned {rounds, until} is exactly what the
  *      canonical law route computes: the disk-authored string through
- *      clauseCombatScopedDuration where a minute/hour clause exists, else
+ *      clauseDurationClock where a minute/hour clause exists, else
  *      sweepClassForRounds straight off the emitted finite count (level-
  *      minutes, the §343 constrict backstop). Nothing is hand-classified.
  *   2. SEAM BEHAVIOR — every 'combat' rung here DRAINS at newCombat,
@@ -45,7 +45,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 import { entryDrainsAtSweepSeam, processExpirationList } from './expirationQueue.js';
-import { clauseCombatScopedDuration } from './zoneDurationClock.js';
+import { clauseDurationClock } from './zoneDurationClock.js';
 import { sweepClassForRounds } from './durationLadder.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -93,7 +93,7 @@ describe('Lane G3 parked sites + D7 bundle — derivation + real drain matrix', 
     describe.each(SITES)('$site', (r) => {
         it('DERIVATION: class comes from the canonical law route off the emitted count — never hand-classified', () => {
             if (r.parses) {
-                expect(clauseCombatScopedDuration(r.authored)).toEqual({
+                expect(clauseDurationClock(r.authored)).toEqual({
                     rounds: r.rounds,
                     until: sweepClassForRounds(r.rounds),
                 });
@@ -102,7 +102,7 @@ describe('Lane G3 parked sites + D7 bundle — derivation + real drain matrix', 
                 // minutes / disk-authored numeric rounds): the parser must
                 // REFUSE to fabricate, and the class derives straight off
                 // the emitted finite count via the canonical leaf.
-                expect(clauseCombatScopedDuration(r.authored)).toBeUndefined();
+                expect(clauseDurationClock(r.authored)).toBeUndefined();
                 expect(sweepClassForRounds(r.rounds)).toBe('combat');
             }
         });
@@ -149,8 +149,8 @@ describe('Lane G3 parked sites + D7 bundle — derivation + real drain matrix', 
             expect(entryDrainsAtSweepSeam(day, 'longRest')).toBe(true);
         });
 
-        it('the indeterminate Constrict te contract survives the backstop: clauseCombatScopedDuration on the released-wording never fabricates a class (class-5 doctrine, MA-1215)', () => {
-            expect(clauseCombatScopedDuration('until released')).toBeUndefined();
+        it('the indeterminate Constrict te contract survives the backstop: clauseDurationClock on the released-wording never fabricates a class (class-5 doctrine, MA-1215)', () => {
+            expect(clauseDurationClock('until released')).toBeUndefined();
         });
     });
 });

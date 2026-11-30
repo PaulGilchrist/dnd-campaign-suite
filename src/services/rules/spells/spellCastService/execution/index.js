@@ -25,11 +25,17 @@ import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasR
 import { rollExpression, rollExpressionMaximized, applyHealingRerollOnes } from '../../../../dice/diceRoller.js';
 import { refundSpellBreakerSlot, applyHexEffects, applyPowerWordHealToTarget, applyPowerWordKillToTarget, triggerDispelMagic, triggerExpertDivination, triggerArcaneWard, applyRegenerateSpell } from './helpers.js';
 import { checkGlobeOfInvulnerability, checkForcecageBlocked, checkBlockedBySpellcastingBuff } from './blockChecks.js';
+import { gateForcecageTeleportAttempt } from '../../../../automation/handlers/spells/forcecageHandler.js';
 // fix#296 (#1473): handleFear import retired — its only dispatch site (the :279-era
 // no-damage arm) deleted below as double-dead; the route home modalSpells.handleFear
 // stays byte-stable (owner constraint) as exported surface.
 import { handlePowerWordHeal, handlePowerWordKill, handleMassSuggestion, handleCalmEmotions, handleHypnoticPatternEarly, handleConfusionEarly, handleShapechange, handleConjureVolley, handleSilence, handleSleep } from './modalSpells.js';
 import { handleRegenerate, handleSeeInvisibility, handleFleshToStone, handleHoldMonster, handleBanishment, handleMaze, handlePowerWordStun, handleSlow, handleBane, handleBless, handleBeaconOfHope, handleSuggestion, handleCommand, handleOttoDance, handleResilientSphere, handleBlur, handleExpeditiousRetreat, handleFriends, handleCrownOfMadness, handleAnimalFriendship, handleDominateBeast, handleDominateMonster, handleDominatePerson, handleRayOfEnfeeblement, handleCompelledDuel, handleGlobeOfInvulnerability, handleForcecage, handleStinkingCloud, handleSleetStorm, handleFaerieFire, handleTashasHideousLaughter, handleImprisonment, handleHeroism, handleLongstrider, handleSpareTheDying, handleEnhanceAbility, handleProtectionFromEnergy, handleProtectionFromPoison, handleResistance, handleGenericAutomation } from './triggerSpells.js';
+// LANE GZ (GX4=C owner ruling 2026-11-30): the hour-scale spell legs live in
+// a dedicated sibling module — the 22 hub tests' exhaustive
+// './triggerSpells.js' mock factories stay byte-identical (see the module
+// header for the full rationale).
+import { handleTrueSeeing, handleArmorOfAgathys, handleGuardianOfFaith, handleFaithfulHound } from './triggerSpellsGz.js';
 import { computeRange, computeEmpoweredEvocation, computeBlessedStrikes, computeRadiantSoul, computeOverchannel } from './damageCalculation.js';
 import { normalizeCastingTime } from '../../../../shared/castingTimeUtils.js';
 import { handleSavePath } from './savePath.js';
@@ -333,6 +339,10 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // route home modalSpells.handleFear stays byte-stable (owner constraint).
         () => passThrough(handleConjureVolley(spell, fullSpell)),
         async () => swallow(await handleSeeInvisibility(spell, metaCtx, playerStats, campaignName, mapName)),
+        // LANE GZ (GX4=C 2026-11-30): True Seeing — hour-scale truesight buff
+        // lane (no disk automation row; code-synthesized token, longstrider
+        // twin). No formula on the row, so the no-damage chain is its home.
+        async () => passThrough(await handleTrueSeeing(spell, playerStats, campaignName, mapName)),
         async () => swallow(await handleFleshToStone({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         async () => swallow(await handleHoldMonster({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         async () => swallow(await handleBanishment({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
@@ -803,6 +813,15 @@ async function runCastBlockChecks(spell, playerStats, campaignName, getTargetInf
     const buffBlock = await checkBlockedBySpellcastingBuff(spell, playerStats, campaignName);
     if (buffBlock) return buffBlock;
 
+    // W19=A (owner ruling 2026-11-30): a trapped creature's teleport/planar cast
+    // is gated BEFORE the blanket barrier check — the book replaces the barrier
+    // refusal for teleport-attempts with the forced CHA save (parked until
+    // adjudicated, no timers). A won save removes the caster's cage te, so the
+    // barrier check below passes naturally; an ethereal cast or a lost save
+    // returns the block face here. Slot already paid upstream (pay-early law).
+    const forcecageGate = await gateForcecageTeleportAttempt(spell, playerStats, campaignName);
+    if (forcecageGate) return forcecageGate;
+
     const globeTargetName = getTargetInfo ? (await getTargetInfo())?.name || null : null;
 
     const blockers = [
@@ -889,6 +908,16 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
             const ownsSelfHeal = MASS_HEAL_CONFIRM_AUTOMATION_TYPES.has(automationType);
             return { value: r.result || undefined, healRidersRun: ownsSelfHeal ? 'self' : undefined };
         },
+        // LANE GZ (GX4=C 2026-11-30): the three formula-bearing zones/buffs —
+        // their disk damage/dc/attack_type bytes are ZONE/TURN triggers, not
+        // cast bursts, so these early-chain legs must consume the cast
+        // BEFORE the generic save/attack paths (which today roll a bogus
+        // instant burst against the armed target: Guardian of Faith → save
+        // path 20 Radiant, Faithful Hound → no-save 4d8 attack, Armor of
+        // Agathys → no-save 5 Cold attack).
+        async () => passThrough(await handleArmorOfAgathys(spell, playerStats, campaignName, mapName, characters)),
+        async () => passThrough(await handleGuardianOfFaith(spell, playerStats, campaignName, mapName, characters)),
+        async () => passThrough(await handleFaithfulHound(spell, playerStats, campaignName, mapName, characters)),
     ]);
     if (earlyResult) {
         // fix#121(a) (#1455): the retired bare `return earlyResult.value` meant every early-handled

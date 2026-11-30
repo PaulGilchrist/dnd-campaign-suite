@@ -14,6 +14,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getHitDieSize, computeHitDieRecovery } from '../../../rules/effects/restRules.js';
 import { resolveDiceExpression, evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { characterFileName } from '../../../campaign/characterFileName.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { resolveLiveTargetHp } from './liveTargetHp.js';
 
 async function fetchTargetCharacterData(targetName, campaignName) {
@@ -456,6 +457,9 @@ function gateTrackedUses(action, auto, playerStats, campaignName) {
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
 
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${auto.recharge === 'long_rest' ? 'Long Rest' : 'Short Rest'}).` });
         return { popup: infoPopup(action, `${action.name} has no uses remaining. Recharges on a ${auto.recharge === 'long_rest' ? 'Long Rest' : 'Short Rest'}.`) };
     }
     return { popup: null, usesKey, maxUses, currentUses };

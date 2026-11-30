@@ -42,15 +42,13 @@ function playerStatsWith(name, options) {
 }
 
 // Ordered census of the Choice row: text of each .clickable and whether it
-// carries the current-option highlight (bold + underline). jsdom does not
-// expand text-decoration shorthands into longhands reliably, so probe the
-// style attribute the component applies rather than computed styles.
+// carries the current-option highlight (the .selected modifier class since the
+// tidy-batch-B inline-style→CSS migration; the former style-attribute probe is
+// retired with it).
 function optionCensus(container) {
   return [...container.querySelectorAll('.clickable')].map((el) => ({
     text: el.textContent,
-    highlighted:
-      /font-weight:\s*bold/.test(el.getAttribute('style') || '') &&
-      /text-decoration:\s*underline/.test(el.getAttribute('style') || ''),
+    highlighted: el.classList.contains('choice-option') && el.classList.contains('selected'),
   }));
 }
 

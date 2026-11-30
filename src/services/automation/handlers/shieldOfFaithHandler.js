@@ -4,7 +4,7 @@ import { rangeToFeet } from '../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../common/targetResolver.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
-import { clauseCombatScopedDuration } from '../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../rules/effects/zoneDurationClock.js';
 
 const SHIELD_OF_FAITH_BUFF_NAME = 'Shield of Faith';
 
@@ -71,7 +71,7 @@ export async function applyShieldOfFaith(action, playerStats, campaignName, _map
         // untouched); first seam wins.
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_active_buff', buffName: SHIELD_OF_FAITH_BUFF_NAME }
-        ], campaignName, ...clauseCombatScopedDuration(duration) });
+        ], campaignName, ...clauseDurationClock(duration) });
 
         addEntry(campaignName, {
             type: 'ability_use',

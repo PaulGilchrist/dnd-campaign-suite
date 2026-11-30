@@ -106,6 +106,7 @@ vi.mock('../../../../automation/handlers/class-wizard/arcaneWardHandler.js', () 
 }))
 vi.mock('../../../../automation/handlers/spells/forcecageHandler.js', () => ({
   isForcecageBlocked: vi.fn(() => false),
+  gateForcecageTeleportAttempt: vi.fn(async () => null),
 }))
 
 // runPostCastTriggers fire-and-forget riders (index.js:8-13).
@@ -355,7 +356,17 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
 
       const res = await executeSpellCast(spell, metaCtx, services)
 
-      expect(res, spell.name).toBeNull()
+      // LANE GZ (GX4=C owner ruling 2026-11-30): Armor of Agathys is MODELED
+      // since this lane — its early-chain leg (triggerSpellsGz.js) consumes
+      // the cast and the mocked barrel resolves a falsy handler, so the
+      // lane follows the house swallow doctrine (bare handled → undefined,
+      // same byte the confusion/see-invisibility consumed lanes ship). The
+      // laneless 5e Alarm twin keeps its null golden byte.
+      if (spell.name === 'Armor of Agathys') {
+        expect(res, spell.name).toBeUndefined()
+      } else {
+        expect(res, spell.name).toBeNull()
+      }
       expect(arcWardHandler.onAbjurationSpellCast, spell.name).toHaveBeenCalledTimes(1)
       expect(arcWardHandler.onAbjurationSpellCast.mock.calls[0], spell.name).toHaveLength(5)
       const [action, ps, spellName, slotLevel, campaign] = arcWardHandler.onAbjurationSpellCast.mock.calls[0]
@@ -490,7 +501,11 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
 
     const res = await executeSpellCast(spell, { slotLevel: 1 }, makeServices(playerStats))
 
-    expect(res).toBeNull()
+    // LANE GZ (GX4=C 2026-11-30): Agathys is modeled — the early-chain leg
+    // consumes the cast with a bare handled result against the falsy mocked
+    // barrel, so the lane resolves undefined (house swallow doctrine), not
+    // the pre-lane null golden byte.
+    expect(res).toBeUndefined()
     expect(arcWardHandler.onAbjurationSpellCast).toHaveBeenCalledTimes(1)
     // Exact console tuple census — only the helper catch fires:
     expect(consoleError.mock.calls).toEqual([['[spellCast] Arcane Ward trigger failed:', boom]])
@@ -514,8 +529,10 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
 
     const res = await executeSpellCast(spell, { slotLevel: 1 }, makeServices(playerStats))
 
-    // Lane completes with its golden payload (mirrors the golden ward row: null).
-    expect(res).toBeNull()
+    // Lane completes with its golden payload — LANE GZ (GX4=C 2026-11-30):
+    // Agathys is modeled, the consumed-but-falsy lane resolves undefined
+    // (house swallow doctrine), replacing the pre-lane null golden byte.
+    expect(res).toBeUndefined()
     // Resolver's LOUD guard byte (:139) then the hub catch byte (:161) — exact order.
     expect(consoleError.mock.calls.map(c => c[0])).toEqual([
       '[spellCast] casterConditions: activeConditions is not an array',
@@ -545,11 +562,17 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     // this fixture while the cast rides on.
     const playerStats = makePlayerStats(arcaneWardPassive)
     delete playerStats.automation
-    const spell = diskRow(spells2024, 'Armor of Agathys')
+    // LANE GZ (GX4=C 2026-11-30) carrier swap: Armor of Agathys is MODELED
+    // now — its early-chain leg consumes the cast before computeOverchannel
+    // can ever run, so this pin's overchannel-degrade carrier moves to the
+    // nearest still-laneless damage-bearing 2024 Abjuration row (Glyph of
+    // Warding, automation: none, damage: present, casting_time '1 hour' —
+    // the CLA-399 stamp gate stays shut exactly like the old carrier).
+    const spell = diskRow(spells2024, 'Glyph of Warding')
 
     const res = await executeSpellCast(spell, { slotLevel: 1 }, makeServices(playerStats))
 
-    // Lane completes with its golden payload (mirrors the golden ward row: null).
+    // Lane completes with its golden payload (generic path tail: null).
     expect(res).toBeNull()
     // Exact console census, order-bearing: ambush guard + hub catch (fix#126), then
     // the overchannel DEGRADE byte (once — the cast lives), then the ward twin's
@@ -568,8 +591,9 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     expect(postCastHeal.triggerPostCastSelfHeals).toHaveBeenCalledTimes(1)
     expect(postCastHeal.triggerPostCastAllyHeals).toHaveBeenCalledTimes(1)
     // Overchannel forfeited, never charged: 'Overchannel_useCount' is never READ
-    // (read :151 sits behind the guard) and the lane stays zero-write (armor is a
-    // BONUS ACTION disk row — CLA-399 stamp gate shut; fold is metaCtx-threading only).
+    // (read :151 sits behind the guard) and the lane stays zero-write (Glyph of
+    // Warding authors casting_time '1 hour' — CLA-399 stamp gate shut; the fold
+    // is metaCtx-threading only).
     expect(runtimeState.getRuntimeValue.mock.calls.map(c => c[1])).not.toContain('Overchannel_useCount')
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([])
     // The ward handler itself never ran (passive unread — the throw precedes its gate).

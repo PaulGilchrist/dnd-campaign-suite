@@ -19,13 +19,16 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 // zero-write guarantee is owned by chargeEconomy.test.js).
 vi.mock('../../../../services/combat/chargeEconomy.js', () => ({
   chargeSlot: vi.fn(() => true),
+  // G8a=B: modal consults the tri-state forecast BEFORE committing; the
+  // pre-existing legs run on 'available', deny legs flip it to 'exhausted'.
+  chargeSlotState: vi.fn(() => 'available'),
 }));
 
 vi.mock('../../../../services/ui/consoleLogger.js', () => ({}));
 
 import { executeHandler } from '../../../../services/automation/index.js';
 import { addEntry } from '../../../../services/ui/logService.js';
-import { chargeSlot } from '../../../../services/combat/chargeEconomy.js';
+import { chargeSlot, chargeSlotState } from '../../../../services/combat/chargeEconomy.js';
 
 // featureName omitted so the header/payload fallback to "Shake Out Stupor" is
 // exercised by the default-prop tests (including the ability_use log pin below);
@@ -291,5 +294,74 @@ describe('HypnoticPatternShakeModal economy charge — W9=B charge-on-resolve', 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(chargeSlot).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+
+  // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY (the
+  // SleepShakeModal twin). 'exhausted' forecast at confirm ⇒ refuse: the
+  // REAL shared refusalLog lane runs over the mocked addEntry here, so the
+  // hypnotic_shake_refused row shape itself is pinned (the Sleep twin pins
+  // the logFeatureRefusal CALL instead).
+  describe('G8a=B exhausted-economy deny', () => {
+    afterEach(() => {
+      chargeSlotState.mockImplementation(() => 'available');
+    });
+
+    it('exhausted at confirm: no run, no ability_use row, no charge, no close; error face + hypnotic_shake_refused row', async () => {
+      chargeSlotState.mockImplementation(() => 'exhausted');
+      const onClose = vi.fn();
+      render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+      fireEvent.click(screen.getAllByRole('radio')[0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+      await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
+
+      expect(executeHandler).not.toHaveBeenCalled();
+      expect(chargeSlot).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByText(/no Action remaining this turn/)).toBeInTheDocument();
+      expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+        type: 'automation',
+        automationType: 'hypnotic_shake_refused',
+        reason: 'no action remaining',
+        characterName: 'Wizard1',
+        abilityName: 'Hypnotic Shake',
+        description: 'Hypnotic Shake refused: Wizard1 has no Action remaining this turn. Nothing spent.',
+      }));
+      // and NOT an ability_use row — the shake never ran.
+      expect(addEntry.mock.calls.every(c => c[1].type === 'automation')).toBe(true);
+    });
+
+    it("'inactive' (enforcement OFF) never denies: wake + charge lane runs unchanged", async () => {
+      chargeSlotState.mockImplementation(() => 'inactive');
+      executeHandler.mockResolvedValue({ success: true });
+      const onClose = vi.fn();
+      render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+      fireEvent.click(screen.getAllByRole('radio')[0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+      expect(executeHandler).toHaveBeenCalledTimes(1);
+      expect(chargeSlot).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledTimes(1); // ability_use only, no refusal row
+      expect(addEntry.mock.calls[0][1].type).toBe('ability_use');
+    });
+
+    it('the deny leaves the chooser live: a later available press completes', async () => {
+      chargeSlotState.mockImplementationOnce(() => 'exhausted');
+      executeHandler.mockResolvedValue({ success: true });
+      const onClose = vi.fn();
+      render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+      fireEvent.click(screen.getAllByRole('radio')[0]);
+      const btn = screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' });
+      fireEvent.click(btn);
+      await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(btn);
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(executeHandler).toHaveBeenCalledTimes(1);
+      expect(chargeSlot).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledTimes(2); // refusal, then the real ability_use
+      expect(addEntry.mock.calls[1][1].type).toBe('ability_use');
+    });
   });
 });

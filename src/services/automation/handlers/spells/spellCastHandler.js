@@ -4,7 +4,8 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../../../services/rules/spells/postCastRiderService.js';
 import { addEntry } from '../../../ui/logService.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Mantle of
 // Majesty is CODE-STAMPED '1_minute' (this file's own authored duration literal,
@@ -12,7 +13,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // {rounds:10, until:'combat'}. BACKSTOP ONLY — CONCENTRATION remains the primary
 // ender (clearPendingExpirations, concentrationService.js:289, untouched); first
 // seam wins.
-const MANTLE_OF_MAJESTY_BACKSTOP_AUTHORED_DURATION = '1_minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const MANTLE_OF_MAJESTY_BACKSTOP_AUTHORED_DURATION = '1_minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import storage from '../../../ui/storage.js';
@@ -100,7 +101,7 @@ async function handleMantleOfMajesty(action, auto, playerStats, campaignName) {
     await setRuntimeValue(playerStats.name, 'activeBuffs', newBuffs, campaignName);
     addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
         { type: 'remove_active_buff', buffName: 'Mantle of Majesty' }
-    ], campaignName, ...clauseCombatScopedDuration(MANTLE_OF_MAJESTY_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(MANTLE_OF_MAJESTY_BACKSTOP_AUTHORED_DURATION) });
 
     // Set concentration on combat summary so initiative tracker shows it
     const combatSummary = getCombatSummary(campaignName);
@@ -157,6 +158,8 @@ async function handleChannelDivinity(action, auto, playerStats, campaignName) {
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

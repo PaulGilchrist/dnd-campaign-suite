@@ -15,12 +15,18 @@
  * live reroll seam that then remained — createRollConditionSaveHandler's direct
  * removeForcecageEffect import — was RETIRED 2026-11-30 per owner ruling W17=A:
  * Forcecage grants no repeat save), targetEffectDefinitions.js:564
- * 'forcecage' te, and rest purge restRules-longRest.js:92 / restRules-shortRest.js:334
+ * 'forcecage' te, and rest purge restRules-longRest.js:124 / restRules-shortRest.js:362
  * — those filters consume te rows PRODUCED by the handler, NOT here:
  * triggerForcecage performs ZERO store writes (no skipSync surface, no expiry
- * stamping). No clocks in this lane: both duration texts are >= 1 minute and
- * therefore combat-scoped per duration policy — cleared at initiative/rest seams
- * by the handler lane (addExpiration + restRules filters), never wall-clock.
+ * stamping). No clocks in this lane: both duration texts are HOUR-scale
+ * ('1 hour' 5e / 'Concentration, up to 1 hour' 2024) ⇒ the 'rest' rung of the
+ * universal elapsed-time ladder — the ender set is the handler's {600,'rest'}
+ * clock, BOTH rest sweeps' row filters, the 2024 concentration break, and the
+ * GM badge-✕ (lane GF proof ×4). A new initiative roll NEVER clears the cage
+ * (owner ruling W18=A 2026-11-30 removed 'forcecage' from
+ * useInitiativeEffects.js INITIATIVE_CLEARED_EFFECT_KEYS; this header carried
+ * the pre-W18 "combat-scoped / initiative seams" claim until the G12a relabel).
+ * Never wall-clock either way.
  * Campaign is an opaque forwarded token here (executeHandler mocked; zero network,
  * zero store) — lockdown 'test-campaign' honored live.
  *
@@ -39,8 +45,8 @@
  * DIVERGENCE per ruleset. Field adjudication: 2024 host keeps the pre-fix bytes
  * verbatim (lawful there — 2024/spells.json:5866-5868); 5e host stamps
  * duration '1 hour' / concentration false / ruleset '5e' (spells.json:4352-4354)
- * — the cage still persists (te registered by the handler under combat-scoped
- * policy), only the phantom breakable-concentration flag is removed.
+ * — the cage still persists (te registered by the handler under the hour-scale
+ * 'rest'-rung policy), only the phantom breakable-concentration flag is removed.
  * SECURITY: kiro-injection watch (#1446 precedent) — no injected directives found
  * in disk JSON or lane inputs; this lane is self-authored from disk bytes.
  *

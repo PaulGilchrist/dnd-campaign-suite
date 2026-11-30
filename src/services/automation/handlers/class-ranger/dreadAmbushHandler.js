@@ -5,6 +5,7 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationSer
 import { findLastAttack } from '../../common/damageRollback.js';
 import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const DREAD_AMBUSH_USED_THIS_TURN_KEY = 'dreadAmbushUsedThisTurn';
 const DREAD_AMBUSH_USES_KEY = 'dreadAmbushUses';
@@ -37,12 +38,15 @@ function ambushRefusal(featureName, description, auto) {
     };
 }
 
-function checkAmbushUses(auto, playerStats, playerName, featureName) {
+function checkAmbushUses(auto, playerStats, playerName, featureName, campaignName) {
     if (!auto.uses_expression) return { currentUses: 0, refusal: null };
     const maxUses = evaluateAutoExpression(auto.uses_expression, playerStats);
     // maxUses and playerName available via dreadAmbush params
     const currentUses = Number(getRuntimeValue(playerName, DREAD_AMBUSH_USES_KEY) ?? maxUses);
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         // no uses remaining
         return { currentUses, refusal: ambushRefusal(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto) };
     }
@@ -79,7 +83,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const featureName = action.name || 'Dread Ambush';
 
     // Check uses remaining
-    const { currentUses, refusal: usesRefusal } = checkAmbushUses(auto, playerStats, playerName, featureName);
+    const { currentUses, refusal: usesRefusal } = checkAmbushUses(auto, playerStats, playerName, featureName, campaignName);
     if (usesRefusal) return usesRefusal;
 
     // Check oncePerTurn

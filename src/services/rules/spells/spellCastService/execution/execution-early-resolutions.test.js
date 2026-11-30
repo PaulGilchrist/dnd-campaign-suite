@@ -391,8 +391,10 @@ describe('executeSpellCast — early resolutions', () => {
             '[spellCast] magicalAmbush check: playerStats.automation.passives is missing',
             '[spellCast] Magical Ambush resolution failed:',
           ]);
-          // The resolver died BEFORE its caster read (:137): exactly one hub read.
-          expect(getRuntimeValue.mock.calls, label).toEqual([['campaign', 'targetEffects']]);
+          // The resolver died BEFORE its caster read (:137): exactly one hub
+          // read per remaining gate — W19=A adds the teleport-gate te read
+          // (cages empty short-circuit) ahead of the antimagic read.
+          expect(getRuntimeValue.mock.calls, label).toEqual([['campaign', 'targetEffects'], ['campaign', 'targetEffects']]);
           expect(getSilenceSource.mock.calls, label).toEqual([['TestWizard', CAMPAIGN]]);
           // Silence refusal precedes payment: cast log/hostile side effects still zero.
           expect(addEntry.mock.calls, label).toHaveLength(1);
@@ -427,6 +429,7 @@ describe('executeSpellCast — early resolutions', () => {
       // silence gate and returned its refusal with empty caster conditions.
       expect(result).toStrictEqual(SILENCE_POPUP);
       expect(getRuntimeValue.mock.calls).toEqual([
+        ['campaign', 'targetEffects'], // W19=A teleport gate (cages empty → pass)
         ['campaign', 'targetEffects'],
         ['TestWizard', 'activeConditions', CAMPAIGN],
       ]);

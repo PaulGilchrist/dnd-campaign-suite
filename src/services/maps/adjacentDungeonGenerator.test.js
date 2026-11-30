@@ -391,6 +391,10 @@ describe('generateAdjacentDungeon', () => {
         }
       }
     },
-    20000, // g100 × 240 double-generations is CPU-heavy under jsdom
+    // WATCH fix (lane G12a, G5e flake): the 20s budget was exceeded (21s+
+    // sighting) under full-suite load in the gz-full baseline — same class as
+    // the fix#212 epitome widening. Patience raised 20s→60s (~3x worst
+    // sighting, house idiom); zero assertions weakened, zero seeds dropped.
+    60000, // g100 × 240 double-generations is CPU-heavy under jsdom
   );
 });

@@ -4,6 +4,7 @@ import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDesc
 import { getEffectDefinition } from '../../services/combat/conditions/targetEffectDefinitions.js'
 import { resolveEffectTone } from '../../services/combat/conditions/conditionDisplay.js'
 import { logConditionEvent } from '../../services/encounters/combatLoggingService.js'
+import { manualEndHpMaxReduce } from '../../services/rules/features/hpMaxReduceManualEnd.js'
 import CreatureBadge from '../common/CreatureBadge.jsx'
 
 function getEffectDescription(label) {
@@ -199,13 +200,13 @@ const BADGE_SPECS = [
     // states the live drained score ledger (te.score) on the victim card.
     {
         find: ctx => findDirect(ctx, 'ability_score_drain'),
-        build: ctx => ({ label: `${(ctx.te.ability || '').toUpperCase()} \u2212${ctx.te.drained || 0}`, cls: 'effect-debuff', icon: 'fa-arrow-down', removable: true, removeAction: 'target_effect', effectType: 'ability_score_drain', tooltip: `${(ctx.te.ability || '').toUpperCase()} ${ctx.te.baseScore ?? '?'} \u2192 ${ctx.te.score ?? '?'} (\u2212${ctx.te.drained || 0}) drained by ${ctx.te.source || 'unknown'} \u2014 dies at 0; returns on a long rest (GM-enforced early restore)` }),
+        build: ctx => ({ label: `${(ctx.te.ability || '').toUpperCase()} \u2212${ctx.te.drained || 0}`, cls: 'effect-debuff', icon: 'fa-arrow-down', removable: true, removeAction: 'target_effect', effectType: 'ability_score_drain', tooltip: `${(ctx.te.ability || '').toUpperCase()} ${ctx.te.baseScore ?? '?'} \u2192 ${ctx.te.score ?? '?'} (\u2212${ctx.te.drained || 0}) drained by ${ctx.te.source || 'unknown'} \u2014 dies at 0; persists until cured (W22=A: no rest/seam auto-restore \u2014 Greater Restoration, badge \u2715, or GM adjudication only)` }),
     },
     // MA-1489: Specter Life Drain numeric HP-max-drain te badge — MA-1451
     // "STR −N" twin rendering the live max-HP ledger (te.max) on the victim card.
     {
         find: ctx => findDirect(ctx, 'hp_max_reduce'),
-        build: ctx => ({ label: `Max HP \u2212${ctx.te.reduced || 0}`, cls: 'effect-debuff', icon: 'fa-heart-crack', removable: true, removeAction: 'target_effect', effectType: 'hp_max_reduce', tooltip: `Max HP ${ctx.te.baseMax ?? '?'} \u2192 ${ctx.te.max ?? '?'} (\u2212${ctx.te.reduced || 0}) drained by ${ctx.te.source || 'unknown'} \u2014 ends on a long rest (Greater Restoration can restore player characters early)` }),
+        build: ctx => ({ label: `Max HP \u2212${ctx.te.reduced || 0}`, cls: 'effect-debuff', icon: 'fa-heart-crack', removable: true, removeAction: 'remove_hp_max_reduce', tooltip: `Max HP ${ctx.te.baseMax ?? '?'} \u2192 ${ctx.te.max ?? '?'} (\u2212${ctx.te.reduced || 0}) drained by ${ctx.te.source || 'unknown'} \u2014 persists until cured (W22=A: no rest/seam auto-restore; \u2715 refunds the maximum and evicts the ledger, Greater Restoration restores player characters early)` }),
     },
     // MA-0275: Animal Spirit Pesky Swarm failed-save te badge.
     {
@@ -637,6 +638,22 @@ const REMOVE_HANDLERS = {
     remove_barkskin: (badge, ctx) => {
         removeTargetEffectsByTypes(ctx.creatureName, ['barkskin'], ctx.campaignName)
         removeBuffsByTypes(ctx.creatureName, ['barkskin'], ctx.campaignName)
+    },
+    remove_hp_max_reduce: (badge, ctx) => {
+        // W22=A (owner ruling 2026-11-30): class-5 HP-max drain — the ONLY
+        // enders are manual GM cures. The plain 'target_effect' arm would
+        // evict the ledger and STRAND the numeric reduction (the drain is
+        // real cs maxHp / PC hitPoints state), so this lane runs the
+        // hpMaxReduceManualEnd.js manualEndHpMaxReduce refund + eviction, then
+        // keeps the audit-symmetry log row of the generic arm.
+        manualEndHpMaxReduce(ctx.campaignName, ctx.creatureName)
+        const def = getEffectDefinition('hp_max_reduce')
+        logConditionEvent({
+            campaignName: ctx.campaignName,
+            action: 'target-effect-removed',
+            creatureName: ctx.creatureName,
+            conditionLabel: def?.label || 'hp_max_reduce',
+        })
     },
     inspiring_move: (badge, ctx) => setRuntimeValue(ctx.creatureName, 'inspiringMovementNoOA', false, ctx.campaignName),
     maneuvering_move: (badge, ctx) => {

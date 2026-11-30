@@ -18,7 +18,16 @@ export const tempHandlers = {
             type: 'temp_buff',
             name: feature.name,
             effect: pickDefault(auto, 'effect', ''),
-            duration: pickDefault(auto, 'duration', '1_minute'),
+            // BATCH-D (lane G12d, owner ruling 2026-11-30, G12c-2=A): the
+            // G12c-annotated '1_minute' KEEP is KILLED — the 6 genuinely
+            // durationless type=temp_buff features (Shadow Step 5e+2024,
+            // Instinctive Pounce, Travel Along the Tree, Moonlight Step,
+            // Adrenaline Rush, Blink Steps — disk rows author NO duration)
+            // now render the ABSENT-display idiom established by G12c's trio
+            // conversions (save.js/healing.js `|| ''`): no duration line.
+            // A disk-authored duration always wins (pass-through leg pinned
+            // in temp.test.js).
+            duration: pickDefault(auto, 'duration', ''),
             action: pickDefault(auto, 'action', 'bonus_action'),
             recharge: pickDefault(auto, 'recharge', 'long_rest'),
             distance: pickDefault(auto, 'distance', ''),
@@ -81,7 +90,12 @@ export const tempHandlers = {
             type: 'temp_buff',
             name: feature.name,
             effect: 'sacred_weapon',
-            duration: auto.duration || '10_minutes',
+            // G6d kill (lane G12c): '10_minutes' fallback dead — the only
+            // Sacred Weapon disk row (2024 classes.json, type temp_buff +
+            // effect sacred_weapon) authors '10_minutes', and no disk row
+            // carries type 'sacred_weapon' at all (arm is fixture-only);
+            // absent renders ''.
+            duration: auto.duration || '',
             resourceCost: auto.resourceCost || '',
             options: auto.options || [],
             casting_time: auto.casting_time || '',
@@ -95,7 +109,12 @@ export const tempHandlers = {
             type: 'temp_buff',
             name: feature.name,
             effect: auto.effect || 'avenging_angel',
-            duration: auto.duration || '10_minutes',
+            // G6d kill (lane G12a, no-fallbacks law): the '10_minutes' fallback laundered
+            // the RETIRED pre-W15 5e byte — 5e Avenging Angel authors '1_hour' on disk
+            // (W15 cold migration), 2024 authors '10_minutes'; per-ruleset bytes mean no
+            // single default is honest. Both rows author a duration, so this is latent-
+            // dead; absent renders '' (save.js/healing.js absent-display idiom).
+            duration: auto.duration || '',
             action: auto.action || 'bonus_action',
             flySpeed: auto.flySpeed || 60,
             hover: !!auto.hover,
@@ -111,7 +130,12 @@ export const tempHandlers = {
         return {
             type: 'holy_nimbus',
             name: feature.name,
-            duration: auto.duration || '10_minutes',
+            // G6d kill (lane G12c): disk authors duration in BOTH rulesets —
+            // fallback dead; '' on absent. BATCH-D (G12c-1=A 2026-11-30) closed
+            // the quoted data-drift ticket: 5e classes.json holy_nimbus byte
+            // flipped '10_minutes' → '1_minute' (row prose 'For 1 minute' + SRD);
+            // 2024 twin stays '10_minutes'. This arm reads the per-ruleset byte.
+            duration: auto.duration || '',
             casting_time: auto.casting_time || '1_bonus_action',
             resourceCost: auto.resourceCost || '',
             hasAutomation: true
@@ -124,7 +148,10 @@ export const tempHandlers = {
             type: 'cloak_of_shadows',
             name: feature.name,
             effect: auto.effect || '',
-            duration: auto.duration || '1_minute',
+            // G6d kill (lane G12c): 2024 classes.json Cloak of Shadows
+            // authors '1_minute' (5e twin is type temp_buff, separate arm) —
+            // fallback dead; '' on absent.
+            duration: auto.duration || '',
             hasAutomation: true
         }
     },
@@ -134,7 +161,9 @@ export const tempHandlers = {
         return {
             type: 'peerless_athlete',
             name: feature.name,
-            duration: auto.duration || '1_hour',
+            // G6d kill (lane G12c): 2024 classes.json Peerless Athlete
+            // authors '1_hour' — fallback dead; '' on absent.
+            duration: auto.duration || '',
             casting_time: auto.casting_time || '1_bonus_action',
             resourceCost: auto.resourceCost || 'channel_divinity',
             hasAutomation: true
@@ -147,7 +176,10 @@ export const tempHandlers = {
             type: 'dragon_wings',
             name: feature.name,
             action: auto.action || 'bonus_action',
-            duration: auto.duration || '1_hour',
+            // G6d kill (lane G12c): Dragon Wings authors '1_hour' on disk in
+            // BOTH rulesets (5e + 2024 classes.json) — fallback dead; '' on
+            // absent.
+            duration: auto.duration || '',
             flySpeed: auto.flySpeed || 60,
             hover: auto.hover || false,
             uses: auto.uses ?? 1,
@@ -164,7 +196,9 @@ export const tempHandlers = {
             type: 'revelation_in_flesh',
             name: feature.name,
             options: auto.options || [],
-            duration: auto.duration || '10_minutes',
+            // G6d kill (lane G12c): 2024 classes.json Revelation in Flesh
+            // authors '10_minutes' — fallback dead; '' on absent.
+            duration: auto.duration || '',
             action: auto.action || 'bonus_action',
             casting_time: auto.casting_time || '1 bonus action',
             hasAutomation: true
@@ -176,7 +210,9 @@ export const tempHandlers = {
         return {
             type: 'living_legend',
             name: feature.name,
-            duration: auto.duration || '10_minutes',
+            // G6d kill (lane G12c): 2024 classes.json Living Legend authors
+            // '10_minutes' — fallback dead; '' on absent.
+            duration: auto.duration || '',
             casting_time: auto.casting_time || '1 bonus action',
             unerringStrikeTrigger: auto.unerring_strike_trigger || 'attack_miss',
             unerringStrikeOncePerTurn: !!auto.unerring_strike_once_per_turn,
@@ -191,7 +227,10 @@ export const tempHandlers = {
         return {
             type: 'holy_aura',
             name: feature.name,
-            duration: auto.duration || 'Concentration, up to 1 minute',
+            // G6d kill (lane G12c): Holy Aura authors 'Concentration, up to 1
+            // minute' on disk in BOTH rulesets (5e + 2024 spells.json) —
+            // fallback dead; '' on absent.
+            duration: auto.duration || '',
             auraRange: auto.auraRange || 30,
             casting_time: auto.casting_time || '1 action',
             hasAutomation: true
@@ -203,7 +242,9 @@ export const tempHandlers = {
         return {
             type: 'elder_champion',
             name: feature.name,
-            duration: auto.duration || '1_minute',
+            // G6d kill (lane G12c): 2024 classes.json Elder Champion authors
+            // '1_minute' — fallback dead; '' on absent.
+            duration: auto.duration || '',
             casting_time: auto.casting_time || '1 bonus action',
             hasAutomation: true
         }
@@ -225,7 +266,9 @@ export const tempHandlers = {
         return {
             type: 'large_form',
             name: feature.name,
-            duration: auto.duration || '10_minutes',
+            // G6d kill (lane G12c): 2024 races.json Large Form authors
+            // '10_minutes' — fallback dead; '' on absent.
+            duration: auto.duration || '',
             casting_time: auto.casting_time || '1_bonus_action',
             resourceCost: auto.resourceCost || 'long_rest',
             hasAutomation: true

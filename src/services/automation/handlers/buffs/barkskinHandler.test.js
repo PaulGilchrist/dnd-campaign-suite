@@ -7,7 +7,7 @@
 // 1 round = 6 seconds: 600 rounds, carrying the UNIVERSAL ELAPSED-TIME LADDER
 // class until:'rest' (lane C: the blanket until:'combat' is REVERSED — ≥1h
 // <24h drains at a short OR long rest ONLY, NEVER at a new initiative roll;
-// sweepClassForRounds via clauseCombatScopedDuration canonical,
+// sweepClassForRounds via clauseDurationClock canonical,
 // wardingBondHandler SP-125 remove_active_buff twin); the 2026-10
 // rounds: Infinity sentinel is RETIRED and the CLA-235/CLA-334
 // hours×600/minutes×10 pins return as parser-riding finite counts.
@@ -278,7 +278,7 @@ describe('barkskinHandler.applyBarkskin', () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         // Owner duration law flip table (AGENTS.md 2026-11-29, 1 round = 6 s;
         // lane C universal ladder): the ≥1-minute legs ride
-        // clauseCombatScopedDuration's FINITE minutes×10 / hours×600
+        // clauseDurationClock's FINITE minutes×10 / hours×600
         // conversion + the class from sweepClassForRounds (≥1m <1h 'combat',
         // ≥1h <24h 'rest'); "N rounds" stays a plain finite countdown.
         for (const [duration, clock] of [

@@ -16,6 +16,9 @@ import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as reactionBonus from './reactionBonusHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js');
+vi.mock('../../../ui/logService.js', () => ({
+    addEntry: vi.fn().mockResolvedValue({}),
+}));
 vi.mock('../../../dice/diceRoller.js');
 vi.mock('../../../rules/combat/rangeCheck.js');
 vi.mock('./reactionBonusHandler.js', () => ({
@@ -78,6 +81,17 @@ describe('boonOfFateHandler.handle', () => {
         expect(result.payload.description).toContain('Initiative or Short or Long Rest');
         expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
         expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        // W13=G12c promotion (G11-b list): latch-exhausted refusal logs
+        // exactly one row via refusalLog (which calls the mocked addEntry).
+        const { addEntry } = await import('../../../ui/logService.js');
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'improve_fate_refused',
+            reason: 'no_uses_remaining',
+            characterName: PLAYER_NAME,
+            description: 'Improve Fate refused: no uses remaining (recharges on Initiative or a Short or Long Rest). Nothing spent.',
+        }));
     });
 
     it('returns popup and skips range check when no recent D20 test exists', async () => {

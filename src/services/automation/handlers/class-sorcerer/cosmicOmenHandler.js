@@ -3,6 +3,7 @@ import { rollExpression } from '../../../dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 
 function resolveOmenUsesMax(auto, playerStats) {
@@ -15,6 +16,9 @@ function checkOmenUses(usesMax, playerName, featureName, campaignName, auto) {
     if (!(usesMax > 0)) return null;
     const currentUses = Number(getRuntimeValue(playerName, getRuntimeUsesKey(featureName), campaignName) ?? usesMax);
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto);
     }
     return null;

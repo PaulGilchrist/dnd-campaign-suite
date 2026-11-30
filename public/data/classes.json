@@ -7942,7 +7942,7 @@
                 "automation": [
                   {
                     "type": "holy_nimbus",
-                    "duration": "10_minutes",
+                    "duration": "1_minute",
                     "casting_time": "1 bonus action",
                     "resourceCost": "channel_divinity"
                   },

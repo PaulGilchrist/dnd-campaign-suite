@@ -100,6 +100,16 @@ describe('peerlessAthleteHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'peerless_athlete_refused',
+                reason: 'no_channel_divinity_charges',
+                characterName: 'TestCleric',
+                abilityName: 'Peerless Athlete',
+                description: 'Peerless Athlete refused: no Channel Divinity charges remaining. Nothing spent.',
+            }));
         });
     });
 

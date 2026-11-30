@@ -8,7 +8,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Confusion
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -16,7 +16,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // parser ×10). BACKSTOP ONLY — CONCENTRATION remains the primary ender
 // (clearPendingExpirations, concentrationService.js:289, untouched) AND the
 // end-of-turn repeat-WIS-save lane is the RAW early ender; first seam wins.
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 /**
  * Confusion spell handler (2024 ruleset).
@@ -86,7 +86,7 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
         { type: 'speed_zero', condition: 'speed_zero' },
         { type: 'remove_target_effect', effectKey: 'confusion', target: targetName, source: casterName },
         { type: 'confusion_turn_start', name: 'Confusion' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Track Confusion effect with DC for cleanup
     const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];

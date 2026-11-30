@@ -130,6 +130,21 @@
     -webkit-user-select: none;
 }
 
+/* Pointer cursor by tool/pan state (was dynamic inline style={{ cursor }},
+   tidy batch B 2026-11-30, run2#2296 flag) — the three-value tool enum rides
+   modifier classes instead. */
+.hex-svg.hex-cursor-grab {
+    cursor: grab;
+}
+
+.hex-svg.hex-cursor-grabbing {
+    cursor: grabbing;
+}
+
+.hex-svg.hex-cursor-crosshair {
+    cursor: crosshair;
+}
+
 /* Compass rose overlay */
 .hex-map-compass {
     position: absolute;

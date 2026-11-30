@@ -77,7 +77,9 @@ describe('CampaignBuilder', () => {
         fireEvent.click(row.querySelector('button.ct-btn-danger'));
         // Reject rides the shared DeleteConfirmModal gate first — the action
         // only fires once the confirm button is clicked (delete-confirm tier).
-        fireEvent.click(document.querySelector('.delete-confirm-btn'));
+        // G12a flake fix (G5e): await the dialog mount — the sync
+        // document.querySelector could return null mid-commit under load.
+        fireEvent.click(await screen.findByText('Yes, Delete Permanently'));
         await waitFor(() => expect(rejectDraft).toHaveBeenCalledWith(
             'test-campaign', 'npcs', expect.objectContaining({ name: 'Oldhem the Ferryman' })
         ));

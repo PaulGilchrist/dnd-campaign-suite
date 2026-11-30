@@ -18,7 +18,7 @@
 // the double-pay closure (both-faces lane itself is exhaustively locked in
 // saveProcessing.ma1547-draining-kiss.test.js; only the refusal pin lives
 // here). Real hpMaxReduceService runs: cs maxHp drop + currentHp clamp +
-// te ledger {baseMax,reduced,max} duration until_long_rest
+// te ledger {baseMax,reduced,max} duration until_cured
 // (LR clear rides LONG_REST_TARGET_EFFECT_CLEAR_KEYS) + hp_max_reduce face
 // log + `condition applied` "Max HP Reduced"; NO addExpiration clock.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -178,14 +178,14 @@ describe('MA-1877 Demogorgon Tentacle data/parse lock', () => {
 });
 
 describe('MA-1877 save-FAIL face: rider pays', () => {
-    it('failed CON save: max HP drops by the attack damage TAKEN + te ledger + LR-duration logs, zero save-leg damage', async () => {
+    it('failed CON save: max HP drops by the attack damage TAKEN + te ledger + class-5 cure logs, zero save-leg damage', async () => {
         // nat 4 + 0 = 4 < 23 → failure (unproficient Bandit, §73 clean CON canvas)
         await resolveSave(tentacleContext(), { d20: 4, bonus: 0 });
 
         expect(registerTargetEffect).toHaveBeenCalledTimes(1);
         expect(registerTargetEffect.mock.calls[0]).toEqual([
             campaignName, TARGET, 'hp_max_reduce', DEMOGORGON,
-            { baseMax: 999, reduced: 30, max: 969, duration: 'until_long_rest' },
+            { baseMax: 999, reduced: 30, max: 969, duration: 'until_cured' },
         ]);
         expect(bandit.maxHp).toBe(969);
         expect(bandit.currentHp).toBe(969); // clamp toward the NEW max (§1489 core)
@@ -194,13 +194,18 @@ describe('MA-1877 save-FAIL face: rider pays', () => {
         const face = hpMaxReduceLogs().find(e => /failed the save/i.test(e.description || ''));
         expect(face).toBeTruthy();
         expect(face.description).toMatch(/reduced by 30/i);
-        expect(face.description).toMatch(/long rest/i);
+        // W22=A (owner ruling 2026-11-30) FLIPPED the former /long rest/i
+        // pin: class-5 copy truth — the save-face log may no longer claim a
+        // long-rest ender, only a GM-adjudicated cure.
+        expect(face.description).toMatch(/GM-adjudicated cure/i);
+        expect(face.description).not.toMatch(/long rest/i);
         expect(face.description).toMatch(/999 → 969/);
         const grant = addEntryLogs.find(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Max HP Reduced');
         expect(grant).toBeTruthy();
         expect(grant.reason).toMatch(/30, equal to damage taken/);
 
-        // NO clock on this rider — LR clears via the te ledger (§233)
+        // NO clock on this rider — the drain ends only by manual GM cure
+        // (W22=A class 5; no seam clears the te ledger)
         expect(addExpiration).not.toHaveBeenCalled();
         // rider-only save chip pays ZERO save-leg damage (§117 fork, §87 damage lives on the attack chip)
         expect(applyDamageToTarget).not.toHaveBeenCalled();

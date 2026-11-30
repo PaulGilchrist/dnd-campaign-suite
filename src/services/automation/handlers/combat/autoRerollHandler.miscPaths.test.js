@@ -210,7 +210,7 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         mockRuntime();
     });
 
-    it('refuses focus_points at zero with the exact popup and no writes or logs', async () => {
+    it('refuses focus_points at zero with the exact popup, no writes, and one refusal row (W13=A)', async () => {
         // Disciplined Survivor row: target saving_throw + resourceCost focus_points.
         mockRuntime({
             lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' },
@@ -227,7 +227,14 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         expect(result.payload.name).toBe('TestHero');
         expect(result.payload.description).toBe('No Focus Points remaining.');
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'test_auto_reroll_refused',
+            reason: 'no_focus_points',
+            characterName: 'TestHero',
+            description: 'Test Auto Reroll refused: no Focus Points remaining. Nothing spent.',
+        }));
     });
 
     it('derives maxFocusPoints from getClassFeatures when class_levels omits focus_points and nothing is stored', async () => {
@@ -266,7 +273,15 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         expect(result.payload.name).toBe('TestHero');
         expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=A: one table-visible refusal row, nothing else logged.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'test_auto_reroll_refused',
+            reason: 'no_channel_divinity_charges',
+            characterName: 'TestHero',
+            description: 'Test Auto Reroll refused: no Channel Divinity charges remaining. Nothing spent.',
+        }));
         expect(rollExpression).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
     });

@@ -1,6 +1,7 @@
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // CLA-092: fallback table mirrors public/data/2024/classes.json Cleric
 // channel_divinity (lv2-5: 2, lv6-17: 3, lv18-20: 4) — used only when the
@@ -51,6 +52,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentCharges = resolveSparkCharges(playerStats);
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): divine_spark_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

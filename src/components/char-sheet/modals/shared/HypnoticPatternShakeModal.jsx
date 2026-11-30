@@ -1,7 +1,8 @@
 import { useRef, useState, useCallback } from 'react';
 import { executeHandler } from '../../../../services/automation/index.js';
 import { addEntry } from '../../../../services/ui/logService.js';
-import { chargeSlot } from '../../../../services/combat/chargeEconomy.js';
+import { chargeSlot, chargeSlotState } from '../../../../services/combat/chargeEconomy.js';
+import { logFeatureRefusal } from '../../../../services/automation/common/refusalLog.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // W9=B (owner ruling 2026-11-30): the confirm HARD-CONSUMES the shaker's
@@ -12,6 +13,9 @@ import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntrance
 function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeFeet, featureName, onClose }) {
     const [selected, setSelected] = useState(null);
     const [processing, setProcessing] = useState(false);
+    // G8a=B error face (SleepShakeModal twin; global `.error` class): the
+    // exhausted-economy deny keeps the modal OPEN with an honest reason.
+    const [error, setError] = useState(null);
     // W9=B double-spend guard (MassSuggestionModal SP-079 confirmStartedRef
     // idiom): one opened modal = at most one committed confirm.
     const confirmStartedRef = useRef(false);
@@ -24,6 +28,24 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
     const handleShake = useCallback(async () => {
         if (!selected) return;
         if (confirmStartedRef.current) return;
+
+        // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY
+        // (SleepShakeModal twin): enforcement ON + Action already spent ⇒
+        // refuse — the stupor shake is RAW-priced as an action, so no run,
+        // no ability_use row, no charge; error face + hypnotic_shake_refused
+        // refusal row. Enforcement OFF ⇒ 'inactive', never a deny (pre-G8
+        // play byte-identical). Checked BEFORE confirmStartedRef latches.
+        if (chargeSlotState({ creatureName: attackerName, bucket: 'action', campaignName }) === 'exhausted') {
+            logFeatureRefusal(campaignName, {
+                featureName: 'Hypnotic Shake',
+                characterName: attackerName,
+                reason: 'no action remaining',
+                why: `${attackerName} has no Action remaining this turn.`,
+            });
+            setError(`${displayName} refused: ${attackerName} has no Action remaining this turn. Nothing spent.`);
+            return;
+        }
+
         confirmStartedRef.current = true;
         setProcessing(true);
 
@@ -73,6 +95,7 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
                 <div className="sp-body">
                     {!processing ? (
                         <>
+                            {error && <p className="error">{error}</p>}
                             <p>Select a creature to shake out of its hypnotic stupor. The target must be within {rangeFeet} feet and affected by Hypnotic Pattern.</p>
                             <div className="abjure-targets-list">
                                 {targets.map(t => (

@@ -274,7 +274,19 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
       const result = await handle(action, ps, campaignName, mapName);
 
       expect(result).toEqual(refusalPopup(noUsesRefusal(label), action));
-      expectZeroCommit();
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+      expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
+      // W13=G12c promotion (G11-b list): the uses-exhausted arm now logs
+      // exactly one '<cutting_words>_refused' row before the popup; the other
+      // early exits (shield/combat/target) stay zero-commit.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'cutting_words_refused',
+        reason: 'no_uses_remaining',
+        description: `Cutting Words refused: no uses remaining (recharges on a ${label}). Nothing spent.`,
+      }));
       // Guard order: refusal short-circuits before the combat-context fetch.
       expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
       expectRouteSeamsUntouched();

@@ -39,7 +39,7 @@ import { addEntry } from '../../ui/logService.js';
  *  round-wrap drain (drainRoundWrapClocks) clears them exactly at the top of
  *  initiative — the nearest engine seam to RAW count 20.
  *  ≥1 MINUTE durations return undefined HERE — the owner duration law
- *  (AGENTS.md 2026-11-29) converts them via clauseCombatScopedDuration to a
+ *  (AGENTS.md 2026-11-29) converts them via clauseDurationClock to a
  *  finite minutes×10 / hours×600 count carrying the sweepClassForRounds
  *  ladder class marker. Unparseable/indefinite ⇒ undefined (no clock, never
  *  a guess). */
@@ -48,7 +48,7 @@ export function clauseDurationRounds(duration) {
     const rounds = s.match(/(\d+)\s*_?\s*rounds?/);
     if (rounds) return parseInt(rounds[1], 10);
     const long = s.match(/(\d+)\s*(minute|hour)/);
-    if (long) return undefined; // ≥1 minute ⇒ clauseCombatScopedDuration: finite ×10/×600 + marker
+    if (long) return undefined; // ≥1 minute ⇒ clauseDurationClock: finite ×10/×600 + marker
     const initIdx = s.indexOf('initiative');
     if (initIdx >= 0) {
         // Guard: "until the dragon uses this lair action again or dies; mud
@@ -73,15 +73,16 @@ export function clauseDurationRounds(duration) {
  *  seam hits first (count maturity OR sweep) clears the entry once. The
  *  2026-10 Infinity sentinel is RETIRED (never emitted here); the pre-2026-10
  *  bare CLA-334 countdown is superseded by finite count + marker.
- *  LOUD NAME NOTE (lane C): the name `clauseCombatScopedDuration` is
- *  historical — since the ladder it emits the whole class ladder, not just
- *  'combat'. Kept (16 ride-sites + their tests rename atomically elsewhere);
- *  the RETURNED `until` is the authority, never the name.
+ *  NAME HISTORY (lane C LOUD NAME NOTE resolved, tidy batch B 2026-11-30):
+ *  this parser was originally named `clauseCombatScopedDuration` — stale
+ *  since the ladder made it emit the whole class ladder, not just 'combat'.
+ *  Renamed to `clauseDurationClock` (a clock for any rung); the RETURNED
+ *  `until` remains the authority, never the name.
  *  Returns { rounds, until } for a ≥1-minute clause (until undefined only if
  *  a law-converted count somehow falls sub-minute — impossible at ≥1
  *  minute), else undefined (sub-minute N_rounds stay with
  *  clauseDurationRounds; indefinite text gets no fabricated clock — MA-1215). */
-export function clauseCombatScopedDuration(duration) {
+export function clauseDurationClock(duration) {
     const clause = String(duration || '').toLowerCase().match(/(\d+)\s*_?\s*(minute|hour)/);
     if (!clause) return undefined;
     const value = parseInt(clause[1], 10);
@@ -138,7 +139,7 @@ export function armDurationClockIfEnforced(ctx) {
     // — never Infinity, never a blanket class. The returned sentinel is the
     // marker CLASS ('combat'/'rest'/'longRest'), display prose only; the
     // stored entry carries the finite number (see durationArmNote).
-    const combatScoped = clauseCombatScopedDuration(durationText);
+    const combatScoped = clauseDurationClock(durationText);
     if (combatScoped) {
         addExpiration({ attackerName: ownerName, targetName, effects, campaignName, rounds: combatScoped.rounds, until: combatScoped.until });
         return combatScoped.until;

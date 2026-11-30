@@ -61,17 +61,18 @@ function dispatch(name, detail) {
     window.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
-function armListener() {
+function armListener(opts = {}) {
     utils.guid.mockReturnValue('p-1');
     mockBuckets('p-1');
     const { promptId, promise } = createSaveListener(CAMPAIGN, {
         targetName: 'Goblin',
         saveType: 'CON',
         saveDc: 15,
+        ...opts,
     });
     let settled;
     promise.then((detail) => { settled = detail; });
-    return { promptId, isSettled: () => settled !== undefined };
+    return { promptId, isSettled: () => settled !== undefined, settled: () => settled };
 }
 
 describe('createSaveListener — save-dismissed detach', () => {
@@ -116,5 +117,53 @@ describe('createSaveListener — save-dismissed detach', () => {
             expect(isSettled()).toBe(true);
         }, { timeout: 2000 });
         expect(addEntry).toHaveBeenCalledTimes(1);
+    });
+});
+
+// GT-d=B (lane GY, owner ruling 2026-11-30) — the OPT-IN dismissal channel.
+// createSaveListener(config.resolveOnDismiss === true) arms an explicit
+// { dismissed: true } resolution for the one lane that ruled dismissal IS
+// the answer (Forcecage teleport-attempt gate). Every other consumer keeps
+// the never-resolves doctrine byte-identical — the three legs above are that
+// pin (no flag ⇒ dismiss still never resolves). The dismissed resolution
+// writes NO generic save_result row (an un-rolled save must never fabricate
+// a roll byte; the lane stamps its own refusal row).
+describe('createSaveListener — resolveOnDismiss opt-in channel (GT-d=B)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('opt-in: a matching save-dismissed resolves { dismissed: true, promptId } and logs NO save_result row', async () => {
+        const { promptId, settled } = armListener({ resolveOnDismiss: true });
+
+        dispatch('save-dismissed', { promptId, targetName: 'Goblin' });
+        await vi.waitFor(() => {
+            expect(settled()).toBeTruthy();
+        }, { timeout: 2000 });
+        expect(settled()).toEqual({ dismissed: true, promptId });
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('opt-in: after a dismissal resolves, a late save-result echo is inert (one settlement only, no rolled row ever)', async () => {
+        const { promptId, settled } = armListener({ resolveOnDismiss: true });
+
+        dispatch('save-dismissed', { promptId });
+        await flush();
+        const dismissedDetail = settled();
+        expect(dismissedDetail?.dismissed).toBe(true);
+
+        dispatch('save-result', { promptId, success: true, roll: 20, total: 24, saveBonus: 4 });
+        await flush();
+        expect(settled()).toBe(dismissedDetail);
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('unresolved-vs-dismissed distinction: WITHOUT the flag the same dismissal never settles the frame (doctrine legs above) and NO dismissed detail is ever delivered', async () => {
+        const { promptId, isSettled, settled } = armListener();
+
+        dispatch('save-dismissed', { promptId });
+        await flush();
+        expect(isSettled()).toBe(false);
+        expect(settled()).toBeUndefined();
     });
 });

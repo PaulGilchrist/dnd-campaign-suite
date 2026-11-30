@@ -4,7 +4,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const BARKSKIN_BUFF_NAME = 'Barkskin';
 
@@ -23,7 +23,7 @@ function getBarkskinDuration(spell) {
 // (webAreaSaveHandler.parseWebDurationExpiry twin): sub-minute "N rounds"
 // arms a finite rounds:N clock; the disk durations ('Up to 1 hour' 5e → 600
 // rounds / '1 hour' 2024 → 600 rounds — class 'rest') and any ≥1-minute text
-// ride clauseCombatScopedDuration's canonical finite+class shape — the retired
+// ride clauseDurationClock's canonical finite+class shape — the retired
 // 2026-10 rounds: Infinity sentinel is never emitted or shadowed here.
 // Unparseable durations stay on their honest path — rounds undefined ⇒
 // designed-immortal (queue stays silent, removal stays GM/concentration/
@@ -32,7 +32,7 @@ function parseBarkskinDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     return null;
 }

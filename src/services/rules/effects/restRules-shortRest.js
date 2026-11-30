@@ -25,6 +25,14 @@ const SAVANT_RESETS = [
 
 // Campaign targetEffect keys cleared after the batch write, in original
 // evaluation order. Each entry is one read/filter/write cycle (skipSync=true).
+// GX1=A (lane GY, owner ruling 2026-11-30): the foresight multi-key row
+// mirrors the long-rest lane (restRules-longRest.js LONG_REST_TARGET_EFFECT_
+// CLEAR_KEYS) — Foresight authors '8 hours' concentration FALSE, so the
+// hour-scale ladder rung is 'rest': a SHORT rest clears the set exactly like
+// a long one (whichever rest hits first), never waiting for long-rest only.
+// The armed {4800,'rest'} clock (foresightService.js) drains on both rest
+// seams too; the whichever-first law lets the row filter and the clock
+// coexist.
 const SHORT_REST_TARGET_EFFECT_CLEAR_KEYS = [
   ['clairvoyant_combatant'],
   ['pass_without_trace_bonus'],
@@ -35,6 +43,11 @@ const SHORT_REST_TARGET_EFFECT_CLEAR_KEYS = [
   ['barkskin'],
   ['enhance_ability'],
   ['circle_of_power'],
+  ['foresight', 'advantage_attacks', 'advantage_saves', 'advantage_abilities'],
+  // GX5 normalize (lane G12a): starry_form rides the CLEAR_KEYS idiom on BOTH
+  // rest lanes now (was short-only-inline in the summon row-filter below,
+  // long-side-key-list) — same per-creature seam law, one shape.
+  ['starry_form'],
 ]
 
 // Character keys nulled in the batch update, in original assignment order.
@@ -350,7 +363,9 @@ function clearShortRestSummonEffects(campaignName, name) {
   const involvesResting = te => te.target === mine || te.source === mine;
   const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
   if (Array.isArray(storedEffects)) {
-    setRuntimeValue('campaign', 'targetEffects', storedEffects.filter(te => !(involvesResting(te) && (te.effect === 'globe_barrier' || te.effect === 'antimagic_field' || te.effect === 'protection_from_evil_and_good' || te.effect === 'forcecage' || te.effect === 'starry_form' || te.effect === 'polymorph' || te.effect === 'animal_shapes' || te.effect === 'true_polymorph' || te.effect === 'object_transform' || te.effect === 'shapechange'))), campaignName);
+    // starry_form MOVED to SHORT_REST_TARGET_EFFECT_CLEAR_KEYS here (GX5, lane
+    // G12a) — the loop applies the identical involvesResting filter.
+    setRuntimeValue('campaign', 'targetEffects', storedEffects.filter(te => !(involvesResting(te) && (te.effect === 'globe_barrier' || te.effect === 'antimagic_field' || te.effect === 'protection_from_evil_and_good' || te.effect === 'forcecage' || te.effect === 'polymorph' || te.effect === 'animal_shapes' || te.effect === 'true_polymorph' || te.effect === 'object_transform' || te.effect === 'shapechange'))), campaignName);
   }
 
   // Remove True Polymorph summoned creatures cast by the resting creature

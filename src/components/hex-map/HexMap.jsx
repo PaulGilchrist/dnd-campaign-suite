@@ -799,7 +799,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     <svg
                         ref={svgRef}
                         viewBox={`${panX} ${panY} ${svgWidth / zoom} ${svgHeight / zoom}`}
-                        className="hex-svg"
+                        className={`hex-svg ${panning ? 'hex-cursor-grabbing' : tool === TOOL_PAN || tool === TOOL_NONE ? 'hex-cursor-grab' : 'hex-cursor-crosshair'}`}
                         data-testid="hex-svg"
                         draggable={false}
                         onDragStart={(e) => e.preventDefault()}
@@ -842,10 +842,6 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                                     handleTravelHexClick(getHexFromEvent(e));
                                 }
                             }
-                        }}
-                        style={{
-                            cursor: panning ? 'grabbing'
-                                : (tool === TOOL_PAN || tool === TOOL_NONE ? 'grab' : 'crosshair')
                         }}
                     >
                         <defs>

@@ -908,7 +908,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         // feature's automation array; the log prose says "for 1 minute"). That
         // is a COMBAT duration ⇒ the canonical FINITE minutes×10 count (10
         // rounds) carrying the until:'combat' sweep marker (expirationQueue.js:
-        // 7-22; clauseCombatScopedDuration, zoneDurationClock.js:75-80;
+        // 7-22; clauseDurationClock, zoneDurationClock.js:75-80;
         // postCastRiderHandler.riderDurationToExpiry twin, fix#31) — a new
         // initiative roll, short rest, or long rest drains it before the count
         // matures. The CLA-033 parseDurationRounds() || 10 recipe is GONE IN

@@ -11,8 +11,11 @@
 // touches HP via the drain itself; (3) cumulative accumulation across hits
 // without re-fetching the statblock; (4) the RAW death clause clamps lethal
 // via the canonical applyDamageToTarget choke point (MA-0352 twin); (5) no
-// addExpiration clock — long-rest restore is the te convention
-// (restRules-longRest LR filter); (6) the drain rides ANY target size — RAW
+// addExpiration clock — W22=A (owner ruling 2026-11-30): indeterminate RAW
+// ⇒ class 5, NO seam (initiative/short/long rest) clears or restores the
+// ledger; manual GM cure only (badge ✕ evicts the te-only ledger, which
+// restores the score overlay) — the superseded 'LR filter' convention is
+// gone; (6) the drain rides ANY target size — RAW
 // carries no size gate (§127 size-gate honesty).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -155,7 +158,7 @@ describe('MA-1451 Shadow Draining Swipe ability_score_drain producer', () => {
             'Bandit 1',
             'ability_score_drain',
             'Shadow 1',
-            { ability: 'str', baseScore: 11, drained: 3, score: 8, duration: 'until_long_rest' },
+            { ability: 'str', baseScore: 11, drained: 3, score: 8, duration: 'until_cured' },
         );
         expect(addExpiration).not.toHaveBeenCalled();
 
@@ -172,7 +175,7 @@ describe('MA-1451 Shadow Draining Swipe ability_score_drain producer', () => {
     });
 
     it('ACCUMULATE: a standing ledger accumulates the delta without re-fetching the statblock', async () => {
-        const standing = { target: 'Bandit 1', effect: 'ability_score_drain', ability: 'str', baseScore: 11, drained: 4, score: 7, source: 'Shadow 1', duration: 'until_long_rest' };
+        const standing = { target: 'Bandit 1', effect: 'ability_score_drain', ability: 'str', baseScore: 11, drained: 4, score: 7, source: 'Shadow 1', duration: 'until_cured' };
         getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [standing] : null));
 
         await resolveHit();
@@ -183,12 +186,12 @@ describe('MA-1451 Shadow Draining Swipe ability_score_drain producer', () => {
             'Bandit 1',
             'ability_score_drain',
             'Shadow 1',
-            { ability: 'str', baseScore: 11, drained: 7, score: 4, duration: 'until_long_rest' },
+            { ability: 'str', baseScore: 11, drained: 7, score: 4, duration: 'until_cured' },
         );
     });
 
     it('DEATH CLAUSE: score reaching 0 clamps lethal via applyDamageToTarget + logs ability_drain_lethal', async () => {
-        const standing = { target: 'Bandit 1', effect: 'ability_score_drain', ability: 'str', baseScore: 11, drained: 9, score: 2, source: 'Shadow 1', duration: 'until_long_rest' };
+        const standing = { target: 'Bandit 1', effect: 'ability_score_drain', ability: 'str', baseScore: 11, drained: 9, score: 2, source: 'Shadow 1', duration: 'until_cured' };
         getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [standing] : null));
 
         await resolveHit();
@@ -215,7 +218,7 @@ describe('MA-1451 Shadow Draining Swipe ability_score_drain producer', () => {
             'Ogre 1',
             'ability_score_drain',
             'Shadow 1',
-            { ability: 'str', baseScore: 19, drained: 3, score: 16, duration: 'until_long_rest' },
+            { ability: 'str', baseScore: 19, drained: 3, score: 16, duration: 'until_cured' },
         );
     });
 });

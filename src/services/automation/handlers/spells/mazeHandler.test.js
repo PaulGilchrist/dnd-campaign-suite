@@ -58,6 +58,7 @@ import * as concentrationService from '../../../combat/concentration/concentrati
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
+  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../common/targetResolver.js', () => ({

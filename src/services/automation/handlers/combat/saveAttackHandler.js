@@ -7,8 +7,9 @@ import { getCombatContext, getAttackerTargetName } from '../../../rules/combat/d
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { resolveUses, resolveScaling } from '../../../combat/automation/automationExpressions.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { fetchSpellOverlays, overlayTargetId } from '../../../maps/spellOverlayService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const AREA_SHAPES = new Set(['emanation', 'cone', 'line', 'sphere', 'cube', 'cylinder', 'square', 'circle', 'wall', 'cage', 'floor', 'area']);
 
@@ -126,6 +127,8 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return refusalPopup(action, auto, 'No Channel Divinity charges remaining.');
     }
 
@@ -141,6 +144,8 @@ async function consumeWildShapeUses(action, auto, playerStats, campaignName, res
     const cost = auto.doubleEmanation ? 2 : 1;
 
     if (resolvedWS < cost) {
+        // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'not_enough_wild_shape_uses', why: `not enough Wild Shape uses remaining (${cost} use${cost > 1 ? 's' : ''} required).` });
         return refusalPopup(action, auto, `${action.name}: Not enough Wild Shape uses remaining. ${cost} use${cost > 1 ? 's' : ''} required.`);
     }
 
@@ -156,7 +161,7 @@ async function consumeWildShapeUses(action, auto, playerStats, campaignName, res
 // (zoneDurationClock.js) — sub-minute 'N_rounds' counts stay plain finite
 // clocks (clauseDurationRounds), ≥1-minute clauses convert to the FINITE
 // count at 1 round = 6 seconds carrying the DERIVED sweepClassForRounds
-// marker (clauseCombatScopedDuration — the spiritualWeaponService.js pattern)
+// marker (clauseDurationClock — the spiritualWeaponService.js pattern)
 // — maturity OR sweep, whichever seam hits first. The G1 interim (0-sentinel
 // backfill via parseDurationRounds) is fully collapsed: nothing but the
 // authored byte is consulted. A duration naming no parseable clause is LOUD
@@ -181,7 +186,7 @@ function applyShapeDurationExpiration(action, auto, playerStats, resolvedShape, 
 function resolveAuthoredDurationClock(duration) {
     const rounds = clauseDurationRounds(duration);
     if (rounds != null) return { rounds };
-    return clauseCombatScopedDuration(duration);
+    return clauseDurationClock(duration);
 }
 
 async function consumeTrackedUses(action, auto, playerStats, campaignName) {

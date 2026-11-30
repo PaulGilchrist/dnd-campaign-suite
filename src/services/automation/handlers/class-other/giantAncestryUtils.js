@@ -4,6 +4,7 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { GIANT_ANCESTRY_KEY, GIANT_OPTIONS, getOptionByName } from './giantAncestryOptions.js';
 
 export async function confirmGiantAncestry(playerStats, chosenOption, campaignName) {
@@ -53,8 +54,12 @@ export function ancestryInfoPopup(optName, description, automation) {
     };
 }
 
-export function ancestryNoUsesPopup(optName, automation, currentUses) {
+export function ancestryNoUsesPopup(optName, automation, currentUses, playerName, campaignName) {
     if (currentUses > 0) return null;
+    // W13=G12c promotion (G11-a list): press-path zero-uses refusals across
+    // the giant-ancestry option handlers were popup-only; log '<opt>_refused'
+    // here (all 10 callers are press-path handle* lanes, before any spend).
+    logFeatureRefusal(campaignName, { featureName: optName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (uses will reset on the next Long Rest).' });
     return ancestryInfoPopup(optName, `${optName} has no uses remaining. Uses will reset on the next Long Rest.`, automation);
 }
 

@@ -540,18 +540,26 @@ describe('applyLongRest', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('WardTarget', 'bastionOfLawWardUsed', null, CAMPAIGN, true)
       expect(setRuntimeValue).toHaveBeenCalledWith('WardTarget', 'bastionOfLawLastAttackDamage', null, CAMPAIGN, true)
 
-      // Stonecunning / Adrenaline Rush / Overchannel
+      // Stonecunning / Adrenaline Rush / Overchannel (G6b: the ghost
+      // 'stonecunningRestTimestamp' + 'adrenalineRushRestTimestamp' fans +
+      // their pins were retired 2026-11-30 — zero producers anywhere; the
+      // uses null above is the whole reset.)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'stonecunningUses', null, CAMPAIGN, true)
-      expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'stonecunningRestTimestamp', null, CAMPAIGN, true)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'adrenalineRushUses', null, CAMPAIGN, true)
-      expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'adrenalineRushRestTimestamp', null, CAMPAIGN, true)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'Overchannel_useCount', 0, CAMPAIGN, true)
+      // Anti-resurrection pins (G6b): the deleted ghost keys never fan, even
+      // for an owner whose sibling uses-key resets above.
+      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'stonecunningRestTimestamp'))
+        .toHaveLength(0)
+      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'adrenalineRushRestTimestamp'))
+        .toHaveLength(0)
 
       // No ward target -> no WardTarget writes, caster reset still fires;
       // and for a NON-owner the gated stonecunning/adrenaline rows are
       // neither fanned by the batch nor re-written by the resetFlags site
-      // (ghost-free long rest, criteria 4) — timestamps keep their
-      // unconditional latch fan.
+      // (ghost-free long rest, criteria 4) — both G6b ghost timestamps
+      // (stonecunning + adrenaline) were deleted with their producer-less
+      // fans.
       vi.clearAllMocks()
       vi.mocked(getRuntimeValue).mockImplementation(() => undefined)
       await applyLongRest(makeStats(), CAMPAIGN)
@@ -561,8 +569,10 @@ describe('applyLongRest', () => {
       expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'adrenalineRushUses')).toHaveLength(0)
       expect(batchFor('Test Hero')).not.toHaveProperty('stonecunningUses')
       expect(batchFor('Test Hero')).not.toHaveProperty('adrenalineRushUses')
-      expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'stonecunningRestTimestamp', null, CAMPAIGN, true)
-      expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'adrenalineRushRestTimestamp', null, CAMPAIGN, true)
+      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'stonecunningRestTimestamp'))
+        .toHaveLength(0) // G6b ghost key: fans for NOBODY, owner or not.
+      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'adrenalineRushRestTimestamp'))
+        .toHaveLength(0) // G6b ghost key: fans for NOBODY, owner or not.
     })
 
     it('nulls long-rest post-cast rider keys and leaves short-rest/unsaved riders out of the batch', async () => {

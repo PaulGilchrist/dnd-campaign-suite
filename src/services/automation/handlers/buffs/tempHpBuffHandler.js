@@ -4,6 +4,7 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationSer
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { resolveFeatChosenAbility } from '../../../shared/abilityLookup.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
@@ -237,6 +238,9 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
         const currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);
         // usesMax and currentUses available via handleMantleOfInspiration params
         if (currentUses <= 0) {
+            // W13=G12c promotion (G11-a list): press-path zero-Bardic-uses
+            // refusal was popup-only; log before the popup (nothing spent).
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
             return {
                 type: 'popup',
                 payload: {

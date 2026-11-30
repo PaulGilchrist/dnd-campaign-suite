@@ -1,5 +1,6 @@
 import { loadSpellData } from '../../../ui/dataLoader.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { rollD20, rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
@@ -18,6 +19,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const allSpells = await loadSpellData(playerStats);
     if (!allSpells || !allSpells.length) {
+        // W13=G12c promotion (G11-a list): press-path refusal was popup-only.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_spells_available', why: 'no Wizard spells available.' });
         return {
             type: 'popup',
             payload: {
@@ -44,6 +47,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return isActionCastingTime(s.casting_time);
     });
     if (!eligibleSpells.length) {
+        // W13=G12c promotion (G11-a list): press-path refusal was popup-only.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_eligible_spells', why: `no Wizard spells of level 1-${maxLevel} available.` });
         return {
             type: 'popup',
             payload: {
@@ -348,7 +353,11 @@ function buildWarMagicPopupDescription({ action, selectedSpellName, spell, targe
         `<br/>Weapon attack: ${weaponLine}`;
 }
 
-function buildConfirmRefusalPopup(action, description) {
+function buildConfirmRefusalPopup(action, playerName, campaignName, reason, description) {
+    // W13=G12c promotion (G11-a "warMagicSpellHandler confirm"): the six
+    // confirm-time eligibility refusals were popup-only; log via the shared
+    // helper (house rule), popup kept, every gate sits BEFORE the slot spend.
+    logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason, why: description });
     return {
         type: 'popup',
         payload: {
@@ -367,13 +376,13 @@ function buildConfirmRefusalPopup(action, description) {
 async function resolveWarMagicConfirmEligibility(action, playerStats, campaignName, selectedSpellName) {
     const playerName = playerStats.name;
     if (!selectedSpellName) {
-        return { error: buildConfirmRefusalPopup(action, 'No spell selected.') };
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'no_spell_selected', 'No spell selected.') };
     }
 
     const allSpells = await loadSpellData(playerStats);
     const spell = (allSpells || []).find(s => s.name === selectedSpellName);
     if (!spell) {
-        return { error: buildConfirmRefusalPopup(action, `Spell "${selectedSpellName}" not found.`) };
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'spell_not_found', `Spell "${selectedSpellName}" not found.`) };
     }
 
     // casting_time law gate mirrors the chooser filter (defense-in-depth):
@@ -381,23 +390,23 @@ async function resolveWarMagicConfirmEligibility(action, playerStats, campaignNa
     // illegal choice — refuse BEFORE spending a slot, the weapon attack, or
     // touching anything.
     if (!isActionCastingTime(spell.casting_time ?? '')) {
-        return { error: buildConfirmRefusalPopup(action, `${selectedSpellName} casts as ${spell.casting_time || 'unknown casting time'} — ${action.name} replaces the Attack action, so only action-casting spells qualify.`) };
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'non_action_casting_time', `${selectedSpellName} casts as ${spell.casting_time || 'unknown casting time'} — ${action.name} replaces the Attack action, so only action-casting spells qualify.`) };
     }
 
     // Target: the creature set on the caster's initiative card.
     const cs = getCombatSummary(campaignName);
     const targetName = resolveWarMagicTargetName(cs, playerName);
     if (!targetName) {
-        return { error: buildConfirmRefusalPopup(action, `${action.name} requires a target — set the Target dropdown on your initiative card first.`) };
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'no_armed_target', `${action.name} requires a target — set the Target dropdown on your initiative card first.`) };
     }
 
     const inRange = await isWithinRange(playerName, targetName, parseRangeFeet(spell.range));
     if (!inRange) {
-        return { error: buildConfirmRefusalPopup(action, `${targetName} is out of range for ${selectedSpellName} (${spell.range}).`) };
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'out_of_range', `${targetName} is out of range for ${selectedSpellName} (${spell.range}).`) };
     }
 
     if (!expendSpellSlot(playerName, spell.level, playerStats, campaignName)) {
-        return { error: buildConfirmRefusalPopup(action, `No level ${spell.level} spell slots available to cast ${selectedSpellName}.`) };
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'no_spell_slots', `No level ${spell.level} spell slots available to cast ${selectedSpellName}.`) };
     }
 
     return { spell, cs, targetName };

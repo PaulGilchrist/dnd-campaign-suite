@@ -1,4 +1,6 @@
 // @maintained-by-ai 2026-10-17
+// G12a 2026-11-30: literal pins flipped 'Shake Asleep'->'Shake Awake' (factory default unified to
+// the UI truth, ledger owner discretion); assertions/structure unchanged.
 /**
  * sleepShakeHandler.target-selection.test.js — #1958 (family quad #1957–#1959, seam map in sleepHandler.test.js header)
  *
@@ -91,7 +93,7 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-function makeAction(automation = {}, name = 'Shake Asleep') {
+function makeAction(automation = {}, name = 'Shake Awake') {
   return {
     name,
     automation: {
@@ -275,14 +277,14 @@ describe('sleepShakeHandler - target selection filter rules', () => {
         campaignName,
         targets: ['Goblin', 'Orc'],
         rangeFeet: 5,
-        featureName: 'Shake Asleep',
+        featureName: 'Shake Awake',
         automation: { type: 'sleep_shake', range: '5 ft' },
       });
       // pure-selection guard: writes belong to #1957's handleConfirm lane
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('featureName is action.name passthrough with "Shake Asleep" default', async () => {
+    it('featureName is action.name passthrough with "Shake Awake" default', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       resolveMapPositions.mockResolvedValue(null);
 
@@ -292,7 +294,7 @@ describe('sleepShakeHandler - target selection filter rules', () => {
       const nameless = makeAction();
       delete nameless.name;
       const fallback = await cast(nameless);
-      expect(fallback.payload.featureName).toBe('Shake Asleep');
+      expect(fallback.payload.featureName).toBe('Shake Awake');
     });
 
     it('rangeFeet parses the automation range string, merges keep other keys, missing range defaults to 5', async () => {

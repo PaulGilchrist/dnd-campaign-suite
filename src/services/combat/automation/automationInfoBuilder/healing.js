@@ -216,7 +216,13 @@ export const healingHandlers = {
 
     'heroes_feast': (feature, playerStats) => {
         const auto = feature.automation
-        const slotLevel = auto.slotLevel || 6
+        // G5d kill (lane G12c, no-fallbacks law): the '|| 6' laundered what
+        // BOTH heroes_feast disk rows AUTHOR — 5e + 2024 spells.json carry
+        // slotLevel: 6 (the spell's own 6th level), maxTargets: 12 and
+        // hpMaxIncreaseExpression: '2d10' (prose: "increases by 2d10", "Up
+        // to twelve"). Fallbacks provably dead; absent renders '' (the
+        // save.js/healing.js absent-display idiom), never an invented byte.
+        const slotLevel = auto.slotLevel || ''
         const prof = playerStats.proficiency || 0
         const level = playerStats.level || 1
         const hpIncrease = auto.hpMaxIncreaseExpression
@@ -226,11 +232,16 @@ export const healingHandlers = {
             type: 'heroes_feast',
             name: feature.name,
             hpMaxIncrease: hpIncrease,
-            hpMaxIncreaseExpression: auto.hpMaxIncreaseExpression || '2d10',
+            hpMaxIncreaseExpression: auto.hpMaxIncreaseExpression || '',
             slotLevel,
             range: auto.range || 'Self',
-            maxTargets: auto.maxTargets || 12,
-            duration: auto.duration || '24 hours',
+            maxTargets: auto.maxTargets || '',
+            // G5b kill (lane G12a, no-fallbacks law, W2 principle): BOTH heroes_feast
+            // disk rows author '24_hours' since the W2 cold migration, so this fallback
+            // was latent-dead AND fabricated a space-format '24 hours' byte disk never
+            // writes. Absent duration now renders '' — the sibling absent-display idiom
+            // (save.js `auto.duration || ''` / SAVE_ATTACK_DEFAULTS.duration '').
+            duration: auto.duration || '',
             action: auto.action || 'action',
             hasAutomation: true
         }

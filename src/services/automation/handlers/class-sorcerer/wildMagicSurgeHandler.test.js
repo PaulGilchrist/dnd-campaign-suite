@@ -311,7 +311,15 @@ describe('wildMagicSurgeHandler', () => {
                 },
             });
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-            expect(logService.addEntry).not.toHaveBeenCalled();
+            // W13=G12c promotion (G11-a list): exactly one refusal row, zero
+            // game-state writes.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'wild_magic_surge_refused',
+                reason: 'no_uses_remaining',
+                description: 'Wild Magic Surge refused: no uses remaining (recharges after a Long Rest). Nothing spent.',
+            }));
         });
 
         it('should open the tamedSurge modal with table passthrough, defaulting to one use when none is recorded', async () => {

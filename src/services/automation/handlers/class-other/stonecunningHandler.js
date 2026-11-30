@@ -2,8 +2,9 @@ import { getRuntimeValue, setRuntimeObject, setRuntimeValue } from '../../../../
 import { isBuffActive } from '../../common/buffToggle.js';
 import { KEY as PENDING_EXPIRATIONS_KEY } from '../../../rules/effects/expirations.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const STONECANNING_USES_KEY = 'stonecunningUses';
 
@@ -30,6 +31,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const usesRemaining = stored != null ? Number(stored) : usesMax;
 
     if (!(usesRemaining > 0)) {
+        // W13=A refusal row (popup kept): stonecunning_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         return {
             type: 'popup',
             payload: {
@@ -78,7 +81,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // sentinel made '10_minutes' disk bytes (public/data/2024/races.json:312)
     // falsy and the `||` laundered a fabricated 100 with NO sweep marker. The
     // clock now comes from the AUTHORED BYTE ONLY via the canonical ladder
-    // parser clauseCombatScopedDuration (zoneDurationClock.js:84-90):
+    // parser clauseDurationClock (zoneDurationClock.js:84-90):
     // '10_minutes' ⇒ {rounds:100,'combat'} (1 round = 6 seconds +
     // sweepClassForRounds class — AGENTS.md ladder: ≥1 min <1 h drains at a
     // new initiative roll, short rest, OR long rest, whichever seam hits
@@ -89,7 +92,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // caught was deleted from public/data/races.json (owner ruling W6=A,
     // 2026-11-30: 5e Stonecunning is a passive History-check trait with no
     // activation at all).
-    const authoredClock = clauseCombatScopedDuration(auto.duration);
+    const authoredClock = clauseDurationClock(auto.duration);
     if (!authoredClock) {
         console.error(`[stonecunningHandler:duration-unparseable] "${auto.duration}" — disk row authors no parseable ≥1-minute duration; no expiration armed (buff clears by manual GM action only).`);
     }

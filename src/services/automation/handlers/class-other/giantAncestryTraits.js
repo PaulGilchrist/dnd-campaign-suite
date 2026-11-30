@@ -51,7 +51,7 @@ export async function handleFiresBurnDirect(action, playerStats, campaignName) {
     const optName = "Fire's Burn";
     const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
 
-    if (currentUses <= 0) return ancestryNoUsesPopup(optName, action.automation, currentUses);
+    if (currentUses <= 0) return ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
 
     const lastAttack = await findLastAttack(campaignName);
     const gateRefusal = attackerRollGate(optName, action.automation, playerStats, lastAttack, campaignName);
@@ -88,7 +88,7 @@ export async function handleFrostsChillDirect(action, playerStats, campaignName)
     const optName = "Frost's Chill";
     const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
 
-    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses);
+    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
 
     const lastAttack = await findLastAttack(campaignName);
@@ -134,7 +134,7 @@ export async function handleHillsTumbleDirect(action, playerStats, campaignName)
     const optName = "Hill's Tumble";
     const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
 
-    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses);
+    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
 
     const lastAttack = await findLastAttack(campaignName);
@@ -179,7 +179,7 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
     const optName = "Stone's Endurance";
     const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
 
-    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses);
+    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
 
     const lastAttack = await findLastAttack(campaignName);
@@ -249,7 +249,7 @@ export async function handleStormsThunderDirect(action, playerStats, campaignNam
     const optName = "Storm's Thunder";
     const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
 
-    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses);
+    const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
 
     const lastAttack = await findLastAttack(campaignName);

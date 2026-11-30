@@ -512,6 +512,7 @@ describe('executeSpellCast heal-slot ladder edges (index.js :365-:446) — the a
     // post-cast and never happens because the throw outruns :720.
     expect(getRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects'],
+      ['campaign', 'targetEffects'],
       [CASTER, 'activeConditions', CAMPAIGN],
       [CASTER, 'activeBuffs', CAMPAIGN],
     ]);
@@ -567,6 +568,7 @@ describe('executeSpellCast heal-slot ladder edges (index.js :365-:446) — the a
       expect(triggerHealingWord).not.toHaveBeenCalled();
       expect(getRuntimeValue.mock.calls).toEqual([
         ['campaign', 'targetEffects'],
+        ['campaign', 'targetEffects'],
         [CASTER, 'activeConditions', CAMPAIGN],
         [CASTER, 'activeBuffs', CAMPAIGN],
         [TARGET, 'hitPoints'],
@@ -599,6 +601,7 @@ describe('executeSpellCast heal-slot ladder edges (index.js :365-:446) — the a
     expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
     expect(loggedEntries()).toEqual([castLogOf(DISK_HEAL, 6)]);
     expect(getRuntimeValue.mock.calls).toEqual([
+      ['campaign', 'targetEffects'],
       ['campaign', 'targetEffects'],
       [CASTER, 'activeConditions', CAMPAIGN],
       [CASTER, 'activeBuffs', CAMPAIGN],

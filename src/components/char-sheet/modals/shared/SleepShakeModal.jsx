@@ -31,12 +31,17 @@
 import { useRef, useState, useCallback } from 'react';
 import { handleConfirm } from '../../../../services/automation/handlers/spells/sleepShakeHandler.js';
 import { wakeSleepTarget } from '../../../../services/rules/features/sleepService.js';
-import { chargeSlot } from '../../../../services/combat/chargeEconomy.js';
+import { chargeSlot, chargeSlotState } from '../../../../services/combat/chargeEconomy.js';
+import { logFeatureRefusal } from '../../../../services/automation/common/refusalLog.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function SleepShakeModal({ attackerName, campaignName, targets, rangeFeet, featureName, onClose }) {
     const [selected, setSelected] = useState(null);
     const [processing, setProcessing] = useState(false);
+    // G8a=B error face (CombatStanceModal's {error && <p>} family pattern):
+    // the exhausted-economy deny keeps the modal OPEN with an honest reason
+    // instead of waking on a free ride.
+    const [error, setError] = useState(null);
     // W9=B double-spend guard (MassSuggestionModal SP-079 confirmStartedRef
     // idiom): one opened modal = at most one committed confirm, so a re-entrant
     // click can never wake twice nor charge the Action slot twice.
@@ -44,15 +49,39 @@ function SleepShakeModal({ attackerName, campaignName, targets, rangeFeet, featu
 
     // Single source for the capability name (fix#164 interpolate-single-source):
     // header, chooser button, and the dispatched action name all read this one
-    // value. The ability_use log row keeps the factory's pinned 'Shake Asleep'
-    // literal (handleConfirm ignores its action arg — pinned in
-    // sleepShakeHandler.confirm.test.js; the log-vs-action divergence is the
-    // documented NEW-QUEUE wakeOnDamageShake.js:178 family note).
-    const displayName = featureName || 'Shake Asleep';
+    // value. The ability_use log row now AGREES: the factory default was
+    // unified to 'Shake Awake' in lane G12a (ledger 2026-11-30), retiring the
+    // documented wakeOnDamageShake.js:178 log-vs-action divergence
+    // (handleConfirm still ignores its action arg — pinned in
+    // sleepShakeHandler.confirm.test.js).
+    const displayName = featureName || 'Shake Awake';
 
     const handleShake = useCallback(async () => {
         if (!selected) return;
         if (confirmStartedRef.current) return;
+
+        // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY: with
+        // action-economy enforcement ON and the shaker's Action already spent,
+        // the shake is an action the RAW text prices ("someone uses an action
+        // to shake or slap the sleeper awake"), so the confirm REFUSES: no
+        // wake, no confirm-log, no charge, the error face explains, and the
+        // shared refusal row (shake_awake_refused) leaves an honest trace.
+        // Enforcement OFF ⇒ chargeSlotState reports 'inactive', never a deny
+        // (the pre-G8 free play stays byte-identical); 'available' ⇒ the W9=B
+        // charge-on-resolve seam below spends the slot as pinned. Checked
+        // BEFORE confirmStartedRef latches so a refused press stays retryable
+        // (e.g. after a GM refund lands via SSE).
+        if (chargeSlotState({ creatureName: attackerName, bucket: 'action', campaignName }) === 'exhausted') {
+            logFeatureRefusal(campaignName, {
+                featureName: 'Shake Awake',
+                characterName: attackerName,
+                reason: 'no action remaining',
+                why: `${attackerName} has no Action remaining this turn.`,
+            });
+            setError(`${displayName} refused: ${attackerName} has no Action remaining this turn. Nothing spent.`);
+            return;
+        }
+
         confirmStartedRef.current = true;
         setProcessing(true);
 
@@ -111,6 +140,7 @@ function SleepShakeModal({ attackerName, campaignName, targets, rangeFeet, featu
                 <div className="sp-body">
                     {!processing ? (
                         <>
+                            {error && <p className="error">{error}</p>}
                             <p>Select a sleeping creature to shake awake. The target must be within {rangeFeet} feet and unconscious (asleep by Spell, Eyebite, or any other effect).</p>
                             <div className="abjure-targets-list">
                                 {targets.map(t => (

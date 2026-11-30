@@ -106,7 +106,9 @@ function logHpMaxReduceZero({ attackName, target, attackerName, logEntry }) {
 }
 
 function buildHpMaxReduceNote({ target, damage, newMax }) {
-    return `${target.name}'s Hit Point maximum decreased by ${damage} — ends on a long rest${target.type === 'player' ? ' (Greater Restoration can restore early)' : ''}; ${newMax <= 0 ? 'maximum reached 0 — death clamp fires' : 'dies if the maximum reaches 0'}.`;
+    // W22=A (owner ruling 2026-11-30): no seam auto-ends the drain (class 5,
+    // indeterminate RAW) — the copy never may claim a long-rest ender.
+    return `${target.name}'s Hit Point maximum decreased by ${damage} — persists until cured, no rest ends it automatically${target.type === 'player' ? ' (Greater Restoration can restore early; GM badge ✕ refunds any victim)' : ''}; ${newMax <= 0 ? 'maximum reached 0 — death clamp fires' : 'dies if the maximum reaches 0'}.`;
 }
 
 // MA-1547: save-face detail entry — the RAW "Failure or Success:" rider pays
@@ -120,7 +122,7 @@ function logSaveFaceHpMaxReduce({ saveOutcome, target, attackerName, attackName,
         characterName: target.name,
         sourceName: attackerName,
         abilityName: attackName,
-        description: `${target.name} ${saveOutcome === 'success' ? 'succeeded' : 'failed'} the save against ${attackerName}'s ${attackName} and took ${amount} damage — Hit Point maximum reduced by ${amount} (equal to damage taken): ${prevMax} → ${newMax}. Ends only on greater restoration or a long rest (no combat clock — GM-enforced).`,
+        description: `${target.name} ${saveOutcome === 'success' ? 'succeeded' : 'failed'} the save against ${attackerName}'s ${attackName} and took ${amount} damage — Hit Point maximum reduced by ${amount} (equal to damage taken): ${prevMax} → ${newMax}. Ends only on a GM-adjudicated cure — Greater Restoration or a manual clear (no combat clock, no rest auto-restore — W22=A).`,
         timestamp: Date.now(),
     });
 }
@@ -174,15 +176,18 @@ async function writeHpMaxDrain({ target, combatSummary, damage, newMax, campaign
 // core. On every resolved application the victim's max HP decreases by the
 // damage TAKEN, accumulating on the registered hp_max_reduce te ledger
 // {baseMax, reduced, max} (single registerTargetEffect write, §39), with the
-// old→new max logged. RAW rows state no end for the reduction — MA-1451 te
-// convention: long-rest restore via restRules-longRest reading this ledger,
-// Greater Restoration early-restore on PCs via hpMaxReduction; NO combat
-// addExpiration clock. A zero-damage application reduces nothing but still
-// logs (equal-to-damage is 0). saveOutcome ('success'|'failure', MA-1547):
-// when provided the RAW "Failure or Success:" rider pays BOTH faces, and the
-// drain log names the save face — omit it on the attack lane and every
-// MA-1489 byte stays identical. Returns 'zero' | null (refused) | the
-// post-drain ledger so producers can compose their own face detail.
+// old→new max logged. RAW rows state no end for the reduction — class 5
+// on the AGENTS.md duration law (owner ruling W22=A, 2026-11-30, superseding
+// the MA-1489 'long-rest restore te convention'): NO seam auto-clears it.
+// Manual GM paths only: Greater Restoration early-restore on PCs via
+// hpMaxReduction, hpMaxReduceManualEnd.js manualEndHpMaxReduce (badge ✕)
+// refunding the ledger for any victim; NO addExpiration clock. A
+// zero-damage application reduces nothing but still logs (equal-to-damage
+// is 0). saveOutcome ('success'|'failure', MA-1547): when provided the RAW
+// "Failure or Success:" rider pays BOTH faces, and the drain log names the
+// save face — omit it on the attack lane and every MA-1489 byte stays
+// identical. Returns 'zero' | null (refused) | the post-drain ledger so
+// producers can compose their own face detail.
 export async function applyHpMaxReduce({ attackName, target, damage, combatSummary, characters, campaignName, attackerName, logEntry, saveOutcome = null }) {
     const amount = Number(damage) || 0;
     const gate = preGateHpMaxReduce({ attackName, target, amount, attackerName, logEntry, campaignName });
@@ -201,7 +206,11 @@ export async function applyHpMaxReduce({ attackName, target, damage, combatSumma
         return null;
     }
     registerTargetEffect(campaignName, target.name, 'hp_max_reduce', attackerName, {
-        baseMax, reduced, max: newMax, duration: 'until_long_rest',
+        // 'until_cured' stamp (W22=A cold migration 2026-11-30: replaces the
+        // old 'until_long_rest' label — no seam ends this te; producers are
+        // the ONLY writers and no standing campaign rows carried the old
+        // value, so the shape moves in one step per the no-legacy law).
+        baseMax, reduced, max: newMax, duration: 'until_cured',
     });
     logEntry({
         type: 'condition',

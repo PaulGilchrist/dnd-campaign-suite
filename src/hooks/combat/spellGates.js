@@ -386,6 +386,36 @@ function gateLongstrider({ spell, campaignName, cfSetPending }) {
   return false;
 }
 
+// LANE GZ (GX4=C 2026-11-30): True Seeing — gateLongstrider twin (Touch,
+// willing creature including the caster; the disk row is concentration-FALSE,
+// '1 hour' on both rulesets). The confirm runner lands in
+// useSimpleSpellHandlers SIMPLE_SPECS → applyTrueSeeing (buff + {600,'rest'}
+// ladder clock); without this gate the paid generic lane casts with zero
+// effect (row has no damage/dc — today's census).
+function gateTrueSeeing({ spell, campaignName, cfSetPending, playerStats }) {
+  const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
+  if (creatureTargets.length > 0) {
+    cfSetPending('trueSeeing', makePending('trueSeeing', spell, { range: spell.range || 'Touch', creatureTargets }));
+    return true;
+  }
+  return false;
+}
+
+// LANE WW1 (W-WALK sanction 2026-11-30): Wind Walk — gatePassWithoutTrace
+// twin ('30 feet', the caster included: "You and up to ten willing creatures").
+// The cap rides the DISK byte (maxTargets: 10) via extractMaxTargets; the
+// confirm runner lands in useSimpleSpellHandlers SIMPLE_SPECS → applyWindWalk
+// (per-target gaseous buff/te + {4800,'rest'} ladder clock derived off the
+// disk '8 hours' duration).
+function gateWindWalk({ spell, campaignName, cfSetPending, playerStats }) {
+  const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
+  if (creatureTargets.length > 0) {
+    cfSetPending('windWalk', makePending('windWalk', spell, { range: spell.range || '30 feet', maxTargets: extractMaxTargets(spell) || 10, creatureTargets }));
+    return true;
+  }
+  return false;
+}
+
 // SP-110: Spare the Dying can only target a living creature at 0 Hit Points.
 // Canonical HP truth: PCs via the runtime store, monsters via cs.currentHp
 // (pitfall 29). Returns true even when no valid target exists (refusal popup)
@@ -429,12 +459,24 @@ function gateBeaconOfHope({ spell, campaignName, cfSetPending, characters }) {
   return false;
 }
 
+// LANE WW2 PRE-ITEM P1 (owner dispatch 2026-11-30): the picker cap rides the
+// DISK (G12c-5=A data-authority lineage) — extractMaxTargets first (gateWindWalk
+// :413 precedent), then the row's static automation.maxTargets byte (both
+// rulesets author maxTargets: 12), and a disk hole logs LOUD falling to the
+// prose "Up to twelve other creatures" value (windWalkHandler.handle disk-hole
+// idiom) — never a silent guess.
 function gateHeroesFeast({ spell, campaignName, cfSetPending }) {
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
+    let maxTargets = extractMaxTargets(spell);
+    if (!Number.isFinite(maxTargets)) maxTargets = spell.automation?.maxTargets;
+    if (!Number.isFinite(maxTargets)) {
+      console.error(`[spellGates:heroesFeast] disk hole: no numeric maxTargets byte — prose value 12 applied`);
+      maxTargets = 12;
+    }
     cfSetPending('heroesFeast', makePending('heroesFeast', spell, {
       range: spell.range || 'Self',
-      maxTargets: 12,
+      maxTargets,
       creatureTargets,
     }));
     return true;
@@ -830,8 +872,10 @@ const spellGateMap = {
   'feign death': gateFeignDeath,
   'heal': gateHeal,
   'longstrider': gateLongstrider,
+  'true seeing': gateTrueSeeing,
   'spare the dying': gateSpareTheDying,
   'pass without trace': gatePassWithoutTrace,
+  'wind walk': gateWindWalk,
   'beacon of hope': gateBeaconOfHope,
   "heroes' feast": gateHeroesFeast,
   'mage armor': gateMageArmor,

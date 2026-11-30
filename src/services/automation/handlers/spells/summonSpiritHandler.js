@@ -9,7 +9,7 @@ import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses, getNextUniqueMonsterName } from '../../../encounters/encounterToInitiative.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 function getTargetEffects() {
     const stored = getRuntimeValue('campaign', 'targetEffects');
@@ -273,7 +273,7 @@ function resolveThrallHexBonus(playerStats) {
 // 1 hour 'rest'). Re-uses the canonical parsers from zoneDurationClock.js
 // (webAreaSaveHandler.parseWebDurationExpiry twin): sub-minute "N rounds"
 // arms a finite rounds:N clock; ≥1-minute durations ride
-// clauseCombatScopedDuration's canonical finite+class shape — the disk
+// clauseDurationClock's canonical finite+class shape — the disk
 // 'Concentration, up to 1 hour' Summon spells convert to 1×600 = 600 rounds
 // carrying until:'rest' (expirationQueue.js, zoneDurationClock.js canonical).
 // The 2026-10
@@ -283,7 +283,7 @@ function summonDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     return null;
 }
@@ -398,11 +398,11 @@ function applySummonDuration({ noConcentration, createThrall, casterName, action
     if (/instantaneous/i.test(durationText)) return;
     // CLA-066 Create Thrall rides the canonical parser too — BY-name disk law
     // public/data/2024/classes.json 'Create Thrall' description: "Duration
-    // becomes 1 minute" ⇒ clauseCombatScopedDuration('1 minute') = finite 10
+    // becomes 1 minute" ⇒ clauseDurationClock('1 minute') = finite 10
     // rounds + until:'combat' sweep marker (the hand-rolled retired Infinity
     // sentinel is GONE — Lane 1 ×10 flip, 2026-11-29).
     const expiry = createThrall
-        ? clauseCombatScopedDuration('1 minute')
+        ? clauseDurationClock('1 minute')
         : summonDurationExpiry(durationText);
     if (!expiry) {
         console.error(`[summonSpiritHandler] Unparseable no-Concentration summon duration "${durationText}" for ${action.name} — expiry clock refused, no fabricated default`);

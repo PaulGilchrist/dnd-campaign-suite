@@ -108,7 +108,15 @@ describe('darkOnesLuckHandler.handle', () => {
             );
             expect(result.payload.automation).toEqual(makeAction().automation);
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=G12c promotion (G11-a list): exactly one refusal row, zero
+            // game-state writes.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'dark_ones_own_luck_refused',
+                reason: 'no_uses_remaining',
+                description: "Dark One's Own Luck refused: no uses remaining (recharges on a Long Rest). Nothing spent.",
+            }));
         });
     });
 

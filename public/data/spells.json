@@ -2896,6 +2896,7 @@
             }
         },
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Bard",
             "Sorcerer",
@@ -3614,6 +3615,7 @@
         "casting_time": "1 action",
         "level": 7,
         "school": "Transmutation",
+        "travel_mode": "ethereal",
         "classes": [
             "Bard",
             "Cleric",
@@ -4798,6 +4800,7 @@
         "casting_time": "1 action",
         "level": 9,
         "school": "Conjuration",
+        "travel_mode": "planar",
         "classes": [
             "Cleric",
             "Sorcerer",
@@ -7441,6 +7444,7 @@
         "casting_time": "1 bonus action",
         "level": 2,
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Sorcerer",
             "Warlock",
@@ -7832,6 +7836,7 @@
             "description": "If the creature fails this save, it is transported to a random location on the plane of existence you specify. A creature so transported must find its own way back to your current plane of existence."
         },
         "school": "Conjuration",
+        "travel_mode": "planar",
         "classes": [
             "Cleric",
             "Druid",
@@ -10116,6 +10121,7 @@
             "size": 10
         },
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Bard",
             "Sorcerer",
@@ -10969,7 +10975,23 @@
         "classes": [
             "Druid"
         ],
-        "subclasses": []
+        "subclasses": [],
+        "automation": {
+            "type": "wind_walk",
+            "target": "multi_willing_creature",
+            "maxTargets": 10,
+            "form": "gaseous",
+            "flySpeed": 300,
+            "resistanceTypes": [
+                "Bludgeoning",
+                "Piercing",
+                "Slashing"
+            ],
+            "conditionWhileReverting": "incapacitated",
+            "revertRounds": 10,
+            "actionRestriction": "dash_or_revert",
+            "descentOnEnd": "60ft_per_round_10_rounds"
+        }
     },
     {
         "index": "wind-wall",
@@ -11054,6 +11076,7 @@
             "size": 5
         },
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Cleric"
         ],

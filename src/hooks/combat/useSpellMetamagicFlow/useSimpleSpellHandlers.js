@@ -27,6 +27,14 @@ import { confirmGreaterRestoration } from '../../../services/rules/features/grea
 import { confirmRemoveCurse } from '../../../services/rules/features/removeCurseService.js'
 import { confirmRegenerate } from '../../../services/rules/features/regenerateService.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
+// LANE GZ (GX4=C 2026-11-30): direct handler import (SP-026 precedent — keeps
+// the heavily-mocked automation barrel out of the lane) for the True Seeing
+// confirm runner.
+import { applyTrueSeeing } from '../../../services/automation/handlers/buffs/trueSeeingHandler.js'
+// LANE WW1 (W-WALK sanction 2026-11-30): direct handler import (same
+// trueSeeing/SP-026 rationale — keeps the heavily-mocked automation barrel out
+// of the lane) for the Wind Walk confirm runner.
+import { applyWindWalk } from '../../../services/automation/handlers/spells/windWalkHandler.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import { rollbackSpellSlot } from '../useConfirmableFlow.js'
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js'
@@ -320,9 +328,22 @@ const SIMPLE_SPELL_SPECS = [
   { name: 'feignDeath', key: 'FeignDeath', run: applySpell(() => applyFeignDeath, () => ({ automation: { type: 'feign_death' } }), showPopupIfPresent) },
   { name: 'heal', key: 'Heal', run: runHeal },
   { name: 'longstrider', key: 'Longstrider', run: applySpell(() => applyLongstriderEffect, () => ({ automation: { type: 'longstrider' } }), showPopupIfPresent) },
+  // LANE GZ (GX4=C 2026-11-30): True Seeing confirm runner — gateTrueSeeing
+  // picker → applyTrueSeeing (activeBuffs truesight row + {600,'rest'}
+  // ladder clock derived from the disk '1 hour' duration).
+  { name: 'trueSeeing', key: 'TrueSeeing', run: applySpell(() => applyTrueSeeing, () => ({ automation: { type: 'true_seeing' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // LANE WW1 (W-WALK sanction 2026-11-30): gateWindWalk picker (up to the disk
+  // maxTargets: 10) → applyWindWalk — gaseous form buff/te + {4800,'rest'}
+  // ladder clock derived off the disk '8 hours' byte. Log ONLY the chooser
+  // selection (aid/trueSeeing toArray(sel) precedent).
+  { name: 'windWalk', key: 'WindWalk', run: applySpell(() => applyWindWalk, p => ({ automation: p.spell.automation || { type: 'wind_walk' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'spareTheDying', key: 'SpareTheDying', run: applySpell(() => applySpareTheDyingEffect, () => ({ automation: { type: 'spare_the_dying' } }), showPopupIfPresent) },
   { name: 'beaconOfHope', key: 'BeaconOfHope', run: applySpell(() => applyBeaconOfHopeEffect, p => ({ automation: { type: 'beacon_of_hope', range: p.range } }), showPopupIfPresent) },
-  { name: 'heroesFeast', key: 'HeroesFeast', run: consumeThenApply('Gem-Encrusted Bowl (1,000 gp)', applySpell(() => applyHeroesFeastEffect, p => ({ automation: { type: 'heroes_feast', range: p.range, maxTargets: p.maxTargets } }))) },
+  // BATCH-D (lane G12d, G12c-5=A): forward the DISK automation row (windWalk/
+  // auraOfPurity precedent) — the old synth row dropped hpMaxIncreaseExpression
+  // and slotLevel, forcing the handler to hardcode the math (both bytes are
+  // authored on spells.json + 2024/spells.json heroes-feast).
+  { name: 'heroesFeast', key: 'HeroesFeast', run: consumeThenApply('Gem-Encrusted Bowl (1,000 gp)', applySpell(() => applyHeroesFeastEffect, p => ({ automation: p.spell.automation || { type: 'heroes_feast', range: p.range, maxTargets: p.maxTargets } }))) },
   { name: 'auraOfLife', key: 'AuraOfLife', run: applySpell(() => applyAuraOfLifeEffect, () => ({ automation: { type: 'aura_of_life' } })) },
   { name: 'auraOfPurity', key: 'AuraOfPurity', run: applySpell(() => applyAuraOfPurityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_purity' } })) },
   { name: 'circleOfPower', key: 'CircleOfPower', run: applySpell(() => applyCircleOfPowerEffect, p => ({ automation: p.spell.automation || { type: 'circle_of_power', auraRange: 30 } }), showPopupIfPayload) },

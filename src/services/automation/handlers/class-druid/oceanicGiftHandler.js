@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { loadCombatSummary } from '../../../encounters/combatData.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
 
@@ -32,6 +33,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const cost = doubleEmanation ? 2 : 1;
 
     if (currentWS < cost) {
+        // W13=A refusal row (popup kept): oceanic_gift_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_enough_wild_shape_uses', why: `not enough Wild Shape uses remaining (${cost} use${cost > 1 ? 's' : ''} required).` });
         return {
             type: 'popup',
             payload: {
@@ -71,6 +74,8 @@ export async function confirmOceanicGift({ action, playerStats, campaignName, se
     const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? 0);
 
     if (doubleEmanation && currentWS < cost) {
+        // W13=A refusal row (popup kept): oceanic_gift_refused at the confirm seam.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_enough_wild_shape_uses', why: `not enough Wild Shape uses remaining (${cost} uses required).` });
         return {
             type: 'popup',
             payload: {

@@ -4,7 +4,7 @@
 // buildSaveAttackRollResult payload + notes composition (darkness-dispelled note
 // only reachable when condition+damage bypasses the AoE modal guard). Pure logic
 // through module-boundary mocks; resolveScaling/resolveUses and the canonical
-// duration parsers (clauseDurationRounds/clauseCombatScopedDuration,
+// duration parsers (clauseDurationRounds/clauseDurationClock,
 // zoneDurationClock.js — lane G4: parseDurationRounds is RETIRED) run
 // REAL (pure) instead of mirrored mocks. Full-shape toEqual on popups/modals/roll
 // results; it.each tables for refusal copy, rider copy, and attacker-position lanes;
@@ -23,6 +23,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
+  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({

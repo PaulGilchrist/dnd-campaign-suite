@@ -9,7 +9,7 @@ import { getAffectedCreatures } from '../../../services/rules/combat/aoeService.
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
-import { clauseCombatScopedDuration } from '../../../services/rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../services/rules/effects/zoneDurationClock.js';
 import { persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { loadMapData } from '../../../services/maps/mapsService.js';
 import CreatureSelectionModal from './shared/CreatureSelectionModal.jsx';
@@ -557,7 +557,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
         // The 2024 classes.json row is internally consistent now — prose
         // "The effects last for 10 minutes." AND automation.duration
         // "10_minutes" — and the engine rides the authored row through the
-        // canonical owner-law parser clauseCombatScopedDuration (minutes×10
+        // canonical owner-law parser clauseDurationClock (minutes×10
         // at 1 round = 6 seconds ⇒ {rounds: 100, until: 'combat'}, the
         // universal elapsed-time ladder class for ≥1 min <1 h). The
         // lane-5 REVIEW (2026-11-29) had documented the tension: this arm
@@ -580,7 +580,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
         // law: never fabricate one; console.error + zero-write census, dragonWings
         // loud-detect precedent — abort rather than throw so the Close handler can
         // never crash the sheet on a data hole).
-        const armedDuration = clauseCombatScopedDuration(action.automation?.duration);
+        const armedDuration = clauseDurationClock(action.automation?.duration);
         if (!armedDuration) {
             console.error('[ElementalAttunementModal] Elemental Attunement automation row carries no parseable ≥1-minute duration — refusing to stamp state or arm a clock', {
                 actionName: action.name, duration: action.automation?.duration,

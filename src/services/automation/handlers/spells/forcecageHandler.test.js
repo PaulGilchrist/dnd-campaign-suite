@@ -14,6 +14,7 @@ import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/ef
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
+  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({

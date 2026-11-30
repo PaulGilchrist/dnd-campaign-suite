@@ -11,7 +11,7 @@ import storage from '../../../ui/storage.js';
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 import { breakConcentration } from '../../../combat/concentration/concentrationService.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
 // PER-TARGET Prone leg: Sleet Storm authored 'Up to 1 minute' (disk 5e
@@ -20,7 +20,7 @@ import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules
 // concentration te + clearPendingExpirations (concentrationService.js:289)
 // remain the primary ender; first seam wins. The SP-056 ZONE leg above keeps
 // its own zone-derived expiry clock (untouched).
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 /**
  * Sleet Storm spell handler for 2024 ruleset.
@@ -84,7 +84,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const lower = String(auto.duration || '').toLowerCase().replace(/_/g, ' ');
         const rounds = clauseDurationRounds(lower);
         if (rounds != null) return { rounds, until: null };
-        const combatScoped = clauseCombatScopedDuration(lower);
+        const combatScoped = clauseDurationClock(lower);
         if (combatScoped) return combatScoped;
         return null;
     })();
@@ -215,7 +215,7 @@ async function applySleetStormProneTarget(campaignName, casterName, targetName, 
     // Add expiration for concentration — Prone removed when concentration breaks
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'prone' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Actually break concentration for this creature if they have one
     const combatSummary = getCombatSummary(campaignName);

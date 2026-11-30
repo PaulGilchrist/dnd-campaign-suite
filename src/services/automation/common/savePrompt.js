@@ -282,17 +282,36 @@ export function createSaveListener(campaignName, config) {
         // late echo for the swept promptId could resurrect a phantom
         // resolution. Fire-and-forget `.promise` consumers keep the original
         // never-resolves doctrine untouched.
+        //
+        // GT-d=B (lane GY, owner ruling 2026-11-30) — OPT-IN dismissal
+        // channel: `config.resolveOnDismiss` arms an explicit dismissed
+        // outcome ({ dismissed: true }) for the ONE lane that ruled dismissal
+        // IS the answer (Forcecage teleport-attempt gate: declining the
+        // adjudication abandons the attempt — an indefinite park is NOT the
+        // accepted doctrine there). The channel does not exist without the
+        // flag: every other createSaveListener consumer keeps the byte-
+        // identical never-resolves doctrine (they read a falsy `success` as
+        // "save failed → apply damage" — the modal comment in SavePromptModal
+        // handleDismiss says so explicitly, ~80 census sites).
         const onDismissed = (event) => {
             if (event.detail.promptId !== promptId) return;
             liveSaveListenerIds.delete(promptId);
             ownedListenerPromptIds.delete(promptId);
             window.removeEventListener('save-dismissed', onDismissed);
             window.removeEventListener('save-result', handler);
+            if (config.resolveOnDismiss === true) {
+                resolve({ dismissed: true, promptId });
+            }
         };
         window.addEventListener('save-dismissed', onDismissed);
      });
 
     const saveResultPromise = promise.then(async (detail) => {
+        // An opt-in dismissed resolution (resolveOnDismiss) is NOT a rolled
+        // save: write ZERO generic save_result rows — the lane stamps its own
+        // refusal row (GT-d=B; a fabricated roll byte for an un-rolled save
+        // would corrupt the ledger).
+        if (detail?.dismissed === true) return detail;
         // Lanes that stamp their OWN attributed save_result row (the turn-END
         // repeat-save family) opt out of the generic row here — one roll, one
         // save_result row (bug-save-result-rows-attribute-character-unknown:

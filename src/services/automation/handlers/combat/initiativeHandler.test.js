@@ -142,6 +142,15 @@ describe('initiativeHandler.handle', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('no uses remaining');
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // W13=G12c promotion (G11-a list): zero-Bardic-uses refusal now logs
+      // exactly one '<tandem_footwork>_refused' row before the popup.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'tandem_footwork_refused',
+        reason: 'no_bardic_inspiration_uses',
+        description: 'Tandem Footwork refused: no uses of Bardic Inspiration remaining. Nothing spent.',
+      }));
     });
 
   });

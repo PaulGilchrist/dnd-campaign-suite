@@ -113,7 +113,19 @@ describe('cosmicOmenHandler.handle', () => {
         });
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=G12c: only the uses-exhausted arm was promoted to a refusal row;
+        // omen-state refusals stay popup-only.
+        if (c.label.startsWith('exhausted uses')) {
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'cosmic_omen_refused',
+                reason: 'no_uses_remaining',
+                description: 'Cosmic Omen refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            }));
+        } else {
+            expect(addEntry).not.toHaveBeenCalled();
+        }
     });
 
     it('refuses a failed d6 roll after the gates with the exact popup and zero writes', async () => {

@@ -9,6 +9,7 @@ import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibi
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
 import { resolveChannelDivinityCharges } from '../healing/healingPoolHandler.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import storage from '../../../../services/ui/storage.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -19,6 +20,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const { currentCharges } = resolveChannelDivinityCharges(playerStats);
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): radiance_of_dawn_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

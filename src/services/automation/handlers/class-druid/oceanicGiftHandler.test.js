@@ -21,6 +21,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 vi.mock('../../common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(),
+    createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 import { handle, confirmOceanicGift, clearOceanicGiftAllies } from './oceanicGiftHandler.js';
@@ -112,6 +113,16 @@ describe('oceanicGiftHandler', () => {
             expect(loadCombatSummary).not.toHaveBeenCalled();
             expect(buildSaveDc).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'oceanic_gift_refused',
+                reason: 'not_enough_wild_shape_uses',
+                characterName: playerName,
+                abilityName: 'Oceanic Gift',
+                description: 'Oceanic Gift refused: not enough Wild Shape uses remaining (1 use required). Nothing spent.',
+            }));
         });
 
         it('blocks the double variant with a plural popup when only 1 use remains', async () => {
@@ -318,7 +329,16 @@ describe('oceanicGiftHandler', () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A: the confirm-seam block also lands its refusal row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'oceanic_gift_refused',
+                reason: 'not_enough_wild_shape_uses',
+                characterName: playerName,
+                abilityName: 'Oceanic Gift',
+                description: 'Oceanic Gift refused: not enough Wild Shape uses remaining (2 uses required). Nothing spent.',
+            }));
         });
 
         it('spends 2 uses, grants druid and ally in full, and logs both entries', async () => {

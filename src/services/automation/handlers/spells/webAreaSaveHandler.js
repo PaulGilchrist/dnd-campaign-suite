@@ -9,7 +9,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 /**
  * Web spell handler for 2024 ruleset.
@@ -95,7 +95,7 @@ function parseWebDurationExpiry(auto, action) {
     const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 hour').toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     return null;
 }

@@ -4,7 +4,8 @@
 // Wizard lv5): "Whenever you finish a Short Rest ... replace one ... prepared ... spell
 // ... with another ... from the book." The swap side — stamping
 // { preparedSpells: newPrepared, memorizeSpellUsedSinceRest: true } — is owned by
-// ShortRestModal.coverage.test.jsx and is not re-run here. This lane pins the
+// ShortRestModal.memorizeSwap.test.jsx (formerly .coverage.test.jsx) and is not
+// re-run here. This lane pins the
 // REST side only: SHORT_REST_NULL_FLAG_KEYS nulls the latch UNGATED in applyShortRest's
 // single atomic 3-arg setRuntimeBatch (identical bytes on the modal lane,
 // skipAutoRecovery:true, and the plain lane), and LONG_REST_RESOURCES covers the long

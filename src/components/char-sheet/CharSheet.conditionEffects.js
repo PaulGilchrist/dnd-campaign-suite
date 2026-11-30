@@ -6,6 +6,7 @@ import { getDistanceFeet } from '../../services/rules/combat/rangeValidation.js'
 import { isDistanceInRange } from '../../services/rules/combat/rangeCheck.js'
 import { evaluateAutoExpression } from '../../services/combat/automation/automationService.js'
 import { isCreatureWarded } from '../../services/automation/handlers/buffs/protectionFromEvilAndGoodHandler.js'
+import { hasSeeInvisibleBuff } from '../../services/combat/buffs/sightBuffs.js'
 import { getHolyAuraTargets } from '../../services/automation/handlers/buffs/holyAuraHandler.js'
 
 // Merge save modifiers from active combat stances (e.g. Rage STR save advantage)
@@ -85,7 +86,9 @@ function computeConditionFlags(activeBuffs, playerStats, campaignName) {
         shapeShiftActive: hasBuffEffect(activeBuffs, 'shape_shift'),
         isPeerlessAthlete: getRuntimeValue(playerStats?.name, 'peerlessAthleteActive', campaignName),
         isLargeFormActive: getRuntimeValue(playerStats?.name, 'largeFormActive', campaignName),
-        seeInvisibilityActive: hasBuffEffect(activeBuffs, 'see_invisibility'),
+        // LANE GZ: truesight (True Seeing) subsumes See Invisibility —
+        // shared predicate lives in combat/buffs/sightBuffs.
+        seeInvisibilityActive: hasSeeInvisibleBuff(activeBuffs),
         isLivingLegendActive: getRuntimeValue(playerStats?.name, 'livingLegendActive', campaignName) === true,
         isElderChampionActive: getRuntimeValue(playerStats?.name, 'elderChampionActive', campaignName) === true,
         isHolyAuraActive: getHolyAuraTargets(playerStats?.name, campaignName),

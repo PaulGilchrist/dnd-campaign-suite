@@ -467,7 +467,14 @@ describe('autoRerollHandler', () => {
 
             expect(result.payload.description).toBe('Test Auto Reroll has no uses remaining. Recharges on a Long Rest.');
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=G12c promotion (G11-a list): one refusal row, zero writes.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'test_auto_reroll_refused',
+                reason: 'no_uses_remaining',
+                description: 'Test Auto Reroll refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            }));
         });
 
         it('should use usesMax as default when bardicInspirationUses runtime value is null', async () => {

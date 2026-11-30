@@ -4,6 +4,7 @@ import { logHealingToSSE } from '../../common/healingRoll.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import storage from '../../../ui/storage.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 function resolveBardicMax(playerStats) {
     return playerStats?.class?.class_levels?.[(playerStats.level || 1) - 1]?.bardic_inspiration_uses
@@ -50,6 +51,9 @@ async function handleBonusInitiativeAllies(action, auto, playerStats, campaignNa
         const bardicMax = resolveBardicMax(playerStats);
         const currentBI = Number(getRuntimeValue(playerStats.name, 'bardicInspirationUses', campaignName) ?? bardicMax);
         if (currentBI <= 0) {
+            // W13=G12c promotion (G11-a list): press-path zero-Bardic-uses
+            // refusal was popup-only; log before the popup (nothing spent).
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_bardic_inspiration_uses', why: 'no uses of Bardic Inspiration remaining.' });
             return {
                 type: 'popup',
                 payload: {

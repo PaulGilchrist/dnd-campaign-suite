@@ -10,7 +10,7 @@
  * proves the two halves of the owner duration law (AGENTS.md 'Duration policy',
  * universal elapsed-time ladder):
  *   1. DERIVATION — the pinned {rounds, until} is exactly what the canonical
- *      law parser clauseCombatScopedDuration computes from the disk-authored
+ *      law parser clauseDurationClock computes from the disk-authored
  *      duration string quoted for that family (rows verified against
  *      public/data/spells.json + public/data/2024/spells.json 2026-11-29).
  *      Nothing here is hand-classified: the class comes from sweepClassForRounds.
@@ -45,7 +45,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 import { entryDrainsAtSweepSeam, processExpirationList } from './expirationQueue.js';
-import { clauseCombatScopedDuration } from './zoneDurationClock.js';
+import { clauseDurationClock } from './zoneDurationClock.js';
 import { sweepClassForRounds } from './durationLadder.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -97,6 +97,13 @@ const FAMILIES = [
     { family: 'Protection from Energy', authored: 'Concentration, up to 1 hour', rounds: 600 },
     { family: 'Pass without Trace', authored: 'Up to 1 hour', rounds: 600 },
     { family: 'Forcecage 5e (clock = ender) & 2024 (clock = backstop)', authored: 'Concentration, up to 1 hour', rounds: 600 },
+    // GX1=A (lane GY 2026-11-30): Foresight arms its {4800,'rest'} clock at
+    // grant (foresightService.js, Aid-lane shape: literal 4800 + derived
+    // class). Concentration is FALSE on both disk rows, so this clock is an
+    // ENDER (with the rest-row filters and the manual badge-×), not a
+    // concentration backstop — it rides the roster because the rung/seam law
+    // it depends on is exactly this table's law.
+    { family: 'Foresight (GX1=A ender clock — concentration FALSE both rulesets)', authored: '8 hours', rounds: 4800 },
 ];
 
 function pinnedRow(f) {
@@ -111,13 +118,13 @@ function pinnedRow(f) {
 }
 
 describe('Lane G2 concentration-family backstop clocks — derivation + real drain matrix', () => {
-    it('the whole 36-row roster is covered (42 sites / 32 families + per-ruleset facet rows)', () => {
-        expect(FAMILIES).toHaveLength(36);
+    it('the whole 37-row roster is covered (42 sites / 32 families + per-ruleset facet rows + GX1=A Foresight ender clock)', () => {
+        expect(FAMILIES).toHaveLength(37);
     });
 
     describe.each(FAMILIES)('$family', (f) => {
         it('DERIVATION round-trip: the canonical parser on the quoted disk text yields the pinned {rounds, until} — class never hand-classified', () => {
-            expect(clauseCombatScopedDuration(f.authored)).toEqual({
+            expect(clauseDurationClock(f.authored)).toEqual({
                 rounds: f.rounds,
                 until: sweepClassForRounds(f.rounds),
             });
@@ -157,11 +164,11 @@ describe('Lane G2 concentration-family backstop clocks — derivation + real dra
                 .toEqual({ processed: [], expiredCount: 1, changed: true });
             // Authored '1 round' carries NO minute/hour clause: the law parser
             // refuses to fabricate a ≥1-minute conversion for it (sub-minute row).
-            expect(clauseCombatScopedDuration('1 round')).toBeUndefined();
+            expect(clauseDurationClock('1 round')).toBeUndefined();
         });
 
         it('Imprisonment class 5 (both disk rows "Until dispelled"): NO queue entry exists by construction — an unmarked row drains at NO seam, and the parser refuses to fabricate a class for indefinite text', () => {
-            expect(clauseCombatScopedDuration('Until dispelled')).toBeUndefined();
+            expect(clauseDurationClock('Until dispelled')).toBeUndefined();
             const neverRow = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: Infinity, expireOnCreatureName: null };
             expect(entryDrainsAtSweepSeam(neverRow, 'newCombat')).toBe(false);
             expect(entryDrainsAtSweepSeam(neverRow, 'shortRest')).toBe(false);

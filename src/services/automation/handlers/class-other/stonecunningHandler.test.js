@@ -84,6 +84,17 @@ function expectNoUsesRemaining(result) {
     expect(result.payload.automationType).toBe('stonecunning');
     expect(result.payload.description).toContain('no uses remaining');
     expect(result.payload.description).toContain('Long Rest');
+    // W13=A (owner ruling 2026-11-30): the block is TABLE VISIBLE — exactly one
+    // stonecunning_refused row naming the character + reason, zero spend.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+        type: 'automation',
+        automationType: 'stonecunning_refused',
+        reason: 'no_uses_remaining',
+        characterName: 'DwarfBoy',
+        abilityName: 'Stonecunning',
+        description: 'Stonecunning refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+    }));
 }
 
 describe('stonecunningHandler', () => {
@@ -238,7 +249,7 @@ describe('stonecunningHandler', () => {
             // LANE G4 (owner ruling D6=A, 2026-11-29): the clock is derived
             // from the real disk byte ('10_minutes' — public/data/2024/
             // races.json:312) through the canonical ladder parser
-            // clauseCombatScopedDuration — FINITE 100 rounds (1 round = 6
+            // clauseDurationClock — FINITE 100 rounds (1 round = 6
             // seconds) + the DERIVED sweepClassForRounds marker ('combat':
             // ≥1 min <1 h, drained at a new initiative roll, short rest, OR
             // long rest, whichever seam hits first — AGENTS.md ladder). The

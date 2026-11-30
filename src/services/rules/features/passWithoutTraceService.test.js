@@ -17,10 +17,15 @@
 // Slot payment + concentration registration on confirm -> useCustomHandlers.passWithoutTrace.test.js (SP-085).
 // Group-target selection (affiliation/range census) is upstream modal lane (#1345 boundary):
 // this service fans out exactly one te per GIVEN name, order-preserving, duplicates coalesce.
-// NO-CLOCK: disk duration 'Concentration, up to 1 hour' (>=1 min) is combat-scoped policy —
-// te stores the flag duration:'concentration' only; clear owners: initiative wholesale wipe
-// useInitiativeEffects.js:34 INITIATIVE_CLEARED_EFFECT_KEYS, rests restRules-shortRest.js:29 /
-// restRules-longRest.js:28. Registry row 'pass_without_trace_bonus':
+// NO-CLOCK: disk duration 'Concentration, up to 1 hour' is the hour-scale 'rest' rung of the
+// universal elapsed-time ladder — te stores the flag duration:'concentration' only, no backstop
+// clock at cast (GW-a parked). Clear owners: the caster's own concentration break
+// (clearCasterConcentrationTargetEffects, concentrationService.js:255) and BOTH rest sweeps via
+// SHORT/LONG_REST_TARGET_EFFECT_CLEAR_KEYS (restRules-shortRest.js:38 / restRules-longRest.js:30).
+// The initiative wholesale wipe NO LONGER clears this key — owner ruling W18=A (2026-11-30)
+// removed 'pass_without_trace_bonus' from useInitiativeEffects.js INITIATIVE_CLEARED_EFFECT_KEYS
+// (a new initiative roll never clears an hour-scale 'rest' rung; this header carried the pre-W18
+// claim until the G12a relabel). Registry row 'pass_without_trace_bonus':
 // targetEffectDefinitions.js:1104 (+10 Dexterity (Stealth)); consumer conditionEffects.js:645
 // reads te.bonusExpression || '10' (consumer lane tested in conditionEffects.test.js).
 import { readFileSync } from 'fs'

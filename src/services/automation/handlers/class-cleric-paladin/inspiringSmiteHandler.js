@@ -7,6 +7,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { resolveChannelDivinityCharges } from '../healing/healingPoolHandler.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // No map: include all allies + self (assume in range)
 function collectNoMapTargets(allyList, playerName, hasAllyList) {
@@ -71,6 +72,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const { currentCharges } = resolveChannelDivinityCharges(playerStats);
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): inspiring_smite_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return {
             type: 'popup',
             payload: {

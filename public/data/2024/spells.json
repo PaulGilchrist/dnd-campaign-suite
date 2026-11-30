@@ -3762,6 +3762,7 @@
             }
         },
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Bard",
             "Sorcerer",
@@ -4758,6 +4759,7 @@
         "attack_type": null,
         "damage": null,
         "school": "Conjuration",
+        "travel_mode": "ethereal",
         "classes": [
             "Bard",
             "Cleric",
@@ -6073,6 +6075,7 @@
         "attack_type": null,
         "damage": null,
         "school": "Conjuration",
+        "travel_mode": "planar",
         "classes": [
             "Cleric",
             "Sorcerer",
@@ -9185,6 +9188,7 @@
         "attack_type": null,
         "damage": null,
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Sorcerer",
             "Warlock",
@@ -10018,6 +10022,7 @@
         "attack_type": null,
         "damage": null,
         "school": "Conjuration",
+        "travel_mode": "planar",
         "classes": [
             "Cleric",
             "Druid",
@@ -13472,6 +13477,7 @@
         "attack_type": null,
         "damage": null,
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Bard",
             "Sorcerer",
@@ -14649,7 +14655,24 @@
         "area_of_effect": null,
         "status_effects": [
             "Stunned"
-        ]
+        ],
+        "automation": {
+            "type": "wind_walk",
+            "target": "multi_willing_creature",
+            "maxTargets": 10,
+            "form": "gaseous",
+            "flySpeed": 300,
+            "hover": true,
+            "resistanceTypes": [
+                "Bludgeoning",
+                "Piercing",
+                "Slashing"
+            ],
+            "conditionWhileReverting": "stunned",
+            "revertRounds": 10,
+            "actionRestriction": "dash_or_revert",
+            "descentOnEnd": "60ft_per_round_10_rounds"
+        }
     },
     {
         "index": "wish",
@@ -14782,6 +14805,7 @@
         "attack_type": null,
         "damage": null,
         "school": "Conjuration",
+        "travel_mode": "teleport",
         "classes": [
             "Cleric"
         ],

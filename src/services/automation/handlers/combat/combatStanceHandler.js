@@ -3,6 +3,7 @@ import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { grantTempHpOnRage } from '../buffs/tempHpBuffHandler.js';
 import { clearExtendedFlag } from '../class-warlock/tempTeleportHandler.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { resolveHalfSpeedFeet } from '../../../rules/core/speedUtils.js';
 
@@ -276,6 +277,8 @@ async function consumeChannelDivinityCharge(action, auto, playerStats, campaignN
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
+        // W13=A refusal row (popup kept): <stance-slug>_refused, zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
         return stanceRefusal(action, auto, 'No Channel Divinity charges remaining.');
     }
 

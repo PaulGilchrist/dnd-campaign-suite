@@ -32,6 +32,10 @@ import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js
 import { assertCanAct } from '../../services/combat/assertCanAct.js';
 import { chargeSlot } from '../../services/combat/chargeEconomy.js';
 import { resolveSpiritualWeaponMoveAndAttack } from '../../services/rules/features/spiritualWeaponService.js';
+// LANE GZ (GX4=C owner ruling 2026-11-30): Faithful Hound bite row — the
+// start-of-turn summon attack rides the verified Spiritual Weapon row lane
+// (service refusal family + round latch; costs no bonus slot).
+import { resolveFaithfulHoundBite } from '../../services/automation/handlers/spells/faithfulHoundHandler.js';
 import ArcaneVigorModal from './ArcaneVigorModal.jsx';
 import WarBondChooserModal from './modals/WarBondChooserModal.jsx';
 import { handleBond as handleWarBondBind, inventoryWeaponNames } from '../../services/automation/handlers/class-fighter-rogue/warBondHandler.js';
@@ -639,6 +643,38 @@ function SpiritualWeaponMoveRow({ playerStats, activeBuffs, campaignName, cannot
     );
 }
 
+function FaithfulHoundBiteRow({ playerStats, activeBuffs, campaignName, exhaustionPenalty, rollAttack, setPopupHtml }) {
+    // LANE GZ (GX4=C 2026-11-30): Faithful Hound (5e disk row) — "At the
+    // start of each of your turns, the hound attempts to bite one creature
+    // within 5 feet of it that is hostile to you." The row is pressed at the
+    // caster's turn start (Spiritual Weapon row-lane precedent — the engine's
+    // verified summon-attack seam); the service round-latch enforces
+    // once-per-turn and the bite charges NO bonus action (the hound acts on
+    // its own — assertCanAct/cannotAct deliberately do NOT gate the press,
+    // the written text never makes the bite the caster's action).
+    const houndBuff = Array.isArray(activeBuffs) ? activeBuffs.find(b => b.effect === 'faithful_hound') : null;
+    if (!houndBuff) return null;
+    const currentRound = getCurrentCombatRound(campaignName);
+    if (currentRound <= (houndBuff.activatedRound ?? 0)) return null;
+    const alreadyBit = houndBuff.biteRound === currentRound;
+    return (
+        <div>
+            <b className={"clickable" + (alreadyBit ? " disabled-attack" : "")} onClick={async () => {
+                const res = await resolveFaithfulHoundBite(playerStats, campaignName);
+                if (res.refused) { setPopupHtml({ type: 'automation_info', name: 'Faithful Hound', description: res.message }); return; }
+                rollAttack(res.attack.name, res.attack.hitBonus - (exhaustionPenalty || 0), {
+                    targetName: res.targetName,
+                    damageType: res.attack.damageType,
+                    autoDamageFormula: res.attack.autoDamageFormula,
+                    autoDamageName: res.attack.autoDamageName,
+                    autoDamageSchool: res.attack.school,
+                    spellName: 'Faithful Hound',
+                });
+            }}>Faithful Hound: Bite ({alreadyBit ? 'already bitten this round' : 'start of your turn'}):</b> <span>The invisible watchdog bites one hostile creature within 5 feet of it (+{houndBuff.attackBonus || 0} to hit). {houndBuff.damageFormula || '4d8'} Piercing on a hit.</span>
+        </div>
+    );
+}
+
 function InvokeDuplicityMoveRow({ activeBuffs, playerStats, campaignName, cannotAct, onAutomationAction, setPopupHtml }) {
     // CLA-366: Invoke Duplicity "Move" bonus action — while the
     // illusion is active, surface the move row (GM adjudicates the
@@ -1041,6 +1077,8 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
                 <StarryFormArcherRow playerStats={playerStats} activeBuffs={activeBuffs} onAutomationAction={onAutomationAction} />
 
                 <SpiritualWeaponMoveRow playerStats={playerStats} activeBuffs={activeBuffs} campaignName={campaignName} cannotAct={cannotAct} exhaustionPenalty={exhaustionPenalty} rollAttack={rollAttack} setPopupHtml={setPopupHtml} />
+
+                <FaithfulHoundBiteRow playerStats={playerStats} activeBuffs={activeBuffs} campaignName={campaignName} exhaustionPenalty={exhaustionPenalty} rollAttack={rollAttack} setPopupHtml={setPopupHtml} />
 
                 <InvokeDuplicityMoveRow activeBuffs={activeBuffs} playerStats={playerStats} campaignName={campaignName} cannotAct={cannotAct} onAutomationAction={onAutomationAction} setPopupHtml={setPopupHtml} />
 

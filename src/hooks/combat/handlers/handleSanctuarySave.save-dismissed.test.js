@@ -28,6 +28,7 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
     setSavePromptBucket: vi.fn(),
     logSaveDismissed: vi.fn(() => Promise.resolve()),
+    createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({

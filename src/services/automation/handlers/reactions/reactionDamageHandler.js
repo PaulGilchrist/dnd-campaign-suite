@@ -13,6 +13,7 @@ import { isPolearmWeapon } from '../../common/polearmUtils.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // CLA-361: Thought Shield ("Whenever a creature deals Psychic damage to you, that
 // creature takes the same amount of damage that you take") — once-per-round reaction
@@ -231,6 +232,11 @@ async function resolveSaveBranchTarget({ action, auto, playerStats, campaignName
         if (holderGate) {
             return { refusal: holderHitRefuse(action, playerStats.name, campaignName, `${action.name} refused — ${resourceResult.message} Nothing was spent.`) };
         }
+        // W13=G12c promotion (G11-b list): the non-holder sibling of the :232
+        // holder-lane refusal was popup-only — log via the shared helper
+        // (house rule: new rows via common/refusalLog.js), popup kept, the
+        // spend itself failed so nothing was spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'resource_cost_unavailable', why: resourceResult.message });
         return { refusal: refusalPopup(action, auto, resourceResult.message) };
     }
 

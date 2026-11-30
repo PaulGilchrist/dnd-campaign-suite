@@ -509,19 +509,27 @@ describe('healingHandlers.post_cast_ally_heal', () => {
 // ── heroes_feast ─────────────────────────────────────────────────────
 
 describe('healingHandlers.heroes_feast', () => {
-    it('returns the exact default envelope: numeric 11 increase with verbatim 2d10 expression', () => {
+    it('returns the exact default envelope: bare renders absent-display empty string for every disk-authored byte', () => {
         const feature = makeFeature({ type: 'heroes_feast' })
         const result = healingHandlers.heroes_feast(feature, BASE_STATS)
 
         expect(result).toEqual({
             type: 'heroes_feast',
             name: 'Test Feature',
+            // G5d (lane G12c): the ternary's 11 is the absent-expression
+            // display constant (kept as-is here); every killed arm below now
+            // renders '' — both disk rows author slotLevel 6 / maxTargets 12
+            // / expression '2d10' (prose "increases by 2d10", "Up to
+            // twelve"), so those fallbacks were provably dead.
             hpMaxIncrease: 11,
-            hpMaxIncreaseExpression: '2d10',
-            slotLevel: 6,
+            hpMaxIncreaseExpression: '',
+            slotLevel: '',
             range: 'Self',
-            maxTargets: 12,
-            duration: '24 hours',
+            maxTargets: '',
+            // G5b (lane G12a): the fabricated '24 hours' fallback was killed — both disk
+            // rows author '24_hours' (W2 migration), absent byte now renders '' (sibling
+            // idiom), never a disk-nonexistent space-format twin.
+            duration: '',
             action: 'action',
             hasAutomation: true
         })

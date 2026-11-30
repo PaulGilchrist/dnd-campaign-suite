@@ -158,7 +158,7 @@ vi.mock('../features/rayOfEnfeeblementService.js', () => ({ triggerRayOfEnfeeble
 vi.mock('../features/compelledDuelService.js', () => ({ triggerCompelledDuel: vi.fn(async () => {}) }))
 vi.mock('../features/globeOfInvulnerabilityService.js', () => ({ triggerGlobeOfInvulnerability: vi.fn(async () => {}) }))
 vi.mock('../features/forcecageService.js', () => ({ triggerForcecage: vi.fn(async () => {}) }))
-vi.mock('../../automation/handlers/spells/forcecageHandler.js', () => ({ isForcecageBlocked: vi.fn(() => false) }))
+vi.mock('../../automation/handlers/spells/forcecageHandler.js', () => ({ isForcecageBlocked: vi.fn(() => false), gateForcecageTeleportAttempt: vi.fn(async () => null) }))
 vi.mock('../features/powerWordStunService.js', () => ({ triggerPowerWordStun: vi.fn(async () => {}) }))
 vi.mock('../features/seeInvisibilityService.js', () => ({ triggerSeeInvisibility: vi.fn(async () => {}) }))
 vi.mock('../features/sleepService.js', () => ({ triggerSleep: vi.fn(async () => {}) }))

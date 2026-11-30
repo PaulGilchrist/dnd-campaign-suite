@@ -18,14 +18,14 @@ import { getCelestialResilienceSelfTempHp } from './restRules-celestialResilienc
 // Campaign targetEffect keys cleared on long rest, in original evaluation order.
 // Each entry is a list of effect keys removed by one read/filter/write cycle.
 const LONG_REST_TARGET_EFFECT_CLEAR_KEYS = [
-  // MA-1451: Shadow Draining Swipe numeric ability drain — RAW row states no
-  // end, te convention: the drained score returns on a long rest (te ledger
-  // cleared here; the card overlay follows the te).
-  ['ability_score_drain'],
-  // MA-1489: Specter Life Drain HP-max drain — same unspecified-end te
-  // convention; the ledger-based cs maxHp / PC hitPoints restore happens in
-  // restoreHpMaxDrainsOnLongRest BEFORE this filter clears the ledgers.
-  ['hp_max_reduce'],
+  // MA-1451 ability_score_drain and MA-1489 hp_max_reduce were REMOVED from
+  // this list 2026-11-30 (owner ruling W22=A, superseding the earlier 'te
+  // convention: long-rest restore' rulings that lived here and in
+  // targetEffectDefinitions.js): both RAW rows state NO end for the drain —
+  // an indeterminate duration is class 5 on the AGENTS.md duration law
+  // (cleared ONLY by a manual GM action: Greater Restoration on PCs, the
+  // badge-✕ manual lane / manualEndHpMaxReduce refund, or GM adjudication).
+  // NO seam — initiative roll, short rest, or long rest — auto-clears them.
   ['clairvoyant_combatant'],
   ['pass_without_trace_bonus'],
   ['blur'],
@@ -277,46 +277,13 @@ function clearLongRestCampaignTargetEffects(campaignName, name) {
   }
 }
 
-// MA-1489: Specter Life Drain HP-max reduction ends on a long rest — the
-// hp_max_reduce te ledger carries baseMax (the pre-drain maximum) so the
-// drain can be honestly REVERSED when the rest completes (MA-1451 ability
-// drain only ever cleared a ledger-te; here the reduction is real cs state,
-// clearLongRestSummonEffects' polymorph maxHp-restore is the precedent).
-// NPC/combatant victims: cs maxHp (every variant the entry carries, §296)
-// back to baseMax, currentHp re-fits under it. PC victims: the exact
-// hitPoints + hpMaxReduction pair greaterRestorationHandler consumes —
-// restore is byte-symmetric (hitPoints = baseMax, hpMaxReduction = 0).
-// The ledger tes themselves are cleared by clearLongRestCampaignTargetEffects.
-function restoreHpMaxDrainsOnLongRest(campaignName, name) {
-  // Per-creature seam law (owner ruling 2026-11-10): only drains ON the
-  // resting character reverse; another creature's hp_max_reduce survives.
-  const mine = utils.getName(name)
-  const drains = (getRuntimeValue('campaign', 'targetEffects') || []).filter(te => te.effect === 'hp_max_reduce' && te.target === mine)
-  if (drains.length === 0) return
-  const cs = getCombatSummary(campaignName)
-  let csChanged = false
-  for (const te of drains) {
-    const baseMax = Number(te.baseMax)
-    if (!Number.isInteger(baseMax) || baseMax <= 0) continue
-    const creature = cs?.creatures?.find(c => c.name === te.target)
-    if (!creature) continue
-    creature.maxHp = baseMax
-    if ('maxHitPoints' in creature) creature.maxHitPoints = baseMax
-    if (Number(creature.currentHp) > baseMax) {
-      creature.currentHp = baseMax
-      if ('currentHitPoints' in creature) creature.currentHitPoints = baseMax
-    }
-    csChanged = true
-    if (creature.type === 'player') {
-      setRuntimeValue(te.target, 'hitPoints', baseMax, campaignName, true)
-      setRuntimeValue(te.target, 'hpMaxReduction', 0, campaignName, true)
-    }
-  }
-  if (csChanged) {
-    storageService.default.set('combatSummary', cs, campaignName)
-    setCombatSummaryCache(cs, campaignName)
-  }
-}
+// MA-1489 hp_max_reduce long-rest auto-restore lane REMOVED 2026-11-30
+// (owner ruling W22=A — see the LONG_REST_TARGET_EFFECT_CLEAR_KEYS note):
+// the drain's RAW row states no end ⇒ indeterminate ⇒ class 5 (manual GM
+// only). The ledger refund math moved VERBATIM to hpMaxReduceManualEnd.js
+// manualEndHpMaxReduce so the badge-✕ manual lane reverses real cs/char
+// state honestly; MA-1451 ability_score_drain stays te-only (removing the
+// ledger restores the overlay). No rest seam restores or clears either.
 
 function endWildShapesOnLongRest(campaignName, name) {
   // Per-creature seam law (owner ruling 2026-11-10): only the RESTING
@@ -674,12 +641,9 @@ export async function applyLongRest(playerStats, campaignName) {
   // Single atomic write fires ONE SSE event with the complete final state
   setRuntimeBatch(name, charData, campaignName)
 
-  // MA-1489: restore drained HP maxima from the hp_max_reduce ledgers
-  // BEFORE the clear filter below wipes them (ledger-first discipline — the
-  // clear without the restore would leave the reduction wrongly persisting
-  // past the long rest; RAW row states no end, te convention = LR restore).
-  restoreHpMaxDrainsOnLongRest(campaignName, name)
-
+  // W22=A (2026-11-30): the HP-max auto-restore call that used to run here
+  // is GONE — drain is class 5 (manual GM only), see the
+  // LONG_REST_TARGET_EFFECT_CLEAR_KEYS and manualEndHpMaxReduce notes.
   clearLongRestCampaignTargetEffects(campaignName, name)
 
   // End the resting character's Wild Shape on long rest
@@ -795,12 +759,23 @@ export async function applyLongRest(playerStats, campaignName) {
   // they are not seeded, so the batch guard cannot see them either.
   const longRestFlagResets = [
     ['_Favored_Enemy_freeCastCount', null],
+    // G6b (tidy lane G12a, ledger 2026-11-30): 'stonecunningRestTimestamp'
+    // GHOST KEY REMOVED — zero producers repo-wide (G6 census re-verified:
+    // the only hits anywhere were this fan + its two pins). The counter
+    // reset above is Stonecunning's documented LR re-arm; the app has never
+    // shipped, so no legacy timestamp can exist on disk to guard (no-legacy
+    // law).
     ['stonecunningUses', null],
-    ['stonecunningRestTimestamp', null],
     ['hurlThroughHellUses', null],
     ['hurlThroughHellTurnUsed', null],
     ['adrenalineRushUses', null],
-    ['adrenalineRushRestTimestamp', null],
+    // G6b (tidy lane G12c, ledger 2026-11-30): 'adrenalineRushRestTimestamp'
+    // GHOST KEY REMOVED — zero producers repo-wide (census re-verified: the
+    // only hits anywhere were this fan + its two pins; the public/** disk
+    // rows are null residue from the deleted fan itself). The uses reset
+    // above is Adrenaline Rush's documented LR re-arm; the app has never
+    // shipped, so no legacy timestamp can exist on disk to guard (no-legacy
+    // law).
     ['cloudsJauntUses', null],
     ['firesBurnUses', null],
     ['frostsChillUses', null],

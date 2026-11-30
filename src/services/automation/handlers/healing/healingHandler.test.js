@@ -90,6 +90,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
+// W13=G12c: refusal rows (common/refusalLog.js → addEntry) need a spy surface.
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue({}),
+}));
+
 vi.mock('../../../dice/diceRoller.js', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, rollExpression: vi.fn(), rollExpressionMaximized: vi.fn() }
@@ -135,6 +140,7 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as restRules from '../../../rules/effects/restRules.js';
 import * as healingRoll from '../../common/healingRoll.js';
 import * as automationService from '../../../combat/automation/automationService.js';
+import { addEntry } from '../../../ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -320,6 +326,19 @@ describe('healingHandler self_healing', () => {
     expect(restRules.computeHitDieRecovery.mock.calls).toEqual([]);
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([]);
     expect(healingRoll.logHealingToSSE.mock.calls).toEqual([]);
+    // W13=G12c promotion (G11-a list): the gateTrackedUses arm logs exactly
+    // one refusal row; the non-uses refusal cases stay row-free.
+    if (description.startsWith('Healing Touch has no uses remaining')) {
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'healing_touch_refused',
+        reason: 'no_uses_remaining',
+        description: 'Healing Touch refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+      }));
+    } else {
+      expect(addEntry).not.toHaveBeenCalled();
+    }
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
   });
 

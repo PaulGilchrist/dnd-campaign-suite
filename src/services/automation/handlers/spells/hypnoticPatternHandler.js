@@ -8,17 +8,17 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Hypnotic
 // Pattern authored duration: disk 5e spells.json 'Up to 1 minute' / 2024
 // 'Concentration, up to 1 minute' (both concentration:true). Canonical parser
-// clauseCombatScopedDuration ×10 ⇒ {rounds:10, until:'combat'}.
+// clauseDurationClock ×10 ⇒ {rounds:10, until:'combat'}.
 // DOCTRINE: BACKSTOP ONLY — CONCENTRATION remains the primary ender
 // (clearPendingExpirations, concentrationService.js:289 on break/replace/save-
 // fail, untouched); whichever seam/clock hits first ends the effect. Also ends
 // early on damage / shake-free (repeat-save lane, untouched).
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function registerHypnoticConcentration(combatSummary, casterName, playerStats, campaignName) {
     const dc = playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
@@ -61,7 +61,7 @@ async function applyHypnoticPatternCharm({ campaignName, casterName, targetName,
         { type: 'charmed', condition: 'charmed' },
         { type: 'incapacitated', condition: 'incapacitated' },
         { type: 'speed_zero', condition: 'speed_zero' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     results.push(`${targetName} is Charmed, Incapacitated, and has Speed 0.`);
 }

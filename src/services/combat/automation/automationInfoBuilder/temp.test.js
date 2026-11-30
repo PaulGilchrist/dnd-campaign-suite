@@ -72,7 +72,14 @@ const NAME = 'Test Feature'
 // toMatchObject tables silently missed eight keys).
 const BARE = {
     temp_buff: {
-        type: 'temp_buff', name: NAME, effect: '', duration: '1_minute', action: 'bonus_action',
+        // BATCH-D (lane G12d, owner ruling 2026-11-30, G12c-2=A): this is
+        // G12c's annotated-KEPT '1_minute' pin, LAWFULLY FLIPPED — the 6
+        // genuinely durationless type=temp_buff features (Shadow Step ×2
+        // rulesets, Instinctive Pounce, Travel Along the Tree, Moonlight
+        // Step, Adrenaline Rush, Blink Steps — disk rows author NO duration)
+        // now render the ABSENT-display idiom ('') instead of a fabricated
+        // default. Pass-through legs below keep authored bytes winning.
+        type: 'temp_buff', name: NAME, effect: '', duration: '', action: 'bonus_action',
         recharge: 'long_rest', distance: '', extendedDistance: '', oncePerRage: false,
         bringAllies: false, allyCount: 0, teleportRange: '', enemiesDisadvantageSaves: [],
         triggerOnRage: false, distanceExpression: '', casting_time: '', trigger: null,
@@ -88,45 +95,67 @@ const BARE = {
         hasAutomation: true
     },
     sacred_weapon: {
-        type: 'temp_buff', name: NAME, effect: 'sacred_weapon', duration: '10_minutes',
+        // G6d (lane G12c): '10_minutes' fallback killed — disk authors the
+        // duration (2024 row is type temp_buff + effect sacred_weapon, no
+        // disk row carries type 'sacred_weapon' at all); absent renders ''.
+        type: 'temp_buff', name: NAME, effect: 'sacred_weapon', duration: '',
         resourceCost: '', options: [], casting_time: '', hasAutomation: true
     },
     avenging_angel: {
-        type: 'temp_buff', name: NAME, effect: 'avenging_angel', duration: '10_minutes',
+        // G6d (lane G12a): '10_minutes' fallback killed — it laundered the retired pre-W15
+        // 5e byte (disk: 5e '1_hour' / 2024 '10_minutes', both authored); absent renders ''
+        // (save.js/healing.js absent-display idiom).
+        type: 'temp_buff', name: NAME, effect: 'avenging_angel', duration: '',
         action: 'bonus_action', flySpeed: 60, hover: false, auraRange: 'aura_of_protection',
         saveType: 'WIS', saveDc: 'ability', hasAutomation: true
     },
     holy_nimbus: {
-        type: 'holy_nimbus', name: NAME, duration: '10_minutes', casting_time: '1_bonus_action',
+        // G6d (lane G12c): '10_minutes' fallback killed — both rulesets
+        // author the duration on disk; absent renders ''.
+        type: 'holy_nimbus', name: NAME, duration: '', casting_time: '1_bonus_action',
         resourceCost: '', hasAutomation: true
     },
     cloak_of_shadows: {
-        type: 'cloak_of_shadows', name: NAME, effect: '', duration: '1_minute', hasAutomation: true
+        // G6d (lane G12c): '1_minute' fallback killed — 2024 disk authors
+        // the duration; absent renders ''.
+        type: 'cloak_of_shadows', name: NAME, effect: '', duration: '', hasAutomation: true
     },
     peerless_athlete: {
-        type: 'peerless_athlete', name: NAME, duration: '1_hour', casting_time: '1_bonus_action',
+        // G6d (lane G12c): '1_hour' fallback killed — 2024 disk authors the
+        // duration; absent renders ''.
+        type: 'peerless_athlete', name: NAME, duration: '', casting_time: '1_bonus_action',
         resourceCost: 'channel_divinity', hasAutomation: true
     },
     dragon_wings: {
-        type: 'dragon_wings', name: NAME, action: 'bonus_action', duration: '1_hour', flySpeed: 60,
+        // G6d (lane G12c): '1_hour' fallback killed — both rulesets author
+        // the duration on disk; absent renders ''.
+        type: 'dragon_wings', name: NAME, action: 'bonus_action', duration: '', flySpeed: 60,
         hover: false, uses: 1, recharge: 'long_rest', resourceCost: '', restoreCost: 3,
         hasAutomation: true
     },
     revelation_in_flesh: {
-        type: 'revelation_in_flesh', name: NAME, options: [], duration: '10_minutes',
+        // G6d (lane G12c): '10_minutes' fallback killed — 2024 disk authors
+        // the duration; absent renders ''.
+        type: 'revelation_in_flesh', name: NAME, options: [], duration: '',
         action: 'bonus_action', casting_time: '1 bonus action', hasAutomation: true
     },
     living_legend: {
-        type: 'living_legend', name: NAME, duration: '10_minutes', casting_time: '1 bonus action',
+        // G6d (lane G12c): '10_minutes' fallback killed — 2024 disk authors
+        // the duration; absent renders ''.
+        type: 'living_legend', name: NAME, duration: '', casting_time: '1 bonus action',
         unerringStrikeTrigger: 'attack_miss', unerringStrikeOncePerTurn: false,
         saveRerollTarget: 'saving_throw', charismaCheckAdvantage: false, hasAutomation: true
     },
     holy_aura: {
-        type: 'holy_aura', name: NAME, duration: 'Concentration, up to 1 minute', auraRange: 30,
+        // G6d (lane G12c): 'Concentration, up to 1 minute' fallback killed —
+        // both rulesets author the duration on disk; absent renders ''.
+        type: 'holy_aura', name: NAME, duration: '', auraRange: 30,
         casting_time: '1 action', hasAutomation: true
     },
     elder_champion: {
-        type: 'elder_champion', name: NAME, duration: '1_minute', casting_time: '1 bonus action',
+        // G6d (lane G12c): '1_minute' fallback killed — 2024 disk authors
+        // the duration; absent renders ''.
+        type: 'elder_champion', name: NAME, duration: '', casting_time: '1 bonus action',
         hasAutomation: true
     },
     dark_ones_blessing: {
@@ -134,7 +163,9 @@ const BARE = {
         hasAutomation: true
     },
     large_form: {
-        type: 'large_form', name: NAME, duration: '10_minutes', casting_time: '1_bonus_action',
+        // G6d (lane G12c): '10_minutes' fallback killed — 2024 races.json
+        // authors the duration; absent renders ''.
+        type: 'large_form', name: NAME, duration: '', casting_time: '1_bonus_action',
         resourceCost: 'long_rest', hasAutomation: true
     }
 }

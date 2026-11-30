@@ -46,6 +46,7 @@ vi.mock('../../../../ui/logService.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/forcecageHandler.js', () => ({
   isForcecageBlocked: vi.fn(() => false),
+  gateForcecageTeleportAttempt: vi.fn(async () => null),
 }));
 
 vi.mock('../../../../automation/handlers/spells/mazeHandler.js', () => ({
@@ -58,6 +59,17 @@ vi.mock('../../../../automation/handlers/spells/banishmentHandler.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/imprisonmentHandler.js', () => ({
   isImprisonmentBlocked: vi.fn(() => false),
+}));
+
+// LANE WW2 (owner dispatch 2026-11-30): blockChecks' new wind-walk imports
+// sealed (see blockChecks.test.js header note) — reverting stays false so the
+// beast-spells quadrants byte-match pre-WW2.
+vi.mock('../../../../automation/handlers/spells/windWalkService.js', () => ({
+  isWindWalkReverting: vi.fn(() => false),
+}));
+vi.mock('../../../../automation/common/refusalLog.js', () => ({
+  logFeatureRefusal: vi.fn(),
+  featureSlug: vi.fn((name) => String(name || 'action')),
 }));
 
 vi.mock('../../../../combat/buffs/buffService.js', () => ({

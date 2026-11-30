@@ -23,6 +23,14 @@ import { checkBoonOfRecoveryLastStand } from '../../rules/features/boonOfRecover
 import { checkRelentlessEndurance } from '../../rules/features/relentlessEnduranceService.js';
 import { checkRelentlessRage } from '../../rules/features/relentlessRageService.js';
 import { checkDeathWard } from '../../rules/features/deathWardService.js';
+// LANE GZ (GX4=C owner ruling 2026-11-30): Armor of Agathys written-text
+// legs ride this hit-resolution seam — reactive Cold on melee hits and the
+// "ends early if you have no Temporary Hit Points" clause (see
+// armorOfAgathysHandler.armorOfAgathysOnDamageApplied for the row quote).
+// applyDamageToTarget is passed IN as a parameter (helpers.js
+// applyRegenerateSpell precedent) so no applyDamage.js ↔ handler import
+// cycle is created.
+import { armorOfAgathysOnDamageApplied } from '../../automation/handlers/buffs/armorOfAgathysHandler.js';
 import { isActive as isAvengingAngelActive, cleanupAuraTargetOnDamage } from '../../automation/handlers/class-cleric-paladin/avengingAngelHandler.js';
 import { endCompelledDuel } from '../../automation/handlers/spells/compelledDuelHandler.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
@@ -1132,6 +1140,14 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   }
 
   persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, finalDamage, oldHp, newHp, suppressHpLog, campaignName });
+
+  // LANE GZ: Armor of Agathys reactive Cold rider (melee attack hit against
+  // the holder — fires even when this instance's damage was fully absorbed,
+  // the RAW is the attack ROLL hitting) followed by the temp-HP-gone early
+  // ender, both AFTER the outer lastAttack/HP bookkeeping (rider recursion
+  // is self-limiting: the inner frame's existingAttack identity can never
+  // satisfy the holder's hit gate — see the handler doc).
+  await armorOfAgathysOnDamageApplied({ creature, attackerName, existingAttack, combatSummary, characters, applyDamage: applyDamageToTarget, campaignName });
 
   return { finalDamage, oldHp, newHp, damageReduced: finalDamage < rawDamage, damageReducedByFeature: damageReducedByFeature, featureReduction: featureReduction || null, resistanceDetails: resResult.typeDetails, holyAuraSaveResult: wardEvents.holyAuraSaveResult };
 }

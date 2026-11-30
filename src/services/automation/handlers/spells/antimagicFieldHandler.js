@@ -5,7 +5,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Antimagic
 // Field authored 'Up to 1 hour' (disk 5e spells.json, concentration:true) / 2024
@@ -15,7 +15,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
 // whichever-first partner). BACKSTOP ONLY — CONCENTRATION remains the primary
 // ender (clearPendingExpirations, concentrationService.js:289, untouched); the
 // toggle-off lane stays; first seam wins.
-const ANTIMAGIC_BACKSTOP_AUTHORED_DURATION = 'Up to 1 hour'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const ANTIMAGIC_BACKSTOP_AUTHORED_DURATION = 'Up to 1 hour'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 const AMF_EFFECT = 'antimagic_field';
 const AMF_BUFF_NAME = 'Antimagic Field';
@@ -44,7 +44,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
         addExpiration({ attackerName: casterName, targetName: casterName, effects: [
             { type: 'remove_active_buff', buffName }
-        ], campaignName, ...clauseCombatScopedDuration(ANTIMAGIC_BACKSTOP_AUTHORED_DURATION) });
+        ], campaignName, ...clauseDurationClock(ANTIMAGIC_BACKSTOP_AUTHORED_DURATION) });
 
         await applyAntimagicField(selectedCreatures, casterName, campaignName);
 

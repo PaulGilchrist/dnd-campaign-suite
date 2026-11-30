@@ -4,11 +4,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /* ------------------------------------------------------------------ */
 /*  HUB block-check integration lane (execution/index.js)              */
 /*                                                                     */
-/*  runCastBlockChecks (:651-667) REAL gate order:                     */
+/*  runCastBlockChecks REAL gate order:                     */
 /*   1. checkBlockedBySpellcastingBuff(spell, playerStats, campaign)  */
-/*      :652 — short-circuits :653 BEFORE getTargetInfo resolves.     */
-/*   2. globeTargetName = (await getTargetInfo())?.name || null :655   */
-/*   3. blockers array :657-661, first truthy returns :664:             */
+/*      — short-circuits BEFORE getTargetInfo resolves.     */
+/*   1b. gateForcecageTeleportAttempt(spell, playerStats, campaign)   */
+/*      (W19=A, index.js) — after buff, before target resolve/globe.  */
+/*   2. globeTargetName = (await getTargetInfo())?.name || null       */
+/*   3. blockers array, first truthy returns:             */
 /*      a. checkGlobeOfInvulnerability(spell, target, stats, camp)     */
 /*      b. checkForcecageBlocked(spell, target, stats, camp)  :659     */
 /*      c. checkAntimagicField(spell, stats, target, camp) :660        */
@@ -164,6 +166,15 @@ vi.mock('./blockChecks.js', () => ({
   checkBlockedBySpellcastingBuff: vi.fn(() => Promise.resolve(null)),
 }));
 
+// W19=A (owner ruling 2026-11-30): index.js:28 direct edge — the teleport-attempt
+// gate's internals are owned by forcecageHandler.teleport-gate.test.js; the hub
+// call is mocked here so every pre-W19 block-lane byte (store-read census, gate
+// order, refusal bubbling) stays pinned, plus the gate's own position pin below.
+vi.mock('../../../../automation/handlers/spells/forcecageHandler.js', () => ({
+  isForcecageBlocked: vi.fn(() => false),
+  gateForcecageTeleportAttempt: vi.fn(() => Promise.resolve(null)),
+}));
+
 vi.mock('./modalSpells.js', () => ({
   handlePowerWordHeal: vi.fn(() => Promise.resolve({ handled: false })),
   handlePowerWordKill: vi.fn(() => Promise.resolve({ handled: false })),
@@ -267,6 +278,7 @@ const { endFriendsOnHostileAction } = await import('../../../features/friendsSer
 const { endInvisibilityOnHostileAction } = await import('../../../features/invisibilityService.js');
 const { isInnateSorceryActive } = await import('../../../../combat/buffs/buffService.js');
 const { checkBlockedBySpellcastingBuff: mockBuffGate, checkGlobeOfInvulnerability: mockGlobeGate, checkForcecageBlocked: mockForcecageGate } = await import('./blockChecks.js');
+const { gateForcecageTeleportAttempt: mockTeleportGate } = await import('../../../../automation/handlers/spells/forcecageHandler.js');
 const { handleSleep, handleShapechange } = await import('./modalSpells.js');
 const { handleGenericAutomation: mockGenericAutomation } = await import('./triggerSpells.js');
 
@@ -332,6 +344,7 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
   beforeEach(() => {
     vi.clearAllMocks();
     mockBuffGate.mockResolvedValue(null);
+    mockTeleportGate.mockResolvedValue(null);
     mockGlobeGate.mockResolvedValue(null);
     mockForcecageGate.mockResolvedValue(null);
     getRuntimeValue.mockReturnValue([]);
@@ -353,6 +366,9 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
     expect(mockBuffGate).toHaveBeenCalledTimes(1);
     expect(mockBuffGate).toHaveBeenCalledWith(spell, playerStats, CAMPAIGN);
     expect(opts.getTargetInfo).not.toHaveBeenCalled();
+    // W19=A: the teleport-attempt gate sits between buff and globe — the buff
+    // refusal short-circuits before it is ever consulted.
+    expect(mockTeleportGate).not.toHaveBeenCalled();
     expect(mockGlobeGate).not.toHaveBeenCalled();
     expect(mockForcecageGate).not.toHaveBeenCalled();
     expect(getRuntimeValue).not.toHaveBeenCalled();
@@ -375,6 +391,13 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
 
     expect(result).toBe(blockResult);
     expect(mockBuffGate).toHaveBeenCalledTimes(1);
+    // W19=A hub position pin: gate runs after the buff short-circuit and BEFORE
+    // the target resolution + globe gate (a won teleport save must reach the
+    // barrier check with the cage te already removed).
+    expect(mockTeleportGate).toHaveBeenCalledTimes(1);
+    expect(mockTeleportGate).toHaveBeenCalledWith(spell, playerStats, CAMPAIGN);
+    expect(orderOf(mockBuffGate)).toBeLessThan(orderOf(mockTeleportGate));
+    expect(orderOf(mockTeleportGate)).toBeLessThan(orderOf(opts.getTargetInfo));
     expect(opts.getTargetInfo).toHaveBeenCalledTimes(1);
     expect(mockGlobeGate).toHaveBeenCalledTimes(1);
     expect(mockGlobeGate).toHaveBeenCalledWith(spell, 'Goblin', playerStats, CAMPAIGN);

@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration, KEY } from '../effects/expirations.js';
-import { clauseCombatScopedDuration } from '../effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../effects/zoneDurationClock.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatContext } from '../combat/damageUtils.js';
 import { isWithinRange } from '../combat/rangeCheck.js';
@@ -73,7 +73,7 @@ function buildSpiritualWeaponForceBuff({ spell, forceMarkerName, appearsInRange,
 // ruling D6=A, 2026-11-29): the retired parseDurationRounds DOCUMENTED 0 as
 // the encounter-scoped marker and both disk rows hit it ('1 minute' 5e
 // spells.json:9331, 'Concentration, up to 1 minute' 2024 spells.json:12294) —
-// that 0-sentinel is GONE; the CANONICAL ladder parser clauseCombatScopedDuration
+// that 0-sentinel is GONE; the CANONICAL ladder parser clauseDurationClock
 // (zoneDurationClock.js:84-90) is the ONLY duration route. 2026-11-29 OWNER-LAW
 // reversion (fix#20-era Infinity sentinel RETIRED): authored ≥1-minute
 // durations convert to a FINITE count at 1 round = 6 seconds — 1 minute ⇒
@@ -86,7 +86,7 @@ function buildSpiritualWeaponForceBuff({ spell, forceMarkerName, appearsInRange,
 // rest cleanup still drops the buff. Returns { clock, lastsNote }.
 function resolveForceDurationClock(duration) {
     const noClock = { clock: null, lastsNote: 'Force lasts until concentration breaks or the next initiative roll.' };
-    const combatScoped = clauseCombatScopedDuration(duration);
+    const combatScoped = clauseDurationClock(duration);
     if (!combatScoped) {
         console.error(`[spiritualWeaponService:duration-unparseable] "${duration}" — no minute/hour clause for the canonical ladder parser; no expiration armed (force drops at initiative/rest cleanup).`);
         return noClock;

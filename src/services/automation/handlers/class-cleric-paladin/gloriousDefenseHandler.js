@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { filterMeleeAttacks } from '../../../combat/filterMeleeAttacks.js';
 import { findLastAttack, rollbackDamage } from '../../common/damageRollback.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const USES_KEY = 'gloriousDefenseUses';
 
@@ -33,6 +34,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? usesMax);
 
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto);
     }
 

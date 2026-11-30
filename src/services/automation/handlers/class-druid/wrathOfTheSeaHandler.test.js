@@ -290,6 +290,16 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.payload.description).toContain('No Wild Shape uses remaining');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
+            // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'wrath_of_the_sea_refused',
+                reason: 'no_wild_shape_uses',
+                characterName: playerName,
+                abilityName: 'Wrath of the Sea',
+                description: 'Wrath of the Sea refused: no Wild Shape uses remaining. Nothing spent.',
+            }));
         });
 
         it('derives max uses from class_levels when wildShapeUses runtime value is missing', async () => {

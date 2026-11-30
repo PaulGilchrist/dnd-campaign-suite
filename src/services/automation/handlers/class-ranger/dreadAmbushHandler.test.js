@@ -223,7 +223,21 @@ describe('dreadAmbushHandler', () => {
         });
         expect(rollExpression).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=G12c: the uses-exhausted arm now logs its '<feature>_refused'
+        // row (exactly one); the sibling refusals stay popup-only rows-free.
+        if (description.startsWith('Dread Ambush has no uses remaining')) {
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'dread_ambush_refused',
+                reason: 'no_uses_remaining',
+                characterName: playerName,
+                abilityName: 'Dread Ambush',
+                description: 'Dread Ambush refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            }));
+        } else {
+            expect(addEntry).not.toHaveBeenCalled();
+        }
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 

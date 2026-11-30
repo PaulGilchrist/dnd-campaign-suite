@@ -11,7 +11,7 @@
  *
  * CLOCK DOCTRINE (fix#32-Hex, AGENTS.md universal ladder): the authored
  * duration text is converted by the CANONICAL parser
- * clauseCombatScopedDuration (zoneDurationClock.js — 1 round = 6 seconds,
+ * clauseDurationClock (zoneDurationClock.js — 1 round = 6 seconds,
  * minutes×10/hours×600) and the sweep class rides the same count
  * (sweepClassForRounds): Haste 'Concentration, up to 1 minute' (2024
  * spells.json buff_ally row; 5e automation carries the same byte; the 5e
@@ -26,14 +26,14 @@
  * constant somehow failed, NO clock is armed (MA-1215: never fabricate).
  */
 import { addExpiration } from '../../rules/effects/expirations.js';
-import { clauseCombatScopedDuration } from '../../rules/effects/zoneDurationClock.js';
+import { clauseDurationClock } from '../../rules/effects/zoneDurationClock.js';
 
 /** Verbatim automation.duration byte of the disk buff_ally/Haste rows. */
 export const HASTE_AUTHORED_DURATION = 'Concentration, up to 1 minute';
 
 export function armBuffBackstopClock({ attackerName, targetName, buffName, durationText, campaignName }) {
-    const parsed = clauseCombatScopedDuration(durationText);
-    const clock = parsed || clauseCombatScopedDuration(HASTE_AUTHORED_DURATION);
+    const parsed = clauseDurationClock(durationText);
+    const clock = parsed || clauseDurationClock(HASTE_AUTHORED_DURATION);
     if (!parsed) {
         console.error(`[buffBackstopClock] Unparseable authored duration "${durationText}" for buff '${buffName}' — armed the disk-certified Haste row clock {${clock ? `${clock.rounds},${clock.until}` : 'no clock'}} instead (MA-1215: never fabricate beyond the quoted automation byte)`);
     }

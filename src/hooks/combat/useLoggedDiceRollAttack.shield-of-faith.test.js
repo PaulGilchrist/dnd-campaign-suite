@@ -111,6 +111,7 @@ vi.mock('./battleMaster.js', () => ({
 
 vi.mock('../../services/automation/handlers/spells/forcecageHandler.js', () => ({
     isForcecageBlocked: vi.fn(() => false),
+    gateForcecageTeleportAttempt: vi.fn(async () => null),
 }));
 
 vi.mock('../../services/automation/handlers/spells/mazeHandler.js', () => ({

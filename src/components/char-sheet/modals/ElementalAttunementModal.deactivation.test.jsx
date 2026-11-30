@@ -233,7 +233,7 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
             targetName: PLAYER,
             campaignName: CAMPAIGN,
             // Strongest-form raw-arg capture (Q1 ruling): the modal derives the
-            // arm off the disk-true automation row through clauseCombatScopedDuration
+            // arm off the disk-true automation row through clauseDurationClock
             // — FINITE 100 rounds + 'combat' class; NO expireOnCreatureName key
             // (the next-turn creature-anchor is RETIRED — never pair the marker
             // with an Infinity/anchor hold).

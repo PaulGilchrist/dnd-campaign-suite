@@ -23,6 +23,10 @@
  *   sleep_staged te, the real wakeSleepTarget no-ops (false, ZERO campaign
  *   writes, never a throw) and handleConfirm is the real worker — condition
  *   strip + exactly one condition-removed row + one ability_use row.
+ * G12a (ledger 2026-11-30): the 'Shake Asleep' literal era is CLOSED — the factory
+ * default and this modal's fallback are unified to 'Shake Awake' (matches the header,
+ * the CharActions row, and the shake_awake_refused row); the fallback-single-source pin
+ * flipped literal-only.
  * Opener-chain gate lives in CharActions.sleepShakeRow.test.jsx; routing in
  * useCharActionsAutomation.test.condition-modals.js; mount key in
  * CharActionModals.secondary-targets.test.jsx.
@@ -39,7 +43,7 @@ const CAMPAIGN = 'test-campaign';
 vi.mock('../../../../services/automation/handlers/spells/sleepShakeHandler.js', () => ({
   handleConfirm: vi.fn(async () => ({
     type: 'popup',
-    payload: { type: 'automation_info', name: 'Shake Asleep', description: 'Goblin A is no longer affected by Sleep.' },
+    payload: { type: 'automation_info', name: 'Shake Awake', description: 'Goblin A is no longer affected by Sleep.' },
   })),
 }));
 vi.mock('../../../../services/rules/features/sleepService.js', () => ({
@@ -116,6 +120,7 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import { handleConfirm } from '../../../../services/automation/handlers/spells/sleepShakeHandler.js';
 import { wakeSleepTarget, wakeSleepOnDamage } from '../../../../services/rules/features/sleepService.js';
 import { addEntry } from '../../../../services/ui/logService.js';
+import { emptyTurnEntry } from '../../../../services/combat/turnState.js';
 
 function makeProps(overrides = {}) {
   return {
@@ -169,13 +174,13 @@ describe('SleepShakeModal — chooser render (sibling mirror)', () => {
     expect(wakeSleepTarget).not.toHaveBeenCalled();
   });
 
-  it('featureName fallback single-source: header and dispatched action.name both default to "Shake Asleep"', async () => {
+  it('featureName fallback single-source: header and dispatched action.name both default to "Shake Awake"', async () => {
     const onClose = vi.fn();
     render(<SleepShakeModal {...makeProps({ onClose })} />);
-    expect(screen.getByText('Shake Asleep')).toBeInTheDocument();
+    expect(screen.getByText('Shake Awake')).toBeInTheDocument();
     selectAndShake();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(handleConfirm.mock.calls[0][0].name).toBe('Shake Asleep');
+    expect(handleConfirm.mock.calls[0][0].name).toBe('Shake Awake');
   });
 });
 
@@ -300,7 +305,7 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     expect(abilityLogs).toHaveLength(1);
     expect(abilityLogs[0][1]).toEqual(expect.objectContaining({
       characterName: 'Hero',
-      abilityName: 'Shake Asleep',
+      abilityName: 'Shake Awake',
       targetName: 'Goblin A',
       description: 'Hero used an action to shake Goblin A out of its magical slumber.',
     }));
@@ -335,13 +340,13 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     expect(conditionLogs).toHaveLength(1);
     expect(conditionLogs[0][1]).toEqual(expect.objectContaining({
       type: 'condition', action: 'removed', characterName: 'Goblin A',
-      condition: 'Unconscious', reason: 'Shake Asleep (Sleep spell)',
+      condition: 'Unconscious', reason: 'Shake Awake (Sleep spell)',
     }));
     const abilityLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
     expect(abilityLogs).toHaveLength(1);
     expect(abilityLogs[0][1]).toEqual(expect.objectContaining({
       characterName: 'Hero',
-      abilityName: 'Shake Asleep',
+      abilityName: 'Shake Awake',
       targetName: 'Goblin A',
       description: 'Hero used an action to shake Goblin A out of its magical slumber.',
     }));
@@ -375,6 +380,43 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     const condWrites = runtimeState.__writes.filter(w => w[0] === 'Goblin A' && w[1] === 'activeConditions');
     expect(condWrites).toHaveLength(1);
     expect(condWrites[0][2]).toEqual(['poisoned']);
+    expect(consoleSpy).not.toHaveBeenCalled();
+    // G8a=B contrast: enforcement OFF must never deny — no refusal row, no
+    // error face, the wake completed exactly as pre-G8.
+    expect(addEntry.mock.calls.filter(c => /^shake_/.test(String(c[1]?.automationType || '')))).toHaveLength(0);
+    expect(screen.queryByText(/no Action remaining/)).not.toBeInTheDocument();
+  });
+
+  // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY over the
+  // REAL chargeEconomy + refusalLog lanes (only addEntry/the store fake are
+  // intercepted): enforcement ON with the Action already spent ⇒ the press
+  // refuses with ZERO writes, refuses via the real shared refusal-row helper
+  // (automationType shake_awake_refused), and keeps the modal open.
+  it('G8a=B enforcement ON + spent Action: confirm denies — zero store writes, real shake_awake_refused row, error face, no close', async () => {
+    runtimeState.__store.campaign = {
+      enforcement: { mode: 'on', actionEconomy: true, movementBudget: true },
+      turnState: { Hero: { ...emptyTurnEntry(), actionsUsed: 1 } },
+      targetEffects: [],
+    };
+
+    const onClose = vi.fn();
+    render(<SleepShakeModal {...makeProps({ onClose, targets: ['Goblin A'], featureName: 'Shake Awake' })} />);
+    selectAndShake();
+    await waitFor(() => expect(addEntry).toHaveBeenCalled());
+
+    expect(runtimeState.__writes).toHaveLength(0); // no wake, no charge, nothing
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/no Action remaining this turn/)).toBeInTheDocument();
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+      type: 'automation',
+      automationType: 'shake_awake_refused',
+      reason: 'no action remaining',
+      characterName: 'Hero',
+      abilityName: 'Shake Awake',
+      description: 'Shake Awake refused: Hero has no Action remaining this turn. Nothing spent.',
+    }));
+    // refusalLog frames it as <featureName> refused: … — not an ability_use.
+    expect(addEntry.mock.calls[0][1].type).toBe('automation');
     expect(consoleSpy).not.toHaveBeenCalled();
   });
 });

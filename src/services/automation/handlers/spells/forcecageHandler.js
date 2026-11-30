@@ -1,4 +1,4 @@
-import { buildSaveDc } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 
@@ -7,7 +7,8 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
-import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { loadSpells } from '../../../ui/dataLoader.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 /**
  * Forcecage spell handler (per-ruleset).
@@ -19,7 +20,10 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
  * - W17=A (owner ruling 2026-11-30, textbook): there is NO repeat escape save.
  *   A trapped creature only gets a CHA save when it ATTEMPTS teleportation or
  *   interplanar travel (success exits and wastes the magic, failure can't exit
- *   and wastes it) — GM-adjudicated; the teleport-attempt lane is a NEW QUEUE.
+ *   and wastes it) — the teleport-attempt gate was BUILT 2026-11-30 (owner
+ *   ruling W19=A): gateForcecageTeleportAttempt below intercepts the cast at
+ *   the execution chokepoint (spellCastService/execution runCastBlockChecks),
+ *   identification driven by the disk travel_mode tag (spells.json rows).
  * - Cage extends into the Ethereal Plane (blocks ethereal travel)
  * - Can't be dispelled by Dispel Magic
  * - G2 FACET 3 (owner ruling D3=B-then-A 2026-11-29 — textbook-verified, the
@@ -31,7 +35,7 @@ import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationC
  *   5e casts write ZERO concentration (no addConcentration, te concentration
  *   false, log copy without the 'Concentration' word); 2024 keeps it.
  *   BOTH rulesets arm the same finite clock off the authored hour via the
- *   canonical parser clauseCombatScopedDuration ⇒ {rounds:600, until:'rest'}
+ *   canonical parser clauseDurationClock ⇒ {rounds:600, until:'rest'}
  *   (≥1 h <24 h ladder rung: a short OR long rest sweeps it — an initiative
  *   roll never drains an hour-scale clock; maturity at +600 is the whichever-
  *   first partner). For 5e the clock is the ender (nothing else clears the
@@ -78,6 +82,237 @@ export function isForcecageBlocked(attackerName, targetName, _campaignName) {
     return true;
 }
 
+// ── W19=A (owner ruling 2026-11-30) — teleport-attempt gate ─────────────────
+// Book (5e SRD, Forcecage): "A creature inside the cage can't leave it by
+// nonmagical means. If the creature tries to use teleportation or interplanar
+// travel to leave the cage, it must first make a Charisma saving throw. On a
+// success, the creature can use that magic to exit the cage. On a failure, the
+// creature can't exit the cage and wastes the use of the spell or effect. The
+// cage also extends into the Ethereal Plane, blocking ethereal travel."
+// Travel identification is DISK-DRIVEN (#1466 read-from-disk law, Globe
+// threshold twin in blockChecks.js): the top-level travel_mode field on the
+// spell row — 'teleport'|'planar' force the CHA save, 'ethereal' is blocked
+// outright (no save — it is not an exit-by-teleport), absent means the spell
+// is not a travel effect and the cast is untouched. The cage set is per-
+// creature simplicity (owner W19 brief): any forcecage te with target ===
+// caster means the caster is inside A cage; the te's stored dc byte is the
+// save DC. The save rides createSaveListener (baneService/relentlessRage self-
+// save shape): the adjudication prompt waits INDEFINITELY (no-timers law) and
+// this cast's continuation frame parks on the outcome — the accepted parked-
+// consumer family with the honest save_lapsed reload lane in savePrompt.js.
+// Outcomes, at the runCastBlockChecks seam (the slot is ALREADY paid upstream
+// in prepareSpellCast on every cast lane — pay-early §CLA-208 governs these
+// in-world failures, so a nullified cast 'wastes the use' by construction):
+//   SUCCESS → the caster's own te is removed by source-match, the cast
+//     proceeds (gate returns null); GT-a=A (2026-11-30): the escape also
+//     CANCELS the defeated cage clocks on their casters' stores
+//     (cancelForcecageEscapeClocks). Other creatures' cages are never touched
+//     (GF law: escape does not end the cage for others) and the caster's
+//     concentration is never written (fix#51 law: the 2024 caster keeps
+//     concentrating on the cage they were escaped from).
+//   FAILURE → the cast is nullified with the refusal-log idiom (fix#46/GW
+//     family: forcecage_teleport_refused campaign row, slot-expended copy) +
+//     the automationPopup face; the te stays.
+//   DISMISSAL (GT-d=B, 2026-11-30) → declining the adjudication abandons the
+//     attempt: the same nullified shape as the lost save (refused row, reason
+//     'dismissed the escape save'), te/clocks intact — the lane arms its
+//     listener with the savePrompt.js resolveOnDismiss opt-in, so no
+//     indefinite park here.
+// MULTI-CAGE: the creature attempts to leave every cage covering the area —
+// one save per cage, sequentially, each at its own stored dc. All succeed ⇒
+// every faced cage is removed (each was independently defeated). The FIRST
+// failure nullifies the attempt (the magic dies on the failed cage — "wastes
+// the use of the spell or effect"); the remaining cages never face the
+// attempt and the succeeded cages STAY (the creature did not leave, so those
+// prisons never released it).
+const TRAVEL_GATE_MODES = new Set(['teleport', 'planar']);
+
+async function lookupTravelMode(spellName, rules) {
+    const version = rules === '2024' ? '2024' : '5e';
+    const spells = await loadSpells(version);
+    const row = (Array.isArray(spells) ? spells : []).find(s => s?.name === spellName);
+    // absent travel_mode is the NORMAL state for non-travel spells — quiet pass.
+    return row?.travel_mode ?? null;
+}
+
+function forcecageGatePopup(description) {
+    return {
+        automationPopup: {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Forcecage',
+                description,
+            },
+        },
+    };
+}
+
+function logForcecageGateRow(campaignName, { automationType, reason, casterName, spellName, description }) {
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType,
+        reason,
+        characterName: casterName,
+        abilityName: spellName,
+        spellName,
+        description,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[forcecage] Error logging teleport-gate row:', e); });
+}
+
+// GT-a=A (lane GY, owner ruling 2026-11-30) — teleport-escape CLOCK CANCEL.
+// imprisonTarget arms a {600,'rest'} pendingExpirations entry ON THE CAGE
+// CASTER'S store (addExpiration keys the store off attackerName); once the
+// escapee's te is gone that entry is a stale no-op — worse, its effects are
+// source+target+effect-keyed, so it could EARLY-SWEEP a same-caster re-cage
+// of this SAME creature at the older seam. Exact SF3 cancelStarryFormClock
+// shape (starryFormHandler.js:58: getRuntimeValue → filter → setRuntimeValue,
+// non-array reads inert): foreign casters' stores are never opened, and
+// entries for other targets/effects/cages stay byte-untouched. The te removal
+// and these per-caster-store writes cannot merge into one write (different
+// stores — BA-001 has no same-route collision to fix): one write per distinct
+// defeated source. The 'pendingExpirations' store byte rides the lane literal
+// (starryFormHandler.js:52-56 note: importing KEY from the expirations barrel
+// would pull the whole engine into this handler's graph).
+async function cancelForcecageEscapeClocks(campaignName, escapeeName, exitedSources) {
+    for (const source of exitedSources) {
+        const armed = getRuntimeValue(source, 'pendingExpirations', campaignName);
+        if (!Array.isArray(armed)) continue;
+        const kept = armed.filter(en => !(en?.target === escapeeName
+            && Array.isArray(en.effects)
+            && en.effects.some(ef => ef.type === 'remove_target_effect'
+                && ef.effectKey === 'forcecage' && ef.source === source)));
+        if (kept.length !== armed.length) {
+            await setRuntimeValue(source, 'pendingExpirations', kept, campaignName);
+        }
+    }
+}
+
+// One faced cage's adjudication (W19=A loop body; GT-d=B adds the DISMISSED
+// channel): stage the CHA save at the te's stored dc (armed with the
+// resolveOnDismiss opt-in — a Dismiss here means the player/GM declined the
+// adjudication, i.e. abandoned the escape attempt, so this lane's parked frame
+// answers it instead of parking forever; every OTHER listener lane keeps the
+// never-resolves doctrine untouched), log the attempt row, await the outcome.
+// Returns { skip } for a cage with no numeric dc byte (data hole: LOUD, does
+// not gate), { dismissed } for the declined prompt, else { success }.
+async function adjudicateForcecageCageSave(campaignName, spell, travelMode, casterName, cage) {
+    if (!Number.isFinite(cage.dc)) {
+        console.error(`[forcecage] Forcecage te on ${casterName} (source ${cage.source}) carries no numeric dc byte — that cage cannot force a teleport-attempt save; it does not gate the attempt.`);
+        return { skip: true };
+    }
+    const { promise } = createSaveListener(campaignName, {
+        targetName: casterName,
+        saveType: 'CHA',
+        saveDc: cage.dc,
+        dcSuccess: 'none',
+        sourceName: `Forcecage (${cage.source})`,
+        resolveOnDismiss: true,
+    });
+    logForcecageGateRow(campaignName, {
+        automationType: 'forcecage_teleport_attempt',
+        reason: 'teleport_or_planar_attempt',
+        casterName,
+        spellName: spell.name,
+        description: `${casterName} attempts to leave a Forcecage cast by ${cage.source} using ${spell.name} — ${travelMode} travel to exit the cage forces a CHA save (DC ${cage.dc}).`,
+    });
+    const saveResult = await promise;
+    if (saveResult?.dismissed === true) return { dismissed: true };
+    return { success: saveResult?.success === true };
+}
+
+export async function gateForcecageTeleportAttempt(spell, playerStats, campaignName) {
+    const casterName = playerStats.name;
+    const cages = getForcecageEffects().filter(te => te.target === casterName);
+    if (cages.length === 0) return null;
+
+    const travelMode = await lookupTravelMode(spell.name, playerStats.rules);
+    if (travelMode === null) return null;
+
+    if (travelMode === 'ethereal') {
+        const description = `${spell.name} blocked — ${casterName} is held in a Forcecage and the cage extends into the Ethereal Plane, blocking ethereal travel. No save applies; the magic is wasted (spell slot expended).`;
+        logForcecageGateRow(campaignName, {
+            automationType: 'forcecage_ethereal_refused',
+            reason: 'ethereal_travel_blocked',
+            casterName,
+            spellName: spell.name,
+            description,
+        });
+        return forcecageGatePopup(description);
+    }
+
+    if (!TRAVEL_GATE_MODES.has(travelMode)) {
+        console.error(`[forcecage] Unknown travel_mode "${travelMode}" on the disk row for "${spell.name}" — gate cannot classify; the cast proceeds ungated (fix the JSON, never paper over data).`);
+        return null;
+    }
+
+    const faced = [];
+    let failedCage = null;
+    for (const cage of cages) {
+        const outcome = await adjudicateForcecageCageSave(campaignName, spell, travelMode, casterName, cage);
+        if (outcome.skip) continue;
+        if (outcome.dismissed) {
+            // Dismiss = the lost-save branch (GT-d=B): the attempt is
+            // abandoned, the slot was already spent upstream in
+            // prepareSpellCast so the use is wasted, the te STAYS (zero
+            // writes — this returns before the success branch's te/clock
+            // removals, and the clock of every already-won cage must survive
+            // because the creature never left), and an honest
+            // forcecage_teleport_refused row + popup carry the outcome.
+            const description = `${spell.name} refused: ${casterName} dismissed the CHA save (DC ${cage.dc}) against the Forcecage cast by ${cage.source} — the escape save was declined, so the attempt is abandoned and the use of the spell or effect is wasted (spell slot expended). The creature remains trapped.`;
+            logForcecageGateRow(campaignName, {
+                automationType: 'forcecage_teleport_refused',
+                reason: 'dismissed the escape save',
+                casterName,
+                spellName: spell.name,
+                description,
+            });
+            return forcecageGatePopup(description);
+        }
+        faced.push({ cage, success: outcome.success });
+        if (!outcome.success) {
+            failedCage = cage;
+            break;
+        }
+    }
+
+    if (!failedCage) {
+        if (faced.length > 0) {
+            const exitedSources = new Set(faced.map(f => f.cage.source));
+            const stored = getRuntimeValue('campaign', 'targetEffects') || [];
+            const effects = Array.isArray(stored) ? stored : [];
+            const next = effects.filter(te => !(te.effect === 'forcecage' && te.target === casterName && exitedSources.has(te.source)));
+            if (next.length !== effects.length) {
+                setRuntimeValue('campaign', 'targetEffects', next, campaignName);
+            }
+            // GT-a=A: the escape also cancels every defeated cage's armed
+            // clock on its caster's store (see cancelForcecageEscapeClocks).
+            await cancelForcecageEscapeClocks(campaignName, casterName, exitedSources);
+            for (const { cage } of faced) {
+                logForcecageGateRow(campaignName, {
+                    automationType: 'forcecage_teleport_escape',
+                    reason: 'save_succeeded',
+                    casterName,
+                    spellName: spell.name,
+                    description: `${casterName} exited the Forcecage cast by ${cage.source} with ${spell.name} — succeeded the CHA save (DC ${cage.dc}). The magic is not wasted; the cage remains for any other trapped creature.`,
+                });
+            }
+        }
+        return null;
+    }
+
+    const description = `${spell.name} refused: ${casterName} failed the CHA save (DC ${failedCage.dc}) against the Forcecage cast by ${failedCage.source} — the creature can't exit the cage and wastes the use of the spell or effect (spell slot expended). The creature remains trapped.`;
+    logForcecageGateRow(campaignName, {
+        automationType: 'forcecage_teleport_refused',
+        reason: 'save_failed',
+        casterName,
+        spellName: spell.name,
+        description,
+    });
+    return forcecageGatePopup(description);
+}
+
 // removeForcecageEffect: dead export — REMOVED 2026-11-30 (owner ruling
 // W17=A). Its sole production consumer was createRollConditionSaveHandler's
 // handleForcecageSuccess reroll seam, retired with the ruling. The te enders
@@ -89,8 +324,9 @@ export function isForcecageBlocked(attackerName, targetName, _campaignName) {
 
 function imprisonTarget(targetName, casterName, dc, campaignName, { isConcentrating, durationLabel, clock }) {
     // Track the Forcecage effect with DC and source for cleanup and the
-    // GM-adjudicated teleport-attempt save (dc is reference data; W17=A: the
-    // engine never re-rolls it automatically)
+    // teleport-attempt gate (W19=A: gateForcecageTeleportAttempt reads this dc
+    // byte when a trapped creature casts a travel_mode-tagged spell; there is
+    // still no automatic reroll — W17=A)
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = Array.isArray(storedEffects) ? [...storedEffects] : [];
     const forcecageEffect = {
@@ -202,7 +438,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // 'Concentration, up to 1 hour' both ⇒ {rounds:600, until:'rest'}.
     const durationLabel = auto.duration || '1 hour';
     const isConcentrating = auto.concentration === true;
-    const clock = clauseCombatScopedDuration(durationLabel);
+    const clock = clauseDurationClock(durationLabel);
     if (!clock) {
         console.error(`[forcecage] Unparseable authored duration "${durationLabel}" — no clock armed (manual GM removal only)`);
     }

@@ -254,7 +254,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                                 </div>
                             </>
                         ) : (
-                            <p className="sp-note" style={{ color: '#f87171' }}>
+                            <p className="sp-note sp-note-danger">
                                 {pactMagicRecharge
                                     ? 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
                                     : 'No uses remaining. Recharges on a Short or Long Rest.'}

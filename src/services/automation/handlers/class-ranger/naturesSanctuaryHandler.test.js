@@ -134,6 +134,15 @@ describe("Nature's Sanctuary Handler", () => {
       );
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'natures_sanctuary_refused',
+        reason: 'no_wild_shape_uses',
+        abilityName: "Nature's Sanctuary",
+        description: "Nature's Sanctuary refused: no Wild Shape uses remaining. Nothing spent.",
+      }));
     });
 
     it('returns error when sanctuary is already active', async () => {

@@ -100,6 +100,7 @@ vi.mock('../../services/ui/dataLoader.js', () => ({
 
 vi.mock('../../services/automation/handlers/spells/forcecageHandler.js', () => ({
     isForcecageBlocked: vi.fn(),
+    gateForcecageTeleportAttempt: vi.fn(async () => null),
 }));
 
 vi.mock('../../services/automation/handlers/spells/mazeHandler.js', () => ({

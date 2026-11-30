@@ -1,4 +1,6 @@
 // @maintained-by-ai 2026-10-17
+// G12a 2026-11-30: literal pins flipped 'Shake Asleep'->'Shake Awake' (factory default unified to
+// the UI truth, ledger owner discretion); assertions/structure unchanged.
 /**
  * sleepShakeHandler.test.js — #1959 (main) — family quad #1957–#1959 CLOSED 2026-10-16
  * (seam map in sleepHandler.test.js header; handoff from #1958 executed here)
@@ -88,7 +90,7 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-function makeAction(automation = {}, name = 'Shake Asleep') {
+function makeAction(automation = {}, name = 'Shake Awake') {
   return {
     name,
     automation: {
@@ -123,7 +125,7 @@ describe('sleepShakeHandler.handle', () => {
         type: 'popup',
         payload: {
           type: 'automation_info',
-          name: 'Shake Asleep',
+          name: 'Shake Awake',
           description: 'No combat context found.',
           automation: { type: 'sleep_shake', range: '5 ft' },
         },

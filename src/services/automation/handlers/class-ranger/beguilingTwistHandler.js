@@ -3,7 +3,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const CHARMED_FRIGHTENED_CONDITIONS = ['charmed', 'frightened'];
 const DEFAULT_RANGE_FT = 120;
@@ -22,7 +22,7 @@ export function twistDurationToExpiry(duration) {
     const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[beguilingTwist] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
     throw new Error(`beguilingTwistHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);

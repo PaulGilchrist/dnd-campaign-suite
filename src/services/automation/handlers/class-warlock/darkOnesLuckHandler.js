@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 function buildDescription(action, d20, bonus, label, dieRoll) {
     const originalTotal = d20 + bonus;
@@ -24,6 +25,9 @@ export async function handle(action, playerStats, campaignName) {
     const currentUses = Number(getRuntimeValue(playerName, 'darkOnesLuckUses', campaignName) ?? maxUses);
 
     if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only — sibling arms in this fleet log '<feature>_refused'.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         return infoPopup(action.name, `${action.name} has no uses remaining. Recharges on a Long Rest.`, auto);
     }
 

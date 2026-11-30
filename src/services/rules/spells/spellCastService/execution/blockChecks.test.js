@@ -133,6 +133,7 @@ vi.mock('../../../../ui/dataLoader.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/forcecageHandler.js', () => ({
   isForcecageBlocked: vi.fn(() => false),
+  gateForcecageTeleportAttempt: vi.fn(async () => null),
 }));
 
 vi.mock('../../../../automation/handlers/spells/mazeHandler.js', () => ({
@@ -145,6 +146,19 @@ vi.mock('../../../../automation/handlers/spells/banishmentHandler.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/imprisonmentHandler.js', () => ({
   isImprisonmentBlocked: vi.fn(() => false),
+}));
+
+// LANE WW2 (owner dispatch 2026-11-30): blockChecks' new wind-walk imports
+// are SEALED here (mock-completeness discipline of this lane's header) — the
+// reverting/gaseous refusal bytes are owned by blockChecks.wind-walk.test.js;
+// without the seal the REAL windWalkService graph (combatData → engine hub)
+// loads into this sealed lane.
+vi.mock('../../../../automation/handlers/spells/windWalkService.js', () => ({
+  isWindWalkReverting: vi.fn(() => false),
+}));
+vi.mock('../../../../automation/common/refusalLog.js', () => ({
+  logFeatureRefusal: vi.fn(),
+  featureSlug: vi.fn((name) => String(name || 'action')),
 }));
 
 vi.mock('../../../../combat/buffs/buffService.js', () => ({

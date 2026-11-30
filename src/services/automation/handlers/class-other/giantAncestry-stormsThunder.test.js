@@ -211,7 +211,15 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
             expect(findLastAttack).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=G12c promotion: the shared ancestryNoUsesPopup lane now logs
+            // '<opt>_refused' — exactly one row, game writes stay zero.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'storms_thunder_refused',
+                reason: 'no_uses_remaining',
+                description: "Storm's Thunder refused: no uses remaining (uses will reset on the next Long Rest). Nothing spent.",
+            }));
         });
     });
 

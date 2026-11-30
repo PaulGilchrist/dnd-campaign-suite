@@ -31,7 +31,7 @@
 //   re-uses the canonical zoneDurationClock.js clause helpers — '1 hour' is
 //   authored ≥1 HOUR ⇒ FINITE hours×600: addExpiration (expirationQueue.js,
 //   imported via the expirations.js barrel) stamps expiryRounds:600 +
-//   until:'rest' (lane C universal ladder via clauseCombatScopedDuration —
+//   until:'rest' (lane C universal ladder via clauseDurationClock —
 //   the fix#31-era blanket until:'combat' is REVERSED: ≥1h <24h drains at a
 //   short OR long rest ONLY, an initiative roll must NEVER drain it). The
 //   count matures at a round seam exactly at appliedRound + 600 AND
@@ -256,7 +256,7 @@ describe('webAreaSaveHandler.handle — SP-126 zone persistence (#1993)', () => 
     // DURATION POLICY pin (owner law 2026-11-29, lane C ladder):
     // 'Concentration, up to 1 hour' is authored ≥1 HOUR ⇒ FINITE hours×600 —
     // exact bytes expiryRounds:600 + until:'rest' (canonical arm shape
-    // zoneDurationClock.js clauseCombatScopedDuration + sweepClassForRounds).
+    // zoneDurationClock.js clauseDurationClock + sweepClassForRounds).
     // The round seams mature the count; the REST sweeps can drain it
     // earlier — whichever hits first wins.
     const zoneEntry = {

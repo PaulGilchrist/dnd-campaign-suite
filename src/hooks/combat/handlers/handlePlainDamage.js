@@ -923,12 +923,13 @@ async function lethalStrengthDrop({ target, combatSummary, characters, campaignN
 // (MA-0575 rollHitConditionChoice logging twin), accumulates the delta onto
 // the registered ability_score_drain te (single registerTargetEffect write —
 // §39 merged-store discipline). The te carries the full ledger
-// {baseScore, drained, score}; RAW states no end, so the te convention
-// applies: long-rest restore via the campaign LR filter
-// (restRules-longRest.js) — GM-enforced early restore via Greater
-// Restoration / badge remove, NO combat addExpiration clock. Damage legs
-// (necrotic) stay byte-identical — this rider rides AFTER them, zero
-// interference.
+// {baseScore, drained, score}; RAW states no end ⇒ indeterminate ⇒ class 5
+// on the AGENTS.md duration law (owner ruling W22=A, 2026-11-30, superseding
+// the MA-1451 'te convention: long-rest restore' ruling): NO seam clears the
+// ledger — manual GM paths only (badge ✕ evicts the te-only ledger, which
+// restores the score overlay; Greater Restoration early restore). NO combat
+// addExpiration clock. Damage legs (necrotic) stay byte-identical — this
+// rider rides AFTER them, zero interference.
 async function applyHitAbilityDrain({ hitClause, target, combatSummary, characters, campaignName, logEntry, attackerName }) {
     const { ability, dice } = hitClause.abilityDrain;
     const drain = rollAbilityDrain({ hitClause, ability, dice, target, attackerName, logEntry });
@@ -942,7 +943,11 @@ async function applyHitAbilityDrain({ hitClause, target, combatSummary, characte
     const drained = (Number(existing?.drained) || 0) + drain;
     const score = baseScore - drained;
     registerTargetEffect(campaignName, target.name, 'ability_score_drain', attackerName, {
-        ability, baseScore, drained, score, duration: 'until_long_rest',
+        // 'until_cured' stamp (W22=A cold migration 2026-11-30: replaces the
+        // old 'until_long_rest' label — no seam ends this te; this producer
+        // is the only writer and no standing campaign rows carried the old
+        // value, so the shape moves in one step per the no-legacy law).
+        ability, baseScore, drained, score, duration: 'until_cured',
     });
     logEntry({
         type: 'condition',
@@ -950,7 +955,7 @@ async function applyHitAbilityDrain({ hitClause, target, combatSummary, characte
         characterName: target.name,
         condition: `${ABILITY_LABELS[ability]} Drain`,
         reason: `${hitClause.attackName} — ${ABILITY_LABELS[ability]} ${baseScore} → ${score} (−${drained})`,
-        note: `${target.name} ${ABILITY_LABELS[ability]} decreased by ${drain} (${dice}) — ends on a long rest; ${score <= 0 ? 'score reached 0 — death clause fires' : `dies at 0 ${ABILITY_LABELS[ability]}`}.`,
+        note: `${target.name} ${ABILITY_LABELS[ability]} decreased by ${drain} (${dice}) — persists until cured, no rest ends it automatically (W22=A: manual GM cure only); ${score <= 0 ? 'score reached 0 — death clause fires' : `dies at 0 ${ABILITY_LABELS[ability]}`}.`,
         timestamp: Date.now(),
     });
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

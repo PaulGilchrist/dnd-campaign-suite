@@ -9,7 +9,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 import { getEffectDefinition, registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
-import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
 // PER-TARGET Poisoned leg: Stinking Cloud authored 'Up to 1 minute' (disk 5e
@@ -18,7 +18,7 @@ import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules
 // concentration te + clearPendingExpirations (concentrationService.js:289)
 // remain the primary ender; first seam wins. The zone-tracking clock above
 // keeps its own derived expiry (untouched).
-const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 /**
  * Stinking Cloud spell handler.
@@ -463,7 +463,7 @@ function resolveStinkingCloudDurationExpiry(auto, action) {
         .toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
-    const combatScoped = clauseCombatScopedDuration(lower);
+    const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     return null;
 }
@@ -506,7 +506,7 @@ async function applyCloudPoisonedTarget(campaignName, casterName, targetName, dc
     // Add expiration for concentration — Poisoned removed when concentration breaks
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'poisoned' },
-    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Note: initiative-rolled event has nothing to do with turn/round expiration.
     // It fires once at the start of a new combat to reset once-per-combat trackers.

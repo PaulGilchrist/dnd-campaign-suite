@@ -17,14 +17,17 @@
  *   · applyImprisonmentEffect L81-140 — te WRITER lane: exact-shape te pin,
  *        replace-own/preserve-others filter, 3-arg campaignName pass-through read
  *        (distinct from the helpers lane's 2-arg getImprisonmentEffects read),
- *        expiration exact entry, full-string log composition, ?? 0 roll fallbacks.
+ *        ZERO-expiry census (D2=B class-5: no queue entry by construction),
+ *        full-string log composition, ?? 0 roll fallbacks.
  *
  * HONEST VERIFICATIONS (source read 2026-10-16):
  *  - "No concentration for minimization?" — verified by ABSENCE: this handler
  *    implements NO concentration machinery for ANY prison type (no concentration
  *    field on the te, no helper calls); prisonType is a display string from
  *    auto.options?.[0] || 'Slumber' (L83) and duration is the static string
- *    'Until dispelled' (L94), cleared via addExpiration cleanup + removable badge.
+ *    'Until dispelled' (L94) — indeterminate, ladder class 5 (owner ruling
+ *    D2=B 2026-11-29): cleared ONLY by the badge-✕ manual GM release; the
+ *    former addExpiration cleanup lane was inert residue and was DELETED.
  *  - abilities-ARRAY prod-bug (holdMonster #1924 pattern): clean at THIS source —
  *    handle consumes playerStats ONLY for .name and delegates DC to buildSaveDc
  *    (mocked), so no abilities-shape coupling; fixture trimmed to consumed shape.

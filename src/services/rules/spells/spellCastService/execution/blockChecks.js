@@ -15,6 +15,14 @@ import { spellHasCostlyOrConsumedMaterial } from '../../materialComponents.js';
 // (combat/buffs/buffService.js:3) directly; barrel retired with its last consumer
 // (fix#82 coordinated).
 import { getActiveBuffs } from '../../../../combat/buffs/buffService.js';
+// LANE WW2 W3 (owner dispatch 2026-11-30): Wind Walk gaseous-form cast block.
+// The GASEOUS minute rides the buff's blocksSpellcasting byte (existing leg
+// below — Wild Shape shape_shift twin); this predicate covers the reverting-
+// to-CLOUD minute, where the cloud buff is (correctly) not standing while the
+// disk-authored condition ("the target has the Stunned condition" / "is
+// incapacitated and can't move") still bars casting.
+import { isWindWalkReverting } from '../../../../automation/handlers/spells/windWalkService.js';
+import { logFeatureRefusal } from '../../../../automation/common/refusalLog.js';
 
 // CLA-404: Beast Spells (Druid lv18 passive, both rulesets — the consumer reads
 // ruleset-agnostic automation.passives collected from classes.json).
@@ -41,6 +49,22 @@ function beastSpellsAllowsCast(spell, playerStats) {
 // proceeds unless the spell has a Material component with a cost specified or that
 // consumes its Material component — those refuse with material-specific reasoning.
 export async function checkBlockedBySpellcastingBuff(spell, playerStats, campaignName) {
+    // WW2 W3 reverting-to-cloud minute (see header): the transformation is
+    // underway, the cloud buff is not standing, and the authored condition
+    // bars casting — refuse with the W13=A row family + the standard popup.
+    if (isWindWalkReverting(playerStats.name, campaignName)) {
+        logFeatureRefusal(campaignName, { featureName: 'Wind Walk', characterName: playerStats.name, reason: 'wind_walk_transformation_in_progress', why: `${playerStats.name} is mid-1-minute Wind Walk transformation back to cloud form.` });
+        return {
+            automationPopup: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Wind Walk',
+                    description: `${spell.name} cannot be cast — ${playerStats.name} is mid-Wind Walk transformation (incapacitated/Stunned through the 1-minute change).`,
+                },
+            },
+        };
+    }
     const buffs = getActiveBuffs(playerStats.name, campaignName);
     const blockingBuff = buffs.find(b => b.blocksSpellcasting);
     if (!blockingBuff) return null;

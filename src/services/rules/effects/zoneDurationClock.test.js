@@ -75,7 +75,7 @@ vi.mock('./turnStartEffects.js', () => ({ KEY: 'pendingExpirations' }));
 vi.mock('../../encounters/combatData.js', () => ({ getCurrentCombatRound: vi.fn(() => 1) }));
 vi.mock('../../ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
 
-import { clauseDurationRounds, clauseCombatScopedDuration, durationArmNote, zonesClockEnforcementLive, armDurationClockIfEnforced, drainRoundWrapClocks, sweepNewCombatClocks, sweepRestClocks } from './zoneDurationClock.js';
+import { clauseDurationRounds, clauseDurationClock, durationArmNote, zonesClockEnforcementLive, armDurationClockIfEnforced, drainRoundWrapClocks, sweepNewCombatClocks, sweepRestClocks } from './zoneDurationClock.js';
 import { getRuntimeValue, setRuntimeValue, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration, sweepCombatScopedExpirations } from './expirationQueue.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
@@ -120,10 +120,10 @@ describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 
             ['10_minutes', 100, 'combat'],
         ]) {
             expect(clauseDurationRounds(text)).toBeUndefined();
-            expect(clauseCombatScopedDuration(text)).toEqual({ rounds, until });
+            expect(clauseDurationClock(text)).toEqual({ rounds, until });
         }
         expect(clauseDurationRounds('2 rounds')).toBe(2);
-        expect(clauseCombatScopedDuration('2 rounds')).toBeUndefined();
+        expect(clauseDurationClock('2 rounds')).toBeUndefined();
     });
 
     it('indefinite / re-crest-bounded / unauthored durations parse to NOTHING — never a fabricated clock (MA-1215)', () => {
@@ -139,23 +139,23 @@ describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 
         ];
         for (const text of unclocked) {
             expect(clauseDurationRounds(text)).toBeUndefined();
-            expect(clauseCombatScopedDuration(text)).toBeUndefined();
+            expect(clauseDurationClock(text)).toBeUndefined();
         }
     });
 });
 
 describe('owner duration law (2026-11-29) — conversion rate', () => {
     it('1 round = 6 seconds, strictly: 1 min → 10, 10 min → 100, 1 hour → 600, 24 hr → 14,400; the class is the universal ladder (1m combat / 1h rest / 24h longRest — AGENTS.md restated 2026-11-29)', () => {
-        expect(clauseCombatScopedDuration('1 minute')).toEqual({ rounds: 10, until: 'combat' });
-        expect(clauseCombatScopedDuration('10 minutes')).toEqual({ rounds: 100, until: 'combat' });
-        expect(clauseCombatScopedDuration('1 hour')).toEqual({ rounds: 600, until: 'rest' });
-        expect(clauseCombatScopedDuration('24 hours')).toEqual({ rounds: 14400, until: 'longRest' });
+        expect(clauseDurationClock('1 minute')).toEqual({ rounds: 10, until: 'combat' });
+        expect(clauseDurationClock('10 minutes')).toEqual({ rounds: 100, until: 'combat' });
+        expect(clauseDurationClock('1 hour')).toEqual({ rounds: 600, until: 'rest' });
+        expect(clauseDurationClock('24 hours')).toEqual({ rounds: 14400, until: 'longRest' });
         // A law-classed count ALWAYS rides its marker — a bare countdown
         // without the marker is the superseded pre-2026-10 shape, never
         // emitted here (the ladder never answers undefined for ≥1 minute).
         for (const text of ['1 minute', '2 hours']) {
-            expect(clauseCombatScopedDuration(text).until).toBeDefined();
-            expect(Number.isFinite(clauseCombatScopedDuration(text).rounds)).toBe(true);
+            expect(clauseDurationClock(text).until).toBeDefined();
+            expect(Number.isFinite(clauseDurationClock(text).rounds)).toBe(true);
         }
     });
 });

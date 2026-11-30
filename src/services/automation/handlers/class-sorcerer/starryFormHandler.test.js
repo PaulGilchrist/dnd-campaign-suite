@@ -181,7 +181,14 @@ describe('starryFormHandler', () => {
         },
       });
       expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
+      // W13=G12c promotion (G11-a): uses-counter arm logs exactly one row.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'starry_form_refused',
+        reason: 'no_uses_remaining',
+        description: 'Starry Form refused: no uses remaining. Nothing spent.',
+      }));
     });
 
     it('always decrements wildShapeUses even when a custom resourceKey is present', async () => {
@@ -235,7 +242,14 @@ describe('starryFormHandler', () => {
         },
       });
       expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
+      // W13=G12c promotion (G11-a): wild-shape-economy arm logs exactly one row.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'starry_form_refused',
+        reason: 'no_wild_shape_uses',
+        description: 'Starry Form refused: no Wild Shape uses remaining. Nothing spent.',
+      }));
     });
   });
 

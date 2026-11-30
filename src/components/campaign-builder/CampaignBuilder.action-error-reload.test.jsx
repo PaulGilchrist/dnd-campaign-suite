@@ -63,9 +63,18 @@ const factionRejectButton = () => {
 
 // Reject arms the shared DeleteConfirmModal gate first; the DELETE only fires
 // when the modal's confirm button is clicked (backlog 2026-11-13 ZC).
-const clickReject = () => {
+// G12a flake fix (G5e sighting): AWAIT the modal mount before clicking the
+// confirm — the old sync getByText raced the dialog's commit under full-suite
+// load (the reject-confirm lane already rides this findBy idiom).
+const clickReject = async (winnerDeletesFirst) => {
   fireEvent.click(factionRejectButton());
-  fireEvent.click(screen.getByText('Yes, Delete Permanently'));
+  const confirm = await screen.findByText('Yes, Delete Permanently');
+  // The winner-tab delete lands AFTER the modal is mounted but BEFORE this
+  // tab's confirm — G12a: this hook preserves the old same-tick ordering
+  // where tests reassigned groupsFixture before the failed lane's error-path
+  // re-fetch microtask ran (the bare await moved it one tick too late).
+  if (winnerDeletesFirst) winnerDeletesFirst();
+  fireEvent.click(confirm);
 };
 
 describe('CampaignBuilder failed-action list sync', () => {
@@ -87,8 +96,7 @@ describe('CampaignBuilder failed-action list sync', () => {
     // Winner tab deleted the row first: server truth no longer carries it,
     // and this tab's DELETE 404s.
     rejectDraft.mockRejectedValue(new Error('Faction not found'));
-    clickReject();
-    groupsFixture = { ...withDraft(), factions: [] };
+    await clickReject(() => { groupsFixture = { ...withDraft(), factions: [] }; });
 
     // Banner names the draft with the friendly race-loser copy (backlog
     // 2026-11-13 ZC: the raw server string must never render)…
@@ -112,7 +120,7 @@ describe('CampaignBuilder failed-action list sync', () => {
     await findByText('QA AS Draft One');
 
     rejectDraft.mockRejectedValue(new Error('Network hiccup'));
-    clickReject();
+    await clickReject();
 
     // Fixture unchanged (row is NOT deleted server-side) — the re-fetch must
     // keep rendering it; only the banner reports the failure.
@@ -127,8 +135,7 @@ describe('CampaignBuilder failed-action list sync', () => {
     await findByText('QA AS Draft One');
 
     rejectDraft.mockRejectedValue(new Error('Faction not found'));
-    clickReject();
-    groupsFixture = { ...withDraft(), factions: [], settlements: [] };
+    await clickReject(() => { groupsFixture = { ...withDraft(), factions: [], settlements: [] }; });
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
 
     // Not busy anymore — the next broadcast must trigger a normal re-fetch.

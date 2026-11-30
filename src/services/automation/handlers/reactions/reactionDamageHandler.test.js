@@ -712,7 +712,15 @@ describe('reactionDamageHandler', () => {
             });
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            // W13=G12c promotion (G11-b list): the non-holder resource lane now
+            // logs exactly one refusal row via refusalLog (popup kept, no spend).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'reaction_strike_refused',
+                reason: 'resource_cost_unavailable',
+                description: 'Reaction Strike refused: No Focus Points remaining. Nothing spent.',
+            }));
         });
 
         it('charges 1 Focus Point before the prompt opens (CLA-113 pre-modal spend)', async () => {
@@ -772,7 +780,14 @@ describe('reactionDamageHandler', () => {
             });
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            // W13=G12c promotion (G11-b list): one refusal row, no spend.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'reaction_strike_refused',
+                reason: 'resource_cost_unavailable',
+                description: 'Reaction Strike refused: Reaction Strike has no uses remaining. Nothing spent.',
+            }));
         });
     });
 

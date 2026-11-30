@@ -23,6 +23,7 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/openHandTechniqu
 
 vi.mock('../../services/automation/common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(),
+    createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 // handleFlurryOfBlowsConfirm reads getCombatSummary for the Healing-and-Harm branch.
