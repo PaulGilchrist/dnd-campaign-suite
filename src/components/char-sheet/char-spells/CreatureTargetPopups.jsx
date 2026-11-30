@@ -34,6 +34,31 @@ const flowMaxTargets = (flow) => flow.maxTargets;
 const beastTargets = (flow) => flow.creatureTargets.map(name => ({ name, type: 'beast' }));
 const auraMaxTargets = () => 5;
 
+// ASLAN-1 (2026-11-29): the Animal Shapes concentration/duration copy was a
+// hardcoded "No concentration required. Duration: 24 hours." — the 2024 face
+// only; the 5e textbook row is "Concentration, up to 24 hours". The disk rows
+// diverge BY design (5e spells.json: concentration:true + duration "Up to
+// 24 hours"; 2024 spells.json: concentration:false + duration "24 hours" —
+// both anchored BY-name in animalShapesSpellData.test.js). The gate machine's
+// pending carries the CAST ROW ITSELF (the object the spell list built from
+// dataLoader's dual-ruleset path, keyed off the caster's own `rules` field),
+// so the popup reads that row's bytes — per-ruleset, no hardcoded
+// convention, no fabricated fallback: an absent/non-string authored duration
+// is a data hole — console.error LOUD and drop the duration sentence.
+const ANIMAL_SHAPES_BASE = 'Choose any number of willing creatures you can see within range. Each target will be transformed into a beast of your choice (CR 4 or lower, Large or smaller).';
+// eslint-disable-next-line react-refresh/only-export-components
+export function animalShapesPopupDescription(spell) {
+    const duration = spell?.duration;
+    if (typeof duration !== 'string' || !duration.trim()) {
+        console.error('[CreatureTargetPopups] Animal Shapes cast row carries no authored string duration — dropping the duration copy (ASLAN-1: never a fabricated fallback)', { spellName: spell?.name, duration });
+        return ANIMAL_SHAPES_BASE;
+    }
+    const durationCopy = spell.concentration
+        ? `Concentration, ${duration.toLowerCase()}.`
+        : `No concentration required. Duration: ${duration}.`;
+    return `${ANIMAL_SHAPES_BASE} ${durationCopy}`;
+}
+
 const CREATURE_POPUP_RENDERERS = [
     (h) => ({ guard: h.flowHoldMonster, title: 'Hold Monster', icon: 'fa-hand-back-fist', targets: creatureTargets, maxTargets: flowMaxTargets, description: "Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success. Concentration, up to 1 minute.", confirmLabel: 'Cast Hold Monster', confirmIcon: 'fa-hand-back-fist', onConfirm: h.handleHoldMonsterConfirm, onSkip: h.handleHoldMonsterSkip }),
     (h) => ({ guard: h.flowHoldPerson, title: 'Hold Person', icon: 'fa-hand-back-fist', targets: creatureTargets, maxTargets: flowMaxTargets, description: "Choose a Humanoid that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success. Concentration, up to 1 minute.", confirmLabel: 'Cast Hold Person', confirmIcon: 'fa-hand-back-fist', onConfirm: h.handleHoldPersonConfirm, onSkip: h.handleHoldPersonSkip }),
@@ -41,7 +66,7 @@ const CREATURE_POPUP_RENDERERS = [
 ];
 
 const ANIMAL_SHAPES_RENDERERS = [
-    (h) => ({ guard: h.flowAnimalShapes, title: 'Animal Shapes', icon: 'fa-paw', targets: creatureTargets, description: 'Choose any number of willing creatures you can see within range. Each target will be transformed into a beast of your choice (CR 4 or lower, Large or smaller). No concentration required. Duration: 24 hours.', confirmLabel: 'Cast Animal Shapes', confirmIcon: 'fa-paw', onConfirm: h.handleAnimalShapesTargetConfirm, onSkip: h.handleAnimalShapesSkip }),
+    (h) => ({ guard: h.flowAnimalShapes, title: 'Animal Shapes', icon: 'fa-paw', targets: creatureTargets, description: animalShapesPopupDescription(h.flowAnimalShapes?.spell), confirmLabel: 'Cast Animal Shapes', confirmIcon: 'fa-paw', onConfirm: h.handleAnimalShapesTargetConfirm, onSkip: h.handleAnimalShapesSkip }),
 ];
 
 const LATE_CREATURE_POPUP_RENDERERS = [

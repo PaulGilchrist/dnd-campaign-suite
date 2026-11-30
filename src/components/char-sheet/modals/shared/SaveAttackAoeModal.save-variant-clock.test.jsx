@@ -14,8 +14,17 @@
 //   chain, so the throw surfaces as a rejection — asserted, not swallowed).
 // The Satyr finite rounds:10 face stays owned by
 // SaveAttackAoeModal.fey-melody-variant.test.jsx (real disk variants); the
-// PC-prompt sibling seam (saveProcessing.js:562) is a NEW QUEUE site outside
-// this lane's file set.
+// PC-prompt sibling seam (saveProcessing .grantSaveVariantClause) carries the
+// same class treatment in saveProcessing.ma1878-demogorgon-gaze.test.js.
+// Q3 LADDER (2026-11-29, owner ruling — AGENTS.md 'Duration policy'): the
+// emitted marker is sweepClassForRounds(variant.rounds) — the Demogorgon
+// rounds:2 face is SUB-MINUTE class 1 (NO marker key, byte-parity emission;
+// the real-table no-drain proof below) and the Satyr rounds:10 face carries
+// until:'combat' (fey-melody lane). N4 ORDERING FIX: the loud refusal is
+// hoisted to the TOP of resolveSaveFailGrant — a broken-bytes variant now
+// rejects BEFORE applySaveFailConditions grants its conditions (the
+// zero-partial-state legs below audit conditions AND grant logs behind the
+// refusal).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -34,11 +43,13 @@ const runtime = vi.hoisted(() => {
     store,
     getRuntimeValue: vi.fn((k, p) => store[`${k}.${p}`] ?? null),
     setRuntimeValue: vi.fn((k, p, v) => { store[`${k}.${p}`] = v; }),
+    getAllStoreKeys: vi.fn(() => [...new Set(Object.keys(store).map(k => k.split('.')[0]))]),
   };
 });
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: runtime.getRuntimeValue,
   setRuntimeValue: runtime.setRuntimeValue,
+  getAllStoreKeys: runtime.getAllStoreKeys,
 }));
 
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({ sendSavePrompt: vi.fn() }));
@@ -60,6 +71,7 @@ vi.mock('../../../../services/encounters/combatData.js', () => ({
     ],
   })),
   setCombatSummaryCache: vi.fn(),
+  getCurrentCombatRound: () => 1,
 }));
 vi.mock('../../../../hooks/useAllySelection.js', () => ({ getAllyList: vi.fn(() => null) }));
 vi.mock('../../../../services/automation/common/damageRollback.js', () => ({ storeSpellLastAttack: vi.fn(), addTargetResult: vi.fn() }));
@@ -72,6 +84,32 @@ vi.mock('../../../../services/rules/features/sleepService.js', () => ({ stageSle
 const expirations = vi.hoisted(() => ({ current: [] }));
 vi.mock('../../../../services/rules/effects/expirationQueue.js', () => ({
   addExpiration: vi.fn((arg) => { expirations.current.push(arg); }),
+  // Mirror of the real universal-ladder classifier + copy (lane C); the
+  // exhaustive ladder proofs live in expirationQueue.test.js and the
+  // real-table no-drain leg below rides the importActual seam table.
+  sweepClassForRounds: (rounds) => {
+    if (!Number.isFinite(rounds)) return undefined;
+    if (rounds < 10) return undefined;
+    if (rounds < 600) return 'combat';
+    if (rounds < 14400) return 'rest';
+    return 'longRest';
+  },
+  sweepClassEarlyEndCopy: (until) => {
+    if (until === 'combat') return 'a new combat or a rest ends it earlier';
+    if (until === 'rest') return 'a rest ends it earlier';
+    if (until === 'longRest') return 'a long rest ends it earlier';
+    return null;
+  },
+}));
+
+// The real-table no-drain leg feeds the PRODUCED stamp through the REAL
+// expirationQueue (vi.importActual); its clearExpirationEffects import goes
+// through this spy so the heavy ~45-handler consumer never loads
+// (saveProcessing.euphoria-breath pattern).
+const clearExpirationEffects = vi.hoisted(() => vi.fn());
+vi.mock('../../../../services/rules/effects/clearExpirationEffects.js', () => ({
+  clearExpirationEffects: (...args) => clearExpirationEffects(...args),
+  registerExpiryLegHandler: vi.fn(),
 }));
 
 // Stub that EXPOSES the picker's onConfirm Promise so the async-chain throw
@@ -90,6 +128,7 @@ vi.mock('./CreatureSelectionModal.jsx', () => ({
 }));
 
 import { applyDamageToTarget } from '../../../../services/rules/combat/applyDamage.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 
 const GAZE = monstersData.find(m => m.index === 'demogorgon').actions.find(a => a.name === 'Gaze');
 const BEGUILING = GAZE.variants.find(v => v.key === 'beguiling');
@@ -138,11 +177,15 @@ describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
     expect(BEGUILING.rounds).toBe(2);
   });
 
-  it('failed save arms the AUTHORED finite clock UNCHANGED: exact addExpiration bytes rounds:2, never the deleted ?? 10, and NO until marker on a finite clock', async () => {
+  it('failed save arms the AUTHORED finite clock UNCHANGED: exact addExpiration bytes rounds:2, never the deleted ?? 10, and NO until marker (Q3-ladder sub-minute class 1)', async () => {
     const { getByText } = renderVariant(BEGUILING);
     fireEvent.click(getByText('Confirm'));
 
     await waitFor(() => expect(expirations.current).toHaveLength(1));
+    // Q3 LADDER (owner ruling 2026-11-29, AGENTS.md 'Duration policy'): the
+    // marker is sweepClassForRounds(2) = UNDEFINED — sub-minute class 1,
+    // plain finite count, the until key is never written (byte-parity with
+    // the pre-ladder pin; only the law basis moved off B7b).
     expect(expirations.current[0]).toEqual({
       attackerName: 'Demogorgon 1',
       targetName: 'Thug 1',
@@ -151,6 +194,11 @@ describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
       effects: [{ type: 'condition', condition: 'stunned' }],
     });
     expect(expirations.current[0]).not.toHaveProperty('until');
+    // Class-1 real-table proof: a plain finite stamp drains at NO sweep seam.
+    const { entryDrainsAtSweepSeam } = await vi.importActual('../../../../services/rules/effects/expirationQueue.js');
+    for (const seam of ['newCombat', 'shortRest', 'longRest']) {
+      expect(entryDrainsAtSweepSeam(expirations.current[0], seam)).toBe(false);
+    }
     expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('armed save variant without a finite'), expect.anything());
     expect(applyDamageToTarget).not.toHaveBeenCalled(); // damageless variant row
   });
@@ -158,11 +206,16 @@ describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
   // The grant runs inside the async resolveNpcTarget chain — the loud throw
   // surfaces as the picker's onConfirm rejection (asserted here so it is
   // never an unhandled rejection). No clock is ever fabricated.
+  // N4 ORDERING FIX legs (2026-11-29): the guard was hoisted to the TOP of
+  // resolveSaveFailGrant, so a broken-bytes variant refuses BEFORE
+  // applySaveFailConditions/:legs land any condition write — zero partial
+  // state (no clock, no activeConditions, no `condition applied` log). Pre-
+  // fix, these same legs granted stunned and THEN threw clockless.
   it.each([
     ['absent rounds byte', (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'rounds'))],
     ['non-numeric rounds byte', (v) => ({ ...v, rounds: '2' })],
     ['null rounds byte', (v) => ({ ...v, rounds: null })],
-  ])('armed saveVariant with %s rejects LOUD and arms ZERO clock', async (_label, breakRounds) => {
+  ])('armed saveVariant with %s rejects LOUD with ZERO partial state (no clock, no condition, no grant log)', async (_label, breakRounds) => {
     const broken = breakRounds(BEGUILING);
     const { getByText } = renderVariant(broken);
     fireEvent.click(getByText('Confirm'));
@@ -173,5 +226,8 @@ describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
       broken,
     );
     expect(expirations.current).toHaveLength(0); // never the retired ?? 10 fabrication
+    expect(runtime.store['Thug 1.activeConditions'] ?? []).toEqual([]); // N4: conditions never granted behind the refusal
+    expect(runtime.store['Thug 1.activeConditionMeta'] ?? null).toBeNull();
+    expect(addEntry.mock.calls.filter(([, e]) => e && e.type === 'condition' && e.action === 'applied')).toHaveLength(0);
   });
 });

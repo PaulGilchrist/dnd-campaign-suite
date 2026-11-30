@@ -4400,7 +4400,7 @@
               {
                 "type": "starry_form",
                 "effect": "starry_form",
-                "duration": "1_minute",
+                "duration": "10_minutes",
                 "resourceKey": "starryFormUses",
                 "casting_time": "1 bonus action"
               },

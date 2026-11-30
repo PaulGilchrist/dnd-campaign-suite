@@ -570,12 +570,22 @@ async function grantSaveVariantClause({ context, campaignName, attackerName, app
     const clockEffects = (variant.conditions || []).map(condition => ({ type: 'condition', condition }));
     if (teKey) clockEffects.push({ type: 'remove_target_effect', effectKey: teKey, source: attackerName, target: applyTarget });
     if (clockEffects.length === 0) return;
+    // Q3 LADDER (2026-11-29, owner ruling — AGENTS.md 'Duration policy': the
+    // UNIVERSAL ELAPSED-TIME LADDER covers save-variant clocks): the sweep
+    // marker is derived via the canonical sweepClassForRounds (never
+    // re-implemented here) — Demogorgon Gaze rows author rounds:2 (sub-minute,
+    // class 1 ⇒ NO marker, byte-identical emission: the until key is never
+    // written) and Satyr Fey Melody rows author rounds:10 (1 minute ⇒
+    // until:'combat' — maturity OR new initiative roll / short rest / long
+    // rest, whichever seam hits first).
+    const until = sweepClassForRounds(variant.rounds);
     addExpiration({
         attackerName,
         targetName: applyTarget,
         effects: clockEffects,
         campaignName,
         rounds: variant.rounds,
+        ...(until ? { until } : {}),
     });
 }
 

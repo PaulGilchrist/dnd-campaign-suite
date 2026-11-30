@@ -1,6 +1,5 @@
 import React from 'react'
-import { getCombatSummary } from '../../../services/encounters/combatData.js'
-import { setRuntimeValue, getRuntimeValue } from '../../runtime/useRuntimeState.js'
+import { getRuntimeValue } from '../../runtime/useRuntimeState.js'
 import { isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js'
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
 import { triggerHealingWord } from '../../../services/rules/features/healingWordService.js'
@@ -102,21 +101,19 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
   }, (pending) => pending.creatureTargets)
 
   const handleAnimalShapesBeastConfirm = React.useCallback(async (targetBeastMap) => {
-    const result = await applyAnimalShapes({
+    await applyAnimalShapes({
       targetBeastMap,
       casterName: playerStats.name,
       spell: getPending('animalShapes')?.spell,
       playerStats,
       campaignName,
     })
-    if (result?.ok) {
-      const casterCreature = getCombatSummary(campaignName)?.creatures?.find(c => c.name === playerStats.name)
-      if (casterCreature) {
-        const concentrationDc = 8 + (playerStats.proficiency || 2) + (playerStats.abilities?.CON?.bonus ?? 0)
-        setRuntimeValue(playerStats.name, 'animalShapesConcentrationActive', true, campaignName)
-        setRuntimeValue(playerStats.name, 'animalShapesConcentrationDc', concentrationDc, campaignName)
-      }
-    }
+    // ASLAN-2 (2026-11-29): the old ok:true stamp of
+    // animalShapesConcentrationActive/animalShapesConcentrationDc is DELETED —
+    // repo-wide grep proved no reader anywhere (components, services, server
+    // key validators) and the 8+prof+CON formula contradicted the SP-103
+    // concentration-stamp twin the service itself owns
+    // (animalShapesService.js stampShapechangeConcentration posture).
     setPopupHtml(null)
   }, [playerStats, campaignName, setPopupHtml, getPending])
 

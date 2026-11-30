@@ -130,7 +130,12 @@ const CAMPAIGN = 'test-campaign';
 // 8 + Wisdom(1) + proficiency(3) — DC math itself is owned by .phase-flow.test.jsx.
 const SAVE_DC = 12;
 
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,

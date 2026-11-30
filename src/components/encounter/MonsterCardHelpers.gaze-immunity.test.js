@@ -45,6 +45,18 @@ describe('MA-0030 authored success_immunity parsing', () => {
     expect(errSpy).toHaveBeenCalledWith('[MonsterCardHelpers] refusing a success_immunity row without a finite authored duration_minutes (owner duration law 2026-11-29 — the clock is the authored count at 1 round = 6 seconds, never a fabricated default) — got', undefined, 'on effect', 'x');
     errSpy.mockRestore();
   });
+  it('NB-3 guard (fix#26 idiom, display-default kill): a row with a valid duration_minutes but MISSING/non-string duration label throws LOUD — the retired `|| \'1_hour\'` printed a display label nobody authored; disk census 2026-11-29 proves all 9 monsters.json success_immunity rows author a string duration (gaze "1_hour" ×2, FP "24_hours" ×7), so the throw is unreachable from live data', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const bad of [undefined, null, '', 60, {}]) {
+      expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: 60, duration: bad } }))
+        .toThrow('parseSuccessImmunity requires an authored string duration label — never a fabricated display default');
+    }
+    expect(errSpy).toHaveBeenCalledWith('[MonsterCardHelpers] refusing a success_immunity row without an authored string duration label (NB-3 2026-11-29 — all 9 disk rows author one; the || \'1_hour\' display default is retired, never a fabricated label) — got', undefined, 'on effect', 'x');
+    // A well-authored row returns its OWN label — no default ever rides back.
+    expect(parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: 1440, duration: '24_hours' } }))
+      .toEqual({ effect: 'x', duration: '24_hours', durationMinutes: 1440 });
+    errSpy.mockRestore();
+  });
 });
 
 describe('MA-0030 gaze-immunity row-click gate truth table', () => {

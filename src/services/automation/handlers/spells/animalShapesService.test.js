@@ -24,8 +24,17 @@
 // - two THP revert tests that both asserted tempHp:0 (non-discriminating) →
 //   remainder(7) / clamp(0) / no-grant(no-write) triple.
 // - shared mutable creature fixture → per-test factory (no cross-test bleed).
+//
+// CONC LANE (added 2026-11-29, owner ruling Q10→OPTION A): the dual-ruleset
+// concentration arming/revert and the break-path through the REAL
+// clearExpirationEffects dispatcher ride the bottom describes. The trio's disk
+// BY-name row anchors (5e concentration:true / 2024 concentration:false) stay
+// in animalShapesSpellData.test.js:71-83 — the CONC legs bind those DISK flags
+// to the engine CONDITIONAL, they do not re-pin the rows.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import spells5e from '../../../../../public/data/spells.json' with { type: 'json' };
+import spells2024 from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -53,11 +62,39 @@ vi.mock('../../../ui/storage.js', () => ({
   },
 }));
 
+// The canonical helper is captured, not executed — the fake MIRRORS its write
+// shape (concentrationService.js:111-120) so the empty-slot guard and the
+// multi-target exactly-once leg see what the real helper would leave behind.
+// clearExpirationEffects.js (imported REAL for the break-path leg) reads the
+// other three names off this module — provided to keep the lane's module graph
+// closed; the 'animal_shapes' dispatch arm never invokes them.
+vi.mock('../../../combat/concentration/concentrationService.js', () => ({
+  addConcentration: vi.fn(),
+  breakConcentration: vi.fn(),
+  cleanupConcentrationEffects: vi.fn(),
+  restoreSuppressedConditions: vi.fn(),
+}));
+
+// clearExpirationEffects.js siblings other than animalShapesService (REAL):
+// stubbed so only the animal_shapes revert arm can fire in the break-path leg.
+vi.mock('../../../ui/utils.js', () => ({
+  default: { getName: vi.fn((v) => String(v)) },
+}));
+vi.mock('./polymorphService.js', () => ({ revertPolymorph: vi.fn() }));
+vi.mock('./truePolymorphService.js', () => ({ revertTruePolymorph: vi.fn() }));
+vi.mock('./shapechangeService.js', () => ({ revertShapechange: vi.fn() }));
+vi.mock('../../../combat/summons/summonedCreatureService.js', () => ({ removeSummonedCreatures: vi.fn() }));
+
 import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
+import { addConcentration } from '../../../combat/concentration/concentrationService.js';
+import { clearExpirationEffects } from '../../../rules/effects/clearExpirationEffects.js';
+import { revertPolymorph } from './polymorphService.js';
+import { revertTruePolymorph } from './truePolymorphService.js';
+import { revertShapechange } from './shapechangeService.js';
 import { processExpirationList, sweepCombatScopedExpirations } from '../../../rules/effects/expirationQueue.js';
 import { applyAnimalShapes, revertAnimalShapes, getActiveAnimalShapes, getAnimalShapesCaster, confirmAnimalShapesTransform } from './animalShapesService.js';
 
@@ -105,6 +142,20 @@ beforeEach(() => {
   setCombatSummaryCache.mockReset();
   addEntry.mockReset().mockResolvedValue();
   storage.set.mockReset().mockResolvedValue(undefined);
+  // Mirror of the canonical helper's write (concentrationService.js:111-120):
+  // find the creature, stamp {id, spell: trimmed, dc, target}. Keeps the
+  // empty-slot guard and the multi-target exactly-once leg seeing what the
+  // REAL helper leaves behind.
+  addConcentration.mockReset().mockImplementation((combatSummary, creatureName, spellName, dc, target = null) => {
+    const concCreature = combatSummary.creatures.find(c => c.name === creatureName);
+    if (!concCreature) return;
+    concCreature.concentration = {
+      id: `test-conc-${addConcentration.mock.calls.length}`,
+      spell: spellName.trim(),
+      dc,
+      target,
+    };
+  });
 });
 
 describe('animalShapesService', () => {
@@ -464,6 +515,234 @@ describe('animalShapesService', () => {
         { effect: 'animal_shapes', target: 'Other', source: casterName },
       ]);
       expect(getAnimalShapesCaster(targetName, campaignName)).toBeNull();
+    });
+  });
+
+  // ══ CONC LANE — DUAL-RULESET CONCENTRATION (owner ruling 2026-11-29,
+  // Q10→OPTION A, superseding the L4-2 "no machinery armed" note) ══════
+  // TEXTBOOK LAW BY-name (full disk rows anchored in
+  // animalShapesSpellData.test.js:71-83 — the legs below BIND the disk flags
+  // to the engine conditional per face, they do not re-pin the rows):
+  //  5e   spells.json Animal Shapes — "duration": "Up to 24 hours", "concentration": true
+  //  2024 spells.json Animal Shapes — "duration": "24 hours",          "concentration": false
+  // Dispatch is on the CASTING character's rules field via the canonical
+  // reader is2024 (rules-helpers.js:13). The helper/DC idiom is the shapechange
+  // twin stampShapechangeConcentration (shapechangeService.js:45-54, SP-103).
+  // The 2024 face stays byte-identical to fix#34: no arming anywhere (the
+  // generic prepareSpellCast lane is inert there too — its row says
+  // concentration:false), clock + anchor + long-rest sweep are its enders.
+  describe('dual-ruleset concentration (owner ruling 2026-11-29 Q10→OPTION A)', () => {
+    const row5e = spells5e.find(s => s.name === 'Animal Shapes');
+    const row2024 = spells2024.find(s => s.name === 'Animal Shapes');
+    const caster = () => ({ name: casterName, type: 'player', concentration: null });
+    const stats5e = { name: casterName, rules: '5e', proficiency: 3, spellAbilities: { saveDc: 15 } };
+    const stats2024 = { name: casterName, rules: '2024', proficiency: 3, spellAbilities: { saveDc: 16 } };
+    const transformedCreature = (overrides = {}) => makeCreature({
+      animalShapesSource: casterName,
+      polymorphOriginal: { maxHp: 10, ac: 14, speed: { walk: 30 } },
+      beastName: 'Wolf',
+      maxHp: 13,
+      ac: 11,
+      speed: { walk: 40 },
+      ...overrides,
+    });
+
+    it('DISK BY-name anchors bind each row flag to the engine face: 5e row arms, 2024 row stays inert', async () => {
+      expect(row5e.duration).toBe('Up to 24 hours');
+      expect(row5e.concentration).toBe(true);
+      expect(row2024.duration).toBe('24 hours');
+      expect(row2024.concentration).toBe(false);
+
+      const c5 = caster();
+      mockState({ creatures: [c5, makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell: row5e, playerStats: stats5e, campaignName });
+      expect(addConcentration).toHaveBeenCalledTimes(1);
+      expect(c5.concentration).toMatchObject({ spell: 'Animal Shapes', dc: 15 });
+
+      addConcentration.mockClear();
+      const c24 = caster();
+      mockState({ creatures: [c24, makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell: row2024, playerStats: stats2024, campaignName });
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(c24.concentration).toBeNull();
+    });
+
+    it('5e face — arms exactly once through the canonical helper (cs, caster, "Animal Shapes", saveDc) riding the SAME single combatSummary persist as the transform', async () => {
+      const c = caster();
+      const cs = mockState({ creatures: [c, makeCreature()] });
+      const result = await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats5e, campaignName });
+
+      expect(result.ok).toBe(true);
+      expect(addConcentration).toHaveBeenCalledTimes(1);
+      expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Animal Shapes', 15);
+      expect(c.concentration).toMatchObject({ spell: 'Animal Shapes', dc: 15, target: null });
+      expect(storage.set).toHaveBeenCalledTimes(1);
+      expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
+    });
+
+    it('DC idiom = caster spell save DC first, fallback 8 + proficiency, floor 8 + 2 (SP-103 shapechange twin)', async () => {
+      mockState({ creatures: [caster(), makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e', proficiency: 4 }, campaignName });
+      expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 12);
+
+      mockState({ creatures: [caster(), makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e' }, campaignName });
+      expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 10);
+    });
+
+    it('5e multi-target cast — concentration is ONE-per-CAST (RAW): two transforms, exactly one arm', async () => {
+      const c = caster();
+      const bat = { ...beast, index: 'bat', name: 'Bat', hit_points: 1, armor_class: 12 };
+      mockState({ creatures: [c, makeCreature(), makeCreature({ name: 'Rogue2', maxHp: 12, ac: 13 })] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast, 'Rogue2': bat }, casterName, spell, playerStats: stats5e, campaignName });
+      expect(addConcentration).toHaveBeenCalledTimes(1);
+      expect(c.concentration).toMatchObject({ spell: 'Animal Shapes' });
+    });
+
+    it('never clobbers a held concentration — replace (break + purge) is the prepareSpellCast seam; a foreign stamp stays reference-identical', async () => {
+      const held = { spell: 'Bless', dc: 11 };
+      const c = { ...caster(), concentration: held };
+      mockState({ creatures: [c, makeCreature()] });
+      const result = await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats5e, campaignName });
+      expect(result.ok).toBe(true);
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(c.concentration).toBe(held);
+    });
+
+    it('5e subsequent-turn re-form keeps the ORIGINAL cast stamp (no re-arm, no new id) — shapechange form-change doctrine', async () => {
+      const c = caster();
+      mockState({ creatures: [c, makeCreature()] });
+      await confirmAnimalShapesTransform({ targetName, beast, casterName, spell, playerStats: stats5e, campaignName });
+      expect(addConcentration).toHaveBeenCalledTimes(1);
+      const firstStamp = c.concentration;
+
+      addConcentration.mockClear();
+      const biggerBeast = { ...beast, index: 'brown-bear', name: 'Brown Bear', hit_points: 22, armor_class: 11 };
+      await confirmAnimalShapesTransform({ targetName, beast: biggerBeast, casterName, spell, playerStats: stats5e, campaignName });
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(c.concentration).toBe(firstStamp);
+    });
+
+    it('skips concentration entirely when the caster is not in combat, still transforming (shapechange precedent)', async () => {
+      mockState({ creatures: [makeCreature()] });
+      const result = await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats5e, campaignName });
+      expect(result.ok).toBe(true);
+      expect(addConcentration).not.toHaveBeenCalled();
+    });
+
+    it('2024 face — ZERO arming and byte-identical write contract vs the 5e face (clock/te/THP/persist unsplit)', async () => {
+      const c5 = caster();
+      mockState({ creatures: [c5, makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats5e, campaignName });
+      const snap = () => ({
+        expirations: setRuntimeValue.mock.calls.filter(x => x[1] === 'pendingExpirations').at(-1)[2],
+        targetEffects: setRuntimeValue.mock.calls.filter(x => x[1] === 'targetEffects').at(-1)[2],
+        objectWrites: setRuntimeObject.mock.calls.map(x => [x[0], JSON.stringify(x[1]), x[2]]),
+        persist: storage.set.mock.calls.map(x => [x[0], x[2]]),
+      });
+      const face5e = snap();
+
+      setRuntimeValue.mockClear();
+      setRuntimeObject.mockClear();
+      storage.set.mockClear();
+      addConcentration.mockClear();
+      const c24 = caster();
+      mockState({ creatures: [c24, makeCreature()] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats2024, campaignName });
+      const face2024 = snap();
+
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(c24.concentration).toBeNull();
+      // The ONLY face difference is the concentration stamp — everything the
+      // spell stores is shared: finite 14400 + until:'longRest' + anchor clock
+      // (owner duration law), te '24hours', THP grant, one persist.
+      expect(face2024).toEqual(face5e);
+      expect(face5e.expirations).toEqual([
+        { target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: targetName, until: 'longRest' },
+      ]);
+      expect(face5e.targetEffects).toEqual([
+        { target: targetName, source: casterName, effect: 'animal_shapes', duration: '24hours', beastName: 'Wolf' },
+      ]);
+    });
+
+    it('BREAK PATH (5e): the armed entry rides the SHARED clearExpirationEffects arm (the verbatim clearPendingExpirations call) — target reverts, te + clock + THP purge, no duplicated revert logic, other shape-family arms untouched', async () => {
+      const c = caster();
+      const creature = makeCreature();
+      mockState({ creatures: [c, creature] });
+      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats5e, campaignName });
+      expect(c.concentration).toMatchObject({ spell: 'Animal Shapes' });
+      const entry = setRuntimeValue.mock.calls.filter(x => x[1] === 'pendingExpirations').at(-1)[2][0];
+      const armedTes = setRuntimeValue.mock.calls.filter(x => x[1] === 'targetEffects').at(-1)[2];
+
+      // Break-seam order (createConcentrationHandlers.js:106-115): breakConcentration
+      // nulls the slot FIRST, then cleanupConcentrationEffects drains the caster's
+      // pendingExpirations through clearExpirationEffects (concentrationService.js:289-296).
+      c.concentration = null;
+      getRuntimeValue.mockImplementation((key, subKey) => {
+        if (key === 'campaign' && subKey === 'targetEffects') return armedTes;
+        if (key === casterName && subKey === 'pendingExpirations') return [entry];
+        if (key === targetName && subKey === 'tempHp') return 13;
+        if (key === targetName && subKey === 'animalShapesTempHp') return 13;
+        return undefined;
+      });
+      setRuntimeValue.mockClear();
+      setRuntimeObject.mockClear();
+      revertPolymorph.mockClear();
+      revertTruePolymorph.mockClear();
+      revertShapechange.mockClear();
+
+      clearExpirationEffects(entry.effects, entry.target, casterName, campaignName, entry);
+
+      expect(creature.maxHp).toBe(10);
+      expect(creature.ac).toBe(14);
+      expect(creature.speed).toEqual({ walk: 30 });
+      expect(creature.animalShapesSource).toBeUndefined();
+      expect(creature.beastName).toBeUndefined();
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName, true);
+      expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
+      expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 0, animalShapesTempHp: 0 }, campaignName);
+      expect(revertPolymorph).not.toHaveBeenCalled();
+      expect(revertTruePolymorph).not.toHaveBeenCalled();
+      expect(revertShapechange).not.toHaveBeenCalled();
+      // The break-driven revert never rewrites the slot (already null at this
+      // seam — the stamp-clear arm below is the maturity/manual-revert case).
+      expect(c.concentration).toBeNull();
+    });
+
+    it('maturity/manual revert clears the caster Animal Shapes stamp it ends (SP-103 twin) — only with the caster\'s LAST target reverted, never a foreign spell\'s', () => {
+      // (a) last target of that caster reverts → stamp dies with the spell.
+      const c = { ...caster(), concentration: { id: 'x', spell: 'Animal Shapes', dc: 15, target: null } };
+      mockState({
+        creatures: [c, transformedCreature()],
+        targetEffects: [{ target: targetName, source: casterName, effect: 'animal_shapes', duration: '24hours' }],
+      });
+      setRuntimeValue.mockClear();
+      storage.set.mockClear();
+      expect(revertAnimalShapes(targetName, campaignName)).toBe(true);
+      expect(c.concentration).toBeNull();
+      expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.objectContaining({ creatures: [c, expect.objectContaining({ name: targetName })] }), campaignName);
+
+      // (b) another target still shaped under the SAME caster → ONE concentration
+      // covers all targets (RAW): the stamp survives a partial revert.
+      const c2 = { ...caster(), concentration: { spell: 'Animal Shapes', dc: 15 } };
+      mockState({
+        creatures: [c2, transformedCreature()],
+        targetEffects: [
+          { target: targetName, source: casterName, effect: 'animal_shapes', duration: '24hours' },
+          { target: 'Rogue2', source: casterName, effect: 'animal_shapes', duration: '24hours' },
+        ],
+      });
+      expect(revertAnimalShapes(targetName, campaignName)).toBe(true);
+      expect(c2.concentration).toEqual({ spell: 'Animal Shapes', dc: 15 });
+
+      // (c) a different spell's concentration is never touched by an animal-shapes revert.
+      const c3 = { ...caster(), concentration: { spell: 'Bless', dc: 11 } };
+      mockState({
+        creatures: [c3, transformedCreature()],
+        targetEffects: [{ target: targetName, source: casterName, effect: 'animal_shapes', duration: '24hours' }],
+      });
+      expect(revertAnimalShapes(targetName, campaignName)).toBe(true);
+      expect(c3.concentration).toEqual({ spell: 'Bless', dc: 11 });
     });
   });
 });

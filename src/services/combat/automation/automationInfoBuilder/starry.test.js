@@ -58,7 +58,12 @@ const BARE = {
         type: 'starry_form',
         name: NAME,
         effect: 'starry_form',
-        duration: '1_minute',
+        // Q8 (owner ruling 2026-11-29): default reconciled '1_minute' →
+        // '10_minutes' — this envelope byte feeds starryFormHandler's
+        // disk-derived ceiling clock; the default must match the migrated
+        // disk row (a stale '1_minute' would launder a missing disk byte
+        // into a fabricated 10-round clock instead of the loud refusal).
+        duration: '10_minutes',
         options: ['Archer', 'Chalice', 'Dragon'],
         resourceKey: 'starryFormUses',
         uses: 0,
@@ -99,15 +104,17 @@ describe('starryHandlers', () => {
         const cases = [
             {
                 // starry_form: recharge is unread here (cosmic_omen owns it);
-                // unknownKey must never leak into the envelope.
+                // unknownKey must never leak into the envelope. duration is a
+                // verbatim pass-through token — the custom ≠ default law
+                // (#954) keeps it off the disk-true '10_minutes' default.
                 feature: makeFeature({
-                    type: 'starry_form', effect: 'starry_form_archer', duration: '10_minutes',
+                    type: 'starry_form', effect: 'starry_form_archer', duration: '30_minutes',
                     options: ['Serpent', 'Phoenix'], resourceKey: 'customFormUses', uses: 4,
                     recharge: 'short_rest', unknownKey: 'leak?'
                 }, 'Starry Form'),
                 expected: {
                     ...BARE.starry_form, name: 'Starry Form', effect: 'starry_form_archer',
-                    duration: '10_minutes', options: ['Serpent', 'Phoenix'],
+                    duration: '30_minutes', options: ['Serpent', 'Phoenix'],
                     resourceKey: 'customFormUses', uses: 4
                 }
             },

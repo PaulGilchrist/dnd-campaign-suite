@@ -182,6 +182,14 @@ describe('Initiative - initiative-rolled seam', () => {
             ['Alice', '_assassinate_usedRound', null, 'test-campaign'],
             ['Alice', 'actionSurgeUsedThisRound', null, 'test-campaign'],
             ['Alice', 'dreadAmbushSpeedActive', null, 'test-campaign'],
+            // EA lane (owner ruling 2026-11-29 Q1, KEPT verdict): the attunement
+            // clock is a finite-100 + 'combat' entry whose release effects fire
+            // at THIS seam via clearAllExpirationEffects (initiativeProcessing.js:71,
+            // dispatch precedes this listener); these nulls are the same keys'
+            // belt-and-braces flag clear. Seam is initiative-ROLL-only (single
+            // call site, this listener) — round wrap never runs clearPlayerRoundFlags.
+            ['Alice', 'elementalAttunementActive', null, 'test-campaign'],
+            ['Alice', 'elementalAttunementElement', null, 'test-campaign'],
         ]));
         // WM-008: campaign-level auto-apply latch re-arms exactly once per event.
         expect(runtimeAfter.filter(c => c[1] === '_Vex_appliedTarget')).toEqual([

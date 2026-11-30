@@ -203,7 +203,12 @@ const PROMPT_ID_1 = `${FROZEN_TS}-i`;
 const PROMPT_ID_2 = `${FROZEN_TS}-r`;
 
 // DC = 8 + WIS 1 + PROF 3 = 12 (DC math owned by .phase-flow — consumed as given here).
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,

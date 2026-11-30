@@ -124,7 +124,12 @@ import * as baseUtils from './shared/AreaEffectTargetModalBase.utils.jsx';
 const PLAYER = 'Monk1';
 const CAMPAIGN = 'test-campaign';
 
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,

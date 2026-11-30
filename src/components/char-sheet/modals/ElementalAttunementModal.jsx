@@ -9,6 +9,7 @@ import { getAffectedCreatures } from '../../../services/rules/combat/aoeService.
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
+import { clauseCombatScopedDuration } from '../../../services/rules/effects/zoneDurationClock.js';
 import { persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { loadMapData } from '../../../services/maps/mapsService.js';
 import CreatureSelectionModal from './shared/CreatureSelectionModal.jsx';
@@ -551,26 +552,63 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     }, [onClose]);
 
     const handleResultsClose = useCallback(() => {
+        // OWNER DURATION LAW — lane-5 RESOLVED (owner rulings Q1 + Q12,
+        // 2026-11-29): Elemental Attunement is a 10-MINUTE manifestation.
+        // The 2024 classes.json row is internally consistent now — prose
+        // "The effects last for 10 minutes." AND automation.duration
+        // "10_minutes" — and the engine rides the authored row through the
+        // canonical owner-law parser clauseCombatScopedDuration (minutes×10
+        // at 1 round = 6 seconds ⇒ {rounds: 100, until: 'combat'}, the
+        // universal elapsed-time ladder class for ≥1 min <1 h). The
+        // lane-5 REVIEW (2026-11-29) had documented the tension: this arm
+        // used to be a rounds: Infinity + expireOnCreatureName MONK-NEXT-
+        // TURN release (shape-(a) creature-anchor design-hold) contradicting
+        // both authored values — RETIRED by the Q1 ruling. Shared lifecycle
+        // KEPT and CONFIRMED INTENDED (owner): the clear-list below ends the
+        // manifestation flags + Stride of the Elements buff + Elemental
+        // Epitome + Destructive Stride keys together at whichever seam hits
+        // first — the 100-round maturity (expireStaleEffects turn seam,
+        // ungated) or a 'combat'-class sweep (the roller's own new initiative
+        // roll via clearAllExpirationEffects, initiativeProcessing.js:71 —
+        // which FIRES this entry's release effects there, so
+        // Initiative.jsx clearPlayerRoundFlags :111-112 stays a redundant
+        // belt-and-braces flag null of the same flags; a short or long rest).
+        // Epitome/Stride carry NO clocks of their own: pure runtime keys
+        // gated on elementalAttunementActive with round-value once-per-turn
+        // latches — they now live/expire with the full 10 minutes.
+        // Unparseable authored duration ⇒ LOUD ABORT BEFORE any write (no-clock
+        // law: never fabricate one; console.error + zero-write census, dragonWings
+        // loud-detect precedent — abort rather than throw so the Close handler can
+        // never crash the sheet on a data hole).
+        const armedDuration = clauseCombatScopedDuration(action.automation?.duration);
+        if (!armedDuration) {
+            console.error('[ElementalAttunementModal] Elemental Attunement automation row carries no parseable ≥1-minute duration — refusing to stamp state or arm a clock', {
+                actionName: action.name, duration: action.automation?.duration,
+            });
+            // EAQ-2 (owner ruling 2026-11-29): the loud abort is also TABLE
+            // VISIBLE. Follows the established refusal-row pattern —
+            // type 'automation' + automationType '<slug>_refused' (e.g.
+            // elemental_absorption_refused, chilling_gaze_refused (immunity)
+            // in MonsterCardHelpers). The log row is the ONLY write on this
+            // path: zero-state-write census still holds (no flags, no buffs,
+            // no clock).
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'elemental_attunement_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `Elemental Attunement refused — the automation row carries no parseable ≥1-minute duration (authored duration byte: ${JSON.stringify(action.automation?.duration ?? null)}). No effect applied — no state stamped, no clock armed.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[ElementalAttunementModal] Error logging attunement refusal:', e); });
+            return;
+        }
+        // Q9 display law: authored time-words straight off the row (the
+        // ×10 round math stays in the enforcement code).
+        const durationWords = String(action.automation.duration).replace(/_/g, ' ');
+
         setRuntimeValue(playerStats.name, 'elementalAttunementActive', true, campaignName);
         setRuntimeValue(playerStats.name, 'elementalAttunementElement', chosenElement, campaignName);
 
-        // OWNER-LAW lane-5 REVIEW (2026-11-29): rounds: Infinity here is NOT the
-        // retired duration sentinel — it is the expirationQueue.js:16-19
-        // shape-(a) creature-anchor design-hold, and this entry is a RELEASE ARM
-        // by design: Elemental Attunement in this app is a once-per-turn
-        // manifestation whose boundary is the monk's own creature seam (this
-        // entry drains the attunement flags/buffs when the MONK next becomes
-        // active — processExpirationList's expireOnCreatureName rule; modal log
-        // copy below: "expires on their next turn"), with Initiative.jsx
-        // clearPlayerRoundFlags re-clearing the flags at a new initiative roll.
-        // Tension documented, not laundered: the 2024 classes.json row carries
-        // an authored duration that CONTRADICTS ITSELF — description "The
-        // effects last for 1 minute" vs automation.duration "10_minutes" — and
-        // neither value matches the implemented next-turn release; flipping to
-        // finite+marker would silently lengthen the manifestation (no
-        // concentration/other real ender exists to make the clock a backstop).
-        // Conservative hold kept; owner adjudication queued (NEW QUEUE): RAW
-        // finite+marker conversion vs design-hold ratification.
         addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: 'elementalAttunementActive' },
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: 'elementalAttunementElement' },
@@ -586,18 +624,18 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: 'destructiveStrideActive' },
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: 'destructiveStrideDamageType' },
                 { type: 'clear_runtime_value', creatureName: playerStats.name, key: '_Destructive_Stride_usedRound' },
-            ], campaignName, rounds: Infinity, expireOnCreatureName: playerStats.name });
+            ], campaignName, rounds: armedDuration.rounds, until: armedDuration.until });
 
         addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerStats.name,
             abilityName: action.name,
-            description: `${playerStats.name}'s <strong>Elemental Attunement (${chosenElement})</strong> expires on their next turn.`,
+            description: `${playerStats.name}'s <strong>Elemental Attunement (${chosenElement})</strong> lasts ${durationWords}.`,
         }).catch((e) => { console.error('[ElementalAttunementModal] Error logging expiration:', e); });
 
         setPhase('done');
         onClose();
-    }, [playerStats.name, campaignName, chosenElement, action.name, onClose]);
+    }, [playerStats.name, campaignName, chosenElement, action.name, action.automation?.duration, onClose]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);

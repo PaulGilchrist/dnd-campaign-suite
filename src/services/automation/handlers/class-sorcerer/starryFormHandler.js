@@ -1,5 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { addExpiration } from '../../../rules/effects/expirationQueue.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 const CONSTELLATION_OPTIONS = ['Archer', 'Chalice', 'Dragon'];
 
@@ -14,6 +16,32 @@ const CONSTELLATION_OPTION_DESCRIPTIONS = {
         return effects;
     },
 };
+
+// Duration → ceiling-clock verdict (barkskin/webArea twin of the sibling
+// class-feature parsers naturesSanctuaryHandler.js:29-37 /
+// beguilingTwistHandler.js:23-30 / dragonWingsHandler.js:42-50): pure
+// sub-minute 'N_rounds' keeps a plain finite clock; ≥1-minute text rides
+// clauseCombatScopedDuration's canonical owner-law shape — FINITE minutes×10
+// count at 1 round = 6 seconds + the UNIVERSAL ELAPSED-TIME LADDER marker
+// DERIVED via sweepClassForRounds ('10_minutes' on disk ⇒ {rounds:100,
+// until:'combat'}; NEVER hardcode a marker for a derived count, AGENTS.md
+// Duration policy). Unparseable/missing authored duration is a DATA DEFECT
+// (no-fallbacks law): LOUD console.error, and — unlike the siblings' throw
+// (their confirm emitters resolve the verdict before any modal exists) — this
+// family's own refusal precedent applies: the invalid-constellation refusal
+// popup with ZERO writes already owns this file (:84-95) and the Twinkling
+// twin refuses the same way (twinklingConstellationHandler.js:30-39), so the
+// handler returns null here and the caller refuses. No clock is ever
+// fabricated (MA-1215).
+function starryDurationToExpiry(duration) {
+    const lower = String(duration || '').toLowerCase().replace(/_/g, ' ');
+    const rounds = clauseDurationRounds(lower);
+    if (rounds != null) return { rounds, until: null };
+    const combatScoped = clauseCombatScopedDuration(lower);
+    if (combatScoped) return combatScoped;
+    console.error(`[starryForm] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
+    return null;
+}
 
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
@@ -94,6 +122,27 @@ export async function applyConstellationOption(action, playerStats, campaignName
     const level = playerStats.level || 1;
     const isTwinkled = level >= 10;
 
+    // Q8 (owner ruling 2026-11-29, "STARRY FORM = 10 MINUTES"): the clock is
+    // derived off the disk row's duration byte (2024 classes.json Starry Form
+    // automation.duration, migrated '1_minute' → '10_minutes' in this same
+    // change to match the row's own prose "The form lasts for 10 minutes").
+    // An unparseable/missing byte is a data defect: LOUD console.error (in
+    // the parser) + this file's refusal-popup precedent, resolved BEFORE any
+    // state write (no-fallbacks law).
+    const clock = starryDurationToExpiry(auto.duration);
+    if (!clock) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} has no parseable authored duration — the form was not assumed (data defect: check the 2024 classes.json Starry Form automation row).`,
+                automation: auto,
+            },
+        };
+    }
+
     const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(stored) ? stored : [];
     const existingStarryFormIndex = activeBuffs.findIndex(b => b.name === 'Starry Form');
@@ -104,16 +153,12 @@ export async function applyConstellationOption(action, playerStats, campaignName
         name: action.name,
         effect: 'starry_form',
         constellation: optionName,
-        // C2 display-string reconciliation (lane-5, fix#32 ruling "disk wins"):
-        // the 2024 classes.json Starry Form row self-contradicts — description
-        // "The form lasts for 10 minutes" vs automation.duration stamp
-        // '1_minute' — and fix#32 already clocked Twinkling at the disk-true
-        // 10 minutes (twinklingConstellationHandler rounds:100). The fallback
-        // therefore carries the prose truth; a '1_minute' auto.duration stamp
-        // passing through untouched is the open disk-migration call (C1-family,
-        // owner), not laundered here. Base form still arms NO clock of its own
-        // (owner call — reported, not added).
-        duration: auto.duration || '10_minutes',
+        // Q8 (owner ruling 2026-11-29) + fix#32 "disk wins": display byte
+        // rides the migrated disk row verbatim ('10_minutes'). The pre-Q8
+        // C2 fallback era is CLOSED — the clock gate above proves the byte
+        // is present and parseable, so `|| '10_minutes'` laundering is gone
+        // (no-fallbacks law).
+        duration: auto.duration,
         hasAutomation: true,
         resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
     };
@@ -129,10 +174,36 @@ export async function applyConstellationOption(action, playerStats, campaignName
         source: playerName,
         target: playerName,
         constellation: optionName,
-        duration: auto.duration || '10_minutes', // C2: disk-true 10-minute prose (see buffEntry above)
+        duration: auto.duration, // Q8: disk byte rides verbatim (see buffEntry above)
     };
     const newTargetEffects = [...allTargetEffects.filter(te => te.effect !== 'starry_form' || te.source !== playerName), starryTargetEffect];
     setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName, true);
+
+    // Q8 + AGENTS.md Duration policy: arm the BASE-form ceiling clock — disk
+    // '10_minutes' ⇒ FINITE 100 rounds (1 round = 6 seconds) + derived
+    // until:'combat' sweep marker (drains at a new initiative roll, short
+    // rest, OR long rest, or matures at +100 — whichever seam hits first).
+    // The 2024 Starry Form row carries NO concentration ("It ends early if
+    // you dismiss it (no action required), have the Incapacitated condition,
+    // or use this feature again"), so this clock is the only automatic
+    // ender; dismissal/Incapacitated early-ends stay GM-enforced (manual
+    // removal clears buff + te + this clock's entry is idempotent). The
+    // revert arm is REUSED verbatim from the Twinkling switch's expiry
+    // (twinklingConstellationHandler.js:182-192, fix#41/#43): the shared
+    // clearExpirationEffects dispatcher removes the buff AND the campaign
+    // targetEffect — no duplicated revert logic. ONE merged addExpiration
+    // (§38/BA-001).
+    addExpiration({
+        attackerName: playerName,
+        targetName: playerName,
+        effects: [
+            { type: 'remove_active_buff', buffName: 'Starry Form' },
+            { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
+        ],
+        campaignName,
+        rounds: clock.rounds,
+        until: clock.until,
+    });
 
     const describeOption = CONSTELLATION_OPTION_DESCRIPTIONS[optionName];
     const optionEffects = describeOption ? describeOption(isTwinkled) : [];

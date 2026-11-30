@@ -14,7 +14,7 @@ import { registerTargetEffect, abilitySaveDisadvantageActive, getEffectDefinitio
 import { isZonesEnforced } from '../../../../services/rules/features/zoneRepeatTurnEndService.js';
 import { isCircleOfPowerActive } from '../../../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { resolveAoESaveEvasion, evasionLedgerName } from '../../../../services/rules/combat/evasionUtils.js';
-import { addExpiration } from '../../../../services/rules/effects/expirationQueue.js';
+import { addExpiration, sweepClassForRounds } from '../../../../services/rules/effects/expirationQueue.js';
 import { isWithinRange } from '../../../../services/rules/combat/rangeCheck.js';
 import { getCoronaSaveDisadvantageSync } from '../../../../services/combat/auras/coronaAuraUtils.js';
 import { loadMapData } from '../../../../services/maps/mapsService.js';
@@ -946,25 +946,48 @@ function applyStagedPetrifySave({ stagedPetrify, success, saveDc, saveType, targ
 // policy-legal (AGENTS duration policy: <1 minute converts to rounds) and
 // passes through UNCHANGED — Demogorgon's rounds:2 stays a finite countdown.
 // An absent/non-finite rounds byte on an armed variant is a producer bug:
-// throw LOUD. (Same-class sibling on the PC-prompt face, saveProcessing.js
-// :562/:582 variant.rounds ?? 10, is outside this lane's file set — NEW
-// QUEUE.)
-function applySaveVariantClockGrant({ saveVariant, success, targetName, casterName, campaignName }) {
-    if (success === true || !saveVariant) return;
+// throw LOUD. The SAME-class sibling seam (saveProcessing
+// .grantSaveVariantClause) carries the identical guard.
+// Q3 LADDER (2026-11-29, owner ruling — AGENTS.md 'Duration policy': the
+// UNIVERSAL ELAPSED-TIME LADDER covers save-variant clocks): the sweep marker
+// is derived via the canonical sweepClassForRounds (never re-implemented
+// here) — Demogorgon Gaze rows author rounds:2 (sub-minute, class 1 ⇒ NO
+// marker, byte-identical emission: the until key is never written) and Satyr
+// Fey Melody rows author rounds:10 (1 minute ⇒ until:'combat' — maturity OR
+// new initiative roll / short rest / long rest, whichever seam hits first).
+// N4 ordering fix (2026-11-29): the loud refusal must land BEFORE any
+// condition write. The grant used to run after applySaveFailConditions in
+// resolveSaveFailGrant, so a broken-bytes variant granted its conditions and
+// THEN threw — leaving conditions with no expiry clock (partial state). The
+// guard is hoisted to the top of the dispatcher; this seam re-runs the SAME
+// guard function (single source, self-contained for the fail-only dispatch).
+function guardSaveVariantRounds(saveVariant) {
     if (!Number.isFinite(saveVariant.rounds)) {
         console.error('[SaveAttackAoeModal] armed save variant without a finite authored rounds clock — refusing to fabricate one; got', saveVariant);
         throw new Error('saveVariant requires a finite rounds clock byte');
     }
+}
+
+function applySaveVariantClockGrant({ saveVariant, success, targetName, casterName, campaignName }) {
+    if (success === true || !saveVariant) return;
+    guardSaveVariantRounds(saveVariant);
+    const until = sweepClassForRounds(saveVariant.rounds);
     addExpiration({
         attackerName: casterName,
         targetName,
         campaignName,
         rounds: saveVariant.rounds,
+        ...(until ? { until } : {}),
         effects: saveVariant.conditions.map(condition => ({ type: 'condition', condition })),
     });
 }
 
 function resolveSaveFailGrant({ sleepStaging, stagedParalysis, stagedPetrify, success, saveDc, saveType, targetName, playerStats, action, saveRoll, saveBonus, saveConditions, campaignName, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant }) {
+    // N4 zero-partial-state guard (2026-11-29): a fail-face armed variant
+    // with a broken rounds byte refuses HERE, before any clause leg or
+    // condition grant below can land state that the refused clock would
+    // never expire.
+    if (success !== true && saveVariant) guardSaveVariantRounds(saveVariant);
     if (sleepStaging) {
         applyStagedSleepSave({ sleepStaging, success, saveDc, saveType, targetName, casterName: playerStats.name, actionName: action.name, roll: saveRoll, saveBonus, campaignName });
         return;

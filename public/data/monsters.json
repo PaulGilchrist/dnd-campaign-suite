@@ -14559,7 +14559,7 @@
     "actions": [
       {
         "name": "Petrifying Bite",
-        "description": "Melee Attack Roll: +3, reach 5 ft. <strong>Hit:</strong> 3 (1d4 + 1) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 11. First Failure: The target has the <strong>Restrained</strong> condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the <strong>Petrified</strong> condition, instead of the Restrained condition, for 24 hours.",
+        "description": "Melee Attack Roll: +3, reach 5 ft. <strong>Hit:</strong> 3 (1d4 + 1) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 11. First Failure: The target has the <strong>Restrained</strong> condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the <strong>Petrified</strong> condition, instead of the Restrained condition, until cured — GM adjudicates restoration.",
         "attack_bonus": 3,
         "reach": "5 ft.",
         "save_dc": 11,
@@ -14568,7 +14568,7 @@
         "staged_petrify": {
           "indefinite": true
         },
-        "save_effect": "First Failure: The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the Petrified condition, instead of the Restrained condition, for 24 hours.",
+        "save_effect": "First Failure: The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure: The target has the Petrified condition, instead of the Restrained condition, until cured — GM adjudicates restoration.",
         "damage_dice_primary": "1d4 + 1",
         "damage_type_primary": "Piercing"
       }
@@ -14591,7 +14591,7 @@
       "underdark"
     ],
     "description": "The cockatrice looks like a hideous hybrid of lizard, bird, and bat, and it is infamous for its ability to turn flesh to stone. These omnivores have a diet that consists of berries, nuts, flowers, and small animals such as insects, mice, and frogs-things they can swallow whole. They would be no threat to anything else if not for their fierce and frenzied response to even a hint of danger. A cockatrice flies into the face of any threat, squawking and madly beating its wings as its head darts out to peck. The smallest scratch from a cockatrice's beak can spell doom as its victim slowly turns to stone from the injury.",
-    "combat-strategy": "A nuisance ambush predator: flit low (40-ft. fly) and target the unarmored or constitution-light members of the party, since Petrifying Bite requires only a melee hit then a DC 11 Con save, with the second failure petrifying for 24 hours. The one-two combo is the whole fight: land, bite once to leave a target Restrained, take wing out of reach, then land next round on that same Restrained foe to finish petrification — with no Multiattack, every dive must carry a bite. Use its 20-ft. walk and short flight to harass in ruins and rock-strewn ground where archers can't lead their shots; if it fails to start a petrification chain within a few rounds, it should flee into a crevice before a spellcaster ends it.",
+    "combat-strategy": "A nuisance ambush predator: flit low (40-ft. fly) and target the unarmored or constitution-light members of the party, since Petrifying Bite requires only a melee hit then a DC 11 Con save, with the second failure petrifying until cured (GM adjudicates restoration). The one-two combo is the whole fight: land, bite once to leave a target Restrained, take wing out of reach, then land next round on that same Restrained foe to finish petrification — with no Multiattack, every dive must carry a bite. Use its 20-ft. walk and short flight to harass in ruins and rock-strewn ground where archers can't lead their shots; if it fails to start a petrification chain within a few rounds, it should flee into a crevice before a spellcaster ends it.",
     "condition_immunities": []
   },
   {

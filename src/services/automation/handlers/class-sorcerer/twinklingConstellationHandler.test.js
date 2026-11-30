@@ -9,6 +9,8 @@
 // twinkling.test.js owns isInteractive dispatch; component suites mock this handler.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import classes2024 from '../../../../../public/data/2024/classes.json' with { type: 'json' };
+
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
@@ -290,6 +292,8 @@ describe('twinklingConstellationHandler', () => {
 
       // Exact-array pin: stale Starry Form removed, unrelated buff preserved,
       // new entry carries the full shape (never splice the store's reference).
+      // Q8 (2026-11-29, L5-3 CLOSED): the display stamp cites the migrated
+      // disk row byte '10_minutes', not the stale '1_minute'.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'activeBuffs',
@@ -299,7 +303,7 @@ describe('twinklingConstellationHandler', () => {
             name: 'Starry Form',
             effect: 'starry_form',
             constellation: 'Chalice',
-            duration: '1_minute',
+            duration: '10_minutes',
             hasAutomation: true,
             resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
           },
@@ -309,14 +313,15 @@ describe('twinklingConstellationHandler', () => {
     });
 
     it('mirrors the starry_form target-effect on campaign with skipSync, replacing only this source\'s entries', async () => {
-      const selfStale = { effect: 'starry_form', source: playerName, target: playerName, constellation: 'Archer', duration: '1_minute' };
-      const otherStarry = { effect: 'starry_form', source: 'OtherSorcerer', target: 'OtherSorcerer', constellation: 'Dragon', duration: '1_minute' };
+      const selfStale = { effect: 'starry_form', source: playerName, target: playerName, constellation: 'Archer', duration: '10_minutes' };
+      const otherStarry = { effect: 'starry_form', source: 'OtherSorcerer', target: 'OtherSorcerer', constellation: 'Dragon', duration: '10_minutes' };
       runtimeWith({ buffs: [starryBuff('Archer')], targetEffects: [selfStale, otherStarry] });
 
       await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Chalice');
 
       // Exact pin: self-stale replaced, other sources preserved, skipSync=true
       // (SSE-echoed data must never re-POST — see AGENTS.md gotcha).
+      // Q8: the te stamp rides the migrated disk byte too.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
@@ -327,7 +332,7 @@ describe('twinklingConstellationHandler', () => {
             source: playerName,
             target: playerName,
             constellation: 'Chalice',
-            duration: '1_minute',
+            duration: '10_minutes',
           },
         ],
         campaignName,
@@ -372,6 +377,27 @@ describe('twinklingConstellationHandler', () => {
         rounds: 100,
         until: 'combat',
       });
+    });
+
+    // Q8 (owner ruling 2026-11-29, L5-3 CLOSED): the switch's emitted display
+    // stamps are BYTE-IDENTICAL to the migrated Starry Form disk row — the
+    // pre-Q8 queue flag ("display '1_minute' vs disk 10 minutes") cannot
+    // reopen: any future disk flip must fail this anchor.
+    it('DISK BY-name anchor: emitted buff + te stamps equal the Starry Form row duration byte', async () => {
+      const starryAuto = classes2024
+        .find((c) => c.name === 'Druid')
+        .majors.find((m) => m.name === 'Circle of the Stars')
+        .features.find((f) => f.name === 'Starry Form')
+        .automation.find((a) => a.type === 'starry_form');
+      expect(starryAuto.duration).toBe('10_minutes');
+
+      runtimeWith({ buffs: [starryBuff('Archer')] });
+      await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Chalice');
+
+      const buffWrite = setRuntimeValue.mock.calls.find(c => c[0] === playerName && c[1] === 'activeBuffs')[2];
+      const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects')[2];
+      expect(buffWrite.find(b => b.name === 'Starry Form').duration).toBe(starryAuto.duration);
+      expect(teWrite.find(te => te.effect === 'starry_form' && te.source === playerName).duration).toBe(starryAuto.duration);
     });
 
     it('handles null, undefined, or non-array runtime storage gracefully', async () => {

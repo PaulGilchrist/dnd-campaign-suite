@@ -138,7 +138,12 @@ const OVERLAY = Object.freeze({ type: 'sphere' });
 const FROZEN_TS = 1737000000000;
 
 // DC = 8 + WIS 1 + PROF 3 = 12 (DC math owned by .phase-flow — consumed as given here).
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,

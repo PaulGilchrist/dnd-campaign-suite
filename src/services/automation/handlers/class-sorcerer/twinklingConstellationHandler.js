@@ -137,7 +137,13 @@ export async function applyConstellationOption(action, playerStats, campaignName
         name: 'Starry Form',
         effect: 'starry_form',
         constellation: optionName,
-        duration: '1_minute',
+        // L5-3 CLOSED (Q8, owner ruling 2026-11-29): the switch rides the
+        // Starry Form disk row (2024 classes.json ~:4397, Circle of the
+        // Stars), whose automation.duration migrated '1_minute' →
+        // '10_minutes' in the same ruling that armed the base-form clock —
+        // the display stamp now cites the disk byte instead of the stale
+        // '1_minute' the pre-Q8 queue flagged.
+        duration: '10_minutes',
         hasAutomation: true,
         resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
     };
@@ -160,7 +166,7 @@ export async function applyConstellationOption(action, playerStats, campaignName
         source: playerName,
         target: playerName,
         constellation: optionName,
-        duration: '1_minute',
+        duration: '10_minutes', // L5-3 CLOSED (Q8): cite the migrated disk row (see buffEntry above)
     };
     const newTargetEffects = [...allTargetEffects.filter(te => te.effect !== 'starry_form' || te.source !== playerName), starryTargetEffect];
     setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName, true);
@@ -173,11 +179,12 @@ export async function applyConstellationOption(action, playerStats, campaignName
     // marker so sweepCombatScopedExpirations drains it at a new initiative
     // roll, short rest, or long rest even before the count matures
     // (expirationQueue.js:9-22; AGENTS.md Duration policy). ONE merged
-    // addExpiration (§38: anchorless for long buffs). NOTE: the display
-    // '1_minute' stamp bytes below are the starryFormHandler lane's authored
-    // shape (queue-flagged: disk says 10 minutes — display-data mismatch,
-    // owned there, not laundered here; the CLOCK uses the disk-true 10-minute
-    // conversion, disk wins).
+    // addExpiration (§38: anchorless for long buffs). NOTE (Q8, owner ruling
+    // 2026-11-29): the display stamps above read '10_minutes' — the disk row
+    // migrated to match its own 10-minute prose, so stamp bytes and clock
+    // bytes now agree (the pre-Q8 display-data mismatch queue flag is
+    // CLOSED; the base form's own ceiling clock arms the identical
+    // disk-derived shape in starryFormHandler.js).
     addExpiration({
         attackerName: playerName,
         targetName: playerName,

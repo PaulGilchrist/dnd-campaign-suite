@@ -88,7 +88,12 @@ const OVERLAY = Object.freeze({ type: 'sphere' });
 const FROZEN_TS = 1737000000000;
 const PROMPT_ID_1 = `${FROZEN_TS}-i`;
 
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,

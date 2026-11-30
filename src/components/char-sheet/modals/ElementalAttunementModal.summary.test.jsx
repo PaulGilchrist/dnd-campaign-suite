@@ -169,7 +169,12 @@ const OVERLAY = Object.freeze({ type: 'sphere' });
 const FROZEN_TS = 1737000000000;
 
 // DC = 8 + WIS 1 + PROF 3 = 12 (DC math owned by .phase-flow — consumed as given here).
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,
@@ -227,7 +232,7 @@ async function openSummary(element) {
 // The expiration log is the ability_use entry whose description carries the expiry sentence;
 // any processing ability_use rows (Cold speed-reduction) are filtered OUT, not re-pinned.
 function expirationLogCalls() {
-    return logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use' && typeof e.description === 'string' && e.description.includes('expires on their next turn.'));
+    return logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use' && typeof e.description === 'string' && e.description.includes('lasts 10 minutes.'));
 }
 
 // ── Setup / teardown ──
@@ -393,7 +398,7 @@ describe('ElementalAttunementModal summary section', () => {
             },
         ])('$actionName × $element: Close fires onClose once and logs the exact expiration row', async ({ element, actionName }) => {
             seedCreatures([npc('Goblin1', {})]);
-            const props = makeProps({ action: Object.freeze({ name: actionName }) });
+            const props = makeProps({ action: Object.freeze({ name: actionName, automation: baseAction.automation }) });
 
             render(<ElementalAttunementModal {...props} />);
             const closeBtn = await openSummary(element);
@@ -404,7 +409,7 @@ describe('ElementalAttunementModal summary section', () => {
                 type: 'ability_use',
                 characterName: PLAYER,
                 abilityName: actionName,
-                description: `${PLAYER}'s <strong>Elemental Attunement (${element})</strong> expires on their next turn.`,
+                description: `${PLAYER}'s <strong>Elemental Attunement (${element})</strong> lasts 10 minutes.`,
             }]]);
         });
     });

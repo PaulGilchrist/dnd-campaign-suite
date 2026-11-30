@@ -23,10 +23,13 @@
  * expiration log entry, summary-face backdrop inertness, inertness on mid-processing unmount,
  * and the double-fire defect pin.
  *
- * Round-seam semantics (no-timers architecture): rounds: Infinity means NO round seam matures
- * the clock — it dies at the CREATURE seam (expireOnCreatureName = the monk, per
- * processExpirationList's `currentRound > appliedRound` owner-turn rule), never a wall-clock
- * deadline. There is no setTimeout anywhere on this seam.
+ * Round-seam semantics (owner duration law, 2026-11-29 Q1 ruling): the arm is a
+ * FINITE 100-round clock (10 minutes at 1 round = 6 seconds) carrying the
+ * 'combat' sweep class — it matures at a round seam (expireStaleEffects) OR
+ * drains EARLIER at a sweep seam (roller's initiative roll, short/long rest),
+ * whichever hits first. The retired next-turn creature-anchor
+ * (rounds: Infinity + expireOnCreatureName) is gone; there is no setTimeout
+ * anywhere on this seam.
  *
  * FLAG (component, not fixed here — cites verified against jsx as of 2026-11-27):
  * - ElementalAttunementModal.jsx:597-615,673 — inline styles in the element picker and the
@@ -137,7 +140,12 @@ const { arms } = expirations;
 const PLAYER = 'Monk1';
 const CAMPAIGN = 'test-campaign';
 
-const baseAction = Object.freeze({ name: 'Elemental Attunement' });
+// Disk-true action row (public/data/2024/classes.json Elemental Attunement):
+// handleResultsClose parses automation.duration into the owner-law clock.
+const baseAction = Object.freeze({
+    name: 'Elemental Attunement',
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,
@@ -218,16 +226,19 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
         const { closeBtn } = await armToSummary('Fire');
         fireEvent.click(closeBtn);
 
-        // ONE clock (§39) anchored to the monk; target/attacker both the owner.
+        // ONE clock (§39); target/attacker both the owner.
         expect(arms).toHaveLength(1);
         expect(arms[0]).toEqual({
             attackerName: PLAYER,
             targetName: PLAYER,
             campaignName: CAMPAIGN,
-            // rounds: Infinity → NO round seam matures it (no-timers); it dies at the
-            // owner-turn creature seam via expireOnCreatureName, never a wall clock.
-            rounds: Infinity,
-            expireOnCreatureName: PLAYER,
+            // Strongest-form raw-arg capture (Q1 ruling): the modal derives the
+            // arm off the disk-true automation row through clauseCombatScopedDuration
+            // — FINITE 100 rounds + 'combat' class; NO expireOnCreatureName key
+            // (the next-turn creature-anchor is RETIRED — never pair the marker
+            // with an Infinity/anchor hold).
+            rounds: 100,
+            until: 'combat',
             // Ordered clear-list: activation pair + Stride buff, then the CLA-113
             // epitome/stride leak closures. Exact depth AND byte shape — nothing extra,
             // nothing reordered.
@@ -271,7 +282,7 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
             type: 'ability_use',
             characterName: PLAYER,
             abilityName: 'Elemental Attunement',
-            description: 'Monk1\'s <strong>Elemental Attunement (Fire)</strong> expires on their next turn.',
+            description: 'Monk1\'s <strong>Elemental Attunement (Fire)</strong> lasts 10 minutes.',
         }]]);
     });
 

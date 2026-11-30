@@ -5,9 +5,9 @@
 //    no-pending guards → handler-guards).
 //  * Animal Shapes stage-2→3 handoff: the beast map threads to applyAnimalShapes and the
 //    beast-picker popup closes even when the apply is rejected (ok:false).
-//  * Animal Shapes concentration runtime seam: ok:true + caster in the combat summary stamps
-//    animalShapesConcentrationActive / animalShapesConcentrationDc (8 + prof + CON); an
-//    off-summary caster stamps nothing.
+//    (The former concentration-runtime-seam bullets retired 2026-11-29 ASLAN-2:
+//    the animalShapesConcentrationActive/Dc writes they pinned were dead —
+//    no reader repo-wide — and are deleted; see the note in-suite below.)
 // Deliberately NOT here: Resistance / Protection from Energy / Enhance Ability two-stage
 // chains (gate-two-stage), Magic Missile arm/pay/execute (sp075 + spellConfirm),
 // Greater Restoration no-effects refund (special-paths), no-pending guards (handler-guards).
@@ -15,7 +15,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
-import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { applyAnimalShapes } from '../../services/automation/handlers/spells/animalShapesService.js';
 
 // ── Minimal mocks (only what this lane's state machines exercise) ──────────────
@@ -297,43 +296,14 @@ describe('useSpellMetamagicFlow — Animal Shapes beast-picker handoff', () => {
     }));
     // Rejection must still tear the picker down — a stuck popup blocks the turn.
     expect(setPopupHtml).toHaveBeenLastCalledWith(null);
-    // Rejected apply never stamps concentration.
-    expect(setRuntimeValue).not.toHaveBeenCalledWith(
-      'TestSorcerer', 'animalShapesConcentrationActive', true, 'test-campaign');
   });
 
-  it('ok:true with the caster in the combat summary stamps concentration active + DC 8+prof+CON', async () => {
-    applyAnimalShapes.mockResolvedValueOnce({ ok: true });
-    const { result, setPopupHtml } = renderFlow(
-      makePlayerStats({ name: 'Goblin A', abilities: { CON: { bonus: 2 } } })
-    );
-
-    await openAnimalShapesBeastPicker(result, 'Goblin A');
-
-    await act(async () => {
-      await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
-    });
-
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin A', 'animalShapesConcentrationActive', true, 'test-campaign');
-    // 8 + proficiency(2) + CON bonus(2)
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin A', 'animalShapesConcentrationDc', 12, 'test-campaign');
-    expect(setPopupHtml).toHaveBeenLastCalledWith(null);
-  });
-
-  it('ok:true but caster absent from the combat summary stamps no concentration', async () => {
-    applyAnimalShapes.mockResolvedValueOnce({ ok: true });
-    const { result, setPopupHtml } = renderFlow();
-
-    await openAnimalShapesBeastPicker(result);
-
-    await act(async () => {
-      await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
-    });
-
-    // TestSorcerer is not in the combat summary (Goblin A/B/C) — no caster, no DC.
-    expect(getRuntimeValue).not.toHaveBeenCalledWith('TestSorcerer', 'animalShapesConcentrationDc', 'test-campaign');
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('TestSorcerer', 'animalShapesConcentrationActive', true, 'test-campaign');
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('TestSorcerer', 'animalShapesConcentrationDc', expect.any(Number), 'test-campaign');
-    expect(setPopupHtml).toHaveBeenLastCalledWith(null);
-  });
+  // ASLAN-2 (2026-11-29): the two concentration-stamp legs that used to live
+  // here (ok:true + on-summary caster stamps animalShapesConcentrationActive/
+  // animalShapesConcentrationDc; off-summary caster stamps nothing) are
+  // DELETED with the writes they pinned — repo-wide grep proved those runtime
+  // keys had NO reader anywhere (components, services, server key validators),
+  // and the 8+prof+CON formula contradicted the SP-103 concentration-stamp
+  // twin animalShapesService owns. Deleting the legs completes the deletion of
+  // dead machinery; every other leg in this file is untouched.
 });

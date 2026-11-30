@@ -232,7 +232,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'frightful_presence_immunity',
     label: 'FP Immunity',
-    description: 'Immune to the source creature\u2019s Frightful Presence for 24 hours (14,400 rounds at 1 round = 6 seconds; granted on a successful save or when the effect ends \u2014 a RAW out-of-combat immunity that persists across combats until rest adjudication).',
+    description: 'Immune to the source creature\u2019s Frightful Presence for 24 hours (14,400 rounds at 1 round = 6 seconds; granted on a successful save or when the effect ends \u2014 a RAW out-of-combat immunity that persists across combats until a LONG rest (or GM adjudication)).',
     icon: 'fa-shield-halved',
     cls: 'effect-buff',
     group: 'Defensive',

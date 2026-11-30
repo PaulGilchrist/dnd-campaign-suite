@@ -1072,6 +1072,10 @@ export function parseHpThresholdKillClause(action) {
 // `|| 60` fabricated a 1-hour immunity nobody wrote (and mis-armed 600
 // rounds + the wrong sweep class); a missing/non-finite byte is a data hole:
 // console.error LOUD and THROW before any write, never a default.
+// NB-3 (2026-11-29): the display-label default `si.duration || '1_hour'` is
+// retired the same way — the same 9-row census proves every row authors a
+// string `duration` (gaze "1_hour" ×2, FP "24_hours" ×7), so an absent one
+// is a data hole, not a license to print a label nobody wrote.
 export function parseSuccessImmunity(action) {
   const si = action?.success_immunity;
   if (!si || !si.effect) return null;
@@ -1080,9 +1084,13 @@ export function parseSuccessImmunity(action) {
     console.error('[MonsterCardHelpers] refusing a success_immunity row without a finite authored duration_minutes (owner duration law 2026-11-29 — the clock is the authored count at 1 round = 6 seconds, never a fabricated default) — got', si.duration_minutes, 'on effect', si.effect);
     throw new Error('parseSuccessImmunity requires an authored finite duration_minutes — never a fabricated immunity duration');
   }
+  if (typeof si.duration !== 'string' || !si.duration) {
+    console.error('[MonsterCardHelpers] refusing a success_immunity row without an authored string duration label (NB-3 2026-11-29 — all 9 disk rows author one; the || \'1_hour\' display default is retired, never a fabricated label) — got', JSON.stringify(si.duration), 'on effect', si.effect);
+    throw new Error('parseSuccessImmunity requires an authored string duration label — never a fabricated display default');
+  }
   return {
     effect: String(si.effect),
-    duration: si.duration || '1_hour',
+    duration: si.duration,
     durationMinutes,
   };
 }

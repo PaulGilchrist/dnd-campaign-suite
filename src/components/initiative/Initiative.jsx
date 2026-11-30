@@ -108,6 +108,12 @@ function clearPlayerRoundFlags(creatureName, campaignName) {
     setRuntimeValue(creatureName, 'wrathOfTheSeaWisMod', null, campaignName)
     setRuntimeValue(creatureName, 'wrathOfTheSeaSource', null, campaignName)
     setRuntimeValue(creatureName, 'peerlessAthleteActive', null, campaignName)
+    // EA lane (owner ruling 2026-11-29 Q1): 'combat'-class clock, and this
+    // seam is initiative-ROLL-only (per-creature seam law 2026-11-10), so the
+    // nulls here lawfully end the 10-minute attunement at a new combat — the
+    // release effects fire FIRST at this seam via clearAllExpirationEffects
+    // (initiativeProcessing.js:71), these two lines are the belt-and-braces
+    // flag null of the same keys the queue's clear-list already owns.
     setRuntimeValue(creatureName, 'elementalAttunementActive', null, campaignName)
     setRuntimeValue(creatureName, 'elementalAttunementElement', null, campaignName)
     setRuntimeValue(creatureName, '_CunningStrike_usedRound', null, campaignName)

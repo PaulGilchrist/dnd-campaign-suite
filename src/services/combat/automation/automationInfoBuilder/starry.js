@@ -9,7 +9,14 @@ export const starryHandlers = {
             type: 'starry_form',
             name: feature.name,
             effect: auto.effect || 'starry_form',
-            duration: auto.duration || '1_minute',
+            // Q8 (owner ruling 2026-11-29): default reconciled '1_minute' →
+            // '10_minutes' to match the migrated disk row (2024 classes.json
+            // Starry Form automation.duration). This byte FEEDS
+            // starryFormHandler's ceiling-clock derivation — a stale
+            // '1_minute' default would launder a missing/defect disk byte
+            // into a fabricated 10-round clock instead of the handler's
+            // loud refusal.
+            duration: auto.duration || '10_minutes',
             options: auto.options || CONSTELLATION_OPTIONS,
             resourceKey: auto.resourceKey || 'starryFormUses',
             uses: auto.uses || 0,

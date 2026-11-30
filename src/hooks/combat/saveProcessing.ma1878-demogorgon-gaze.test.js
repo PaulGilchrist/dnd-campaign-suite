@@ -23,10 +23,18 @@
 // .applySaveVariantClockGrant idiom twin) — it was unreachable because every
 // disk save-variant row stamps rounds (monsters.json Demogorgon Gaze 2,
 // Satyr Revelmaster Fey Melody 10 — both anchored BY-name below). A
-// genuinely-finite clock passes through UNCHANGED (Satyr rounds:10 is the
-// owner-ruled KEEP data shape B7b); an armed variant with an absent/non-
-// finite rounds byte is a producer bug and throws LOUD BEFORE any grant
-// state lands — the loud-throw legs below audit zero state behind.
+// genuinely-finite clock passes through UNCHANGED; an armed variant with an
+// absent/non-finite rounds byte is a producer bug and throws LOUD BEFORE any
+// grant state lands — the loud-throw legs below audit zero state behind.
+// Q3 LADDER (2026-11-29, owner ruling — AGENTS.md 'Duration policy', the
+// UNIVERSAL ELAPSED-TIME LADDER now covers save-variant clocks): the emitted
+// marker is sweepClassForRounds(variant.rounds). The pre-ladder 'no until
+// marker' pins FLIP: Demogorgon rounds:2 is SUB-MINUTE class 1 (1 round = 6
+// seconds ⇒ < 1 minute) — still NO marker, but the law basis is the ladder,
+// not the retired B7b no-marker pin; Satyr rounds:10 = 1 minute ⇒
+// until:'combat' (drains at a new initiative roll OR any rest — maturity OR
+// sweep, whichever seam hits first; the whichever-first legs below ride the
+// REAL expirationQueue seam table).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const runtimeStore = {};
@@ -36,6 +44,7 @@ const logEntryLogs = [];
 vi.mock('../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
     setRuntimeValue: (name, key, value) => { runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
+    getAllStoreKeys: () => [...new Set(Object.keys(runtimeStore).map(k => k.split('.')[0]))],
 }));
 
 vi.mock('../../services/ui/utils.js', () => ({
@@ -83,6 +92,32 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
     addExpiration: (...args) => addExpiration(...args),
+    // Mirror of the real universal-ladder classifier + copy (lane C); the
+    // exhaustive ladder proofs live in expirationQueue.test.js, and the
+    // whichever-first drain legs below ride the REAL importActual table.
+    sweepClassForRounds: (rounds) => {
+        if (!Number.isFinite(rounds)) return undefined;
+        if (rounds < 10) return undefined;
+        if (rounds < 600) return 'combat';
+        if (rounds < 14400) return 'rest';
+        return 'longRest';
+    },
+    sweepClassEarlyEndCopy: (until) => {
+        if (until === 'combat') return 'a new combat or a rest ends it earlier';
+        if (until === 'rest') return 'a rest ends it earlier';
+        if (until === 'longRest') return 'a long rest ends it earlier';
+        return null;
+    },
+}));
+
+// The Q3 whichever-first legs below feed the PRODUCED stamp through the REAL
+// expirationQueue (vi.importActual); its clearExpirationEffects import goes
+// through this spy so each drain seam's clear leg is observable without
+// loading the full ~45-handler consumer (euphoria-breath pattern).
+const clearExpirationEffects = vi.fn();
+vi.mock('../../services/rules/effects/clearExpirationEffects.js', () => ({
+    clearExpirationEffects: (...args) => clearExpirationEffects(...args),
+    registerExpiryLegHandler: vi.fn(),
 }));
 
 import { processSaveRoll } from './saveProcessing.js';
@@ -220,6 +255,13 @@ describe('MA-1878 Demogorgon Gaze failed-save adjudication (GM chooser faces)', 
             rounds: 2,
             effects: [{ type: 'condition', condition }],
         });
+        // Q3 LADDER (AGENTS.md 'Duration policy', owner ruling 2026-11-29):
+        // rounds:2 < 10 ⇒ sweepClassForRounds class 1 (SUB-MINUTE, plain
+        // finite) ⇒ NO until key — the byte-parity assertion's TEXT survives
+        // from the pre-ladder era, its LAW BASIS is now the sub-minute class
+        // (not the retired B7b no-marker pin). They mature inside the round
+        // cadence; the real-table no-drain proof rides entryDrainsAtSweepSeam
+        // in the confusing-leg lane below.
         expect(addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
         const grant = addEntryLogs.find(e => e.type === 'condition' && e.action === 'applied');
         expect(grant).toBeTruthy();
@@ -250,6 +292,13 @@ describe('MA-1878 Demogorgon Gaze failed-save adjudication (GM chooser faces)', 
             rounds: 2,
             effects: [{ type: 'remove_target_effect', effectKey: 'confusion', source: DEMO, target: 'Bandit 3' }],
         });
+        // Q3 LADDER class 1 (sub-minute): NO marker key is written AND the
+        // stamp drains at NO sweep seam on the REAL SWEEP_CLASS_SEAMS table.
+        expect(addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
+        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+        for (const seam of ['newCombat', 'shortRest', 'longRest']) {
+            expect(queue.entryDrainsAtSweepSeam(addExpiration.mock.calls[0][0], seam)).toBe(false);
+        }
         const grant = addEntryLogs.find(e => e.type === 'condition' && e.action === 'applied');
         expect(grant).toBeTruthy();
         expect(grant.condition).toBe('Confused');
@@ -318,22 +367,76 @@ describe('MA-1878 lane-1 finite-rounds guard (rounds ?? 10 deleted)', () => {
         expect(feyByKey.charming.conditions).toEqual(['charmed', 'incapacitated']);
     });
 
-    it('failed save passes the AUTHORED Satyr rounds:10 through UNCHANGED: exact addExpiration bytes, never a fabricated default, no until marker', async () => {
+    it('failed save passes the AUTHORED Satyr rounds:10 through with the Q3-ladder until:\'combat\' marker: exact addExpiration bytes, never a fabricated default', async () => {
         await resolveSave('Bandit 5', feyContext(feyByKey.charming), false, 3);
 
         expect(addExpiration).toHaveBeenCalledTimes(1);
+        // Q3 LADDER pin flip (owner ruling 2026-11-29, AGENTS.md 'Duration
+        // policy'): rounds:10 = 1 minute at 1 round = 6 seconds ⇒ class
+        // 'combat'. The pre-ladder 'no until marker' pin is RETIRED — the
+        // clock is finite-count + marker, drained by maturity OR sweep,
+        // whichever seam hits first (real-table legs below).
         expect(addExpiration.mock.calls[0][0]).toEqual({
             attackerName: SATYR,
             targetName: 'Bandit 5',
             campaignName,
             rounds: 10,
+            until: 'combat',
             effects: [
                 { type: 'condition', condition: 'charmed' },
                 { type: 'condition', condition: 'incapacitated' },
             ],
         });
-        expect(addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
         expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('armed save variant without a finite'), expect.anything());
+    });
+
+    // Q3 whichever-first legs (euphoria-breath pattern): route the PRODUCED
+    // stamp through the REAL expirationQueue consumer. The marker drains at
+    // ALL THREE seams (SWEEP_CLASS_SEAMS.combat = newCombat/shortRest/
+    // longRest); the finite count matures at EXACTLY appliedRound+10
+    // (getCurrentCombatRound() === 1) — the earlier seam wins.
+    it('Q3 real-table drain leg: the emitted rounds:10+until:combat stamp drains at newCombat, shortRest AND longRest seams', async () => {
+        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+        await resolveSave('Bandit 7', feyContext(feyByKey.charming), false, 3);
+
+        const args = addExpiration.mock.calls[0][0];
+        expect(args).toMatchObject({ rounds: 10, until: 'combat' });
+        expect(queue.entryDrainsAtSweepSeam(args, 'newCombat')).toBe(true);
+        expect(queue.entryDrainsAtSweepSeam(args, 'shortRest')).toBe(true);
+        expect(queue.entryDrainsAtSweepSeam(args, 'longRest')).toBe(true);
+    });
+
+    it('Q3 whichever-first maturity leg: the real queue holds the finite+marker stamp one round below its count and clears at appliedRound+10 when no seam hits first — silent, exactly-once', async () => {
+        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+        await resolveSave('Bandit 8', feyContext(feyByKey.charming), false, 3);
+
+        const args = addExpiration.mock.calls[0][0];
+        queue.addExpiration(args);
+        const armed = runtimeStore[`${SATYR}.pendingExpirations`];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({ target: 'Bandit 8', appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null });
+
+        expect(queue.processExpirationList(armed, 10, SATYR, campaignName, 'Bandit 8'))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(clearExpirationEffects).not.toHaveBeenCalled();
+
+        const result = queue.processExpirationList(armed, 11, SATYR, campaignName, 'Bandit 8');
+        expect(result).toMatchObject({ expiredCount: 1, changed: true });
+        expect(result.processed).toEqual([]);
+        expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
+        expect(clearExpirationEffects).toHaveBeenCalledWith(args.effects, 'Bandit 8', SATYR, campaignName, armed[0]);
+    });
+
+    it('Q3 whichever-first sweep-early leg: a new initiative roll drains the same stamp BEFORE its 10-round count matures, rest seams included', async () => {
+        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
+        await resolveSave('Bandit 9', feyContext(feyByKey.frightening), false, 4);
+
+        const args = addExpiration.mock.calls[0][0];
+        queue.addExpiration(args);
+        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: SATYR, seam: 'newCombat' })).toBe(1);
+        expect(runtimeStore[`${SATYR}.pendingExpirations`]).toEqual([]);
+        expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
+        expect(clearExpirationEffects).toHaveBeenCalledWith(args.effects, 'Bandit 9', SATYR, campaignName, expect.objectContaining({ expiryRounds: 10, until: 'combat' }));
     });
 
     it('Satyr charming variant with the rounds byte stripped rejects LOUD — 10 is proven PASSTHROUGH, not the retired ?? 10 coincidence', async () => {
