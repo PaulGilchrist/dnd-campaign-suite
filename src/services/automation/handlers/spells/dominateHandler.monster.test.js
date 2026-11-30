@@ -44,6 +44,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -72,6 +75,9 @@ import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack } from '../../common/damageRollback.js';
+import { addExpiration } from '../../../rules/effects/expirations.js';
+// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 const campaignName = 'test-campaign';
 // 17 ≠ service-shell saveDc 15 → pins that DC flows from buildSaveDc.
@@ -93,6 +99,9 @@ function makeServiceShell(automation = {}) {
   return {
     name: 'Dominate Monster',
     automation: { type: 'dominate_monster', saveDc: 15, targetName: 'Goblin', advantage: false, ...automation },
+    // G2 D1=B: Monster's disk row authors 'Up to 1 hour' (BOTH rulesets) ⇒
+    // hour-scale backstop {600,'rest'} — the trio's REST-rung slot leg.
+    spell: { name: 'Dominate Monster', duration: 'Up to 1 hour' },
   };
 }
 
@@ -196,12 +205,35 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
       payload: {
         type: 'automation_info',
         name: 'Dominate Monster',
-        description: 'Goblin failed WIS save (DC 17) against Dominate Monster. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost, on initiative roll, short rest, or long rest.',
+        description: 'Goblin failed WIS save (DC 17) against Dominate Monster. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A rest ends it earlier.',
       },
     });
     // Charm mechanics themselves (dedup, latch shape, single-write count) are #1901 canon —
     // only the monster-name identity of the write is checked here.
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+  });
+
+  it('G2 D1=B slot leg (Monster, REST rung): exact raw-arg {600,rest} — survives newCombat, drains at rests, matures at +600', async () => {
+    setupBaseMocks({ success: false, roll: 5, total: 7 });
+    getRuntimeValue.mockReturnValue([]);
+    await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
+    expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+      attackerName: 'TestCaster',
+      targetName: 'Goblin',
+      effects: [{ type: 'dominated', condition: 'charmed' }],
+      campaignName,
+      rounds: 600,
+      until: 'rest',
+    }));
+    const row = { target: 'Goblin', effects: [{ type: 'dominated', condition: 'charmed' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+    // Hour-scale law: a new initiative roll must NEVER drain this clock.
+    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+    expect(processExpirationList([row], 606, 'TestCaster', campaignName, 'Nobody'))
+      .toEqual({ processed: [row], expiredCount: 0, changed: false });
+    expect(processExpirationList([row], 607, 'TestCaster', campaignName, 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
   });
 
   it('no-target early return still carries the spell name', async () => {
@@ -236,5 +268,41 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('Goblin');
     consoleSpy.mockRestore();
+  });
+
+  // G5 (owner ruling W3=A 2026-11-30): Monster's disk row BASE is 'Up to 1
+  // hour' (BOTH rulesets — reconciled against the G2 finding; the row's own
+  // prose is the authority), and its 5e higher_level prose authors only the
+  // 9th-slot rung ("9th-level slot → 8 hours"). The disk ladder mirrors that:
+  // {8:'1_hour', 9:'8_hours'} — the base-era {600,'rest'} byte-behaves
+  // exactly as the G2 leg above at slot 8; slot 9 upgrades to 4800 'rest'.
+  describe('G5 upcast-ladder boundary legs (Monster disk ladder)', () => {
+    const MONSTER_LADDER = { 8: '1_hour', 9: '8_hours' };
+
+    function makeLadderedShell(slotLevel) {
+      const shell = makeServiceShell();
+      shell.spell = { ...shell.spell, upcast_at_slot_level: MONSTER_LADDER };
+      shell.spellSlotLevel = slotLevel;
+      return shell;
+    }
+
+    it.each([
+      [8, 600, 'rest'],
+      [9, 4800, 'rest'],
+    ])('slot %i → clock {rounds:%i, until:%s}', async (slotLevel, rounds, until) => {
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeLadderedShell(slotLevel), makePlayerStats(), campaignName, null);
+
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+        attackerName: 'TestCaster',
+        targetName: 'Goblin',
+        effects: [{ type: 'dominated', condition: 'charmed' }],
+        campaignName,
+        rounds,
+        until,
+      }));
+    });
   });
 });

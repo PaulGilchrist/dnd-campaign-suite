@@ -5,9 +5,18 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack } from '../../common/damageRollback.js';
-import { addConcentration, breakConcentration } from '../../../combat/concentration/concentrationService.js';
-import storage from '../../../ui/storage.js';
-import { getCombatSummary } from '../../../encounters/combatData.js';
+import { addConcentration } from '../../../combat/concentration/concentrationService.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Maze
+// authored 'Up to 10 minutes' (disk 5e spells.json, concentration:true) / 2024
+// 'Concentration, up to 10 minutes' ⇒ canonical parser ×10 ⇒ {rounds:100,
+// until:'combat'} (drains at a new initiative roll, short rest, OR long rest;
+// matures at +100 — whichever seam hits first). BACKSTOP ONLY — CONCENTRATION
+// remains the primary ender (clearPendingExpirations, concentrationService.js:289,
+// untouched); the DC-20 Intelligence (Investigation) escape lane is the RAW
+// early ender; first seam wins.
+const MAZE_BACKSTOP_AUTHORED_DURATION = 'Up to 10 minutes'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function mazePopup(name, description) {
     return {
@@ -24,13 +33,12 @@ function getMazeEffects() {
     return (getRuntimeValue('campaign', 'targetEffects') || []).filter(te => te.effect === 'maze');
 }
 
-/**
- * True when a creature is currently trapped by Maze.
- */
-export function isCreatureTrappedInMaze(creatureName) {
-    if (!creatureName) return false;
-    return getMazeEffects().some(te => te.target === creatureName);
-}
+// isCreatureTrappedInMaze: DEAD EXPORT — REMOVED 2026-11-30 (owner ruling
+// W7=A, trapped-check retirement sweep). Zero non-test callers repo-wide and
+// unused inside this module (isMazeBlocked below reads getMazeEffects()
+// directly; handle() inlines its own filter). Fourth of the trapped-twin dead
+// set (banishment/forcecage/imprisonment/maze); its tests were removed at
+// #1916/#1927/#1875-era, the export follows here.
 
 /**
  * True when an attack/effect between attacker and target must be blocked by
@@ -58,18 +66,24 @@ export function isMazeBlocked(attackerName, targetName, _campaignName) {
 
 /**
  * Maze spell handler (2024 ruleset).
- * Mechanics:
+ * Mechanics (owner ruling W10 2026-11-30 — textbook reading):
  * - 60-foot range, single target you can see
  * - Target is banished to a labyrinthine demiplane for the duration
- * - Target remains there for duration or until it escapes
- * - Target can take Study action to escape: DC 20 Intelligence (Investigation) check
- * - On escape: spell ends, target reappears in original space (or nearest unoccupied)
- * - When spell ends (concentration loss, etc.): target reappears in original space (or nearest unoccupied)
+ * - Target remains there for the duration or until it escapes
+ * - When it is the creature's TURN, it can use its action to Study: a DC 20
+ *   Intelligence (Investigation) check. On success it escapes, and the spell ends.
+ * - Otherwise the maze ends when the caster's concentration ends or when the
+ *   duration of 10 minutes ends.
+ * - On escape or when the spell ends: target reappears in the space it left
+ *   (or the nearest unoccupied space)
  * - Concentration, up to 10 minutes
  * - No attack roll, no save on cast — the banishment is automatic (unlike banishment which requires a save)
  *
- * Note: The 2024 Maze spell does NOT require a saving throw on cast.
- * The target is simply banished. The only escape is the DC 20 INT (Investigation) Study action.
+ * Note: The 2024 Maze spell does NOT require a saving throw on cast. The target
+ * is simply banished. The DC 20 INT (Investigation) reroll the engine runs at
+ * the badge/initiative seam is the OPPORTUNISTIC modeling of the on-turn Study
+ * action — copy must never present it as the ONLY way out: concentration loss
+ * and the 10-minute duration end the maze too.
  */
 
 function hasSense(casterSenses, senseName) {
@@ -142,7 +156,7 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'incapacitated' },
         { type: 'remove_target_effect', effectKey: 'maze', target: targetName, source: casterName },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(MAZE_BACKSTOP_AUTHORED_DURATION) });
 
     // Track concentration
     if (casterCreature) {
@@ -164,7 +178,7 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
         characterName: targetName,
         condition: 'Incapacitated',
         reason: action.name,
-        note: `${targetName} is Incapacitated by ${action.name} (banished to a labyrinthine demiplane). Target can take a Study action (DC 20 INT Investigation) to escape.`,
+        note: `${targetName} is Incapacitated by ${action.name} (banished to a labyrinthine demiplane). On its turn, the target can use its action to Study — a DC 20 Intelligence (Investigation) check — to try to escape. The maze also ends when the caster's concentration ends or the 10-minute duration expires.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[maze] Error:", e); });
 
@@ -212,7 +226,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     applyMazeBanishment({ campaignName, casterName, action, targetName, dc, casterCreature, playerStats, cs });
 
-    return mazePopup(action.name, `${targetName} is banished to a labyrinthine demiplane. ${targetName} is Incapacitated and can take a Study action (DC 20 INT Investigation) to escape.`);
+    return mazePopup(action.name, `${targetName} is banished to a labyrinthine demiplane and is Incapacitated. On its turn, ${targetName} can use its action to Study — a DC 20 Intelligence (Investigation) check — to try to escape. The maze also ends when the caster's concentration ends or the 10-minute duration expires.`);
 }
 
 export function removeMazeEffect(targetName, sourceName, campaignName) {
@@ -228,154 +242,4 @@ export function removeMazeEffect(targetName, sourceName, campaignName) {
         campaignName
     );
     return existing;
-}
-
-function clearMazeIncapacitated(targetName, campaignName) {
-    const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
-    const conditions = Array.isArray(storedConditions) ? storedConditions : [];
-    const filtered = conditions.filter(c => String(c).toLowerCase() !== 'incapacitated');
-    setRuntimeValue(targetName, 'activeConditions', filtered, campaignName);
-}
-
-/**
- * mazeEscapeHandler — triggered when a maze'd creature takes a Study action
- * to escape the demiplane.
- * Mechanics:
- * - DC 20 Intelligence (Investigation) check
- * - On success: target escapes, spell ends, target reappears in original space
- * - On failure: target remains trapped
- */
-// SP-080: the spell ends when the target escapes — the caster's Maze
-// concentration must break here too (mirrors handleMazeSuccess in
-// createRollConditionSaveHandler and the handleEnfeeblementSuccess pattern).
-function releaseCasterMazeConcentration(campaignName, casterName, targetName) {
-    if (!casterName) return;
-    const cs = getCombatSummary(campaignName);
-    const casterCreature = cs?.creatures?.find(c => c.name === casterName);
-    if (casterCreature?.concentration && String(casterCreature.concentration.spell).toLowerCase() === 'maze') {
-        breakConcentration(cs, casterCreature.name);
-        storage.set('combatSummary', cs, campaignName);
-        addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'maze_concentration_released',
-            characterName: casterName,
-            abilityName: 'Maze',
-            description: `${casterName}'s concentration on Maze ends — ${targetName} escaped the Maze.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[mazeEscape:maze_concentration_released]", e); });
-    }
-}
-
-export async function handleEscape(action, playerStats, campaignName, _mapName) {
-    const targetName = action.metaCtx?.mazeTargetName;
-
-    if (!targetName) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Maze Escape',
-                description: 'No target specified for Maze escape check.',
-            },
-        };
-    }
-
-    const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    const mazeEffect = targetEffects.find(
-        te => te.effect === 'maze' && te.target === targetName
-    );
-
-    if (!mazeEffect) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Maze Escape',
-                description: `${targetName} is not trapped by Maze.`,
-            },
-        };
-    }
-
-    const targetCreature = (action.metaCtx?.creatures || []).find(c => c.name === targetName);
-    const intBonus = targetCreature?.abilities?.INT?.bonus ?? 0;
-    const intProficiency = targetCreature?.proficiency ?? 0;
-    const saveDc = mazeEffect.dc || 20;
-
-    // Roll the INT (Investigation) check for Study action
-    const roll = Math.floor(Math.random() * 20) + 1;
-    const total = roll + intBonus + intProficiency;
-    const success = total >= saveDc;
-
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: targetName,
-        abilityName: 'Maze Escape Attempt (Study Action)',
-        description: `${targetName} attempts to escape Maze using Study action. INT (Investigation) check: ${roll} + ${intBonus + intProficiency} = ${total} vs DC ${saveDc}.`,
-    }).catch((e) => { console.error("[mazeEscape] Error:", e); });
-
-    if (success) {
-        addEntry(campaignName, {
-            type: 'save_result',
-            characterName: targetName,
-            rollType: 'save-maze-escape',
-            targetName,
-            saveDc,
-            saveType: 'INT',
-            success: true,
-            description: `${targetName} succeeded on INT (Investigation) check (${total} vs DC ${saveDc}) and escaped the Maze.`,
-        }).catch((e) => { console.error("[mazeEscape] Error:", e); });
-
-        // Remove the maze effect
-        const remainingEffects = targetEffects.filter(
-            te => !(te.effect === 'maze' && te.target === targetName)
-        );
-        setRuntimeValue('campaign', 'targetEffects', remainingEffects, campaignName);
-
-        // Clear maze metadata
-        setRuntimeValue(targetName, 'mazeData', null, campaignName);
-
-        // Remove incapacitated condition from the target
-        clearMazeIncapacitated(targetName, campaignName);
-
-        releaseCasterMazeConcentration(campaignName, mazeEffect.source, targetName);
-
-        addEntry(campaignName, {
-            type: 'condition',
-            action: 'removed',
-            characterName: targetName,
-            condition: 'Incapacitated',
-            reason: 'Maze escape',
-            note: `${targetName} escaped the Maze and is no longer Incapacitated.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[mazeEscape] Error:", e); });
-
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Maze Escape',
-                description: `${targetName} succeeded on INT (Investigation) check (${total} vs DC ${saveDc}) and escaped the Maze. ${targetName} reappears in the space it left, or the nearest unoccupied space if that space is occupied.`,
-            },
-        };
-    } else {
-        addEntry(campaignName, {
-            type: 'save_result',
-            characterName: targetName,
-            rollType: 'save-maze-escape',
-            targetName,
-            saveDc,
-            saveType: 'INT',
-            success: false,
-            description: `${targetName} failed INT (Investigation) check (${total} vs DC ${saveDc}) and remains trapped in the Maze.`,
-        }).catch((e) => { console.error("[mazeEscape] Error:", e); });
-
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Maze Escape',
-                description: `${targetName} failed INT (Investigation) check (${total} vs DC ${saveDc}) and remains trapped in the Maze.`,
-            },
-        };
-    }
 }

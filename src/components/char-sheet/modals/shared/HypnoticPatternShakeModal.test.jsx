@@ -11,10 +11,21 @@ vi.mock('../../../../services/ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
+// W9=B (owner ruling 2026-11-30): the confirm seam now hard-charges the
+// action slot (RAW: "if someone else uses an action to shake the creature out
+// of its stupor"). Mocked so the pre-existing chooser/log legs above stay
+// store-free as they were; the charge CALLS are pinned in the economy describe
+// below (mirror of SleepShakeModal.economy-charge.test.jsx — its off-switch
+// zero-write guarantee is owned by chargeEconomy.test.js).
+vi.mock('../../../../services/combat/chargeEconomy.js', () => ({
+  chargeSlot: vi.fn(() => true),
+}));
+
 vi.mock('../../../../services/ui/consoleLogger.js', () => ({}));
 
 import { executeHandler } from '../../../../services/automation/index.js';
 import { addEntry } from '../../../../services/ui/logService.js';
+import { chargeSlot } from '../../../../services/combat/chargeEconomy.js';
 
 // featureName omitted so the header/payload fallback to "Shake Out Stupor" is
 // exercised by the default-prop tests (including the ability_use log pin below);
@@ -194,5 +205,91 @@ describe('HypnoticPatternShakeModal', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+});
+
+// W9=B (owner ruling 2026-11-30) — charge-on-resolve pins for the hypnotic
+// sibling, the per-feature posture decision made IN LANE from the spell text
+// ("if someone else uses an action to shake the creature out of its stupor"):
+// the confirm is an Action, so it hard-consumes the slot exactly like the
+// SleepShakeModal mirror. NOT a blanket 'modal'-result rule — modalMap lanes
+// like Rally/Bardic Inspiration are bonus-action features and a shared rule
+// would mis-charge them; the opt-in lives in each action-costing modal.
+describe('HypnoticPatternShakeModal economy charge — W9=B charge-on-resolve', () => {
+  it('a completed confirm charges the action slot exactly once with exact args', async () => {
+    executeHandler.mockResolvedValue({ success: true });
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+    expect(chargeSlot).toHaveBeenCalledTimes(1);
+    expect(chargeSlot).toHaveBeenCalledWith({
+      creatureName: 'Wizard1',
+      bucket: 'action',
+      campaignName: 'test-campaign',
+    });
+  });
+
+  it('charges only AFTER the handler resolves and its ability_use log lands (charge-on-resolve)', async () => {
+    const order = [];
+    executeHandler.mockImplementation(async () => { order.push('handler'); return { success: true }; });
+    addEntry.mockImplementation(async () => { order.push('log'); return undefined; });
+    chargeSlot.mockImplementation(() => { order.push('charge'); return true; });
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+    // Open + select: nothing charged yet (press-time gate deferred it).
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    expect(chargeSlot).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(['handler', 'log', 'charge']);
+  });
+
+  it('double-click confirm cannot double-spend: one charge, one handler run', async () => {
+    executeHandler.mockResolvedValue({ success: true });
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    const btn = screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' });
+    fireEvent.click(btn);
+    // Re-entrant second press: the confirmStartedRef guard is the pin, not the
+    // processing re-render.
+    fireEvent.click(btn);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(chargeSlot).toHaveBeenCalledTimes(1);
+    expect(executeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel spends nothing — no charge without confirm', () => {
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(chargeSlot).not.toHaveBeenCalled();
+    expect(executeHandler).not.toHaveBeenCalled();
+  });
+
+  it('no-result and rejected runs charge nothing (nothing resolved, nothing spent)', async () => {
+    executeHandler.mockResolvedValue(null);
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(chargeSlot).not.toHaveBeenCalled();
+  });
+
+  it('a rejected shake automation charges nothing', async () => {
+    executeHandler.mockRejectedValue(new Error('boom'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(chargeSlot).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });

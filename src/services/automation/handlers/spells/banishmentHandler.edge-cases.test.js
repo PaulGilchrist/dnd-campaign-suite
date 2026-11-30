@@ -4,13 +4,14 @@
  *  - #1872 banishmentHandler.handle.test.js — handle() core (L229-319): no-target popup,
  *        no-creatures popup, single-target save success/failure, multi-target via
  *        metaCtx.banishmentTargets, loose arrayContaining pins on addExpiration/conditions.
- *  - #1873 banishmentHandler.helpers.test.js — direct unit lane over BOTH exported
- *        predicates (isCreatureTrappedInBanishment L20-23 + isBanishmentBlocked L29-45).
+ *  - #1873 banishmentHandler.helpers.test.js — direct unit lane over the exported
+ *        gate isBanishmentBlocked L29-45 (formerly BOTH predicates: the dead export
+ *        isCreatureTrappedInBanishment and its #1875 lane were REMOVED 2026-11-30,
+ *        owner ruling W7=A trapped-check sweep).
  *  - #1874 banishmentHandler.isBanishmentBlocked.test.js — dedicated lane for the gate
  *        isBanishmentBlocked L29-45 (live consumer: hooks/combat/attackBlockers.js L10).
- *  - #1875 banishmentHandler.isCreatureTrappedInBanishment.test.js — dedicated lane for
- *        the runtime-store trapped predicate L20-23 (export-only: no non-test caller found —
- *        liveness caveat noted for the suite trim).
+ *  - #1875 (RETIRED 2026-11-30, W7=A): dedicated lane for the runtime-store trapped
+ *        predicate — export-only, zero non-test callers; file deleted with the export.
  *  - THIS LANE (edge-cases) — the defensive/edge branches of handle() NOT pinned by #1872,
  *        reached only through handle (its private callees are unexported, so they are
  *        honestly tested here rather than in separate lanes):
@@ -501,6 +502,8 @@ describe('banishmentHandler.handle edge cases', () => {
           { type: 'break_concentration', spell: 'Banishment' },
         ],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

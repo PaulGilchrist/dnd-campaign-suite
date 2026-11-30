@@ -262,11 +262,16 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 'Elf Mage', `blindnessDeafness_${effect.condition}`, true, 'test-campaign'
             );
+            // LANE G1 (owner ruling D4=A 2026-11-29): '1 minute' disk row,
+            // c:false ⇒ rounds:10 + DERIVED until:'combat' (see handlers lane
+            // for the full drain matrix).
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: 'Witch1',
                 targetName: 'Elf Mage',
                 effects: [{ type: 'condition', condition: effect.condition }],
                 campaignName: 'test-campaign',
+                rounds: 10,
+                until: 'combat',
             });
             expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'condition',

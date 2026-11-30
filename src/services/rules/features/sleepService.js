@@ -283,14 +283,18 @@ function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec 
         removeCondition(targetName, 'incapacitated', campaignName, skipSync);
     }
     applyCondition(targetName, 'unconscious', campaignName, skipSync);
+    // Both faces author ≥1 minute ⇒ this call arms its OWN owner-law FINITE
+    // count — authored minutes × 10 at 1 round = 6 seconds — carrying the
+    // until:'combat' sweep marker (expirationQueue.js:7-22; maturity OR
+    // sweep, whichever hits first). wakeSleepOnDamage stays the real ender.
+    // Face split (lane-C hygiene reflow 2026-11-29): the BRASS BREATH face's
+    // authored minutes arrive on the transport below — disk rows author
+    // unconscious_minutes:10 ⇒ 100 rounds on this pin. The SPELL face's
+    // authored 1 minute (⇒ 10 rounds) is the sleepStageSpec absent-key
+    // default and is lawed there, with its own face.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'unconscious' },
         { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: casterName, target: targetName },
-    // Both faces author ≥1 minute ⇒ each arms its OWN owner-law FINITE
-    // count — authored minutes × 10 at 1 round = 6 seconds (spell face 1 min
-    // ⇒ 10; brass breath face 10 min ⇒ 100) — carrying the until:'combat'
-    // sweep marker (expirationQueue.js:7-22; maturity OR sweep, whichever
-    // hits first). wakeSleepOnDamage stays the real ender.
     ], campaignName, rounds: spec.unconsciousMinutes * 10, until: 'combat' });
     addEntry(campaignName, {
         type: 'condition',

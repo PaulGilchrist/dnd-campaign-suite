@@ -582,12 +582,17 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
       // Round latch consumed by expirationQueue at initiative seams; expiry handler is
       // clearExpirationEffects.calm-emotions-end.test.js's lane. Clock shape + count here.
       expect(addExpiration).toHaveBeenCalledTimes(1);
+      // Lane G3 owner ruling D7 (2026-11-29): 1-minute boundary (10 rounds)
+      // ⇒ class DERIVED via sweepClassForRounds(10) ⇒ 'combat' — BACKSTOP
+      // only, concentration break stays the primary ender (drain matrix:
+      // parkedSitesG3DrainMatrix.test.js).
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: CASTER,
         targetName: CASTER,
         effects: [{ type: 'calm_emotions_end', source: CASTER }],
         campaignName,
         rounds: 10,
+        until: 'combat',
         expireOnCreatureName: null,
       });
     });

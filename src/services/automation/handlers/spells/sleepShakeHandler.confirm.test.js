@@ -13,15 +13,21 @@
  * (manifest SP-107 expectedBehavior: "someone within 5 feet of it takes an action to shake it out
  * of the spell's effect" — no shake save exists in 5e or 2024).
  *
- * LANE LIVENESS (verified honestly): handleConfirm is UI-UNREACHABLE today —
- * - index.js imports sleepShakeHandler's handle ONLY (line 227; registered sleep_shake at :533);
- *   handleConfirm is not imported and no '<type>_confirm' dispatch key exists for it.
- * - handle()'s modalName 'sleepShake' is NOT in useCharActionsAutomation.js modalMap
- *   (only sibling hypnoticPatternShake is; grep 2026-10-16) → modal result silently dropped.
- * - Manifest SP-107 gap: "shake-awake UI-unreachable (sleep_shake zero producers §70)";
- *   SaveAttackAoeModal.jsx:740: "Shaking awake within 5 ft stays GM-enforced (§7 sleep_shake residual)."
- * Kept as the mechanical pin for the registered-half module so the lane is executable the moment a
- * producer/modal is wired. handle() itself is untouched here.
+ * LANE LIVENESS (flipped honestly 2026-11-29 — Q5-C door WIRED): handleConfirm is LIVE —
+ * - SleepShakeModal.jsx imports handleConfirm DIRECTLY (the confirm-fn direct-import
+ *   idiom proven app-wide at SecondaryModals.jsx / DragonCompanionModal.jsx) after
+ *   calling sleepService.wakeSleepTarget to strip the sleep_staged te first (RAW:
+ *   the spell ends early when shaken). There is still NO '<type>_confirm' dispatch
+ *   key — the modal is the dispatcher. index.js keeps importing handle only.
+ * - The opener chain: CharActions.jsx 'Shake Awake' row (sleep_staged-te gate) →
+ *   executeHandler('sleep_shake') → handle() → modalMap 'sleepShake' → mount.
+ * - The old "UI-UNREACHABLE today" flag + Manifest SP-107 gap + the §7 "GM-enforced"
+ *   residual notes (SaveAttackAoeModal / saveProcessing) were superseded by the owner
+ *   ruling 2026-11-29 (Q5 Option C) and refreshed to past tense with this wire-up.
+ * Integration pins: modals/shared/SleepShakeModal.test.jsx (unit + raw-arg capture +
+ * real-lane end-to-end strip) and CharActions.sleepShakeRow.test.jsx (affordance gate).
+ * These suites remain the mechanical spec — auto-success, no save/dice/RNG. handle()
+ * itself is untouched here.
  *
  * SEAM NOTES (pinned where own):
  * - Both confirm branches read the TARGET's runtime 'activeConditions' of PLAIN STRINGS

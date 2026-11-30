@@ -13,6 +13,7 @@ import { sendSavePrompt } from '../../../services/combat/conditions/savePromptSe
 import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { registerTargetEffect, getEffectDefinition, getActiveTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { addExpiration } from '../../../services/rules/effects/expirationQueue.js';
+import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 import { handleOverchannelSelfDamage } from './handleOverchannelSelfDamage.js';
 import { consumePendingRedirectOnResolve } from '../../../services/encounters/monsterRedirectAttack.js';
 import { consumePendingJinxOnResolve } from '../../../services/encounters/monsterJinx.js';
@@ -737,9 +738,15 @@ function applyHitClauseConditions({ hitClause, target, campaignName, logEntry, a
 // registered constrict_grapple te carrying inflictor + die + escape_dc
 // (MA-0367 infernal-wound grant shape — registerTargetEffect REPLACE per
 // (target,effect,source) means a re-constrict never duplicates the bleed),
-// ONE rounds:100 backstop clock (§343; RAW "until released" is bounded by
-// the Grappled-condition gate in the tick consumer — escape badge save, rest
-// or GM removal stop the tick; the clock only prunes the marker), and every
+// ONE rounds:100 backstop clock (§343) carrying the until:'combat' sweep
+// marker DERIVED via sweepClassForRounds (owner ruling D5 2026-11-29).
+// Honest framing: the RAW contract is INDETERMINATE ("until released"), so
+// the PRIMARY enders stay the release lanes in constrictGrappleService.js —
+// the victim-turn-start Grappled gate (escape badge save / GM removal) and
+// the grappler-dead gate; the clock only prunes the marker. Per the owner
+// elapsed-time ladder, the derived 'combat' marker is the accepted sweep
+// PROXY that strips a stale te across combats (a new initiative roll or any
+// rest), whichever hits first alongside the 100-round maturity. Every
 // grant/refusal logs.
 function applyGrappleOngoingDamageClause({ hitClause, target, attackerName, campaignName, logEntry }) {
     if (!hitClause.grappleOngoingDamage) return;
@@ -770,6 +777,7 @@ function applyGrappleOngoingDamageClause({ hitClause, target, attackerName, camp
         effects: [{ type: 'remove_target_effect', effectKey: 'constrict_grapple', source: attackerName, target: target.name }],
         campaignName,
         rounds: 100,
+        until: sweepClassForRounds(100),
     });
     logEntry({
         type: 'automation',
@@ -777,7 +785,7 @@ function applyGrappleOngoingDamageClause({ hitClause, target, attackerName, camp
         characterName: target.name,
         sourceName: attackerName,
         abilityName: hitClause.attackName,
-        description: `${target.name} is constricted by ${attackerName}'s ${hitClause.attackName} — takes ${rider.damageType} damage (${rider.dice}) at the start of each of its turns until released${hitClause.escapeDc != null ? ` (escape DC ${hitClause.escapeDc} via the Grappled badge save)` : ''}. Tick consumer: constrict_grapple te (100-round backstop clock; stops with the Grappled condition or a dead grappler).`,
+        description: `${target.name} is constricted by ${attackerName}'s ${hitClause.attackName} — takes ${rider.damageType} damage (${rider.dice}) at the start of each of its turns until released${hitClause.escapeDc != null ? ` (escape DC ${hitClause.escapeDc} via the Grappled badge save)` : ''}. Tick consumer: constrict_grapple te (100-round backstop clock; stops with the Grappled condition or a dead grappler — a new combat or a rest ends it earlier: the clock carries the derived 'combat' sweep marker).`,
         timestamp: Date.now(),
     });
 }

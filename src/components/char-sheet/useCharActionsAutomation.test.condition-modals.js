@@ -41,6 +41,7 @@ describe('useCharActionsAutomation', () => {
             ['aoeCondition', 'aoeConditionModal'],
             ['elementalAttunement', 'elementalAttunementModal'],
             ['hypnoticPatternShake', 'hypnoticPatternShakeModal'], // bespoke arrow fn, identical passthrough semantics
+            ['sleepShake', 'sleepShakeModal'], // Q5-C sleep-shake door (2026-11-29), simpleModal passthrough
             ['moonlightStepResource', 'moonlightStepResourceModal'],
             ['moonlightStepFallback', 'moonlightStepFallbackModal'],
             ['arcaneCharge', 'arcaneChargeModal'],

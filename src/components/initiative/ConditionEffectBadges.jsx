@@ -151,7 +151,7 @@ function buildTashasLaughterBadge(ctx) {
 
 function buildMazeBadge(ctx) {
     const mazeDc = ctx.te.dc || 20
-    return { label: 'Mazed', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'maze', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'incapacitated', label: 'Incapacitated', dc: mazeDc, ability: 'int' }) : undefined, tooltip: `Mazed by ${ctx.te.source || 'unknown'}: Incapacitated in a labyrinthine demiplane. No one can attack or be attacked. Click to attempt a DC ${mazeDc} INT (Investigation) check to escape.` }
+    return { label: 'Mazed', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'maze', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'incapacitated', label: 'Incapacitated', dc: mazeDc, ability: 'int' }) : undefined, tooltip: `Mazed by ${ctx.te.source || 'unknown'}: Incapacitated in a labyrinthine demiplane. No one can attack or be attacked. On its turn the creature can use its action to Study — a DC ${mazeDc} INT (Investigation) check — to try to escape; the maze also ends when the caster's concentration ends or the 10-minute duration expires. Click to take that check.` }
 }
 
 function buildConfusionBadge(ctx) {
@@ -160,8 +160,12 @@ function buildConfusionBadge(ctx) {
 }
 
 function buildForcecageBadge(ctx) {
-    const forcecageDc = ctx.te.dc || 0
-    return { label: 'Forcecaged', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'forcecage', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'forcecaged', label: 'Forcecaged', dc: forcecageDc, ability: 'cha' }) : undefined, tooltip: `Trapped in a Forcecage from ${ctx.te.source || 'unknown'}: can't leave by nonmagical means, and no attack, spell, or effect can pass between inside and outside the prison. Click to attempt a CHA save (DC ${forcecageDc}); on success the creature can use teleportation or interplanar travel to exit.` }
+    // W17=A (owner ruling 2026-11-30): no click affordance — Forcecage grants
+    // NO repeat Cha save. The badge is informational; the GM × is the manual
+    // ender (same shape as the Imprisoned badge). The book escape is a CHA save
+    // only when a trapped creature ATTEMPTS teleportation/interplanar travel
+    // (GM-adjudicated — teleport-attempt lane is a NEW QUEUE, unmodelled).
+    return { label: 'Forcecaged', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'forcecage', tooltip: `Trapped in a Forcecage from ${ctx.te.source || 'unknown'}: can't leave by nonmagical means, and no attack, spell, or effect can pass between inside and outside the prison. No repeat save — a trapped creature only escapes by attempting teleportation or interplanar travel (a CHA save ${ctx.te.dc ? `DC ${ctx.te.dc} ` : ''}on the attempt; the cage also extends into the Ethereal Plane, blocking ethereal travel), by breaking the bars (GM-adjudicated), or when the duration expires${ctx.te.concentration ? " or the caster's concentration ends" : ''}.` }
 }
 
 const BADGE_SPECS = [

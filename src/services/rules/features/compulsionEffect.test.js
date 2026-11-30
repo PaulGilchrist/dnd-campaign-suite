@@ -182,6 +182,12 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
             targetName: 'Goblin',
             effects: [{ type: 'charmed', condition: 'charmed' }],
             campaignName,
+            // G2 D1=B (owner ruling 2026-11-29): the confirm-lane designed-hold
+            // is now the authored-minute fix#32-Hex BACKSTOP clock {10,'combat'}
+            // (disk 5e 'Up to 1 minute' / 2024 'Concentration, up to 1 minute';
+            // canonical parser ×10). Concentration stays the primary ender.
+            rounds: 10,
+            until: 'combat',
         });
 
         // #1348 fetch-times-1 ledger: the failed-save charm leg reads combat context EXACTLY once

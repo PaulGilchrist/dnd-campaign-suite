@@ -181,14 +181,7 @@
                 "index": "stonecunning",
                 "name": "Stonecunning",
                 "description": "Whenever you make an Intelligence (History) check related to the origin of stonework, you are considered proficient in the History skill and add double your proficiency bonus to the check, instead of your normal proficiency bonus.",
-                "proficiencies": [],
-                "automation": {
-                    "type": "stonecunning",
-                    "effect": "tremorsense_60ft",
-                    "uses": "proficiency_bonus",
-                    "recharge": "long_rest",
-                    "casting_time": "1 bonus action"
-                }
+                "proficiencies": []
             },
             {
                 "index": "tool-proficiency",

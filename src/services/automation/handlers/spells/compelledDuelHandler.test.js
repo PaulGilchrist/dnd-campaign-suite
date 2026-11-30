@@ -218,7 +218,9 @@ describe('compelledDuelHandler', () => {
                         effectKey: 'compelled_duel',
                         source: 'Paladin',
                     },
-                ], campaignName: 'test-campaign' });
+                ], campaignName: 'test-campaign', // G2 D1=B: authored 1 min ⇒ {10,'combat'} backstop
+                rounds: 10,
+                until: 'combat' });
         });
 
         it('posts a condition log entry for the effect', async () => {

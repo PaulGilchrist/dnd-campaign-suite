@@ -165,6 +165,7 @@ describe('MA-1720 honest triple press — AT WILL zero-spend, real te latch, re-
       targetName: WISP,
       campaignName: 'test-campaign',
       rounds: 600,
+      until: 'rest',
       effects: [{ type: 'remove_target_effect', effectKey: 'invisible', source: WISP, target: WISP }],
     }]);
     expect(logs).toHaveLength(1);

@@ -14,7 +14,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   Their former tests were trimmed here; source removal is queued separately.
 // RAW: Silence is cast on self or a point, NO saving throw — this handler never
 // prompts one. Turn-based: expiry rides addExpiration seams (remove_active_buff
-// + clear_silence_zone handled by clearExpirationEffects.js), never a clock.
+// + clear_silence_zone handled by clearExpirationEffects.js), never a wall-clock
+// timer. G2 D1=B (2026-11-29): the former designed hold now carries the
+// fix#32-Hex backstop clock — authored 'Up to 10 minutes' ⇒ {100,'combat'}.
 
 vi.mock('../../common/buffToggle.js', () => ({
     toggleBuff: vi.fn(() => ({ wasActive: false })),
@@ -49,6 +51,9 @@ vi.mock('../../../rules/features/silenceService.js', () => ({
 import { handle } from './silenceHandler.js';
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+// G2 drain-matrix legs: the REAL queue predicates (imports fine; the module is
+// not mocked here — only its expirations.js re-export lane is).
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -167,10 +172,24 @@ describe('silenceHandler', () => {
             it('adds expiration to remove the buff and clear silence zone', async () => {
                 await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+                // G2 D1=B fix#32-Hex backstop clock: authored 'Up to 10 minutes'
+                // ⇒ 100 rounds + DERIVED until:'combat' (canonical parser). Exact
+                // raw-arg pin. Concentration stays the primary ender (untouched).
                 expect(addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName: casterName, effects: [
                         { type: 'remove_active_buff', buffName: 'Silence' },
                         { type: 'clear_silence_zone', casterName },
-                    ], campaignName });
+                    ], campaignName, rounds: 100, until: 'combat' });
+
+                // Drain matrix (fix#41/#43): combat class drains at newCombat,
+                // shortRest AND longRest; matures at appliedRound + 100.
+                const row = { target: casterName, effects: [{ type: 'remove_active_buff', buffName: 'Silence' }, { type: 'clear_silence_zone', casterName }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
+                expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+                expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+                expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+                expect(processExpirationList([row], 106, casterName, campaignName, 'Nobody'))
+                    .toEqual({ processed: [row], expiredCount: 0, changed: false });
+                expect(processExpirationList([row], 107, casterName, campaignName, 'Nobody'))
+                    .toEqual({ processed: [], expiredCount: 1, changed: true });
             });
 
             it('builds target list from combat summary including players and creatures', async () => {

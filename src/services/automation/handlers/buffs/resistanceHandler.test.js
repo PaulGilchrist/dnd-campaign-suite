@@ -253,6 +253,9 @@ describe('resistanceHandler', () => {
           { type: 'remove_target_effect', effectKey: 'resistance_damage_reduction', source: 'Cleric' },
         ],
         campaignName: CAMPAIGN_NAME,
+        // G2 D1=B: authored 'Up to 1 minute' ⇒ {10,'combat'} backstop clock.
+        rounds: 10,
+        until: 'combat',
       });
     });
 

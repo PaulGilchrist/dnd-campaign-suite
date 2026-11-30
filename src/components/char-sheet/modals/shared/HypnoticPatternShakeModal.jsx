@@ -1,11 +1,20 @@
 import { useRef, useState, useCallback } from 'react';
 import { executeHandler } from '../../../../services/automation/index.js';
 import { addEntry } from '../../../../services/ui/logService.js';
+import { chargeSlot } from '../../../../services/combat/chargeEconomy.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
+// W9=B (owner ruling 2026-11-30): the confirm HARD-CONSUMES the shaker's
+// Action slot, same deferred-charge seam as the SleepShakeModal mirror — RAW:
+// Hypnotic Pattern ends "if someone else uses an action to shake the creature
+// out of its stupor" (spells.json). The ability_use row below already claims
+// "used an action"; the economy ledger now agrees. Cancel spends nothing.
 function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeFeet, featureName, onClose }) {
     const [selected, setSelected] = useState(null);
     const [processing, setProcessing] = useState(false);
+    // W9=B double-spend guard (MassSuggestionModal SP-079 confirmStartedRef
+    // idiom): one opened modal = at most one committed confirm.
+    const confirmStartedRef = useRef(false);
 
     // Single source for the capability name (fix#164 interpolate-single-source):
     // action name, ability_use log row, and header all read this one value, so
@@ -14,6 +23,8 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
 
     const handleShake = useCallback(async () => {
         if (!selected) return;
+        if (confirmStartedRef.current) return;
+        confirmStartedRef.current = true;
         setProcessing(true);
 
         const action = {
@@ -35,6 +46,12 @@ function HypnoticPatternShakeModal({ attackerName, campaignName, targets, rangeF
                     targetName: selected,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[HypnoticPatternShakeModal] Error:", e); });
+                // W9=B charge-on-resolve: a resolved shake spends the Action
+                // slot exactly once (bucket 'action' = classifyBucket default
+                // for this row, same seam posture as SleepShakeModal and the
+                // BonusActionChoiceModal chooser). No-result/rejected run
+                // charges nothing; enforcement OFF ⇒ chargeSlot no-ops itself.
+                chargeSlot({ creatureName: attackerName, bucket: 'action', campaignName });
             }
         } catch (e) {
             console.error('[HypnoticPatternShakeModal] Shake failed for target:', selected, e);

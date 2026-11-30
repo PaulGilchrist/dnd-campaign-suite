@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-11-28
-// Lane (#invisibilityRegen): sole owner of clearActiveInvisibility,
-// clearActiveGreaterInvisibility and restoreRegenerateTarget — verified by grep:
-// no sibling asserts end*/regenerateActive/currentHitPoints at this seam.
+// @maintained-by-ai 2026-11-30
+// Lane (#invisibilityRegen): sole owner of clearActiveInvisibility and
+// clearActiveGreaterInvisibility at this seam. The restoreRegenerateTarget
+// lane this file used to own was RETIRED at initiative 2026-11-30 (owner
+// ruling W18=A — Regenerate is authored '1 hour' ⇒ 'rest' rung; the restore
+// lives solely at clearRegenerateActiveFlags, restRules-shortRest.js:408 /
+// restRules-longRest.js:358, pinned by the rest suites); this file now pins
+// the initiative-side SURVIVAL instead.
 // edgeCases.test.js delegates the full regenerate fixtures here.
 // NOT restated: name-mismatch/null-stats guards → initiativeRolled.test.js guard
 // table (#354, zero-write assertion covers every downstream lane); see-invisibility
-// predicate matching → buffClearing.test.js (#348); the 7-key targetEffects sweep
-// + batch seam → effectClearing.test.js (#2069, regen-restore removed there as
-// subsumed by "restores ONLY the roller" below — this lane owns the restore face).
+// predicate matching → buffClearing.test.js (#348); the swept-key targetEffects
+// sweep + batch seam → effectClearing.test.js (#2069).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -137,40 +140,33 @@ describe('useInitiativeEffects - invisibility clearing and regenerate restoratio
     });
 
     describe('regenerate restoration', () => {
-        it('restores ONLY the roller to max HP — other regen creatures are never swept (per-creature seam law)', () => {
-            // Owner ruling 2026-11-10: another creature's Regenerate survives
-            // THIS roll; Goblin pins the negative (regen-ready, left intact).
+        it('W18=A: initiative does NOT restore the roller or touch regenerateActive — the effect is rest-class (survives byte-identical)', () => {
+            // Owner ruling W18=A (2026-11-30): the 2026-11-29 duration law
+            // SUPERSEDES the 2026-11-10 initiative-clear ruling for this seam.
+            // Regenerate is authored '1 hour' (disk, both rulesets, no
+            // concentration) ⇒ ≥1 h <24 h 'rest' rung — a new initiative roll
+            // NEVER ends it, so the old restore lane (regenerateActive=false +
+            // max-HP refund) was retired from useInitiativeEffects.js. The
+            // sole legitimate ender twins live at the rests:
+            // clearRegenerateActiveFlags, restRules-shortRest.js:408 /
+            // restRules-longRest.js:358 — pinned by restRules-shortRest.test.js:436
+            // and restRules-longRest.test.js:732 (the still-cleared-at-rests
+            // legs), plus the te-key lists in both rest lanes and manual GM.
+            // This leg pins the SURVIVAL: neither the roller's nor any other
+            // creature's regen store is touched here.
             store.set('TestMonk|regenerateActive', true);
             store.set('TestMonk|hitPoints', 20);
+            store.set('TestMonk|currentHitPoints', 4);
             store.set('Goblin|regenerateActive', true);
             store.set('Goblin|hitPoints', 15);
             rollInitiative();
 
-            expect(regenWrites('TestMonk')).toEqual([
-                ['TestMonk', 'regenerateActive', false, campaignName],
-                ['TestMonk', 'currentHitPoints', 20, campaignName],
-            ]);
+            expect(regenWrites('TestMonk')).toHaveLength(0);
             expect(regenWrites('Goblin')).toHaveLength(0);
-            // Final-state canon
-            expect(getRuntimeValue('TestMonk', 'currentHitPoints')).toBe(20);
+            // Final-state canon: everything survives the initiative roll.
+            expect(getRuntimeValue('TestMonk', 'regenerateActive')).toBe(true);
+            expect(getRuntimeValue('TestMonk', 'currentHitPoints')).toBe(4);
             expect(getRuntimeValue('Goblin', 'regenerateActive')).toBe(true);
-        });
-
-        it.each([
-            ['inactive regen — the seam writes nothing', false, 20, []],
-            ['null max HP — regen consumed, currentHitPoints untouched', true, null,
-                [['TestMonk', 'regenerateActive', false, campaignName]]],
-            ['0 max HP — loose `!= null` check still restores zero', true, 0,
-                [['TestMonk', 'regenerateActive', false, campaignName],
-                    ['TestMonk', 'currentHitPoints', 0, campaignName]]],
-        ])('handles a regen creature with %s', (_label, regenActive, maxHp, expectedWrites) => {
-            store.set('TestMonk|regenerateActive', regenActive);
-            store.set('TestMonk|hitPoints', maxHp);
-            rollInitiative();
-
-            // Exact write sequence: skip guard (false regen), null-skip, and the
-            // loose `!= null` zero-restore are each discriminated.
-            expect(regenWrites('TestMonk')).toEqual(expectedWrites);
         });
     });
 });

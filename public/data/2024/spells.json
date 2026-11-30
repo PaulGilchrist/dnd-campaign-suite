@@ -7086,7 +7086,7 @@
         ],
         "material": "a gem-encrusted bowl worth 1,000+ GP, which the spell consumes",
         "ritual": false,
-        "duration": "Instantaneous",
+        "duration": "24_hours",
         "concentration": false,
         "casting_time": "10 minutes",
         "level": 6,

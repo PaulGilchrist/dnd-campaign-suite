@@ -251,7 +251,7 @@ describe('fleshToStoneHandler.handle', () => {
 
       expect(addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName, effects: expect.arrayContaining([
           { type: 'condition', condition: 'restrained' },
-        ]), campaignName });
+        ]), campaignName, rounds: 10, until: 'combat' });
     });
 
     it('posts condition applied log entry', async () => {

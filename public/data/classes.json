@@ -8374,7 +8374,7 @@
                 "automation": {
                   "type": "avenging_angel",
                   "effect": "avenging_angel",
-                  "duration": "10_minutes",
+                  "duration": "1_hour",
                   "action": "bonus_action",
                   "flySpeed": 60,
                   "hover": true,

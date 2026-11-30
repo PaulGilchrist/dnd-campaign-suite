@@ -268,6 +268,8 @@ describe('massSuggestionHandler — rejection/error lane', () => {
         targetName: 'Goblin',
         effects: [{ type: 'charmed', condition: 'charmed' }],
         campaignName,
+        rounds: 14400,
+        until: 'longRest',
       });
       expect(charmedWrites()).toHaveLength(4);
 

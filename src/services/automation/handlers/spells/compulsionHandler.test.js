@@ -397,6 +397,8 @@ describe('compulsionHandler.handle', () => {
         targetName: 'Goblin',
         effects: [{ type: 'charmed', condition: 'charmed' }],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'condition',

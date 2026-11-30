@@ -5,6 +5,17 @@ import { addEntry } from '../../../ui/logService.js';
 
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Suggestion
+// authored 'Up to 8 hours' (disk 5e spells.json, concentration:true) / 2024
+// 'Concentration, up to 8 hours' ⇒ canonical parser ×600 ⇒ {rounds:4800,
+// until:'rest'} (≥ 1 h < 24 h ladder rung: a short OR long rest sweeps it; a
+// new initiative roll NEVER drains an hour-scale clock; count maturity at +4800
+// is the whichever-first partner). BACKSTOP ONLY — CONCENTRATION remains the
+// primary ender (clearPendingExpirations, concentrationService.js:289,
+// untouched), and the damage-ends-it narrative lane is untouched too.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 8 hours'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
@@ -100,7 +111,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     addEntry(campaignName, {
         type: 'condition',

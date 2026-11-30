@@ -926,9 +926,12 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
 // rows state their finite round math; duration-less rows read the
 // sweep-owned verdict), with the release advisory forked on the row's
 // structured repeat_save key (Thri-Kreen repeats the save at turn end)
-// vs the drow-shape wake-on-damage/shake clause. Waking early on damage
-// / a shake-awake action has no consumer app-wide (§70 "shake awake"
-// advisory residual — GM-enforced, documented not built).
+// vs the drow-shape wake-on-damage/shake clause. For the sleep_staged SPELL
+// lane both early-enders are now consumers: wakeSleepOnDamage (applyDamage) and
+// the Q5-C shake door (CharActions 'Shake Awake' row → sleep_shake handler →
+// SleepShakeModal, wired 2026-11-29 — supersedes the old §70 "shake awake"
+// advisory residual). Rider-granted sleep conditions OUTSIDE the sleep_staged
+// ladder still have no te to strip and stay GM-enforced advisory copy.
 
 // Sweep-class early-end copy: SHARED single source
 // expirationQueue.js sweepClassEarlyEndCopy (lane C dedupe 2026-11-29);

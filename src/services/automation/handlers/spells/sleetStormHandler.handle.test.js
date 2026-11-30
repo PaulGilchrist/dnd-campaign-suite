@@ -361,10 +361,14 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       });
 
       // Full addExpiration census (default fixture has no auto.duration →
-      // ONLY the concentration-scoped prone entry). No rounds key →
-      // expiryRounds Infinity (expirationQueue.js:23): prone is
-      // concentration-scoped, cleared only at clearExpirationEffects.js:557
-      // — never a round countdown, never wall-clock.
+      // ONLY the concentration-scoped prone entry). G2 D1=B (owner ruling
+      // 2026-11-29): the prone leg is no longer an unmarked Infinity hold — it
+      // carries the authored-minute fix#32-Hex BACKSTOP clock {10,'combat'}
+      // (disk 5e 'Up to 1 minute' / 2024 'Concentration, up to 1 minute';
+      // finite count, drained early at a new initiative roll / short rest /
+      // long rest, matures at +10 — whichever seam hits first). CONCENTRATION
+      // stays the primary ender (clearExpirationEffects.js:557); never a
+      // round countdown on wall-clock.
       expect(expirations.addExpiration.mock.calls).toEqual([
         [
           {
@@ -372,6 +376,8 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
             targetName: 'Goblin',
             effects: [{ type: 'condition', condition: 'prone' }],
             campaignName,
+            rounds: 10,
+            until: 'combat',
           },
         ],
       ]);

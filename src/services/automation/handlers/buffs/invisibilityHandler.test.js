@@ -232,6 +232,8 @@ describe('invisibilityHandler.applyInvisibility', () => {
                 }),
             ]),
             campaignName,
+            rounds: 600,
+            until: 'rest',
         });
 
         // Log entry — regular Invisibility DOES end on attack

@@ -227,7 +227,7 @@ describe('stonecunningHandler', () => {
     });
 
     describe('BUG-3: activation registers a duration expiration', () => {
-        it('registers remove_active_buff expiration with 100 rounds for 10_minutes in the merged write', async () => {
+        it('registers remove_active_buff expiration from the AUTHORED byte: 10_minutes -> finite 100 rounds + derived combat marker', async () => {
             getRuntimeValue.mockImplementation(usesImpl(6));
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
@@ -235,18 +235,36 @@ describe('stonecunningHandler', () => {
             expect(setRuntimeObject).toHaveBeenCalledTimes(1);
             const [, merged] = setRuntimeObject.mock.calls[0];
             expect(merged[PENDING_EXPIRATIONS_KEY]).toHaveLength(1);
+            // LANE G4 (owner ruling D6=A, 2026-11-29): the clock is derived
+            // from the real disk byte ('10_minutes' — public/data/2024/
+            // races.json:312) through the canonical ladder parser
+            // clauseCombatScopedDuration — FINITE 100 rounds (1 round = 6
+            // seconds) + the DERIVED sweepClassForRounds marker ('combat':
+            // ≥1 min <1 h, drained at a new initiative roll, short rest, OR
+            // long rest, whichever seam hits first — AGENTS.md ladder). The
+            // retired `parseDurationRounds(...) || 100` recipe carried NO
+            // marker at all.
             expect(merged[PENDING_EXPIRATIONS_KEY][0]).toEqual({
                 target: 'DwarfBoy',
                 effects: [{ type: 'remove_active_buff', buffName: 'Stonecunning' }],
                 appliedRound: 1,
                 expiryRounds: 100,
                 expireOnCreatureName: null,
+                until: 'combat',
             });
         });
 
-        it('falls back to 100 rounds when automation carries no duration', async () => {
+        it('LOUD-refuses a clock when the disk row authors no duration byte (never a fabricated fallback)', async () => {
             getRuntimeValue.mockImplementation(usesImpl(6));
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+            // Post-W6=A this shape only arrives from malformed/homebrew rows
+            // — the bogus durationless 5e disk row that used to hit this leg
+            // was deleted (5e Stonecunning is passive, no activation). The
+            // retired recipe laundered a missing byte into a fabricated 100
+            // rounds via `|| STONECANNING_ROUNDS`; G4 law is LOUD + NO
+            // expiration entry — the buff lands and clears only by manual
+            // GM action (MA-1215 never-fabricate).
             await handle(
                 { name: 'Stonecunning', automation: { type: 'stonecunning', effect: 'tremorsense_60ft' } },
                 makePlayerStats(),
@@ -255,7 +273,10 @@ describe('stonecunningHandler', () => {
             );
 
             const [, merged] = setRuntimeObject.mock.calls[0];
-            expect(merged[PENDING_EXPIRATIONS_KEY][0].expiryRounds).toBe(100);
+            expect(merged[PENDING_EXPIRATIONS_KEY]).toEqual([]);
+            expect(merged.activeBuffs[0].duration).toBeUndefined();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[stonecunningHandler:duration-unparseable]'));
+            errSpy.mockRestore();
         });
 
         it('appends to existing expirations without dropping them', async () => {
@@ -288,7 +309,7 @@ describe('stonecunningHandler', () => {
     });
 
     describe('popup description', () => {
-        it('includes custom duration when provided, default otherwise', async () => {
+        it('renders the authored duration byte verbatim (custom and default rows)', async () => {
             getRuntimeValue.mockImplementation(usesImpl(1));
 
             const result = await handle(
@@ -301,13 +322,16 @@ describe('stonecunningHandler', () => {
 
             vi.clearAllMocks();
 
-            const fallback = await handle(
-                { name: 'Stonecunning', automation: { type: 'stonecunning' } },
+            // W6=A (2026-11-30): the `|| '10 min'` display default existed
+            // only for the deleted durationless 5e row — every live producer
+            // authors its byte, so the popup echoes it verbatim.
+            const defaultRow = await handle(
+                makeAction(),
                 makePlayerStats(),
                 'test-campaign',
                 null
             );
-            expect(fallback.payload.description).toContain('10 min');
+            expect(defaultRow.payload.description).toContain('10_minutes');
         });
     });
 

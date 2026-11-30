@@ -71,6 +71,9 @@ describe('passWithoutTraceHandler', () => {
                 targetName: 'Rogue',
                 effects: [{ type: 'remove_active_buff', buffName: 'Pass Without Trace' }],
                 campaignName: CAMPAIGN,
+                // G2 D1=B: authored 'Up to 1 hour' ⇒ {600,'rest'} backstop clock.
+                rounds: 600,
+                until: 'rest',
             })
             expect(result).toEqual({
                 type: 'popup',

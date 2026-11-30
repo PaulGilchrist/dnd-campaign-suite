@@ -2,14 +2,10 @@ import { getRuntimeValue, setRuntimeObject, setRuntimeValue } from '../../../../
 import { isBuffActive } from '../../common/buffToggle.js';
 import { KEY as PENDING_EXPIRATIONS_KEY } from '../../../rules/effects/expirations.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
-import { parseDurationRounds } from '../../../rules/effects/durationParser.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 import { addEntry } from '../../../ui/logService.js';
 
 const STONECANNING_USES_KEY = 'stonecunningUses';
-// The engine tracks buff durations in rounds (durationParser scopes "minute"
-// durations to the encounter); 10 minutes = 100 rounds, mirroring
-// SACRED_WEAPON_ROUNDS in sacredWeaponHandler.js.
-const STONECANNING_ROUNDS = 100;
 
 function resolveStonecunningUsesMax(auto, playerStats) {
     if (auto.uses === 'proficiency_bonus') {
@@ -55,7 +51,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 type: 'automation_info',
                 name: featureName,
                 automationType: auto.type,
-                description: `${featureName} is already active. It lasts ${auto.duration || '10 minutes'}.`,
+                description: `${featureName} is already active. It lasts ${auto.duration}.`,
                 automation: auto,
             },
         };
@@ -77,22 +73,45 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const storedExpirations = getRuntimeValue(playerName, PENDING_EXPIRATIONS_KEY, campaignName);
     const expirations = Array.isArray(storedExpirations) ? storedExpirations : [];
 
+    // LANE G4 (owner ruling D6=A, 2026-11-29): the retired recipe was
+    // `parseDurationRounds(auto.duration) || STONECANNING_ROUNDS` — the 0
+    // sentinel made '10_minutes' disk bytes (public/data/2024/races.json:312)
+    // falsy and the `||` laundered a fabricated 100 with NO sweep marker. The
+    // clock now comes from the AUTHORED BYTE ONLY via the canonical ladder
+    // parser clauseCombatScopedDuration (zoneDurationClock.js:84-90):
+    // '10_minutes' ⇒ {rounds:100,'combat'} (1 round = 6 seconds +
+    // sweepClassForRounds class — AGENTS.md ladder: ≥1 min <1 h drains at a
+    // new initiative roll, short rest, OR long rest, whichever seam hits
+    // first). Absent/unparseable byte ⇒ LOUD refusal to arm any clock (never
+    // `||`, never fabricate — MA-1215): the buff lands but only a manual GM
+    // removal clears it. This leg now guards malformed/homebrew rows only —
+    // the bogus durationless 5e Stonecunning automation block it once
+    // caught was deleted from public/data/races.json (owner ruling W6=A,
+    // 2026-11-30: 5e Stonecunning is a passive History-check trait with no
+    // activation at all).
+    const authoredClock = clauseCombatScopedDuration(auto.duration);
+    if (!authoredClock) {
+        console.error(`[stonecunningHandler:duration-unparseable] "${auto.duration}" — disk row authors no parseable ≥1-minute duration; no expiration armed (buff clears by manual GM action only).`);
+    }
+    const expirationEntry = authoredClock && {
+        target: playerName,
+        effects: [{ type: 'remove_active_buff', buffName: featureName }],
+        appliedRound: getCurrentCombatRound(campaignName),
+        expiryRounds: authoredClock.rounds,
+        expireOnCreatureName: null,
+        until: authoredClock.until,
+    };
+
     setRuntimeObject(playerName, {
         activeBuffs: [...activeBuffs, {
             name: featureName,
             effect: auto.effect,
-            duration: auto.duration || '10_minutes',
+            duration: auto.duration,
             castingTime: auto.casting_time || '',
             sourceCharacter: playerName,
         }],
         [usesKey]: newUses,
-        [PENDING_EXPIRATIONS_KEY]: [...expirations, {
-            target: playerName,
-            effects: [{ type: 'remove_active_buff', buffName: featureName }],
-            appliedRound: getCurrentCombatRound(campaignName),
-            expiryRounds: parseDurationRounds(auto.duration) || STONECANNING_ROUNDS,
-            expireOnCreatureName: null,
-        }],
+        [PENDING_EXPIRATIONS_KEY]: expirationEntry ? [...expirations, expirationEntry] : expirations,
     }, campaignName);
 
     await addEntry(campaignName, {
@@ -108,7 +127,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'automation_info',
             name: featureName,
             automationType: auto.type,
-            description: `${featureName} activated on yourself (1 bonus action, ${auto.duration || '10 min'}) — ${newUses} use${newUses !== 1 ? 's' : ''} remaining.`,
+            description: `${featureName} activated on yourself (1 bonus action, ${auto.duration}) — ${newUses} use${newUses !== 1 ? 's' : ''} remaining.`,
             automation: auto,
         },
     };

@@ -365,9 +365,10 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
         // applied to the target (disk heal_at_slot_level {"7":"4d8 + 15"}).
         expect(vi.mocked(dice.rollExpression).mock.calls.filter(([f]) => f === '4d8 + 15'), rules).toHaveLength(1)
         expect(vi.mocked(applyHealing.applyHealingToTarget).mock.calls, rules).toEqual([[summary, 'Target', 15, CAMPAIGN]])
-        // Turn-start regen stamps + combat-scoped removal expiration (2026-11-29
-        // OWNER duration law: disk '1 hour' ⇒ FINITE rounds:600 at 1 round =
-        // 6 seconds + until:'combat' sweep marker — the Infinity sentinel and
+        // Turn-start regen stamps + rest-class removal expiration (2026-11-29
+        // OWNER duration law + lane D ladder flip: disk '1 hour' ⇒ FINITE
+        // rounds:600 at 1 round = 6 seconds + the class DERIVED via canonical
+        // sweepClassForRounds (600 ⇒ 'rest') — the Infinity sentinel and
         // the bare no-clock default are both RETIRED for authored durations).
         const regenStamps = vi.mocked(runtime.setRuntimeValue).mock.calls.filter(([, key]) => String(key).startsWith('regenerate'))
         expect(regenStamps, rules).toEqual([
@@ -375,7 +376,7 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
           ['Target', 'regenerateSource', 'TestCaster', CAMPAIGN],
         ])
         expect(vi.mocked(expirations.addExpiration).mock.calls, rules).toEqual([
-          [{ attackerName: 'TestCaster', targetName: 'Target', effects: [{ type: 'remove_regenerate_buff' }], campaignName: CAMPAIGN, rounds: 600, until: 'combat' }],
+          [{ attackerName: 'TestCaster', targetName: 'Target', effects: [{ type: 'remove_regenerate_buff' }], campaignName: CAMPAIGN, rounds: 600, until: 'rest' }],
         ])
         // One hp_change entry for the initial heal; caster returns the heal shape.
         const hpChanges = entriesOfType('hp_change')

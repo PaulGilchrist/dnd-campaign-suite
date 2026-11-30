@@ -7,6 +7,16 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import storage from '../../../ui/storage.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Fear
+// authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
+// 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'} (canonical
+// parser ×10). BACKSTOP ONLY — CONCENTRATION remains the primary ender
+// (clearPendingExpirations, concentrationService.js:289, untouched); the
+// no-line-of-sight repeat-save lane (fear_end_on_los te below) ends it earlier
+// by RAW; first seam wins.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 async function applyFearSaveSuccess(campaignName, casterName, targetName, dc, saveResult) {
     await addTargetResult(campaignName, {
@@ -51,7 +61,7 @@ async function applyFearSaveFail(campaignName, casterName, targetName, dc, saveR
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'frightened' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Track Fear-specific effect: affected creature can re-save if it ends its turn
     // without line of sight to the caster

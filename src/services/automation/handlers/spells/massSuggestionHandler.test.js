@@ -68,6 +68,8 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -83,6 +85,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -152,12 +155,28 @@ function charmedWrites() {
   );
 }
 
+// LANE G1 (owner ruling D4=A 2026-11-29): disk '24 hours' c:false ⇒ day-scale
+// ladder class — FINITE 14,400 rounds + the DERIVED until:'longRest' marker
+// (durationLadder.js), replacing the pre-fix no-rounds/no-until ghost hold.
+// Drain matrix (fix#41/#43 house pattern): entryDrainsAtSweepSeam FALSE at
+// newCombat and shortRest, TRUE only at longRest; maturity at +14400.
 const expirationTable = targetNames => targetNames.map(targetName => [{
   attackerName: 'TestCaster',
   targetName,
   effects: [{ type: 'charmed', condition: 'charmed' }],
   campaignName,
+  rounds: 14400,
+  until: 'longRest',
 }]);
+
+const LONG_REST_ROW = {
+  target: 'Goblin',
+  effects: [{ type: 'charmed', condition: 'charmed' }],
+  appliedRound: 7,
+  expiryRounds: 14400,
+  expireOnCreatureName: null,
+  until: 'longRest',
+};
 
 // ── Tests ──────────────────────────────────────────────────────
 
@@ -305,6 +324,16 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
       // Expiration is the subject duration lane (no concentration store write
       // exists on this handler) — registration strict table over all targets.
       expect(addExpiration.mock.calls).toEqual(expirationTable(TARGETS));
+      // LANE G1 drain matrix (fix#41/#43): the 24-hour day-scale clock drains
+      // at a LONG rest ONLY; an initiative roll or short rest NEVER touches
+      // it; count maturity lands at appliedRound + 14400 — whichever-first.
+      expect(entryDrainsAtSweepSeam(LONG_REST_ROW, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(LONG_REST_ROW, 'shortRest')).toBe(false);
+      expect(entryDrainsAtSweepSeam(LONG_REST_ROW, 'longRest')).toBe(true);
+      expect(processExpirationList([LONG_REST_ROW], 14406, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [LONG_REST_ROW], expiredCount: 0, changed: false });
+      expect(processExpirationList([LONG_REST_ROW], 14407, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
       const conditionLogs = logCallsOfType('condition');
       expect(conditionLogs).toHaveLength(4);

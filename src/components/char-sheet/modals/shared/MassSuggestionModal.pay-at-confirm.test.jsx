@@ -159,6 +159,8 @@ describe('SP-079 MassSuggestionModal pay-at-confirm', () => {
                     targetName: 'Bandit 1',
                     effects: [{ type: 'charmed', condition: 'charmed' }],
                     campaignName,
+                    rounds: 14400,
+                    until: 'longRest',
                 });
             });
         } finally {

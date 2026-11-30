@@ -66,6 +66,8 @@ vi.mock('./shared/AreaEffectTargetModalBase.jsx', () => ({
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    setRuntimeObject: vi.fn(),
+    getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../services/rules/effects/expirations.js', () => ({
@@ -103,6 +105,7 @@ vi.mock('../../../services/automation/handlers/spells/blindnessDeafnessHandler.j
 
 import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../services/rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../services/rules/effects/expirationQueue.js';
 import * as conditionSaveService from '../../../services/combat/conditions/conditionSaveService.js';
 import * as diceRoller from '../../../services/dice/diceRoller.js';
 import * as logService from '../../../services/ui/logService.js';
@@ -257,12 +260,29 @@ describe('BlindnessDeafnessModal handlers', () => {
                 expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                     'Goblin1', `blindnessDeafness_${effect.condition}`, true, 'test-campaign'
                 );
+                // LANE G1 (owner ruling D4=A 2026-11-29): disk authors
+                // '1 minute', concentration FALSE ⇒ FINITE 10 rounds + the
+                // DERIVED class (10 ⇒ 'combat'); this clock is THE ender
+                // here (no concentration machinery), pre-fix a no-rounds
+                // ghost hold.
                 expect(expirations.addExpiration).toHaveBeenCalledWith({
                     attackerName: 'Witch1',
                     targetName: 'Goblin1',
                     effects: [{ type: 'condition', condition: effect.condition }],
                     campaignName: 'test-campaign',
+                    rounds: 10,
+                    until: 'combat',
                 });
+                // Drain matrix (fix#41/#43): 'combat' class drains at all
+                // three seams; maturity at +10 — whichever seam hits first.
+                const row = { target: 'Goblin1', effects: [{ type: 'condition', condition: effect.condition }], appliedRound: 7, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+                expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+                expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+                expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+                expect(processExpirationList([row], 16, 'Witch1', 'test-campaign', 'Nobody'))
+                    .toEqual({ processed: [row], expiredCount: 0, changed: false });
+                expect(processExpirationList([row], 17, 'Witch1', 'test-campaign', 'Nobody'))
+                    .toEqual({ processed: [], expiredCount: 1, changed: true });
                 expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                     type: 'condition',
                     action: 'applied',

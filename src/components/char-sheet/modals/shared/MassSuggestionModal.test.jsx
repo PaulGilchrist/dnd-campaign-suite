@@ -11,6 +11,8 @@ import MassSuggestionModal from './MassSuggestionModal.jsx';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    setRuntimeObject: vi.fn(),
+    getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
@@ -45,6 +47,7 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam } from '../../../../services/rules/effects/expirationQueue.js';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 
 const campaignName = 'test-campaign';
@@ -194,7 +197,20 @@ describe('MassSuggestionModal', () => {
                         targetName: 'Goblin',
                         effects: [{ type: 'charmed', condition: 'charmed' }],
                         campaignName,
+                        // LANE G1 (owner ruling D4=A 2026-11-29): disk
+                        // authors '24 hours' c:false ⇒ day-scale ladder:
+                        // FINITE 14,400 rounds + DERIVED until:'longRest'
+                        // (only a long rest sweeps it early; pre-fix this
+                        // was a no-rounds/no-until ghost hold).
+                        rounds: 14400,
+                        until: 'longRest',
                     });
+                    // Drain matrix (fix#41/#43): drains at a LONG rest only;
+                    // initiative rolls and short rests never touch it.
+                    const msRow = { target: 'Goblin', effects: [{ type: 'charmed', condition: 'charmed' }], appliedRound: 7, expiryRounds: 14400, expireOnCreatureName: null, until: 'longRest' };
+                    expect(entryDrainsAtSweepSeam(msRow, 'newCombat')).toBe(false);
+                    expect(entryDrainsAtSweepSeam(msRow, 'shortRest')).toBe(false);
+                    expect(entryDrainsAtSweepSeam(msRow, 'longRest')).toBe(true);
                     expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                         targetName: 'Goblin',
                         saveResult: 'failure',

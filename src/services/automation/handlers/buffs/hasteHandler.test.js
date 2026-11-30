@@ -334,6 +334,10 @@ describe('hasteHandler.applyHaste', () => {
                 targetName: target,
                 effects: [expect.objectContaining({ type: 'remove_active_buff', buffName: 'Haste' })],
                 campaignName: CAMPAIGN,
+                // G2 D1=B shared buffBackstopClock: authored 'Concentration, up
+                // to 1 minute' ⇒ {10,'combat'} backstop; concentration primary.
+                rounds: 10,
+                until: 'combat',
             });
         }
     });

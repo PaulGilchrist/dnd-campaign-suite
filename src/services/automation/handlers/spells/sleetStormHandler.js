@@ -13,6 +13,15 @@ import { breakConcentration } from '../../../combat/concentration/concentrationS
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
+// PER-TARGET Prone leg: Sleet Storm authored 'Up to 1 minute' (disk 5e
+// spells.json, concentration:true) / 2024 'Concentration, up to 1 minute' ⇒
+// {rounds:10, until:'combat'} (canonical parser ×10). BACKSTOP ONLY — the
+// concentration te + clearPendingExpirations (concentrationService.js:289)
+// remain the primary ender; first seam wins. The SP-056 ZONE leg above keeps
+// its own zone-derived expiry clock (untouched).
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
+
 /**
  * Sleet Storm spell handler for 2024 ruleset.
  * Mechanics:
@@ -206,7 +215,7 @@ async function applySleetStormProneTarget(campaignName, casterName, targetName, 
     // Add expiration for concentration — Prone removed when concentration breaks
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'prone' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Actually break concentration for this creature if they have one
     const combatSummary = getCombatSummary(campaignName);

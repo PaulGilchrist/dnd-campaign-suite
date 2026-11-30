@@ -30,16 +30,18 @@
  * the monster branch reads cond.key, so String(undefined).toLowerCase() is 'undefined' and an
  * asleep-looking monster with conditions:['incapacitated'] falls through to the fallback list.
  *
- * LANE LIVENESS (verified honestly 2026-10-16): PENDING-WIRING, whole handle() contract.
- * - Registered: index.js imports handle ONLY (:227; 'sleep_shake' dispatch key :533), but
- *   ZERO producers exist — grep across public/ data and src/components finds no automation
- *   of type sleep_shake, so handle() has no production caller today.
- * - And its modalName 'sleepShake' is NOT in useCharActionsAutomation.js modalMap (:281+)
- *   → even a wired producer's modal result would be silently dropped.
- * - Manifest SP-107 gap: "shake-awake UI-unreachable (sleep_shake zero producers §70)";
- *   SaveAttackAoeModal.jsx:740: "Shaking awake within 5 ft stays GM-enforced (§7 sleep_shake residual)."
- * Kept as contract-preservation (grease #1922 precedent) so the selection contract is executable
- * the moment a producer AND a modal are wired.
+ * LANE LIVENESS (flipped honestly 2026-11-29 — Q5-C door WIRED): handle() is LIVE.
+ * - Registered: index.js imports handle ONLY; producer = CharActions.jsx 'Shake Awake'
+ *   runtime row (gated on a sleep_staged te) → handleAutomationAction → executeHandler →
+ *   HANDLER_MAP['sleep_shake'] → this selection contract, exactly as pinned below.
+ * - modalName 'sleepShake' IS in useCharActionsAutomation.js modalMap now; the result
+ *   mounts CharActionModals.SecondaryModals.jsx → SleepShakeModal.jsx (confirm leg calls
+ *   wakeSleepTarget + handleConfirm — #1957's contract).
+ * - The old Manifest SP-107 "shake-awake UI-unreachable" gap and the SaveAttackAoeModal
+ *   "stays GM-enforced (§7 sleep_shake residual)" note were superseded by the owner
+ *   ruling 2026-11-29 (Q5 Option C) and refreshed to past tense with this wire-up.
+ * Contract-preservation history (grease #1922 precedent): these pins held the selection
+ * contract executable from 2026-10-16 until the door landed.
  *
  * Notes: rangeValidation mock is import-graph isolation only — handle() calls neither
  * rangeToFeet nor getDistanceFeet (handler uses isWithinRange, map-wired branch = #1959).

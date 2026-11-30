@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 function conditionMatches(c, targetCondition) {
     return (typeof c === 'string' ? c.toLowerCase() : '').trim() === (typeof targetCondition === 'string' ? targetCondition.toLowerCase() : '').trim();
@@ -103,10 +104,12 @@ export async function applyProtectionFromPoison(action, playerStats, campaignNam
     // Infinity+creature-anchor hold is RETIRED here): disk spells.json (BOTH
     // rulesets) authors "1 hour" with concentration: false — an authored
     // duration, so the law's shape-(a) design-hold does not apply. FINITE count
-    // at 1 round = 6 seconds ⇒ 1 hour → 600 rounds, carrying the until:'combat'
-    // sweep marker so a new initiative roll, short rest, or long rest drains it
-    // even before the count matures (expirationQueue.js:9-22; AGENTS.md
-    // Duration policy); whichever seam hits first wins, never a wall clock.
+    // at 1 round = 6 seconds ⇒ 1 hour → 600 rounds, carrying the sweep marker
+    // DERIVED off the same count via the canonical sweepClassForRounds (lane D
+    // 2026-11-29: 1 hour ⇒ 'rest' — a short rest or long rest drains it even
+    // before the count matures; a new initiative roll NEVER does; AGENTS.md
+    // Duration policy, expirationQueue SWEEP_CLASS_SEAMS.rest); whichever seam
+    // hits first wins, never a wall clock.
     // A re-cast on the same target first retires the stale clock (animalShapes
     // purge idiom) so the old count can never mature onto the new ward early.
     const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
@@ -118,14 +121,14 @@ export async function applyProtectionFromPoison(action, playerStats, campaignNam
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_active_buff', buffName: SPELL_NAME },
         { type: 'remove_target_effect', effectKey: EFFECT_KEY, source: casterName },
-    ], campaignName, rounds: 600, until: 'combat' });
+    ], campaignName, rounds: 600, until: sweepClassForRounds(600) });
 
     // Log to campaign
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: casterName,
         abilityName: SPELL_NAME,
-        description: `${casterName} cast ${SPELL_NAME} on ${targetName}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires on a new initiative roll, a short rest, or a long rest — or when the 600-round count matures, whichever seam hits first.`,
+        description: `${casterName} cast ${SPELL_NAME} on ${targetName}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires at a short rest or a long rest — or when the 600-round count matures, whichever seam hits first.`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[protectionFromPoisonHandler] Error:", e); });

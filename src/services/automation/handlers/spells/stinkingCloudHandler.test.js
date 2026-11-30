@@ -100,6 +100,12 @@ const concentrationExpiration = {
   targetName: 'EnemyGoblin',
   effects: [{ type: 'condition', condition: 'poisoned' }],
   campaignName,
+  // G2 D1=B (owner ruling 2026-11-29): the per-target Poisoned designed-hold is
+  // now the authored-minute fix#32-Hex BACKSTOP clock {10,'combat'} (disk 5e
+  // 'Up to 1 minute' / 2024 'Concentration, up to 1 minute'); concentration +
+  // the zone-tracking clock above remain the primary/own enders.
+  rounds: 10,
+  until: 'combat',
 };
 
 const stinkingTe = {

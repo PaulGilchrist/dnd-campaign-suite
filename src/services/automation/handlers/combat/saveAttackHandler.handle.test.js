@@ -22,6 +22,8 @@ vi.mock('../../common/savePrompt.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn().mockResolvedValue(undefined),
+  setRuntimeObject: vi.fn().mockResolvedValue(undefined),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../maps/mapsService.js', () => ({
@@ -63,6 +65,7 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as expirations from '../../../rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as spellOverlayService from '../../../maps/spellOverlayService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -323,7 +326,7 @@ describe('saveAttackHandler - handle', () => {
   describe('handle - area-effect duration expiration', () => {
     it.each([
       {
-        title: 'encounter-scoped duration ships without a rounds key',
+        title: 'minute-clause duration converts to the finite ladder clock (D6=A canonical)',
         shape: 'cone',
         duration: '1_minute_rounds',
         expected: {
@@ -331,7 +334,20 @@ describe('saveAttackHandler - handle', () => {
           targetName: 'TestCaster',
           effects: [{ type: 'remove_active_buff', buffName: 'Breath Weapon' }],
           campaignName,
+          // LANE G4 (owner ruling D6=A, 2026-11-29 — parseDurationRounds
+          // RETIRED): the authored byte routes straight through the CANONICAL
+          // ladder parser clauseCombatScopedDuration (zoneDurationClock.js:84-
+          // 90) — the G1 interim backfill (0-sentinel → convert) is collapsed.
+          // '1_minute_rounds' converts to FINITE rounds:10 + the DERIVED
+          // sweepClassForRounds marker ('combat' at 10 rounds). Drain matrix
+          // (fix#41/#43): a 'combat' clock drains at EVERY seam (initiative
+          // roll, short rest, long rest) or at maturity appliedRound+10 —
+          // whichever seam hits first.
+          rounds: 10,
+          until: 'combat',
         },
+        drainSeams: { newCombat: true, shortRest: true, longRest: true },
+        maturityRound: 10,
       },
       {
         title: 'underscore-suffixed area shape with explicit rounds',
@@ -347,19 +363,59 @@ describe('saveAttackHandler - handle', () => {
       },
       { title: 'non-area shape', shape: 'single_target', duration: '2_rounds', expected: null },
       { title: 'unparseable duration', shape: 'cone', duration: 'invalid', expected: null },
-    ])('sets expiration only for area shape + parseable duration ($title)', async ({ shape, duration, expected }) => {
+    ])('sets expiration only for area shape + parseable duration ($title)', async ({ shape, duration, expected, drainSeams, maturityRound }) => {
       seedRuntime({ wildShapeUses: 2 });
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const action = makeAction({ resourceCost: 'wild_shape', shape, duration });
       await handle(action, makePlayerStats({ class: { class_levels: [{ level: 5, wild_shape: 2 }] } }), campaignName, null);
 
+      // LANE G4 pin: an AUTHORED byte that yields no canonical clock must go
+      // LOUD-no-clock (the 'invalid' row); parsed rows and the non-area row
+      // (guard returns before any clock math) stay silent.
+      if (expected || shape === 'single_target') {
+        expect(errSpy).not.toHaveBeenCalledWith(expect.stringContaining('saveAttackHandler:duration-unparseable'));
+      } else {
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('saveAttackHandler:duration-unparseable'));
+      }
+      errSpy.mockRestore();
+
       if (expected) {
         expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
         expect(expirations.addExpiration).toHaveBeenCalledWith(expected);
+        if (drainSeams) {
+          // Real-table drain matrix (fix#41/#43 house pattern).
+          const row = { target: 'TestCaster', effects: [{ type: 'remove_active_buff', buffName: 'Breath Weapon' }], appliedRound: 7, expiryRounds: maturityRound, expireOnCreatureName: null, until: expected.until };
+          expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(drainSeams.newCombat);
+          expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(drainSeams.shortRest);
+          expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(drainSeams.longRest);
+          expect(processExpirationList([row], 7 + maturityRound - 1, 'TestCaster', campaignName, 'Nobody'))
+            .toEqual({ processed: [row], expiredCount: 0, changed: false });
+          expect(processExpirationList([row], 7 + maturityRound, 'TestCaster', campaignName, 'Nobody'))
+            .toEqual({ processed: [], expiredCount: 1, changed: true });
+        }
       } else {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
       }
+    });
+
+    it('D6=A LOUD error, NO clock armed, when the authored byte names no canonical clause', async () => {
+      // Day-scale text ('special_day') parses through NEITHER canonical
+      // parser (clauseCombatScopedDuration matches minute|hour clauses only,
+      // clauseDurationRounds matches finite counts only) → never fabricate a
+      // clock (MA-1215): loud error + no expiration entry armed. Lane G4
+      // flipped this pin off the retired parseDurationRounds 0-sentinel route.
+      seedRuntime({ wildShapeUses: 2 });
+      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const action = makeAction({ resourceCost: 'wild_shape', shape: 'cone', duration: 'special_day' });
+      await handle(action, makePlayerStats({ class: { class_levels: [{ level: 5, wild_shape: 2 }] } }), campaignName, null);
+
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('saveAttackHandler:duration-unparseable'));
+      errSpy.mockRestore();
     });
   });
 });

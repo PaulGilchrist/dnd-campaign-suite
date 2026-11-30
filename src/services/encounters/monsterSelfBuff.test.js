@@ -50,6 +50,7 @@ import {
   endSelfBuffOnTrigger,
 } from './monsterSelfBuff.js';
 import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../rules/effects/expirationQueue.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
@@ -196,16 +197,24 @@ describe('builders — grant/refusal copy canon (exact bytes, exact-once)', () =
 describe('MA-0655/0658 honest triple press — store-faithful: grant → already-active → (RAW ender) → exhausted', () => {
   it.each([
     {
-      effect: 'enlarged', row: ENLARGE_ROW, rounds: 10,
+      // Lane G3 gate-widen (owner ruling D7 2026-11-29): selfBuffClockUntil
+      // is now self-gating via sweepClassForRounds — the disk-authored
+      // rounds:10 (1 minute) Enlarge row gains the 'combat' class
+      // (initiative/rest prune beside the +10 maturity; the attack/cast/
+      // enlarge ender stays the RAW primary ender).
+      effect: 'enlarged', row: ENLARGE_ROW, rounds: 10, until: 'combat',
       grantDesc: 'Duergar 1 Enlarge: te `enlarged` armed on itself for 10 rounds (1 minute) — damage dice on Strength-based weapon attacks doubled by the attack-damage consumer. STR checks/saves advantage and rest-rearm are GM-enforced (§70 advisory).',
       popupPhrase: 'grows to Large',
     },
     {
-      effect: 'invisible', row: INVIS_ROW, rounds: 600,
+      // Lane D ladder flip: the disk-authored 600-round (1 hour) row now
+      // arms its clock with the class DERIVED via sweepClassForRounds ⇒
+      // 'rest' (drains at short/long rest, never at initiative).
+      effect: 'invisible', row: INVIS_ROW, rounds: 600, until: 'rest',
       grantDesc: 'Duergar 1 Invisibility: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).',
       popupPhrase: 'Ends on attack, spell cast, or Enlarge',
     },
-  ])('$effect: press 1 spends before arming ONE merged rounds:$rounds clock; press 2 refuses already-$effect zero-spend off the REAL store latch; ender drops te; press 3 refuses exhausted with the distinct MA-0020 token', async ({ effect, row, rounds, grantDesc, popupPhrase }) => {
+  ])('$effect: press 1 spends before arming ONE merged rounds:$rounds clock; press 2 refuses already-$effect zero-spend off the REAL store latch; ender drops te; press 3 refuses exhausted with the distinct MA-0020 token', async ({ effect, row, rounds, until, grantDesc, popupPhrase }) => {
     const monster = 'Duergar 1';
     // Loud PC decoy (#948/#1057): same effect key on another target neither
     // blocks the press nor is ever disturbed.
@@ -231,6 +240,7 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
       targetName: monster,
       campaignName: 'test-campaign',
       rounds,
+      ...(until ? { until } : {}),
       effects: [{ type: 'remove_target_effect', effectKey: effect, source: monster, target: monster }],
     }]);
     // Spend BEFORE arming evidence: ability_use is log[0], grant log[1] — exact bytes.
@@ -280,6 +290,71 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
     expect(store[usesKey(monster)]).toEqual({ [row.name]: 1 });
     expect(expirations).toHaveLength(1);
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Uses Exhausted'));
+  });
+});
+
+describe('lane D ladder flip — real-table drain matrix for the hour-scale self-buff clock (fix#41/#43 house pattern)', () => {
+  it('the disk-authored 600-round (1 hour) row arms until:rest: SURVIVES newCombat, drains at shortRest + longRest, matures exactly at appliedRound+600 — whichever-first', async () => {
+    const monster = 'Duergar 1';
+    const setPopupHtml = vi.fn();
+    await resolveMonsterSelfBuffRow({
+      action: INVIS_ROW, monsterName: monster, campaignName: 'test-campaign',
+      setPopupHtml, storedUses: {}, deps: {},
+    });
+    const arg = expirations.at(-1);
+    expect(arg.rounds).toBe(600);
+    expect(arg.until).toBe('rest');
+    // Row exactly as addExpiration would store it (expirationQueue.js).
+    const row = { target: monster, effects: arg.effects, appliedRound: 1, expiryRounds: arg.rounds, expireOnCreatureName: null, until: arg.until };
+    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+    // Round-seam partner of whichever-first: silent + retained through +599,
+    // matures exactly at +600.
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(processExpirationList([row], 600, monster, 'test-campaign', 'Nobody'))
+      .toEqual({ processed: [row], expiredCount: 0, changed: false });
+    expect(spy).not.toHaveBeenCalled();
+    expect(processExpirationList([row], 601, monster, 'test-campaign', 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
+    spy.mockRestore();
+  });
+
+  it('lane G3 gate-widen (D7): the disk-authored rounds:10 Enlarge row arms until:combat — DRAINS at newCombat, shortRest + longRest, matures exactly at appliedRound+10 — whichever-first; the rounds:2 twin stays class-1 unmarked, draining at NO seam', async () => {
+    const monster = 'Duergar 1';
+    await resolveMonsterSelfBuffRow({
+      action: ENLARGE_ROW, monsterName: monster, campaignName: 'test-campaign',
+      setPopupHtml: vi.fn(), storedUses: {}, deps: {},
+    });
+    const arg = expirations.at(-1);
+    expect(arg.rounds).toBe(10);
+    expect(arg.until).toBe('combat'); // derived: sweepClassForRounds(10)
+    const row = { target: monster, effects: arg.effects, appliedRound: 1, expiryRounds: arg.rounds, expireOnCreatureName: null, until: arg.until };
+    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(processExpirationList([row], 10, monster, 'test-campaign', 'Nobody'))
+      .toEqual({ processed: [row], expiredCount: 0, changed: false });
+    expect(spy).not.toHaveBeenCalled();
+    expect(processExpirationList([row], 11, monster, 'test-campaign', 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
+    spy.mockRestore();
+
+    // Byte-identical class-1 control: the Ziz-style rounds:2 row arms with
+    // NO until key (gate self-omits; sweepClassForRounds(2) is undefined).
+    await resolveMonsterSelfBuffRow({
+      action: { ...ENLARGE_ROW, automation: { ...ENLARGE_ROW.automation, rounds: 2 } },
+      monsterName: 'Ziz', campaignName: 'test-campaign',
+      setPopupHtml: vi.fn(), storedUses: {}, deps: {},
+    });
+    const subMinute = expirations.at(-1);
+    expect(subMinute.rounds).toBe(2);
+    expect('until' in subMinute).toBe(false);
+    const subRow = { target: 'Ziz', effects: subMinute.effects, appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
+    expect(entryDrainsAtSweepSeam(subRow, 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(subRow, 'shortRest')).toBe(false);
+    expect(entryDrainsAtSweepSeam(subRow, 'longRest')).toBe(false);
   });
 });
 

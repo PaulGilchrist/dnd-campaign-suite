@@ -172,6 +172,7 @@ describe('MA-1449 honest triple press — save-less AT WILL zero-spend, real te 
       targetName: 'Sea Hag 1',
       campaignName: 'test-campaign',
       rounds: 14400,
+      until: 'longRest',
       effects: [{ type: 'remove_target_effect', effectKey: 'disguised', source: 'Sea Hag 1', target: 'Sea Hag 1' }],
     }]);
     expect(logs).toHaveLength(1);

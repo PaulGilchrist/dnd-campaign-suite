@@ -16,6 +16,17 @@ import {
     logAbilityUseSelection,
 } from './AreaEffectSaveFlow.utils.js';
 import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Component
+// lane: PURE durationLadder leaf (never drags the queue engine graph into a
+// component). Tasha's Hideous Laughter authored 'Up to 1 minute' (disk 5e,
+// concentration:true) / 2024 'Concentration, up to 1 minute' ⇒ 10 rounds ×(1
+// round = 6 s), class DERIVED via sweepClassForRounds(10)='combat'. BACKSTOP
+// ONLY — CONCENTRATION remains the primary ender (concentrationService.js:289
+// clearPendingExpirations, untouched); the repeat-WIS-save lane ends it earlier
+// by RAW; whichever seam/clock hits first. Mirrors tashasLaughterHandler.js.
+const concentrationBackstopClock = { rounds: 10, until: sweepClassForRounds(10) };
 
 function buildLaughterConditionEntry(targetName, actionName) {
     return {
@@ -133,7 +144,7 @@ function TashasLaughterModal({
             { type: 'condition', condition: 'prone' },
             { type: 'condition', condition: 'incapacitated' },
             { type: 'tashas_laughter_expiration' },
-        ], campaignName });
+        ], campaignName, rounds: concentrationBackstopClock.rounds, until: concentrationBackstopClock.until });
 
         const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];
         const existingIndex = allTargetEffects.findIndex(

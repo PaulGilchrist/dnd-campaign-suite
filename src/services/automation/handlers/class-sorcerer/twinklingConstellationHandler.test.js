@@ -414,5 +414,73 @@ describe('twinklingConstellationHandler', () => {
         vi.clearAllMocks();
       }
     });
+
+    // ══ SF3 RE-CHOOSE CLOCK DEDUPE (lane G10, owner ruling 2026-11-30) ══
+    // The Twinkling switch re-arms the shared Starry Form ceiling clock, so
+    // it must REVERT-THEN-ARM via the base handler's exported
+    // cancelStarryFormClock: the prior-mode entry is cancelled BEFORE the
+    // fresh addExpiration, leaving exactly ONE starry clock + ONE te with
+    // the switched mode. Foreign-caster clock entries survive untouched.
+    it('SF3: switch cancels the prior-mode clock BEFORE arming — exactly one starry clock + one te with the new mode', async () => {
+      const foreign = {
+        target: playerName,
+        effects: [{ type: 'remove_target_effect', effectKey: 'starry_form', source: 'OtherDruid', target: 'OtherDruid' }],
+        appliedRound: 40,
+        expiryRounds: 100,
+        expireOnCreatureName: null,
+      };
+      const own = {
+        target: playerName,
+        effects: [
+          { type: 'remove_active_buff', buffName: 'Starry Form' },
+          { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
+        ],
+        appliedRound: 1,
+        expiryRounds: 100,
+        expireOnCreatureName: null,
+        until: 'combat',
+      };
+      let queue = [foreign, own];
+      const seq = [];
+      getRuntimeValue.mockImplementation((store, key) => {
+        if (key === 'activeBuffs') return [starryBuff('Archer')];
+        if (key === 'targetEffects') return [];
+        if (key === 'pendingExpirations') return queue;
+        return null;
+      });
+      setRuntimeValue.mockImplementation((store, key, value) => {
+        if (key === 'pendingExpirations') { queue = value; seq.push('cancel'); }
+        return Promise.resolve();
+      });
+      addExpiration.mockImplementationOnce(() => { seq.push('arm'); });
+
+      await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Chalice');
+
+      expect(seq).toEqual(['cancel', 'arm']);
+      expect(queue).toEqual([foreign]);
+      expect(queue[0]).toBe(foreign); // foreign-caster clock byte-identical
+      expect(addExpiration).toHaveBeenCalledTimes(1);
+
+      // Mode switched, te NOT stacked: exactly one starry te for this caster.
+      const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
+      const starryTes = teWrite[2].filter(te => te.effect === 'starry_form');
+      expect(starryTes).toHaveLength(1);
+      expect(starryTes[0].constellation).toBe('Chalice');
+    });
+
+    it('SF3: a missing/corrupt stored queue fabricates no queue write and never blocks the arm', async () => {
+      getRuntimeValue.mockImplementation((store, key) => {
+        if (key === 'activeBuffs') return [starryBuff('Archer')];
+        if (key === 'targetEffects') return [];
+        return null; // pendingExpirations null
+      });
+
+      await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Dragon');
+
+      expect(setRuntimeValue).not.toHaveBeenCalledWith(
+        playerName, 'pendingExpirations', expect.anything(), campaignName,
+      );
+      expect(addExpiration).toHaveBeenCalledTimes(1);
+    });
   });
 });

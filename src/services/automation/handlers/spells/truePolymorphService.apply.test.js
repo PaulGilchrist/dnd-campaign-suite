@@ -13,7 +13,7 @@
  *   polymorph* bookkeeping in place, carries currentHp/name/initiative/size/senses/
  *   equipment untouched), polymorphOriginal snapshot shape, tempHp policy + recast THP
  *   re-anchor, concentration DC math (:88), targetEffects stamp (:122), owner-law
- *   finite-clock pendingExpirations (:171: 1 hour ⇒ 600 rounds + until:'combat'). LIVE via CharSheet.jsx:268.
+ *   finite-clock pendingExpirations (:171: 1 hour ⇒ 600 rounds + until:'rest', lane D ladder flip). LIVE via CharSheet.jsx:268.
  *
  * Differentiated vs #1986 (.transforms), which already pins basic transform writes
  * (first-transform stat swap, te add/replace-by-source, any(Number) conc DC, capacity
@@ -45,7 +45,7 @@
  *
  * Turn-based only: no timers here or in the source lane; expiry is the owner-law
  * FINITE 600-round backstop (authored "Concentration, up to 1 hour" at 1 round =
- * 6 seconds) + the until:'combat' sweep marker, whichever seam hits first — no
+ * 6 seconds) + the sweepClassForRounds-derived until:'rest' marker, whichever seam hits first — no
  * wall-clock, per the 2026-11-29 duration policy.
  * Arity note (#1980 map): getRuntimeValue is really 2-arg; the prod 3rd campaignName arg
  * is silently ignored — mock implementations here depend on (key, subKey) only.
@@ -427,12 +427,12 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     );
   });
 
-  it('pendingExpirations: owner-law FINITE clock (1 hour ⇒ 600 rounds + until:combat, never the retired Infinity sentinel), replace-not-duplicate, appliedRound from cs.round with 1 fallback', async () => {
+  it('pendingExpirations: owner-law FINITE clock (1 hour ⇒ 600 rounds + until:rest, never the retired Infinity sentinel), replace-not-duplicate, appliedRound from cs.round with 1 fallback', async () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [];
       if (key === casterName && subKey === 'pendingExpirations') {
         return [
-          { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 2, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+          { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 2, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
           { target: 'Other', effects: [{ type: 'hex' }] },
           { target: targetName, effects: [{ type: 'blessing' }] },
         ];
@@ -446,7 +446,7 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(written).toEqual([
       { target: 'Other', effects: [{ type: 'hex' }] },
       { target: targetName, effects: [{ type: 'blessing' }] },
-      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
     ]);
 
     // recast: replaced again, never duplicated
@@ -475,12 +475,13 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     });
   });
 
-  // OWNER DURATION LAW (2026-11-29): the authored "Concentration, up to 1
-  // hour" backstop is a FINITE 600-round count (1 round = 6 seconds) + the
-  // until:'combat' sweep marker — whichever seam hits first wins. The
+  // OWNER DURATION LAW (2026-11-29; lane D ladder flip): the authored
+  // "Concentration, up to 1 hour" backstop is a FINITE 600-round count
+  // (1 round = 6 seconds) + the class DERIVED via the canonical
+  // sweepClassForRounds (600 ⇒ 'rest') — whichever seam hits first wins. The
   // concentration break machinery is the real ender and stays untouched; the
   // clock/sweep only drains THIS expiration entry. Legs drive the REAL queue.
-  it('owner-law FINITE clock legs: SILENT through appliedRound+599, matures at appliedRound+600, and the until:combat marker sweeps EARLY', async () => {
+  it('owner-law FINITE clock legs: SILENT through appliedRound+599, matures at appliedRound+600, and the until:rest marker sweeps EARLY at the REST seams only', async () => {
     const { processExpirationList, sweepCombatScopedExpirations } =
       await vi.importActual('../../../rules/effects/expirationQueue.js');
     getRuntimeValue.mockImplementation((key, subKey) => {
@@ -492,7 +493,7 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
 
     const armed = lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2];
     expect(armed).toEqual([
-      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
     ]);
 
     // appliedRound 7 ⇒ maturity round 607. Silent + retained through 606.
@@ -509,13 +510,22 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
       .toEqual({ processed: [], expiredCount: 1, changed: true });
     spy.mockRestore();
 
-    // Sweep leg: the until:'combat' marker drains a freshly-armed clock at
-    // the initiative/rest seam long before the 600 count matures.
+    // Sweep leg (universal-ladder drain matrix): the 'rest' marker SURVIVES
+    // the initiative seam (zero writes) and drains a freshly-armed clock at
+    // the shortRest/longRest seams long before the 600 count matures.
+    const { entryDrainsAtSweepSeam } =
+      await vi.importActual('../../../rules/effects/expirationQueue.js');
     await confirm();
     const armed2 = lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2];
+    expect(entryDrainsAtSweepSeam(armed2[0], 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(armed2[0], 'shortRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(armed2[0], 'longRest')).toBe(true);
     getRuntimeValue.mockImplementation((key, subKey) =>
       (key === casterName && subKey === 'pendingExpirations' ? armed2 : undefined));
-    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName })).toBe(1);
+    setRuntimeValue.mockClear();
+    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(1);
     expect(lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2]).toEqual([]);
   });
 });

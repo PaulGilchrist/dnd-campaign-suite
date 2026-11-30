@@ -400,6 +400,10 @@ export default function useCharActionsAutomation({
             giantAncestry: simpleModal('giantAncestryModal'),
             breathWeaponShape: (payload) => setModalState({ breathWeaponShapeModal: { action: payload.action, playerStats, campaignName, options: payload.options } }),
             hypnoticPatternShake: (payload) => setModalState({ hypnoticPatternShakeModal: payload }),
+            // Q5-C sleep-shake door (owner ruling 2026-11-29): the 'sleep_shake'
+            // handle() chooser — was silently dropped here pre-wire-up (suite
+            // headers #1957-#1959). Mirror of the hypnoticPatternShake route above.
+            sleepShake: simpleModal('sleepShakeModal'),
             combatSuperiority: simpleModal('combatSuperiorityModal'),
             sweepingAttackTarget: simpleModal('sweepingAttackTargetModal'),
             baitAndSwitchChoice: simpleModal('baitAndSwitchChoiceModal'),
@@ -501,9 +505,12 @@ export default function useCharActionsAutomation({
         dispatchAutomationResult(result, { modalMap, setPopupHtml, rollDamage, rollAttack, onBuffsChange });
 
         // L5-002: charge the economy slot when the descriptor rolls immediately
-        // (no-op while enforcement off). 'modal' results defer — their apply
-        // callbacks stamp the per-feature latches, which stay authoritative
-        // (charge-on-resolve semantics, plan §7.2).
+        // (no-op while enforcement off). 'modal' results defer to their modal's
+        // confirm seam (plan §7.2): the deferred-charge chooser lanes stamp the
+        // slot there — BonusActionChoiceModal (bonusAction) and, W9=B owner
+        // ruling 2026-11-30, SleepShakeModal + HypnoticPatternShakeModal
+        // (action, RAW action-to-shake-awake features). Cancel-then-nothing is
+        // why the router never charges a modal result at press.
         if (AUTOMATION_CHARGEABLE_RESULTS.has(result.type)) {
             chargeSlot({ creatureName: playerStats.name, bucket: bucketForAction(action), campaignName });
         }

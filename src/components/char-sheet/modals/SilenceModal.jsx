@@ -4,6 +4,7 @@ import { getCombatContext } from '../../../services/rules/combat/damageUtils.js'
 import { getDistanceFeet } from '../../../services/rules/combat/rangeValidation.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 import CreatureSelectionModal from './shared/CreatureSelectionModal.jsx';
 import { addSilencedTarget } from '../../../services/rules/features/silenceService.js';
 
@@ -11,6 +12,16 @@ const SILENCE_KEY = 'silenceCaster';
 const SILENCE_CENTER_KEY = 'silenceCenter';
 const SILENCE_RADIUS_KEY = 'silenceRadius';
 const SILENCE_BUFF_NAME = 'Silence';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Silence's
+// authored duration is 'Up to 10 minutes' (disk 5e spells.json, concentration:true)
+// / 'Concentration, up to 10 minutes' (2024). Component lane: the CLASS is DERIVED
+// off the law-converted round count via the PURE durationLadder leaf (never a
+// hardcoded marker) — 10 min ×10 = 100 rounds ⇒ sweepClassForRounds(100)='combat'.
+// DOCTRINE: this clock is a BACKSTOP ONLY — CONCENTRATION remains the primary ender
+// (clearPendingExpirations, concentrationService.js:289, untouched); whichever
+// seam/clock hits first ends the effect. Mirrors silenceHandler.js `silenceClock`.
+const silenceClock = { rounds: 100, until: sweepClassForRounds(100) };
 
 function hasGridPos(c) {
     return !!c && c.gridX != null && c.gridY != null;
@@ -126,7 +137,7 @@ export default function SilenceModal({
             addExpiration({ attackerName: casterName, targetName, effects: [
                 { type: 'condition', condition: 'deafened' },
                 { type: 'remove_active_buff', buffName: SILENCE_BUFF_NAME },
-            ], campaignName });
+            ], campaignName, rounds: silenceClock.rounds, until: silenceClock.until });
 
             await addEntry(campaignName, {
                 type: 'condition',
@@ -147,7 +158,7 @@ export default function SilenceModal({
             { type: 'clear_runtime_value', creatureName: casterName, key: SILENCE_KEY },
             { type: 'clear_runtime_value', creatureName: casterName, key: SILENCE_CENTER_KEY },
             { type: 'clear_runtime_value', creatureName: casterName, key: SILENCE_RADIUS_KEY },
-        ], campaignName });
+        ], campaignName, rounds: silenceClock.rounds, until: silenceClock.until });
 
         await addEntry(campaignName, {
             type: 'ability_use',

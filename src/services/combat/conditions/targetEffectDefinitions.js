@@ -594,7 +594,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'forcecage',
     label: 'Forcecage',
-    description: 'Trapped in an immobile, invisible prison of magical force. Cannot leave by nonmagical means. Must make CHA save (DC indicated) to use teleportation or interplanar travel to exit. Cage extends into the Ethereal Plane, blocking ethereal travel. Can\'t be dispelled by Dispel Magic. Expires on concentration loss, initiative roll, short rest, or long rest.',
+    description: 'Trapped in an immobile, invisible prison of magical force. Cannot leave by nonmagical means. No repeat save (W17=A): a CHA save (DC indicated) is forced only when the creature ATTEMPTS teleportation or interplanar travel — success exits, failure wastes the magic (GM-adjudicated). Cage extends into the Ethereal Plane, blocking ethereal travel. Can\'t be dispelled by Dispel Magic. Expires at duration end (1 hour = 600 rounds; 2024 also ends on concentration loss), on a rest sweep, or by manual GM removal.',
     icon: 'fa-dungeon',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -612,7 +612,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'protection_from_poison',
     label: 'Protection from Poison',
-    description: 'Target is protected from poison. Has Advantage on saving throws to avoid or end the Poisoned condition, and has Resistance to Poison damage. Expires on concentration loss, initiative roll, short rest, or long rest.',
+    description: 'Target is protected from poison. Has Advantage on saving throws to avoid or end the Poisoned condition, and has Resistance to Poison damage. Expires at a short rest or a long rest, or when the 1-hour duration ends (no concentration; a new initiative roll does not end it).',
     icon: 'fa-shield-halved',
     cls: 'effect-buff',
     group: 'Spells',
@@ -621,7 +621,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'maze',
     label: 'Maze',
-    description: 'Target is banished to a labyrinthine demiplane. While trapped, the target has the Incapacitated condition. Target can take a Study action to escape: DC 20 Intelligence (Investigation) check. On escape or when the spell ends, target reappears in the space it left or nearest unoccupied space. Concentration, up to 10 minutes.',
+    description: 'Target is banished to a labyrinthine demiplane. While trapped, the target has the Incapacitated condition. On its turn, the target can use its action to Study — a DC 20 Intelligence (Investigation) check — to try to escape. The maze also ends when the caster\'s concentration ends or the 10-minute duration expires. On escape or when the spell ends, target reappears in the space it left or nearest unoccupied space. Concentration, up to 10 minutes.',
     icon: 'fa-dungeon',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -1222,7 +1222,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'warding_bond',
     label: 'Warding Bond',
-    description: 'AC +1, saves +1, resistance to all damage. Caster takes same damage as target. Expires when concentration broken, on initiative roll, short rest, or long rest.',
+    description: 'AC +1, saves +1, resistance to all damage. Caster takes same damage as target. Ends at a short rest or a long rest, or when the 1-hour duration ends (no concentration; a new initiative roll does not end it). Also ends at 0 HP or separation beyond 60 feet (RAW enders, GM-enforced).',
     icon: 'fa-ring',
     cls: 'effect-buff',
     group: 'Spells',

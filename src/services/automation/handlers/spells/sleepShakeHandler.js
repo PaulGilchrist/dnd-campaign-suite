@@ -2,8 +2,11 @@
 // shared wake-on-damage shake factory. Public exports (handle, handleConfirm)
 // and file path are unchanged for automation/index.js (sleep_shake
 // registration imports handle only; handleConfirm stays exported per the
-// #1957 confirm lane); every per-spell literal the twin split required now
-// lives in this config.
+// #1957 confirm lane — LIVE since the Q5-C door 2026-11-29: CharActions
+// 'Shake Awake' row → executeHandler('sleep_shake') → SleepShakeModal, which
+// direct-imports handleConfirm after sleepService.wakeSleepTarget strips the
+// sleep_staged te); every per-spell literal the twin split required now lives
+// in this config.
 import { createWakeOnDamageShake } from './wakeOnDamageShake.js';
 
 const { handle, handleConfirm } = createWakeOnDamageShake({

@@ -8,6 +8,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn().mockResolvedValue(undefined),
+  setRuntimeObject: vi.fn().mockResolvedValue(undefined),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -75,6 +77,7 @@ import utils from '../../../ui/utils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { createSaveListener } from '../../../automation/common/savePrompt.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 const campaignName = 'test-campaign';
 
@@ -157,7 +160,96 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
         saveBonus: 0,
         rawRolls: [5, 5],
       }));
-      expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'TestPaladin', targetName: 'Goblin', effects: expect.any(Array), campaignName });
+      // LANE G1 (owner ruling D4=A 2026-11-29): exact raw-arg pin — the
+      // authored "For 1 hour" window (5e classes.json:8373) converts to a
+      // FINITE 600-round clock + the DERIVED ladder class (600 ⇒ 'rest'),
+      // and the entry's effects are the EXACT INVERSE of what this producer
+      // writes (frightened condition + aura-target tracking row).
+      expect(addExpiration).toHaveBeenCalledWith({
+        attackerName: 'TestPaladin',
+        targetName: 'Goblin',
+        effects: [
+          { type: 'condition', condition: 'frightened' },
+          { type: 'avenging_angel_aura' },
+        ],
+        campaignName,
+        rounds: 600,
+        until: 'rest',
+      });
+      // Real-table drain matrix (fix#41/#43 house pattern): an initiative
+      // roll NEVER drains an hour-scale clock; a short OR long rest does;
+      // maturity lands exactly at appliedRound + 600 — whichever-first.
+      // INVERSE-CLEAR check: at the 607 maturity the REAL clearExpirationEffects
+      // dispatch runs both legs — the frightened condition strip AND
+      // handleAvengingAngelAura (the aura-tracking leg, reachable for the
+      // first time; the aura key must be the array the producer stores,
+      // which it seeds at activation).
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'avengingAngelAuraTargets') return ['Goblin'];
+        return null;
+      });
+      const row = { target: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }, { type: 'avenging_angel_aura' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      expect(processExpirationList([row], 606, 'TestPaladin', campaignName, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 607, 'TestPaladin', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
+      // Aura leg actually fired: the target was filtered out of the list.
+      expect(setRuntimeValue).toHaveBeenCalledWith(
+        'TestPaladin', 'avengingAngelAuraTargets', [], campaignName
+      );
+    });
+
+    // G5 (owner ruling W1=A 2026-11-30) — 2024 leg: the 2024 disk row
+    // (classes.json:7943 "for 10 minutes") converts to a FINITE 100-round
+    // clock + the DERIVED class (100 ⇒ 'combat'): the matrix FLIPS against
+    // the 5e leg above — a new initiative roll NOW drains it, and maturity
+    // lands at appliedRound + 100.
+    it('2024 caster: frightfulAura clock is {100,combat} — drains at newCombat and rests, matures at +100', async () => {
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'avengingAngelActive') return false;
+        if (key === 'activeBuffs') return [];
+        return null;
+      });
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'Goblin', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
+        ],
+      });
+      rollD20.mockReturnValue(5);
+      getAbilityModifier.mockReturnValue(3);
+      utils.guid.mockReturnValue('test-guid');
+
+      await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+      expect(addExpiration).toHaveBeenCalledWith({
+        attackerName: 'TestPaladin',
+        targetName: 'Goblin',
+        effects: [
+          { type: 'condition', condition: 'frightened' },
+          { type: 'avenging_angel_aura' },
+        ],
+        campaignName,
+        rounds: 100,
+        until: 'combat',
+      });
+      const row = { target: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }, { type: 'avenging_angel_aura' }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      // Aura leg needs the array the producer stores (clearExpirationEffects
+      // handleAvengingAngelAura is loud on a missing array — same re-mock as
+      // the 600-round leg above).
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'avengingAngelAuraTargets') return ['Goblin'];
+        return null;
+      });
+      expect(processExpirationList([row], 106, 'TestPaladin', campaignName, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 107, 'TestPaladin', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('should send save result but not apply frightened when NPC succeeds', async () => {
@@ -273,7 +365,17 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       await vi.waitFor(() => {
-        expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'TestPaladin', targetName: 'EnemyPlayer', effects: expect.any(Array), campaignName });
+        expect(addExpiration).toHaveBeenCalledWith({
+          attackerName: 'TestPaladin',
+          targetName: 'EnemyPlayer',
+          effects: [
+            { type: 'condition', condition: 'frightened' },
+            { type: 'avenging_angel_aura' },
+          ],
+          campaignName,
+          rounds: 600,
+          until: 'rest',
+        });
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
           type: 'save_result',
           targetName: 'EnemyPlayer',

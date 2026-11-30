@@ -7,6 +7,15 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Resilient
+// Sphere authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
+// 2024 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'} (canonical
+// parser ×10). BACKSTOP ONLY — CONCENTRATION remains the primary ender
+// (clearPendingExpirations, concentrationService.js:289, untouched); the
+// toggle-off lane stays; first seam wins.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 async function resolveSphereTarget(action, campaignName, casterName) {
     // 2024 rules: target selected via SecondaryTargetModal (passed through metaCtx)
@@ -50,7 +59,7 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'remove_active_buff', buffName: action.name, effect: 'resilient_sphere' },
             { type: 'remove_target_effect', effectKey: 'resilient_sphere', target: targetName, source: casterName }
-        ], campaignName });
+        ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
     }
 
     addEntry(campaignName, wasActive ? {

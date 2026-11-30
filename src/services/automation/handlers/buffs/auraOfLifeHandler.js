@@ -4,13 +4,16 @@ import { addEntry } from '../../../ui/logService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 const AURA_OF_LIFE_BUFF_NAME = 'Aura of Life';
 const AURA_OF_LIFE_HP_PROTECT_KEY = 'auraOfLifeHpMaxProtected';
 // SP-008: RAW duration is Concentration, up to 10 minutes — 10 rounds per
 // minute (§37 minutes×10); single rounds:100 clock, NO round anchor (the
 // anchor leg fired at the caster's round-2 turn-start and truncated the
-// aura to ~1 round).
+// aura to ~1 round). Owner D5 (2026-11-29): the clock arms with the class
+// DERIVED via sweepClassForRounds (⇒ 'combat') as a backstop; concentration
+// is the primary ender.
 const AURA_OF_LIFE_DURATION_ROUNDS = 100;
 
 // SP-008: picker cap = party membership (gridless-lenient — no distance
@@ -99,10 +102,14 @@ export async function applyAuraOfLife(action, playerStats, campaignName, mapName
         // anchor — the anchor leg expired at the caster's next turn-start,
         // truncating the aura to ~1 round. The expiry legs below strip
         // buff + HP protection + te badge + turn-start heal together.
+        // Owner ruling D5 (2026-11-29): the clock carries the sweep class
+        // DERIVED via sweepClassForRounds(100) ⇒ 'combat' as a BACKSTOP only
+        // — CONCENTRATION stays the primary ender (break clears the clock
+        // and the aura); the marker just prunes a stale aura across combats.
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'remove_active_buff', buffName: AURA_OF_LIFE_BUFF_NAME },
             { type: 'aura_of_life_hp_protection_end' },
-        ], campaignName, rounds: AURA_OF_LIFE_DURATION_ROUNDS });
+        ], campaignName, rounds: AURA_OF_LIFE_DURATION_ROUNDS, until: sweepClassForRounds(AURA_OF_LIFE_DURATION_ROUNDS) });
 
         // Add concentration for caster
         const combatSummary = getCombatSummary(campaignName);

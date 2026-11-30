@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-11-26
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import CharClassFeatures from './CharClassFeatures.jsx';
+import CharClassFeatures, { formatDuration } from './CharClassFeatures.jsx';
 import * as classFeatures from '../../../services/character/classFeatures.js';
 import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 
@@ -337,17 +337,56 @@ describe('DruidFeatures', () => {
   describe('multi-minute buff badges', () => {
     // Set membership (MULTI_MINUTE_DURATIONS) is owned by the bard sibling's
     // filter test; the druid-only behavior is the "name: duration" text with
-    // formatDuration passthrough for non-special durations.
-    it('badges multi-minute buffs as "name: duration" and filters non-members', () => {
+    // W11=A time-WORD rendering for canonical snake tokens (lane G10, owner
+    // ruling 2026-11-30) and passthrough for non-temporal tokens.
+    it('badges multi-minute buffs as "name: time-words" and filters non-members', () => {
       mockRuntime({ buffs: [
         { name: 'Long Buff', duration: '1_minute' },
+        { name: 'Star Buff', duration: '10_minutes' },
         { name: 'Rest Buff', duration: 'long_rest' },
         { name: 'Round Buff', duration: '1_round' },
         { name: 'Unlisted Buff', duration: '1_hour' },
       ] });
       const badges = [...renderDruid(druidStats(2)).querySelectorAll('.automation-badge')]
         .map(el => el.textContent.trim());
-      expect(badges).toEqual(['Long Buff: 1_minute', 'Rest Buff: long_rest']);
+      // W11=A: '1_minute'/'10_minutes' render as words; the non-temporal
+      // long_rest token is NOT a time-word and stays verbatim (passthrough).
+      expect(badges).toEqual(['Long Buff: 1 minute', 'Star Buff: 10 minutes', 'Rest Buff: long_rest']);
+    });
+
+    // W11=A helper token→words table (lane G10): canonical snake count+unit
+    // tokens render as time-words re-pluralized off the count; the plural-
+    // suffixed shape (1_rounds) normalizes to singular; non-temporal tokens
+    // and prose pass through untouched (pure display fn, zero console noise).
+    describe('formatDuration token→words table (W11=A)', () => {
+      const stats = { level: 7 };
+      it.each([
+        ['1_round', '1 round'],
+        ['1_rounds', '1 round'],
+        ['2_rounds', '2 rounds'],
+        ['1_minute', '1 minute'],
+        ['10_minutes', '10 minutes'],
+        ['1_hour', '1 hour'],
+        ['24_hours', '24 hours'],
+        ['1_day', '1 day'],
+        ['7_days', '7 days'],
+      ])('renders %s as its time-words', (token, words) => {
+        expect(formatDuration(token, stats)).toBe(words);
+      });
+
+      it.each([
+        ['long_rest', 'long_rest'],
+        ['while_illusion_active', 'while_illusion_active'],
+        ['hour', 'hour'],
+        ['Concentration, up to 1 hour', 'Concentration, up to 1 hour'],
+      ])('passes non-temporal/prose token %s through untouched', (token, expected) => {
+        expect(formatDuration(token, stats)).toBe(expected);
+      });
+
+      it('keeps the CLA-391 half_druid_level_hours level÷2 branch', () => {
+        expect(formatDuration('half_druid_level_hours', { level: 20 })).toBe('10 hours');
+        expect(formatDuration('half_druid_level_hours', { level: 3 })).toBe('1 hour');
+      });
     });
 
     it.each([

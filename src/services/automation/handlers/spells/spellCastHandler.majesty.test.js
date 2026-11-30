@@ -183,6 +183,8 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
       targetName: 'GlamourBard',
       effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }],
       campaignName,
+      rounds: 10,
+      until: 'combat',
     });
 
     // Concentration display contract on the exact summary object.

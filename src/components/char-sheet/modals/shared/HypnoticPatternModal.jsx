@@ -25,6 +25,17 @@ import {
     useSaveDismissedListener,
 } from './AreaEffectSaveFlow.utils.js';
 import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Component
+// lane uses the PURE durationLadder leaf (never drags the queue engine graph).
+// Hypnotic Pattern authored 'Up to 1 minute' (disk 5e) / 'Concentration, up to
+// 1 minute' (2024) ⇒ 10 rounds ×(1 round=6 s), class DERIVED via
+// sweepClassForRounds(10)='combat'. BACKSTOP ONLY: CONCENTRATION remains the
+// primary ender (concentrationService.js:289 clearPendingExpirations,
+// untouched); whichever seam/clock hits first ends it. Mirrors the modal-lane
+// recipe in SilenceModal.jsx.
+const concentrationBackstopClock = { rounds: 10, until: sweepClassForRounds(10) };
 
 function HypnoticPatternModal({
     action,
@@ -96,7 +107,7 @@ function HypnoticPatternModal({
                                 { type: 'charmed', condition: 'charmed' },
                                 { type: 'incapacitated', condition: 'incapacitated' },
                                 { type: 'speed_zero', condition: 'speed_zero' },
-                            ], campaignName });
+                            ], campaignName, rounds: concentrationBackstopClock.rounds, until: concentrationBackstopClock.until });
                         },
                         conditionNames: ['Charmed', 'Incapacitated', 'Speed 0'],
                         failSummary: {
@@ -158,7 +169,7 @@ function HypnoticPatternModal({
                 { type: 'charmed', condition: 'charmed' },
                 { type: 'incapacitated', condition: 'incapacitated' },
                 { type: 'speed_zero', condition: 'speed_zero' },
-            ], campaignName });
+            ], campaignName, rounds: concentrationBackstopClock.rounds, until: concentrationBackstopClock.until });
 
             await logConditionApplied(campaignName, {
                 targetName,

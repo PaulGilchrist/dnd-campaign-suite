@@ -330,6 +330,8 @@ describe('tashasLaughterHandler.handle', () => {
           { type: 'tashas_laughter_expiration' },
         ],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

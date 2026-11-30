@@ -2,7 +2,6 @@ import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
@@ -250,12 +249,20 @@ async function applyIndigoEffect(targetName, dc, casterName, campaignName) {
         casterName,
     }, campaignName);
 
-    // Add expirations: condition + targetEffect
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'condition', condition: 'restrained' },
-        { type: 'remove_target_effect', effectKey: 'prismatic_spray_indigo', target: targetName, source: casterName },
-    ], campaignName });
-
+    // LANE G1 (owner ruling D4 batch, 2026-11-29): the spell authors
+    // 'Instantaneous' duration on disk — Indigo/Violet are NOT clocked
+    // effects, they are RECURRING-SAVE effects. The former ghost
+    // addExpiration here (no rounds/no until) was DEAD RESIDUE: an immortal
+    // un-sweepable queue entry no seam drained. The tracking lane is the
+    // contract and clears exactly what this producer writes —
+    // saveResultHandlers.js:139-151/:192-196 (Indigo: 3 CON successes or 3
+    // failures strip `restrained` + the prismatic_spray_indigo te + the
+    // `_prismaticSprayIndigo_*` key; petrification replaces restrained on the
+    // 3-fail leg) and :259-269/:293-299 (Violet: WIS save at the caster's
+    // next turn strips `blinded` + the prismatic_spray_violet te + the
+    // `_prismaticSprayViolet_*` key), plus the rest/initiative purge
+    // clearAllExpirationEffects.js:157-196 (cleanPrismaticSprayTracking).
+    // No clock ⇒ nothing left to delete: instantaneous means no clock.
     await addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
@@ -300,12 +307,13 @@ async function applyVioletEffect(targetName, dc, casterName, campaignName) {
         blindedAt: Date.now(),
     }, campaignName);
 
-    // Add expirations: condition + targetEffect
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'condition', condition: 'blinded' },
-        { type: 'remove_target_effect', effectKey: 'prismatic_spray_violet', target: targetName, source: casterName },
-    ], campaignName });
-
+    // LANE G1 (owner ruling D4 batch, 2026-11-29): Violet is likewise
+    // 'Instantaneous' — the ghost addExpiration here (no rounds/no until)
+    // was DEAD RESIDUE; see the Indigo leg above for the full byte-cited
+    // tracking-lane proof (saveResultHandlers.js:259-269 success /
+    // :293-299 fail-and-banish strip `blinded` + the violet te + the
+    // `_prismaticSprayViolet_*` key; clearAllExpirationEffects.js:157-196
+    // purges them at rest/initiative seams). No clock, no queue entry.
     await addEntry(campaignName, {
         type: 'condition',
         action: 'applied',

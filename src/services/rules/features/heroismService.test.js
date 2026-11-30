@@ -277,7 +277,7 @@ describe('heroismService', () => {
                 ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
             ]);
             expect(addExpiration.mock.calls).toEqual([
-                [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM }],
+                [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
             ]);
             expect(addEntry.mock.calls).toEqual([[CAM, logEntry('Fighter', 3)]]);
             expect(addConcentration.mock.calls).toEqual([]); // summary null — concentration skipped
@@ -365,8 +365,8 @@ describe('heroismService', () => {
                 ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter'), teHeroism('Rogue'), teWisdom('Rogue')], CAM],
             ]);
             expect(addExpiration.mock.calls).toEqual([
-                [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM }],
-                [{ attackerName: 'Bard', targetName: 'Rogue', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM }],
+                [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
+                [{ attackerName: 'Bard', targetName: 'Rogue', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
             ]);
             expect(addEntry.mock.calls).toEqual([
                 [CAM, logEntry('Fighter', 3)],
@@ -403,7 +403,7 @@ describe('heroismService', () => {
             expect(teWrites[0][2].filter(te => te.effect === 'heroism')).toHaveLength(1);
             expect(teWrites[0][2].filter(te => te.effect === 'wisdom_save_advantage')).toHaveLength(1);
             expect(addExpiration.mock.calls).toEqual([
-                [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM }],
+                [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
             ]);
         });
 

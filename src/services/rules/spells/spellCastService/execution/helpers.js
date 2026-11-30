@@ -2,6 +2,7 @@ import { setRuntimeValue, getRuntimeValue } from '../../../../../hooks/runtime/u
 import { addEntry } from '../../../../ui/logService.js';
 import { executeHandler } from '../../../../automation/index.js';
 import { addExpiration } from '../../../effects/expirations.js';
+import { sweepClassForRounds } from '../../../effects/durationLadder.js';
 import { usesSpellSlot } from '../../../features/spellUtils.js';
 import { onAbjurationSpellCast } from '../../../../automation/handlers/class-wizard/arcaneWardHandler.js';
 import { getCombatContext } from '../../../combat/damageUtils.js';
@@ -66,20 +67,21 @@ function applyHexEffects(spell, playerStats, campaignName, targetName, ability) 
     // fix#24-era Infinity sentinel is RETIRED): Hex is 'Concentration, up to
     // 1 hour' (2024 spells.json:7143, concentration:true) / 'Up to 1 hour'
     // (5e spells.json) — FINITE count at 1 round = 6 seconds ⇒ 600 rounds,
-    // carrying the until:'combat' sweep marker (zoneDurationClock.js:62-80
-    // canonical shape; expirationQueue.js:9-22 law doc). CONCENTRATION stays
-    // concentration — this clock is only the auto-success backstop:
-    // cleanupConcentrationEffects still purges the tes on a concentration
-    // break, sweepCombatScopedExpirations drains at the rest seams
-    // (restRules-shortRest/longRest → sweepRestClocks, zoneDurationClock.js
-    // :139), clearAllExpirationEffects (initiativeProcessing.js:36) drains
-    // the caster store at every new initiative roll, and the count may only
-    // mature at round seams — never wall-clock. Whichever seam hits first.
+    // carrying the sweep marker DERIVED off the same count via the canonical
+    // sweepClassForRounds (lane D 2026-11-29, universal ladder: 600 rounds =
+    // 1 hour ⇒ 'rest' — AGENTS.md Duration policy: a new initiative roll must
+    // NEVER drain an hour-scale clock; a short OR long rest does).
+    // CONCENTRATION stays concentration — this clock is only the auto-success
+    // backstop: cleanupConcentrationEffects still purges the tes on a
+    // concentration break, sweepCombatScopedExpirations drains the 'rest'
+    // class at the rest seams (restRules-shortRest/longRest → sweepRestClocks,
+    // zoneDurationClock.js :139), and the count may only mature at round
+    // seams — never wall-clock. Whichever seam hits first.
     const expiryEffects = [{ type: 'remove_target_effect', effectKey: 'hex_ability_check_disadvantage', source: playerStats.name, target: targetName }];
     if (hasEldritchHex) {
         expiryEffects.push({ type: 'remove_target_effect', effectKey: 'hex_save_disadvantage', source: playerStats.name, target: targetName });
     }
-    addExpiration({ attackerName: playerStats.name, targetName, effects: expiryEffects, campaignName, rounds: 600, until: 'combat' });
+    addExpiration({ attackerName: playerStats.name, targetName, effects: expiryEffects, campaignName, rounds: 600, until: sweepClassForRounds(600) });
 }
 
 async function triggerArcaneWard(spell, metaCtx, playerStats, campaignName) {
@@ -541,13 +543,15 @@ async function applyRegenerateSpell(spell, target, caster, campaignName) {
     // #1483 bare-Infinity design hold is superseded — Regenerate's duration is
     // AUTHORED '1 hour' on disk (5e + 2024 spells.json), so per the owner
     // duration law it stores a FINITE count at 1 round = 6 seconds ⇒ 600
-    // rounds + the until:'combat' sweep marker; the remove_regenerate_buff
-    // expiration clears at whichever seam hits first: count maturity at a
-    // round seam, a new initiative roll, or a short/long rest — never
-    // wall-clock).
+    // rounds + the sweep marker DERIVED off the same count via the canonical
+    // sweepClassForRounds (lane D 2026-11-29: 1 hour ⇒ 'rest' — a short OR
+    // long rest drains it earlier, a new initiative roll never does; AGENTS.md
+    // Duration policy); the remove_regenerate_buff expiration clears at
+    // whichever seam hits first: count maturity at a round seam or a
+    // short/long rest — never wall-clock).
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_regenerate_buff' }
-    ], campaignName, rounds: 600, until: 'combat' });
+    ], campaignName, rounds: 600, until: sweepClassForRounds(600) });
 
     addEntry(campaignName, {
         type: 'ability_use',

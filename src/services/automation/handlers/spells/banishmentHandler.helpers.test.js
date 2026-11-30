@@ -1,25 +1,34 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-11-30
 /**
- * banishment QUINTET lane #1873 — GAP-complement over the two exported predicates
+ * banishment QUINTET lane #1873 — GAP-complement over the exported predicates
  * of banishmentHandler.js. Canonical homes for predicate internals are the
  * dedicated lanes (per the seam map in banishmentHandler.edge-cases.test.js):
  *  - isBanishmentBlocked L29-45 → #1874 (live gate; consumers verified at
  *        attackBlockers.js L10, blockChecks.js L149, attackRollHousekeeping.js L12).
- *  - isCreatureTrappedInBanishment L20-23 → #1875. DEAD-API FLAG: this export has
- *        zero non-test callers repo-wide (grep incl. string dispatch, server/, docs) —
- *        deletion candidate pending owner sign-off; that would remove this describe too.
  *
- * This lane keeps ONLY what neither dedicated file pins (coverage-diff 2026-10-16):
- *  - shared getBanishmentEffects L13-15 store-read contract: exact-key read of
- *        campaign:targetEffects, pure read (never writes), and the `|| []` null-store
- *        guard — untested through the predicates in every other lane;
- *  - falsy-arg short-circuit ORDER of isBanishmentBlocked L30 (returns before the
- *        store read) plus the '' empty-string arm (dedicated #1874 uses null/undefined only);
- *  - non-banishment noise in the store: filter L14 can never make an attack blocked
- *        (L32 length-0-after-filter) and can never report trapped — #1874 never feeds
- *        non-banishment effects, #1875 never feeds any noise;
- *  - isCreatureTrapped target-mismatch FALSE — the true internal branch #1875's
- *        misnamed test (asserts true on matching data) never reaches.
+ * W7 RETIRED TWIN (owner ruling W7=A 2026-11-30, trapped-check sweep): the
+ * dead export isCreatureTrappedInBanishment (L20-23 at flag time — zero
+ * non-test callers repo-wide, unused inside its own module) was DELETED, and
+ * with it its export-only test lanes: the dedicated #1875 file was removed
+ * whole, and this lane's 'isCreatureTrappedInBanishment (complements #1875)'
+ * describe + the predicate leg of the store-read contract went with it
+ * (retirement of pins testing a deleted export = deletion completion). The
+ * #1875 TRUE-leg judgement did not block this: the export's tests were its
+ * only consumers, so the pins retired with it by owner law, not coverage
+ * arithmetic. The getBanishmentEffects store-read contract below now rides
+ * the sole surviving predicate, isBanishmentBlocked (same shared helper).
+ *
+ * This lane keeps ONLY what #1874 does not pin (coverage-diff 2026-10-16,
+ * trimmed for the W7 deletion):
+ *  - shared getBanishmentEffects store-read contract: exact-key read of
+ *        campaign:targetEffects, pure read (never writes), and the `|| []`
+ *        null-store guard — untested through the predicate in #1874;
+ *  - falsy-arg short-circuit ORDER of isBanishmentBlocked (returns before the
+ *        store read) plus the '' empty-string arm (#1874 uses null/undefined
+ *        only);
+ *  - non-banishment noise in the store: filter can never make an attack
+ *        blocked (length-0-after-filter) — #1874 never feeds non-banishment
+ *        effects.
  *
  * Turn-based: pure read predicates, no timers, no game-state writes.
  */
@@ -30,20 +39,20 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn(),
 }));
 
-import { isCreatureTrappedInBanishment, isBanishmentBlocked } from './banishmentHandler.js';
+import { isBanishmentBlocked } from './banishmentHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
-describe('banishmentHandler helpers (gaps beyond #1874/#1875)', () => {
+describe('banishmentHandler helpers (gaps beyond #1874)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  describe('getBanishmentEffects store-read contract (L13-15, shared via both predicates)', () => {
+  describe('getBanishmentEffects store-read contract (shared via the surviving predicate)', () => {
     it('reads campaign:targetEffects exactly, once per predicate call, and never writes', () => {
       getRuntimeValue.mockReturnValue([]);
 
-      expect(isCreatureTrappedInBanishment('Goblin')).toBe(false);
       expect(isBanishmentBlocked('Wizard', 'Goblin')).toBe(false);
+      expect(isBanishmentBlocked('Orc', 'Troll')).toBe(false);
 
       expect(getRuntimeValue).toHaveBeenCalledTimes(2);
       expect(getRuntimeValue).toHaveBeenNthCalledWith(1, 'campaign', 'targetEffects');
@@ -51,31 +60,11 @@ describe('banishmentHandler helpers (gaps beyond #1874/#1875)', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('null runtime store falls back to [] via || [] — both predicates report false without throwing', () => {
+    it('null runtime store falls back to [] via || [] — predicate reports false without throwing', () => {
       getRuntimeValue.mockReturnValue(null);
 
-      expect(isCreatureTrappedInBanishment('Goblin')).toBe(false);
       expect(isBanishmentBlocked('Wizard', 'Goblin')).toBe(false);
       expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('isCreatureTrappedInBanishment (complements #1875)', () => {
-    it('returns false when banishment exists for another creature only (target mismatch)', () => {
-      getRuntimeValue.mockReturnValue([
-        { effect: 'banishment', target: 'Orc', source: 'Caster' },
-      ]);
-
-      expect(isCreatureTrappedInBanishment('Goblin')).toBe(false);
-    });
-
-    it('non-banishment effects on the creature never read as trapped (filter L14)', () => {
-      getRuntimeValue.mockReturnValue([
-        { effect: 'slowed', target: 'Goblin', source: 'Caster' },
-        { effect: 'blinded', target: 'Goblin', source: 'Caster' },
-      ]);
-
-      expect(isCreatureTrappedInBanishment('Goblin')).toBe(false);
     });
   });
 

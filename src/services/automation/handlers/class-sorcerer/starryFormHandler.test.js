@@ -590,4 +590,92 @@ describe('starryFormHandler', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [otherTe, unrelatedTe], campaignName);
     });
   });
+
+  // ══ SF3 RE-CHOOSE CLOCK DEDUPE (lane G10, owner ruling 2026-11-30,
+  // fix#48 NEW QUEUE) ═══════════════════════════════════════════════════
+  // Choosing a constellation while a prior-mode Starry Form clock is armed
+  // must REVERT-THEN-ARM (cancelStarryFormClock): the buff splice + te filter
+  // already swap the mode, and the queue cancel deletes the prior clock entry
+  // BEFORE the fresh addExpiration, so a re-choose leaves exactly ONE starry
+  // clock + ONE te. Foreign-caster clock entries survive untouched; a
+  // missing/corrupt queue fabricates no queue write (CLA-053 presence law).
+  describe('SF3 re-choose clock dedupe (revert-then-arm)', () => {
+    const ownClock = () => ({
+      target: playerName,
+      effects: [
+        { type: 'remove_active_buff', buffName: 'Starry Form' },
+        { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
+      ],
+      appliedRound: 1,
+      expiryRounds: 100,
+      expireOnCreatureName: null,
+      until: 'combat',
+    });
+    const foreignClock = () => ({
+      target: playerName,
+      effects: [{ type: 'remove_target_effect', effectKey: 'starry_form', source: 'OtherDruid', target: 'OtherDruid' }],
+      appliedRound: 40,
+      expiryRounds: 100,
+      expireOnCreatureName: null,
+    });
+
+    it('cancels the prior ceiling clock BEFORE arming (revert-then-arm order) — exactly ONE surviving starry clock, foreign clock byte-identical', async () => {
+      const foreign = foreignClock();
+      let queue = [foreign, ownClock()];
+      const seq = [];
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'activeBuffs') return [{ ...archerBuff }];
+        if (key === 'targetEffects') return [];
+        if (key === 'pendingExpirations') return queue;
+        return 2;
+      });
+      setRuntimeValue.mockImplementation((name, key, value) => {
+        if (key === 'pendingExpirations') { queue = value; seq.push('cancel'); }
+        return Promise.resolve();
+      });
+      addExpiration.mockImplementationOnce(() => { seq.push('arm'); });
+
+      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Chalice');
+
+      // The cancel write lands first; the fresh arm (real addExpiration would
+      // append the pinned byte-shape entry) is the only clock armed after it.
+      expect(seq).toEqual(['cancel', 'arm']);
+      expect(queue).toEqual([foreign]);
+      expect(queue[0]).toBe(foreign); // survives byte-identical
+      expect(addExpiration).toHaveBeenCalledTimes(1);
+
+      // ONE te with the switched mode (no stacking): the source-keyed te
+      // filter above already replaces, this pins it end-to-end.
+      const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
+      const starryTes = teWrite[2].filter(te => te.effect === 'starry_form');
+      expect(starryTes).toHaveLength(1);
+      expect(starryTes[0]).toEqual({
+        effect: 'starry_form',
+        source: playerName,
+        target: playerName,
+        constellation: 'Chalice',
+        duration: '10_minutes',
+      });
+    });
+
+    it.each([[null], [undefined], ['corrupt']])(
+      'a %p stored queue fabricates no queue write and never blocks the fresh arm',
+      async (queueValue) => {
+        getRuntimeValue.mockImplementation((name, key) => {
+          if (key === 'activeBuffs') return [];
+          if (key === 'targetEffects') return [];
+          if (key === 'pendingExpirations') return queueValue;
+          return 2;
+        });
+        setRuntimeValue.mockImplementation(() => Promise.resolve());
+
+        await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
+
+        expect(setRuntimeValue).not.toHaveBeenCalledWith(
+          playerName, 'pendingExpirations', expect.anything(), campaignName,
+        );
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
 });

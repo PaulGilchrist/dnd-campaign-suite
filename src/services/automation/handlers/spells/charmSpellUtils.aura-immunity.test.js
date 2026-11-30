@@ -71,6 +71,8 @@ const setCalls = [];
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (name, key) => runtimeStore[`${name}:${key}`],
     setRuntimeValue: (name, key, value) => { setCalls.push({ name, key, value }); runtimeStore[`${name}:${key}`] = value; },
+    setRuntimeObject: (name, updates) => { for (const [key, value] of Object.entries(updates)) setCalls.push({ name, key, value }); },
+    getAllStoreKeys: () => [],
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -254,6 +256,17 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
             targetName: 'Thug 1',
             effects: [{ type: 'charmed', condition: 'charmed' }],
             campaignName,
+            // LANE G1 (owner ruling D4=A 2026-11-29): Charm Person/Charm
+            // Monster author '1 hour' c:false on BOTH disk rulesets ⇒ FINITE
+            // 600-round clock + the DERIVED class (600 ⇒ 'rest' — rests only,
+            // never an initiative roll; see the 600/'rest' seam matrix pinned
+            // in avengingAngelHandler.frightfulAura.test.js and
+            // protectionFromPoisonHandler.test.js — identical entry class).
+            // Pre-fix this latch pinned a no-rounds/no-until ghost hold: the
+            // charm never aged, never swept, only manual GM action cleared
+            // it. Damage-ends-the-charm stays the primary ender.
+            rounds: 600,
+            until: 'rest',
         }]);
         expect(addedResults).toEqual([{ targetName: 'Thug 1', saveResult: 'failure', roll: 5, total: 5, conditions: ['charmed'], appliedDamage: 0 }]);
         // Control IS queried through the channel — just uncovered (no suppression branch).

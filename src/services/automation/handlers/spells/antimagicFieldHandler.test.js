@@ -192,6 +192,8 @@ describe('antimagicFieldHandler.handle — activation', () => {
             targetName: 'TestWizard',
             effects: [{ type: 'remove_active_buff', buffName: 'My Custom AMF' }],
             campaignName,
+            rounds: 600,
+            until: 'rest',
         });
         // Q1: concentration + logs keep the literal spell name.
         expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'Antimagic Field', 15);

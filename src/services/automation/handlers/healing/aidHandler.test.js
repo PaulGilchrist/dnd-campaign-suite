@@ -9,6 +9,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -44,6 +46,7 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyAid } from './aidHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
@@ -306,12 +309,29 @@ describe('aidHandler', () => {
 
       // Delegation pin — expirations module owns its internals.
       expect(addExpiration).toHaveBeenCalledTimes(2);
+      // LANE G1 (owner ruling D4=A 2026-11-29): disk '8 hours' c:false ⇒
+      // hour-scale class (< 24 h): FINITE 4,800 rounds + DERIVED until:'rest'
+      // (rests sweep the bump, initiative rolls never do; or maturity —
+      // whichever seam hits first). restRules carries NO aid-key cleanup, so
+      // this clock is the rest-class ender; pre-fix a no-rounds ghost hold.
+      // Drain matrix (fix#41/#43): survives newCombat, drains at both rests,
+      // matures at appliedRound + 4800.
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCleric',
         targetName: 'Ally1',
         effects: [{ type: 'remove_aid_buff', buffName: 'Aid', hpKey: 'aidHpMaxIncrease' }],
         campaignName,
+        rounds: 4800,
+        until: 'rest',
       });
+      const aidRow = { target: 'Ally1', effects: [{ type: 'remove_aid_buff', buffName: 'Aid', hpKey: 'aidHpMaxIncrease' }], appliedRound: 7, expiryRounds: 4800, expireOnCreatureName: null, until: 'rest' };
+      expect(entryDrainsAtSweepSeam(aidRow, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(aidRow, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(aidRow, 'longRest')).toBe(true);
+      expect(processExpirationList([aidRow], 4806, 'TestCleric', campaignName, 'Nobody'))
+        .toEqual({ processed: [aidRow], expiredCount: 0, changed: false });
+      expect(processExpirationList([aidRow], 4807, 'TestCleric', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
       // Own-composition full-string pin (count + delta + name seam).
       expect(result.payload.description).toBe('2 target(s) gained +5 HP maximum from Aid.');

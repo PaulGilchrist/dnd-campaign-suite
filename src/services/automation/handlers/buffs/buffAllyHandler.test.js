@@ -83,6 +83,8 @@ describe('buffAllyHandler.handle', () => {
       targetName: 'Valorous Paladin',
       effects: [{ type: 'remove_active_buff', buffName: 'Inspiring Shield' }],
       campaignName,
+      rounds: 10,
+      until: 'combat',
     });
   });
 

@@ -655,7 +655,10 @@ describe('wrathOfTheSeaHandler', () => {
             const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: 100 });
+            // Lane G3 owner ruling D7 (2026-11-29): class DERIVED via
+            // sweepClassForRounds(100) ⇒ 'combat' (drain matrix:
+            // parkedSitesG3DrainMatrix.test.js).
+            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: 100, until: 'combat' });
         });
 
         it('parses the minutes token from automation.duration instead of defaulting', async () => {
@@ -673,7 +676,9 @@ describe('wrathOfTheSeaHandler', () => {
             };
             await handle(action, makePlayerStats(), campaignName);
 
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: 50 });
+            // Non-default token still derives its class off the parsed
+            // count: sweepClassForRounds(50) ⇒ 'combat' (lane G3 D7).
+            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: 50, until: 'combat' });
         });
     });
 });

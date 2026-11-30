@@ -12,6 +12,7 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 // CLA-393: once-per-turn attack latch (CLA-371/FT-094 family) — stamped at the
 // attack trigger before save/damage writes, cleared at round-wrap beside
@@ -72,7 +73,12 @@ async function activateWrathEmanation(action, auto, playerStats, playerName, cam
     await setRuntimeValue(playerName, 'wrathOfTheSeaActive', true, campaignName);
 
     // CLA-393: register the 10-minute emanation clock (CLA-334 minutes×10).
-    addExpiration({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: wrathRounds(auto) });
+    // OWNER RULING D7 (2026-11-29): the clock carries the sweep class
+    // DERIVED off the same wrathRounds expression via sweepClassForRounds
+    // (10 min ⇒ 100 rounds ⇒ 'combat') — CLA-334 count maturity and the
+    // 'combat' sweep drain whichever-first; early dismiss/re-manifest stay
+    // GM-adjudicated per the row copy (§70 advisory).
+    addExpiration({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: wrathRounds(auto), until: sweepClassForRounds(wrathRounds(auto)) });
 
     await addEntry(campaignName, {
         type: 'ability_use',

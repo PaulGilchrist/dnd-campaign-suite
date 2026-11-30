@@ -4,6 +4,7 @@ import { rangeToFeet } from '../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../common/targetResolver.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
+import { clauseCombatScopedDuration } from '../../rules/effects/zoneDurationClock.js';
 
 const SHIELD_OF_FAITH_BUFF_NAME = 'Shield of Faith';
 
@@ -61,9 +62,16 @@ export async function applyShieldOfFaith(action, playerStats, campaignName, _map
             setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
         }
 
+        // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): the
+        // authored `duration` threaded above (5e 'Up to 10 minutes' / 2024
+        // 'Concentration, up to 10 minutes', both concentration:true) is PARSED
+        // by the canonical law parser at 1 round = 6 seconds ⇒ {rounds:100,
+        // until:'combat'}. BACKSTOP ONLY — CONCENTRATION remains the primary
+        // ender (clearPendingExpirations, concentrationService.js:289,
+        // untouched); first seam wins.
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_active_buff', buffName: SHIELD_OF_FAITH_BUFF_NAME }
-        ], campaignName });
+        ], campaignName, ...clauseCombatScopedDuration(duration) });
 
         addEntry(campaignName, {
             type: 'ability_use',

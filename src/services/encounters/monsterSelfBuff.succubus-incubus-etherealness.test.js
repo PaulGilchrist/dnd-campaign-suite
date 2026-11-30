@@ -160,6 +160,7 @@ describe('MA-1551 honest double press — real te store latch, one merged rounds
       targetName: 'Succubus/Incubus 1',
       campaignName: 'test-campaign',
       rounds: 4800,
+      until: 'rest',
       effects: [{ type: 'remove_target_effect', effectKey: 'ethereal', source: 'Succubus/Incubus 1', target: 'Succubus/Incubus 1' }],
     }]);
     expect(logs).toHaveLength(1);

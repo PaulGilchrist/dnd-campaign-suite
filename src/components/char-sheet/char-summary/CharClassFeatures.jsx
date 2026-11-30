@@ -191,10 +191,28 @@ const ClericFeatures = function ClericFeatures({ playerStats, campaignName }) {
       return Array.isArray(activeBuffs) ? activeBuffs.filter(b => MULTI_MINUTE_DURATIONS.has(b.duration)) : [];
   }
 
-  function formatDuration(duration, playerStats) {
+  // W11=A (lane G10, owner ruling 2026-11-30): badges show TIME-WORDS, never
+  // raw snake tokens. Canonical post-migration duration tokens are snake
+  // (`<count>_<unit>` or `<count>_<unit>s` — 1_round, 1_minute, 10_minutes,
+  // 1_hour, 24_hours); they render re-pluralized off the count ("1 round",
+  // "10 minutes", "1 hour"). Non-temporal tokens (long_rest,
+  // while_illusion_active) are NOT time-words and pass through untouched —
+  // no legacy-space-spelling tolerance (post-migration bytes are canonical
+  // snake; no-fallbacks law). Pure display fn: the STORE bytes stay snake,
+  // authored time-words in prose copy are a different surface (Q9). Exported
+  // for the token→words table test (CharClassFeatures.druid.test.jsx).
+  const TIME_TOKEN_UNITS = new Set(['round', 'minute', 'hour', 'day']);
+
+  // eslint-disable-next-line react-refresh/only-export-components
+  export function formatDuration(duration, playerStats) {
       if (duration === 'half_druid_level_hours') {
           const hours = Math.floor((playerStats?.level || 0) / 2);
           return `${hours} hour${hours !== 1 ? 's' : ''}`;
+      }
+      const match = /^(\d+)_([a-z]+?)s?$/.exec(duration);
+      if (match && TIME_TOKEN_UNITS.has(match[2])) {
+          const count = Number(match[1]);
+          return `${count} ${match[2]}${count === 1 ? '' : 's'}`;
       }
       return duration;
   }

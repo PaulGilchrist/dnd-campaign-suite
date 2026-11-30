@@ -11,6 +11,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -43,6 +45,7 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import * as executeHandlerModule from '../../index.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -440,7 +443,27 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
     it('calls addExpiration with correct parameters', async () => {
       await apply();
 
-      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: 'Fighter', effects: [{ type: 'remove_bardic_inspiration' }], campaignName });
+      // LANE G1 (owner ruling D4=A 2026-11-29): classes.json:660 authors
+      // "Once within the next 10 minutes" ⇒ FINITE 100-round backstop clock
+      // + the DERIVED class (100 ⇒ 'combat'). Spend lanes are the PRIMARY
+      // enders (they clear the keys on use); this clock is the elapsed-time
+      // backstop + the fix for permanent grant-token residue — pre-fix this
+      // was a no-rounds/no-until ghost hold no seam could drain.
+      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: 'Fighter', effects: [{ type: 'remove_bardic_inspiration' }], campaignName, rounds: 100, until: 'combat' });
+      // Drain matrix (fix#41/#43): 'combat' class drains at EVERY seam
+      // (initiative roll, short rest, long rest); matures at +100,
+      // whichever seam hits first.
+      const row = { target: 'Fighter', effects: [{ type: 'remove_bardic_inspiration' }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      expect(processExpirationList([row], 106, playerName, campaignName, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 107, playerName, campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
+      // Inverse-clear: the drain leg clears exactly the grant keys the
+      // producer wrote (clearFlagKeys trio).
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter', 'bardicInspirationDie', null, campaignName);
     });
   });
 

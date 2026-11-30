@@ -2,7 +2,6 @@ import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
@@ -13,13 +12,12 @@ function getImprisonmentEffects() {
     return (getRuntimeValue('campaign', 'targetEffects') || []).filter(te => te.effect === 'imprisonment');
 }
 
-/**
- * True when a creature is currently imprisoned.
- */
-export function isCreatureTrappedInImprisonment(creatureName) {
-    if (!creatureName) return false;
-    return getImprisonmentEffects().some(te => te.target === creatureName);
-}
+// isCreatureTrappedInImprisonment: DEAD EXPORT — REMOVED 2026-11-30 (owner
+// ruling W7=A, trapped-check retirement sweep). Zero non-test callers
+// repo-wide and unused inside this module (isImprisonmentBlocked below reads
+// getImprisonmentEffects() directly; handle never called it). Last of the
+// trapped-twin dead set (banishment/forcecage/maze/imprisonment); its test
+// describes were retired at the #1927-era flag, the export follows here.
 
 /**
  * True when an attack/effect between attacker and target must be blocked by
@@ -103,10 +101,22 @@ async function applyImprisonmentEffect({ action, auto, casterName, targetName, d
         appliedDamage: 0,
     });
 
-    // Track for expiration cleanup (badge removal)
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'remove_target_effect', effectKey: 'imprisonment', target: targetName, source: casterName },
-    ], campaignName });
+    // FACET 2 (owner ruling D2=B 2026-11-29, cockatrice doctrine): Imprisonment
+    // is authored 'Until dispelled' on BOTH ruleset disk rows (5e/2024
+    // spells.json — INDeterminate, ladder CLASS 5: cleared ONLY by a manual GM
+    // action, at no sweep seam). Class 5 = NO QUEUE ENTRY BY CONSTRUCTION: the
+    // former marker-less addExpiration here was inert residue — a pending-
+    // expirations row that no seam could ever drain. DELETED.
+    // GM-RELEASE PROOF (the ONLY ender): the application writes exactly ONE
+    // piece of state — the te row `{effect:'imprisonment', target, source,
+    // prisonType, duration:'Until dispelled'}` above (no conditions are applied
+    // — the addTargetResult below is a bookkeeping record, not state). Its one
+    // surviving consumer, isImprisonmentBlocked, reads ONLY that te
+    // row, so the GM badge-✕ release (ConditionEffect
+    // Badges.jsx :477-478 removeAction 'target_effect' → removeTargetEffect
+    // strips the matching te) FULLY reverses the imprisonment. (The former
+    // second consumer, isCreatureTrappedInImprisonment, was a dead export —
+    // removed 2026-11-30 per owner ruling W7=A.)
 
     addEntry(campaignName, {
         type: 'save_result',

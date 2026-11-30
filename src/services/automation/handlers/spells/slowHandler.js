@@ -9,6 +9,16 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import storage from '../../../ui/storage.js';
 import { SLOW_TE_EFFECTS } from '../../../combat/conditions/slowEffects.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Slow
+// authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
+// 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'} (canonical
+// parser ×10 — the pre-fix comment's '10 rounds' was prose with no bytes).
+// BACKSTOP ONLY — CONCENTRATION remains the primary ender
+// (clearPendingExpirations, concentrationService.js:289, untouched); the
+// end-of-turn repeat-WIS-save lane ends it earlier by RAW; first seam wins.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 export { SLOW_TE_EFFECTS, removeSlowEffectsForTarget } from '../../../combat/conditions/slowEffects.js';
 
@@ -60,10 +70,12 @@ async function applySlowToTarget({ campaignName, action, casterName, targetName,
         appliedDamage: 0,
     });
 
-    // Add expiration for concentration (up to 10 rounds = 1 minute)
+    // Add expiration for concentration (authored 1 minute ⇒ {10,'combat'}
+    // backstop clock — see concentrationBackstopClock doc; concentration stays
+    // the primary ender)
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'slow' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Store target effects for the slow debuffs with condition reference for concentration cleanup
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];

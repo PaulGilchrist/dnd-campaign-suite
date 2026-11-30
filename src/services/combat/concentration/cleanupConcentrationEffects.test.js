@@ -498,6 +498,26 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(revertTruePolymorph).not.toHaveBeenCalled()
     })
 
+    it('NBb-3 CONFIRMATION (petrification ruling + lane D 2026-11-29): the ceiling break strips ONLY restrained — residual Petrified SURVIVES the seam (class 5, manual GM only)', async () => {
+        // 5e spells.json Flesh to Stone: duration "Up to 1 minute", concentration
+        // true; 2024 spells.json: duration "Concentration, up to 1 minute",
+        // concentration true — after the 1-minute ceiling (or any break) a
+        // petrified victim stays a statue: cleanupFleshToStoneEffects filters
+        // ONLY 'restrained' — the lane never arms (or drains) a clock/marker
+        // for 'petrified', so nothing but a manual GM action ends a statue.
+        const stoneBob = { target: 'Bob', effect: 'flesh_to_stone', source: 'Alice' }
+        seedCampaign([stoneBob], { _fleshToStone_Bob: { casterName: 'Alice' } })
+        seed('Bob', { activeConditions: ['restrained', 'petrified', 'poisoned'] })
+
+        await cleanupConcentrationEffects('Alice', 'Flesh to Stone', CAMPAIGN)
+
+        // petrified PRESERVED byte-for-byte and positionally — the write is
+        // the restrained-only filter, never a blanket purge.
+        expect(h.doc('Bob').activeConditions).toEqual(['petrified', 'poisoned'])
+        expect(clearFleshToStonePrompt).toHaveBeenCalledWith(CAMPAIGN, 'Bob')
+        expect(revertTruePolymorph).not.toHaveBeenCalled()
+    })
+
     it('flesh to stone lane on an already-drained te store still nulls the stamp and clears the prompt with ZERO targetEffects churn (#990-fix(d))', async () => {
         // te carries duration:'concentration' so the generic sweep drains it BEFORE cleanupFleshToStoneEffects
         // re-reads. Pre-fix :469 wrote unconditionally — captured as two te writes (the second an unchanged-array

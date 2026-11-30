@@ -12,15 +12,18 @@
 //        damage 2: '1d8 + 3' (Force) — caster modifier baked into disk bytes.
 // Case-split casting_time (#1391 class) confirmed on disk.
 //
-// :0-swallow FIXED (#1420, was #1345-class pinned-as-is): parseDurationRounds returns
-// 0 — the DOCUMENTED encounter-scoped marker (durationParser.js L9-10) — for both disk
-// duration strings; the service no longer coerces it with `|| DEFAULT_DURATION_ROUNDS`.
-// Lawful arms: 0 -> owner-duration-law convert (2026-11-29 reversion: the
-// fix#20-era rounds:Infinity sentinel is RETIRED) via clauseCombatScopedDuration
-// to rounds: 10 (1 minute at 1 round = 6 seconds) + until: 'combat' sweep
-// marker, swept early at a new initiative roll / short / long rest;
-// explicit N_rounds -> rounds: N; unparseable/absent -> console.error, NO expiry armed
-// (no-fallbacks / MA-1215 never-fabricate-a-clock).
+// :0-swallow FIXED (#1420, was #1345-class pinned-as-is) and LANE G4
+// (owner ruling D6=A, 2026-11-29): parseDurationRounds is RETIRED — the ONLY
+// duration route is the canonical ladder parser clauseCombatScopedDuration
+// (zoneDurationClock.js:84-90; 1 round = 6 seconds, 1 minute → rounds: 10 +
+// the sweepClassForRounds marker 'combat', drained at a new initiative roll,
+// short rest, or long rest — owner duration law). The fix#20-era
+// rounds:Infinity sentinel stays RETIRED; the retired 0 marker and its
+// service-side backfill branch are GONE. Both ruleset disk durations carry a
+// minute clause, so the minute arm is the ONLY arm: absent/unparseable text
+// (including sub-minute N_rounds — no Spiritual Weapon row authors one on
+// disk) is LOUD via console.error with NO expiry armed (no-fallbacks /
+// MA-1215 never-fabricate-a-clock).
 // Shared-reference law (#1420, fix#1536 family): the move lane CLONES the store-read
 // buff before latching lastMoveRound — the live store ref is never mutated in place.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -58,7 +61,6 @@ import { getCombatContext } from '../combat/damageUtils.js';
 import { isWithinRange } from '../combat/rangeCheck.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
 import { addEntry } from '../../ui/logService.js';
-import { parseDurationRounds } from '../effects/durationParser.js';
 
 const campaignName = 'test-campaign';
 const OWNER = 'Divine_Cleric';
@@ -207,12 +209,12 @@ describe('activateSpiritualWeaponForce', () => {
         expect(store.writes[0].id).toBe(`${OWNER}|activeBuffs`);
         expect(store.writes[0].value[0]).toBe(buff);
 
-        // #1420 flipped pin (was :0-swallow pinned-as-is), 2026-11-29 OWNER-LAW
-        // reversion: disk duration parses to the documented encounter-scope 0
-        // (durationParser.js L9-10) and the zero converts to the FINITE
-        // 10-round clock + until: 'combat' sweep marker
-        // (clauseCombatScopedDuration, zoneDurationClock.js:75-80 canonical —
-        // the rounds:Infinity sentinel is RETIRED).
+        // #1420 flipped pin (was :0-swallow pinned-as-is), LANE G4 canonical
+        // route: the disk duration's minute clause converts through
+        // clauseCombatScopedDuration (zoneDurationClock.js:84-90) to the
+        // FINITE 10-round clock + until: 'combat' sweep marker (the retired
+        // parseDurationRounds 0-sentinel and the rounds:Infinity sentinel are
+        // both GONE).
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: OWNER,
@@ -292,20 +294,15 @@ describe('activateSpiritualWeaponForce', () => {
         }
     });
 
-    it('#1420 zero-survives: the three duration arms are mutually distinguishable (0->finite 10+marker, N_rounds->finite, absent->loud no-stamp)', async () => {
+    it('G4 canonical law: the minute clause is the ONLY armed arm (finite 10+marker); non-clause durations are loud no-stamp', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            // Disk-law pin: BOTH ruleset disk durations parse to the documented 0
-            // (durationParser.js L9-10) — proof the old `|| 10` swallowed real bytes.
-            expect(parseDurationRounds('1 minute')).toBe(0);
-            expect(parseDurationRounds('Concentration, up to 1 minute')).toBe(0);
-
-            // Arm 1 — lawful encounter-scope 0: FINITE 10 rounds (1 minute at
+            // Arm 1 — disk-law byte: FINITE 10 rounds (1 minute at
             // 1 round = 6 seconds) + until:'combat' marker (owner law).
             armStore();
             [addExpiration].forEach((m) => m.mockClear());
             await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
-            expect(addExpiration, 'zero-survives arm').toHaveBeenCalledTimes(1);
+            expect(addExpiration, 'minute-clause arm').toHaveBeenCalledTimes(1);
             expect(addExpiration).toHaveBeenCalledWith({
                 attackerName: OWNER,
                 targetName: OWNER,
@@ -315,13 +312,18 @@ describe('activateSpiritualWeaponForce', () => {
                 until: 'combat',
             });
 
-            // Arm 2 — explicit rounds duration passes through: rounds: 3, NO until marker.
+            // Arm 2 — LANE G4 flip (was the retired fn's N_rounds passthrough):
+            // a sub-minute '3_rounds' arms NOTHING here. Both ruleset disk
+            // Spiritual Weapon rows author a 1-minute duration (5e spells.json
+            // '1 minute', 2024 'Concentration, up to 1 minute'); no live row
+            // feeds a rounds byte through this lane, so the canonical minute
+            // parser is the sole arm and anything else is LOUD (D6=A: the
+            // retired parseDurationRounds branch is deleted, never kept).
             [addExpiration].forEach((m) => m.mockClear());
             armStore();
             await activateSpiritualWeaponForce({ ...spell5eDisk, duration: '3_rounds' }, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
-            expect(addExpiration, 'explicit-rounds arm').toHaveBeenCalledTimes(1);
-            expect(addExpiration.mock.calls[0][0].rounds).toBe(3);
-            expect(addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
+            expect(addExpiration, 'sub-minute arm').not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[spiritualWeaponService:duration-unparseable] "3_rounds"'));
 
             // Arm 3 — absent/unparseable duration: LOUD, no expiry armed (no-fallbacks).
             [addExpiration].forEach((m) => m.mockClear());

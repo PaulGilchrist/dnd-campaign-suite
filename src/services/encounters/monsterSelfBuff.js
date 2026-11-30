@@ -17,6 +17,7 @@
 import { addEntry } from '../ui/logService.js';
 import { registerTargetEffect, getActiveTargetEffect } from '../combat/conditions/targetEffectDefinitions.js';
 import { addExpiration, KEY as EXPIRATION_KEY } from '../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../rules/effects/durationLadder.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { monsterAbilitySaveUsesGate, spendMonsterAbilityUse, buildAbilitySaveRefusalLog, buildAbilitySaveRefusalPopup } from './monsterAbilityUses.js';
 import { setTempHp } from '../automation/handlers/buffs/tempHpService.js';
@@ -46,6 +47,19 @@ export function bolsterTempHp(action) {
 
 export function bolsterAllyRadiusFt(action) {
   return Number(action?.automation?.ally_radius_ft) || 0;
+}
+
+// LANE D (2026-11-29, universal ladder) + LANE G3 (owner ruling D7,
+// 2026-11-29 — gate WIDENED to self-gating): every clock on this lane now
+// carries the sweep class DERIVED off its own rounds expression via the
+// canonical sweepClassForRounds (AGENTS.md Duration policy): rounds 2 stay
+// byte-identical class-1 (sub-minute ⇒ undefined ⇒ NO marker key written),
+// Duergar's Enlarge rounds:10 gains 'combat' (initiative/rest prune), and
+// the hour/day rows keep 'rest'/'longRest'. The gate no longer scopes the
+// class — it only omits the key when the ladder says NO marker.
+function selfBuffClockUntil(rounds) {
+  const until = sweepClassForRounds(rounds);
+  return until ? { until } : {};
 }
 
 function selfBuffDurationNote(rounds) {
@@ -333,6 +347,7 @@ export async function resolveMonsterSelfBuffRow({ action, monsterName, campaignN
     targetName: monsterName,
     campaignName,
     rounds,
+    ...selfBuffClockUntil(rounds),
     effects: expiryEffects,
   });
   // MA-0658: Enlarge ender — RAW "until it … uses its Enlarge": granting

@@ -820,8 +820,11 @@ function stagedAuthoredMinutes(staging, minutesKey, lane) {
 // minutes × 10 at 1 round = 6 seconds + the until:'combat' sweep marker —
 // spell face 1 minute ⇒ 10, brass breath face 10 minutes ⇒ 100).
 // Wake-on-damage lands at the existing applyDamage
-// wakeSleepOnDamage seam. Shaking awake within 5 ft stays GM-enforced
-// (§7 sleep_shake residual). Zero damage — HP untouched; roll + condition
+// wakeSleepOnDamage seam. Shaking awake within 5 ft was GM-enforced
+// (§7 sleep_shake residual) until the Q5-C door wired it 2026-11-29:
+// CharActions 'Shake Awake' row → executeHandler('sleep_shake') →
+// SleepShakeModal → wakeSleepTarget + handleConfirm. Zero damage — HP
+// untouched; roll + condition
 // logs written here (no damage = no damage log — MA-0090 fingerprint).
 function applyStagedSleepSave({ sleepStaging, success, saveDc, saveType, targetName, casterName, actionName, roll, saveBonus, campaignName }) {
     const failed = success !== true;

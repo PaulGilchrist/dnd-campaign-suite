@@ -74,6 +74,9 @@ vi.mock('./modals/arcane/IllusoryRealityModal.jsx', () => ({ default: () => <div
 vi.mock('./modals/FiendishLegacyModal.jsx', () => ({ default: () => <div data-testid="fiendish-legacy-modal" /> }));
 vi.mock('./modals/racial/BreathWeaponShapeModal.jsx', () => ({ default: () => <div data-testid="breath-weapon-shape-modal" /> }));
 vi.mock('./modals/shared/HypnoticPatternShakeModal.jsx', () => ({ default: () => <div data-testid="hypnotic-pattern-shake-modal" /> }));
+vi.mock('./modals/shared/SleepShakeModal.jsx', () => ({ default: function TestModal({ onClose }) {
+  return <div data-testid="sleep-shake-modal"><button data-testid="sleep-shake-close" onClick={onClose}>Close</button></div>;
+} }));
 vi.mock('./modals/MoonlightStepResourceModal.jsx', () => ({ default: () => <div data-testid="moonlight-step-resource-modal" /> }));
 vi.mock('./modals/ConstellationSelectionModal.jsx', () => ({ default: () => <div data-testid="constellation-selection-modal" /> }));
 
@@ -361,5 +364,35 @@ describe('CharActionModals — Bastion of Law routing', () => {
     expect(setModalState).toHaveBeenLastCalledWith({ bastionOfLawModal: null });
     // Close never invokes the apply handler.
     expect(handleApply).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CharActionModals — Sleep shake door mount (Q5-C, 2026-11-29)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('modalState.sleepShakeModal mounts SleepShakeModal and its close nulls exactly that key', () => {
+    const setModalState = vi.fn();
+    const payload = {
+      attackerName: 'Test Character',
+      campaignName: 'test-campaign',
+      targets: ['Goblin'],
+      rangeFeet: 5,
+      featureName: 'Shake Awake',
+    };
+    render(<CharActionModals
+      {...createBaseProps({ setModalState })}
+      modalState={{ sleepShakeModal: payload }}
+      setModalState={setModalState}
+    />);
+
+    // The key routes through SecondaryModals to the mount (CLA-384/MN-016 class:
+    // an unregistered chooser silently drops — here the modal must be present).
+    expect(screen.getByTestId('sleep-shake-modal')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sleep-shake-close'));
+    expect(setModalState).toHaveBeenCalledTimes(1);
+    expect(setModalState).toHaveBeenCalledWith({ sleepShakeModal: null });
   });
 });

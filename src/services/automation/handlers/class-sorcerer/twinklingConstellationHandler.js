@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getActiveCreatureName, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
+import { cancelStarryFormClock } from './starryFormHandler.js';
 
 const CONSTELLATION_OPTIONS = ['Archer', 'Chalice', 'Dragon'];
 
@@ -185,6 +186,13 @@ export async function applyConstellationOption(action, playerStats, campaignName
     // bytes now agree (the pre-Q8 display-data mismatch queue flag is
     // CLOSED; the base form's own ceiling clock arms the identical
     // disk-derived shape in starryFormHandler.js).
+    // SF3 (lane G10, owner ruling 2026-11-30): REVERT-THEN-ARM — the switch
+    // re-arms the shared Starry Form ceiling clock, so first cancel the
+    // prior-mode clock via the base handler's exported lane
+    // (starryFormHandler.js): a re-choose leaves exactly ONE starry clock +
+    // ONE te (the buff splice above and the te filter already swap the mode)
+    // instead of letting the older entry strip the switched form early.
+    await cancelStarryFormClock(playerName, campaignName);
     addExpiration({
         attackerName: playerName,
         targetName: playerName,

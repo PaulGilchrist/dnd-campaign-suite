@@ -89,6 +89,74 @@ function renderAutomationBadges(action, badgeSaveDc) {
     return badges;
 }
 
+// Q5-C sleep-shake door (owner ruling 2026-11-29), W8-WIDENED (owner ruling
+// 2026-11-30 W8=A — RAW full parity): the RAW wake affordance — "a sleeper
+// wakes ... if another creature takes an action to shake it awake". Runtime-only
+// row (SP-103 Shape-Shift idiom: CharSpecialActions.jsx:33). The gate now fires
+// for ANY board creature carrying the 'unconscious' condition — WITH OR
+// WITHOUT the sleep_staged te — covering Eyebite Asleep and rider-granted
+// Unconscious, not just the staged Sleep/breath ladders. Two legs (see
+// hasShakeableSleeper): (1) the Q5-C te leg, unchanged (sleep_staged te, both
+// stages, scalar + array targets); (2) the W8 condition leg over the
+// combatSummary creatures rows, reading BOTH vocabularies the handler's
+// awakeTargets filter uses (players: runtime activeConditions plain strings;
+// monsters: cs row conditions[].key — the dual-shape quirk
+// sleepShakeHandler.confirm.test.js pins). The press rides the sibling
+// hypnotic_pattern_shake lane unchanged: handleAutomationAction → executeHandler
+// → HANDLER_MAP['sleep_shake'] → handle() range/condition target filters →
+// modalMap 'sleepShake' → SleepShakeModal. Action-economy posture matches the
+// sibling (W9=B owner ruling 2026-11-30): handleAutomationAction's assertCanAct
+// gates the slot at press (UI-only denial) and the 'modal' result DEFERS the
+// charge (plan §7.2) — SleepShakeModal's confirm seam then hard-consumes the
+// Action exactly once (RAW "takes an action to shake it awake"); Cancel
+// spends nothing. Pins: SleepShakeModal.economy-charge.test.jsx.
+const SHAKE_AWAKE_ROW = {
+    name: 'Shake Awake',
+    automation: { type: 'sleep_shake', range: '5 ft' },
+    description: 'Use your action to shake a creature within 5 feet out of magical sleep.',
+};
+
+// Gate predicate (module-scope: keeps CharActions' render complexity untouched):
+// at least one OTHER creature on the board is a shakeable sleeper.
+//  - te leg (Q5-C law): a 'sleep_staged' te — the sleeper vocabulary from
+//    sleepService (te.target may be scalar or a per-instance array; the [0]
+//    element is the sleeper, same reader law as sleepService.targetOf). Covers
+//    the stage-1 'incapacitated' ladder rung, which is NOT yet unconscious.
+//  - condition leg (W8 law): any combat-summary creature row carrying
+//    'unconscious' — cs row conditions[].key (monster shape) OR its runtime
+//    'activeConditions' plain strings (player shape; also catches Eyebite/
+//    rider writes onto monster rows, a superset of the handler's per-type
+//    split, and the handler's awakeTargets fallback list keeps row-visible ⇒
+//    modal-has-targets). The runtime read is imperative (same non-reactive
+//    merge law as Initiative.buildDisplayCreature / HandOfHealingModal's
+//    getTargetConditions): the 'combatSummary' creatures subscription below is
+//    the board wake; te churn (every staged-sleep producer, Eyebite included)
+//    wakes on its own key.
+// Self-exclusion: a sleeper cannot shake itself awake (handle() skips the
+// shaker too — this only hides the tempting row).
+function hasShakeableSleeper(effects, csCreatures, campaignName, selfName) {
+    const teSleeper = (effects || []).some(te => {
+        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
+        return te.effect === 'sleep_staged' && teTarget !== selfName;
+    });
+    if (teSleeper) return true;
+    return (csCreatures || []).some(c => {
+        if (!c || c.name === selfName) return false;
+        const csConditions = Array.isArray(c.conditions) ? c.conditions : [];
+        if (csConditions.some(cond => String(cond?.key ?? cond).toLowerCase() === 'unconscious')) return true;
+        const stored = getRuntimeValue(c.name, 'activeConditions', campaignName) || [];
+        return (Array.isArray(stored) ? stored : [])
+            .some(cond => String(cond).toLowerCase() === 'unconscious');
+    });
+}
+
+// The door's row rides the SAME feature-row pipeline as the character's own
+// actions (no second render idiom).
+function visibleFeatureActions(playerStats, categories, sleepersOnBoard) {
+    const rows = (playerStats.actions || []).filter(a => !categories.featuresToIgnore.includes(a.name));
+    return sleepersOnBoard ? [...rows, SHAKE_AWAKE_ROW] : rows;
+}
+
 function renderFeatureActionRow(action, playerStats, handleAutomationAction, setPopupHtml) {
     const auto = action.automation;
     const isMetamagic = action.name === 'Metamagic' && auto?.type === 'spell_modifier';
@@ -313,6 +381,14 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
     // autoDamage but no damageApplied) — staged damage still only commits or
     // honestly cancels. Purely per-client UI state; no timers.
     const pendingSavePrompts = useRuntimeValue('campaign', 'pendingSavePrompts', campaignName);
+    // Q5-C door gate (2026-11-29), W8-widened (2026-11-30): see
+    // hasShakeableSleeper above. The creatures subscription is the condition
+    // leg's board wake (App.jsx adopts cs echoes BEFORE notifying, so the
+    // getRuntimeValue reads inside the predicate land after the merge — same
+    // wake-vs-read law HandOfHealingModal's live-cs subscription pins).
+    const campaignTargetEffects = useRuntimeValue('campaign', 'targetEffects', campaignName);
+    const combatCreatures = useRuntimeValue('combatSummary', 'creatures', campaignName);
+    const sleepersOnBoard = hasShakeableSleeper(campaignTargetEffects, combatCreatures, campaignName, playerStats.name);
     // Rider-chain save prompts armed by this sheet's attacker (or by the
     // current popup's target) — the chain is mid-drain while any is live.
     // Shared by the damageApplied auto-retire below and the Extra Attack
@@ -775,7 +851,7 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                     handleActionMetamagicConfirm={handleActionMetamagicConfirm}
                     handleActionMetamagicSkip={handleActionMetamagicSkip}
                 />
-                {(playerStats.actions || []).filter(a => !categories.featuresToIgnore.includes(a.name)).map((action) => renderFeatureActionRow(action, playerStats, handleAutomationAction, setPopupHtml))}
+                {visibleFeatureActions(playerStats, categories, sleepersOnBoard).map((action) => renderFeatureActionRow(action, playerStats, handleAutomationAction, setPopupHtml))}
                 <div><b>Base Actions:</b> {actions.map((actionName, idx) => {
                     const tooltip = getBaseActionTooltip(actionName, playerStats.rules);
                     if (actionName === 'Hide') {

@@ -14,7 +14,15 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addEntry } from '../../ui/logService.js';
 import { addExpiration } from '../effects/expirations.js';
+import { clauseCombatScopedDuration } from '../effects/zoneDurationClock.js';
 import { addCondition } from '../../combat/conditions/conditionSaveService.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Compulsion
+// authored 'Up to 1 minute' (disk 5e/2024, concentration:true) ⇒ {rounds:10,
+// until:'combat'} via the canonical parser. BACKSTOP ONLY — CONCENTRATION stays
+// the primary ender (concentrationService.js:289, untouched); first seam wins.
+// Mirrors the shared recipe in compulsionHandler.js.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function defaultSpellSaveDc(playerStats) {
     return playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
@@ -69,9 +77,13 @@ export async function applyCompulsionEffect(spell, playerStats, campaignName, ma
             const conditionDef = { key: 'charmed', label: 'Charmed' };
             addCondition({ combatSummary: cs, creatureName: targetName, conditionDef, dc: spellSaveDc, ability: 'WIS', getRuntimeValue, setRuntimeValue, campaignName, playerStats });
 
+            // G2 D1=B fix#32-Hex backstop clock — authored 'Up to 1 minute'
+            // (disk 5e/2024) ⇒ {rounds:10, until:'combat'} via canonical parser
+            // clauseCombatScopedDuration. BACKSTOP ONLY: concentration stays the
+            // primary ender (concentrationService.js:289, untouched); first seam wins.
             addExpiration({ attackerName: casterName, targetName, effects: [
                 { type: 'charmed', condition: 'charmed' },
-            ], campaignName });
+            ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
             logTargets.push({ name: targetName, saved: false });
 

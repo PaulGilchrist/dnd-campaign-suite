@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
@@ -87,9 +88,21 @@ export async function applyAid(action, playerStats, campaignName, _mapName, targ
             setRuntimeValue(targetName, 'currentHitPoints', Math.min(currentHp + hpIncrease, currentHp + hpIncrease), campaignName);
         }
 
+        // LANE G1 (owner ruling D4=A 2026-11-29): Aid authors '8 hours',
+        // concentration FALSE on both disk rulesets ⇒ hour-scale ladder
+        // class (< 24 h): FINITE 4,800 rounds at 1 round = 6 seconds + the
+        // class DERIVED via sweepClassForRounds (4800 ⇒ 'rest': a short or
+        // long rest sweeps the HP-max bump early, an initiative roll never
+        // does; or count maturity, whichever seam hits first). The pre-fix
+        // ghost call (no rounds/no until) was an immortal hold and restRules
+        // carries NO aid-key cleanup lane (dossier census), so this clock is
+        // the rest-class ender; the remove_aid_buff drain leg
+        // (revertHpBuff('aidHpMaxIncrease'), clearExpirationEffects.js) is
+        // the exact inverse of the aidHpMaxIncrease/currentHitPoints bump
+        // above.
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_aid_buff', buffName: AID_BUFF_NAME, hpKey: 'aidHpMaxIncrease' }
-        ], campaignName });
+        ], campaignName, rounds: 4800, until: sweepClassForRounds(4800) });
 
         const aidBuff = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
         const buffs = Array.isArray(aidBuff) ? aidBuff : [];

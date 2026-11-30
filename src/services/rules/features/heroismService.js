@@ -3,6 +3,7 @@ import { addExpiration } from '../effects/expirations.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js';
+import { clauseCombatScopedDuration } from '../effects/zoneDurationClock.js';
 
 const HEROISM_BUFF_NAME = 'Heroism';
 
@@ -90,9 +91,16 @@ async function applyHeroismToTarget({ targetName, campaignName, casterName, dura
     addHeroismTurnStartEffect(targetName, tempHpAmount, campaignName);
     syncHeroismTargetEffects(targetName, campaignName);
 
+    // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): the
+    // authored `duration` threaded to this lane (5e 'Up to 1 minute' / 2024
+    // 'Concentration, up to 1 minute', concentration:true) is PARSED by the
+    // canonical law parser at 1 round = 6 seconds ⇒ {rounds:10, until:'combat'}.
+    // BACKSTOP ONLY — CONCENTRATION remains the primary ender
+    // (clearPendingExpirations, concentrationService.js:289, untouched); when it
+    // breaks the temp-HP buff reverts via remove_heroism_buff; first seam wins.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_heroism_buff', buffName: HEROISM_BUFF_NAME },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(duration) });
 
     if (combatSummary) {
         addConcentration(combatSummary, casterName, 'Heroism', dc, targetName);

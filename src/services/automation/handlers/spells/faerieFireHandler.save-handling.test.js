@@ -193,6 +193,8 @@ describe('faerieFireHandler.save-handling', () => {
         targetName: 'Goblin',
         effects: [{ type: 'remove_faerie_fire' }],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

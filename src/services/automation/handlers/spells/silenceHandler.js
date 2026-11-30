@@ -1,5 +1,6 @@
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -14,6 +15,18 @@ const SILENCE_EFFECT = 'silence';
 const SILENCE_KEY = 'silenceCaster';
 const SILENCE_CENTER_KEY = 'silenceCenter';
 const SILENCE_RADIUS_KEY = 'silenceRadius';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock, concentration
+// families). Silence's authored duration: disk 5e spells.json 'Up to 10 minutes'
+// (concentration:true) / 2024 'Concentration, up to 10 minutes'. The CANONICAL
+// law parser (clauseCombatScopedDuration, zoneDurationClock.js — ×10 at 1 round =
+// 6 seconds) converts it to a FINITE count + the universal-ladder sweep class:
+// 10 min ⇒ {rounds:100, until:'combat'} (drains at a new initiative roll, short
+// rest, OR long rest, or matures at +100 — whichever seam hits first).
+// DOCTRINE: this clock is a BACKSTOP ONLY — CONCENTRATION remains the primary
+// ender (clearPendingExpirations, concentrationService.js:289 on break/replace/
+// save-fail, untouched); whichever seam/clock hits first ends the effect.
+const SILENCE_AUTHORED_DURATION = 'Up to 10 minutes'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 // JSON string of the caster's grid position, or null when unplaced.
 function resolveSilenceCenter(combatSummary, casterName) {
@@ -96,10 +109,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     setRuntimeValue(playerName, SILENCE_CENTER_KEY, resolveSilenceCenter(combatSummary, playerName), campaignName);
     setRuntimeValue(playerName, SILENCE_RADIUS_KEY, aoeRadius, campaignName);
 
+    // fix#32-Hex backstop clock (G2): authored 10 min ⇒ {100,'combat'}; see
+    // SILENCE doctrine pin above — concentration (buff re-toggle/GM removal)
+    // remains the primary ender.
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'remove_active_buff', buffName },
         { type: 'clear_silence_zone', casterName: playerName },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(SILENCE_AUTHORED_DURATION) });
 
     return {
         type: 'popup',
@@ -151,7 +167,7 @@ export async function handleTargetSelection(casterName, selectedTargets, campaig
 
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'condition', condition: 'deafened' },
-        ], campaignName });
+        ], campaignName, ...clauseCombatScopedDuration(SILENCE_AUTHORED_DURATION) });
 
         await addEntry(campaignName, {
             type: 'condition',
@@ -169,7 +185,7 @@ export async function handleTargetSelection(casterName, selectedTargets, campaig
     addExpiration({ attackerName: casterName, targetName: casterName, effects: [
         { type: 'remove_active_buff', buffName },
         { type: 'clear_silence_zone', casterName },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(SILENCE_AUTHORED_DURATION) });
 
     await addEntry(campaignName, {
         type: 'ability_use',

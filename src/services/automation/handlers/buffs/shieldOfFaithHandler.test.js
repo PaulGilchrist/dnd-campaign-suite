@@ -175,6 +175,9 @@ describe('shieldOfFaithHandler.applyShieldOfFaith', () => {
             targetName: 'Ally1',
             effects: [{ type: 'remove_active_buff', buffName: 'Shield of Faith' }],
             campaignName: CAMPAIGN_NAME,
+            // G2 D1=B: authored 'Concentration, up to 10 minutes' ⇒ {100,'combat'}.
+            rounds: 100,
+            until: 'combat',
         });
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
             type: 'ability_use',

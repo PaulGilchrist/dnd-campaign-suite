@@ -30,13 +30,35 @@ const LATE_CONCENTRATION_SOURCE_EFFECTS = [
 ];
 
 // Campaign targetEffect keys cleared wholesale on initiative (new combat).
+// SWEEP-CLASS LAWFULNESS (owner ruling W18=A, 2026-11-30 — the 2026-11-29
+// duration law in AGENTS.md SUPERSEDES the 2026-11-10 initiative-clear
+// ruling): only authored durations on the ≥1-minute-<1-hour rung ('combat'
+// class, where the initiative roll IS the accepted elapsed-time proxy) may
+// clear here. Blur 'Up to 1 minute', Globe of Invulnerability 'Up to 1
+// minute' and Beacon of Hope 'Up to 1 minute' (disk spells.json rows) are
+// 'combat' class — LAWFUL-KEEP. Removed 2026-11-30 under W18=A's principle
+// (law governs sweep seams) — the ≥1 h <24 h 'rest' rung: a new initiative
+// roll NEVER clears them:
+//   - 'forcecage' — authored '1 hour' (5e) / 'Concentration, up to 1 hour'
+//     (2024); W18=A named row.
+//   - 'antimagic_field' — authored 'Up to 1 hour'; its handler already arms
+//     the {600,'rest'} backstop clock (owner ruling D1=B, 2026-11-29: "a new
+//     initiative roll NEVER drains an hour-scale clock") the list collided
+//     with.
+//   - 'pass_without_trace_bonus' — authored 'Up to 1 hour' concentration —
+//     same concentration-1-hour shape W18=A ruled survives initiative for
+//     2024 Forcecage; the caster's legitimate concentration break still
+//     purges caster-sourced rows via clearCasterConcentrationTargetEffects
+//     (concentrationService.js:255).
+//   - 'regenerate' — authored '1 hour', non-concentration — the exact
+//     5e-Forcecage shape.
+// All four remain cleared by BOTH rest sweeps: restRules-shortRest.js:353 /
+// restRules-longRest.js:124 (globe/antimagic/forcecage row filter) and
+// SHORT/LONG_REST_TARGET_EFFECT_CLEAR_KEYS (pass_without_trace_bonus,
+// regenerate) — plus their {600,'rest'} clocks where armed, and manual GM.
 const INITIATIVE_CLEARED_EFFECT_KEYS = [
-    'pass_without_trace_bonus',
     'blur',
     'globe_barrier',
-    'forcecage',
-    'antimagic_field',
-    'regenerate',
     'beacon_of_hope',
 ];
 
@@ -268,16 +290,14 @@ function effectInvolves(te, name) {
     return utils.getName(te?.target) === mine || utils.getName(te?.source) === mine;
 }
 
-// Restore THIS creature's regenerate state on its own initiative roll
-// (per-creature seam law, owner ruling 2026-11-10: other stores untouched).
-function restoreRegenerateTarget(name, campaignName) {
-    if (!getRuntimeValue(name, 'regenerateActive', campaignName)) return;
-    setRuntimeValue(name, 'regenerateActive', false, campaignName);
-    const storedMaxHp = getRuntimeValue(name, 'hitPoints', campaignName);
-    if (storedMaxHp != null) {
-        setRuntimeValue(name, 'currentHitPoints', storedMaxHp, campaignName);
-    }
-}
+// restoreRegenerateTarget — REMOVED 2026-11-30 (owner ruling W18=A, 2026-11-30:
+// the 2026-11-29 duration law supersedes the 2026-11-10 initiative-clear
+// ruling). Regenerate is authored '1 hour' (disk, both rulesets, no
+// concentration) ⇒ ≥1 h <24 h 'rest' rung: a new initiative roll does NOT
+// end it, so neither the te row nor the regenerateActive restore/max-HP
+// refund may fire at this seam. The ender lives solely at the rest sweeps:
+// clearRegenerateActiveFlags in restRules-shortRest.js:408 /
+// restRules-longRest.js:358 (+ their te-key lists), plus manual GM.
 
 // Perfect Focus (Monk level 15): recover to 4 if <= 3 and Uncanny Metabolism not used
 function recoverPerfectFocus(playerStats, campaignName) {
@@ -383,19 +403,21 @@ export default function useInitiativeEffects(playerStats, campaignName, rollDama
                 setRuntimeValue(playerStats.name, key, null, campaignName);
             }
 
-            // Clear Pass Without Trace, Blur, Globe of Invulnerability, Forcecage,
-            // Antimagic Field, Regenerate and Beacon of Hope on initiative roll
-            // (new combat) — per-creature seam law (owner ruling 2026-11-10):
-            // only rows INVOLVING the roller (cast by them or placed on them)
-            // end; the same effect on another creature survives this roll.
+            // Clear Blur, Globe of Invulnerability and Beacon of Hope on
+            // initiative roll (new combat) — all three authored 'Up to 1
+            // minute' ⇒ 'combat' sweep class (AGENTS.md duration law).
+            // Per-creature seam law (owner ruling 2026-11-10) still bounds
+            // WHICH rows end: only those INVOLVING the roller (cast by them
+            // or placed on them); the same effect on another creature
+            // survives this roll. Pass Without Trace, Forcecage, Antimagic
+            // Field and Regenerate were REMOVED from this sweep 2026-11-30
+            // (owner ruling W18=A superseding the 2026-11-10 ruling at this
+            // seam — see the INITIATIVE_CLEARED_EFFECT_KEYS note; they are
+            // 'rest'-class and ender at the rest sweeps).
             for (const effectKey of INITIATIVE_CLEARED_EFFECT_KEYS) {
                 clearCampaignEffectsWith(te =>
                     te.effect !== effectKey || !effectInvolves(te, playerStats.name), campaignName);
             }
-
-            // Restore this creature's Regenerate state on own initiative roll
-            // (per-creature seam law: other regenerators are untouched).
-            restoreRegenerateTarget(playerStats.name, campaignName);
 
             // Clear Trance of Order on initiative roll (new combat)
             setRuntimeValue(playerStats.name, 'tranceOfOrderActive', null, campaignName);

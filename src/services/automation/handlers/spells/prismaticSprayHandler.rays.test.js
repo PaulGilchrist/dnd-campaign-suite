@@ -326,18 +326,20 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
       );
     });
 
-    it('registers expirations for condition and targetEffect removal', async () => {
+    it('registers NO expiration clock (INSTANTANEOUS — tracking lane owns the end)', async () => {
+      // LANE G1 (owner ruling D4 batch, 2026-11-29): the ghost
+      // addExpiration (no rounds/no until) was DEAD RESIDUE and is DELETED —
+      // the spell authors 'Instantaneous', so there is no clock to arm. The
+      // tracking lane clears exactly what this producer writes: the
+      // recurring-save handlers strip the `restrained` condition + the
+      // prismatic_spray_indigo te + the `_prismaticSprayIndigo_*` key
+      // (saveResultHandlers.js:139-151 success, :192-196 petrify leg), and
+      // the rest/initiative purge repeats the strip
+      // (clearAllExpirationEffects.js:157-196). Flip lawfully cited — the
+      // old pin protected a queue entry no seam could ever drain.
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(expirations.addExpiration).toHaveBeenCalledWith({
-        attackerName: casterName,
-        targetName,
-        effects: [
-          { type: 'condition', condition: 'restrained' },
-          { type: 'remove_target_effect', effectKey: 'prismatic_spray_indigo', target: targetName, source: casterName },
-        ],
-        campaignName,
-      });
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
     it('logs the full Restrained condition entry (turn-based wording, no clock)', async () => {
@@ -399,18 +401,16 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
       );
     });
 
-    it('registers expirations for condition and targetEffect removal', async () => {
+    it('registers NO expiration clock (INSTANTANEOUS — tracking lane owns the end)', async () => {
+      // LANE G1 (owner ruling D4 batch, 2026-11-29): Violet ghost entry
+      // DELETED with the Indigo twin — the WIS-save lane strips `blinded` +
+      // the prismatic_spray_violet te + the `_prismaticSprayViolet_*` key
+      // (saveResultHandlers.js:259-269 success, :293-299 banish leg) and the
+      // rest/initiative purge mirrors it (clearAllExpirationEffects.js:
+      // 157-196). No authored duration ⇒ no clock, ever.
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(expirations.addExpiration).toHaveBeenCalledWith({
-        attackerName: casterName,
-        targetName,
-        effects: [
-          { type: 'condition', condition: 'blinded' },
-          { type: 'remove_target_effect', effectKey: 'prismatic_spray_violet', target: targetName, source: casterName },
-        ],
-        campaignName,
-      });
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
     it('logs the full Blinded condition entry (WIS-save note, no clock)', async () => {

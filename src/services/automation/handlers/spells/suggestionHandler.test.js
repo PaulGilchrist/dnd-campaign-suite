@@ -295,6 +295,8 @@ describe('suggestionHandler.handle', () => {
         targetName: 'Goblin',
         effects: [{ type: 'charmed', condition: 'charmed' }],
         campaignName,
+        rounds: 4800,
+        until: 'rest',
       });
     });
 

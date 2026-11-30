@@ -5,8 +5,9 @@
  * Per the helpers-lane PAIR SEAM MAP: that lane owns isImprisonmentBlocked's
  * direct-pin canon + getImprisonmentEffects' 2-arg store-read quirk; the
  * isCreatureTrappedInImprisonment describe was REMOVED there as a dead-export
- * flag (not re-added here — handle never calls it; removal is expiration
- * cleanup L107-109 + removable badge). THIS lane owns handle() orchestration
+ * flag and the export itself was deleted 2026-11-30 (owner ruling W7=A
+ * trapped-check sweep; not re-added here — handle never calls it; removal is
+ * badge-✕ release). THIS lane owns handle() orchestration
  * and, through it, the private units:
  *   · dispatchSaveResult L46-69  — NPC auto-roll dispatch: sendSaveResult arg
  *        mapping (bonus→saveBonus) + window 'save-result' CustomEvent exact detail,
@@ -470,20 +471,29 @@ describe('imprisonmentHandler.handle (live: index.js L591 automation.imprisonmen
       });
     });
 
-    it('registers the badge-removal expiration as one exact remove_target_effect entry', async () => {
+    it('writes NO expiration entry — class-5 no-entry-by-construction (D2=B, cockatrice doctrine 2026-11-29)', async () => {
       setupBaseMocks({ success: false, roll: 5, total: 7, bonus: 2 });
 
       await handle(makeAction({ automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: ['Burial'] } }), makePlayerStats(), campaignName, null);
 
-      expect(addExpiration).toHaveBeenCalledTimes(1);
-      expect(addExpiration).toHaveBeenCalledWith({
-        attackerName: 'TestCaster',
-        targetName: 'Goblin',
-        effects: [
-          { type: 'remove_target_effect', effectKey: 'imprisonment', target: 'Goblin', source: 'TestCaster' },
-        ],
-        campaignName,
-      });
+      // FACET 2 DELETION PROOF: Imprisonment is authored 'Until dispelled' on
+      // BOTH ruleset disk rows (indeterminate ⇒ ladder class 5: drained at NO
+      // sweep seam, cleared only by manual GM action). The former marker-less
+      // addExpiration was INERT residue (an entry no seam could drain) and is
+      // DELETED. GM-release is the only ender and FULLY reverses the cast: the
+      // application writes exactly one state row — the te {effect:'imprisonment',
+      // target, source, prisonType, duration:'Until dispelled'} (zero conditions;
+      // the addTargetResult below is bookkeeping) — and its one surviving
+      // consumer (isImprisonmentBlocked; the dead twin
+      // isCreatureTrappedInImprisonment was deleted 2026-11-30, W7=A) reads
+      // ONLY that
+      // te, so the badge-✕ release (ConditionEffectBadges.jsx :477-478
+      // removeAction 'target_effect') strips it and nothing else remains.
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects',
+        expect.arrayContaining([expect.objectContaining({
+          effect: 'imprisonment', target: 'Goblin', source: 'TestCaster', prisonType: 'Burial', duration: 'Until dispelled',
+        })]), campaignName);
     });
 
     it('logs exact save_result and condition entries with full composed strings', async () => {
@@ -537,7 +547,7 @@ describe('imprisonmentHandler.handle (live: index.js L591 automation.imprisonmen
   });
 
   describe('log rejection resilience (catch guards L120/L130/L211/L244)', () => {
-    it('failure path with every log rejecting: handle still resolves the popup, still writes te + expiration, and logs exactly 3 caught errors', async () => {
+    it('failure path with every log rejecting: handle still resolves the popup, still writes te (no expiration entry — class-5 no-entry doctrine D2=B), and logs exactly 3 caught errors', async () => {
       setupBaseMocks({ success: false, roll: 5, total: 7, bonus: 2 });
       addEntry.mockImplementation(() => Promise.reject(new Error('log error')));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -547,7 +557,9 @@ describe('imprisonmentHandler.handle (live: index.js L591 automation.imprisonmen
 
         expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Slumber).');
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledTimes(1);
+        // D2=B (2026-11-29): the inert designed-hold entry is deleted — the te
+        // write is the ONLY application state; zero queue traffic.
+        expect(addExpiration).not.toHaveBeenCalled();
         // ability_use (L211) + save_result (L120) + condition (L130) — every guard live.
         await vi.waitFor(() => expect(consoleSpy).toHaveBeenCalledTimes(3));
         consoleSpy.mock.calls.forEach(call => {

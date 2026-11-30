@@ -108,6 +108,7 @@ describe('MA-0780 honest double press — real te store latch, one merged rounds
       targetName: 'Ghost 1',
       campaignName: 'test-campaign',
       rounds: 4800,
+      until: 'rest',
       effects: [{ type: 'remove_target_effect', effectKey: 'ethereal', source: 'Ghost 1', target: 'Ghost 1' }],
     }]);
     expect(logs).toHaveLength(1);

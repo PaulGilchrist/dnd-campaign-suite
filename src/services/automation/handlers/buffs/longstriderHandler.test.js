@@ -9,6 +9,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -36,6 +38,7 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyLongstrider } from './longstriderHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as targetResolver from '../../common/targetResolver.js';
@@ -193,12 +196,30 @@ describe('longstriderHandler', () => {
         },
       ], CAMPAIGN_NAME);
 
+      // LANE G1 (owner ruling D4=A 2026-11-29): disk '1 hour' c:false ⇒
+      // FINITE 600-round clock + DERIVED until:'rest' (a short or long rest
+      // sweeps the +10-ft buff early, an initiative roll never does; or the
+      // count matures — whichever seam hits first). Pre-fix: a no-rounds/
+      // no-until ghost hold — the speed boost stood forever. Drain matrix
+      // (fix#41/#43): same 600/'rest' class seam canon as
+      // protectionFromPoisonHandler.test.js: survives newCombat, drains at
+      // both rests, matures at appliedRound + 600.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: 'Ally1',
         effects: [{ type: 'remove_active_buff', buffName: 'Longstrider' }],
         campaignName: CAMPAIGN_NAME,
+        rounds: 600,
+        until: 'rest',
       });
+      const lsRow = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Longstrider' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+      expect(entryDrainsAtSweepSeam(lsRow, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(lsRow, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(lsRow, 'longRest')).toBe(true);
+      expect(processExpirationList([lsRow], 606, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
+        .toEqual({ processed: [lsRow], expiredCount: 0, changed: false });
+      expect(processExpirationList([lsRow], 607, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
         type: 'ability_use',

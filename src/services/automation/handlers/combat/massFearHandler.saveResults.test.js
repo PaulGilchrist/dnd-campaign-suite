@@ -30,6 +30,8 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -45,6 +47,7 @@ import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as logService from '../../../ui/logService.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -246,7 +249,21 @@ describe('massFearHandler.resolveMassFear - save results (failed saves)', () => 
 
     await resolve({ saveType: 'WIS' });
 
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }], campaignName });
+    // LANE G1 (owner ruling D4=A 2026-11-29): 2024/classes.json:8932 authors
+    // "Frightened until start of next turn" — sub-minute class 1: plain
+    // FINITE rounds: 2 (house next-turn idiom), NO sweep marker; the clock
+    // itself is the clear identity (pre-fix this was a no-rounds ghost hold).
+    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }], campaignName, rounds: 2 });
+    // Drain matrix (fix#41/#43): unmarked entry drains at NO sweep seam;
+    // matures exactly at appliedRound + 2 (entryDrainsAtSweepSeam false × 3).
+    const row = { target: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }], appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
+    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(false);
+    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(false);
+    expect(processExpirationList([row], 8, 'TestCaster', campaignName, 'Nobody'))
+      .toEqual({ processed: [row], expiredCount: 0, changed: false });
+    expect(processExpirationList([row], 9, 'TestCaster', campaignName, 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
   });
 
   it('handles mixed results using per-call mocks', async () => {

@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -26,6 +27,7 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
+    getCurrentCombatRound: vi.fn(() => 1),
 }));
 
 // NOTE: targetEffectDefinitions is NOT mocked — the handler never calls
@@ -44,6 +46,7 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as logService from '../../../ui/logService.js';
 import * as combatData from '../../../encounters/combatData.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Constants & Helpers ────────────────────────────────────────────────────
 
@@ -216,10 +219,12 @@ describe('protectionFromPoisonHandler', () => {
                 ['campaign', 'targetEffects', [expectedTargetEffect(target)], CAMPAIGN_NAME],
             ]);
 
-            // OWNER-LAW lane-5 (2026-11-29): disk authors 1 hour, no
-            // concentration ⇒ FINITE 600-round backstop at 1 round = 6 seconds
-            // + the until:'combat' sweep marker (new initiative roll / short
-            // rest / long rest drain it earlier; whichever seam hits first).
+            // OWNER-LAW lane-5 (2026-11-29; lane D ladder flip): disk authors
+            // 1 hour, no concentration ⇒ FINITE 600-round backstop at 1 round
+            // = 6 seconds + the class DERIVED via the canonical
+            // sweepClassForRounds (600 ⇒ 'rest': short rest / long rest drain
+            // it earlier; a new initiative roll NEVER does; whichever seam
+            // hits first).
             // The retired Infinity+anchor hold wrongly cleared the 1-hour ward
             // at the target's next turn.
             expect(expirations.addExpiration).toHaveBeenCalledWith({
@@ -231,14 +236,25 @@ describe('protectionFromPoisonHandler', () => {
                 ],
                 campaignName: CAMPAIGN_NAME,
                 rounds: 600,
-                until: 'combat',
+                until: 'rest',
             });
+            // Real-table drain matrix (fix#41/#43 house pattern): SURVIVES
+            // newCombat; drains at shortRest + longRest; matures exactly at
+            // appliedRound + 600 — whichever-first.
+            const row = { target, effects: [{ type: 'remove_active_buff', buffName: SPELL_NAME }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+            expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+            expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+            expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+            expect(processExpirationList([row], 606, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
+                .toEqual({ processed: [row], expiredCount: 0, changed: false });
+            expect(processExpirationList([row], 607, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
+                .toEqual({ processed: [], expiredCount: 1, changed: true });
 
             expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
                 type: 'ability_use',
                 characterName: PLAYER_NAME,
                 abilityName: SPELL_NAME,
-                description: `${PLAYER_NAME} cast ${SPELL_NAME} on ${target}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires on a new initiative roll, a short rest, or a long rest — or when the 600-round count matures, whichever seam hits first.`,
+                description: `${PLAYER_NAME} cast ${SPELL_NAME} on ${target}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires at a short rest or a long rest — or when the 600-round count matures, whichever seam hits first.`,
                 targetName: target,
                 timestamp: 1700000000000,
             });

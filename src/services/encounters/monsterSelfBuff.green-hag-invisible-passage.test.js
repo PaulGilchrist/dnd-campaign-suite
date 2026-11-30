@@ -128,6 +128,7 @@ describe('MA-0919 honest triple press — spend FIRST, real te latch, exhausted 
       targetName: 'Green Hag 1',
       campaignName: 'test-campaign',
       rounds: 600,
+      until: 'rest',
       effects: [{ type: 'remove_target_effect', effectKey: 'invisible', source: 'Green Hag 1', target: 'Green Hag 1' }],
     }]);
     expect(logs.map(l => l.automationType || l.type)).toEqual(['ability_use', 'invisible_granted']);

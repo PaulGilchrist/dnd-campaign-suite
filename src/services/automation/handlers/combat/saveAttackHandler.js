@@ -7,7 +7,7 @@ import { getCombatContext, getAttackerTargetName } from '../../../rules/combat/d
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { resolveUses, resolveScaling } from '../../../combat/automation/automationExpressions.js';
-import { parseDurationRounds } from '../../../rules/effects/durationParser.js';
+import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 import { fetchSpellOverlays, overlayTargetId } from '../../../maps/spellOverlayService.js';
 
 const AREA_SHAPES = new Set(['emanation', 'cone', 'line', 'sphere', 'cube', 'cylinder', 'square', 'circle', 'wall', 'cage', 'floor', 'area']);
@@ -151,20 +151,37 @@ async function consumeWildShapeUses(action, auto, playerStats, campaignName, res
     return null;
 }
 
+// LANE G4 (owner ruling D6=A, 2026-11-29 — parseDurationRounds RETIRED): the
+// authored duration byte routes straight through the CANONICAL law parsers
+// (zoneDurationClock.js) — sub-minute 'N_rounds' counts stay plain finite
+// clocks (clauseDurationRounds), ≥1-minute clauses convert to the FINITE
+// count at 1 round = 6 seconds carrying the DERIVED sweepClassForRounds
+// marker (clauseCombatScopedDuration — the spiritualWeaponService.js pattern)
+// — maturity OR sweep, whichever seam hits first. The G1 interim (0-sentinel
+// backfill via parseDurationRounds) is fully collapsed: nothing but the
+// authored byte is consulted. A duration naming no parseable clause is LOUD
+// with no clock armed (MA-1215 never-fabricate; the shape buff drops at
+// initiative/rest cleanup).
 function applyShapeDurationExpiration(action, auto, playerStats, resolvedShape, campaignName) {
     if (!(auto.duration && isAreaShape(resolvedShape))) return;
-    const durationRounds = parseDurationRounds(auto.duration);
-    if (durationRounds === undefined) return;
-    const rounds = durationRounds === 0 ? undefined : durationRounds;
-    if (rounds !== undefined) {
-        addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
-            { type: 'remove_active_buff', buffName: action.name }
-        ], campaignName, rounds });
-    } else {
-        addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
-            { type: 'remove_active_buff', buffName: action.name }
-        ], campaignName });
+    const clock = resolveAuthoredDurationClock(auto.duration);
+    if (!clock) {
+        console.error(`[saveAttackHandler:duration-unparseable] "${auto.duration}" — no canonical clock parsed (no minute/hour clause, no finite rounds count); no expiration armed (shape buff drops at initiative/rest cleanup).`);
+        return;
     }
+    addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
+        { type: 'remove_active_buff', buffName: action.name }
+    ], campaignName, rounds: clock.rounds, ...(clock.until ? { until: clock.until } : {}) });
+}
+
+// Shared canonical duration→clock resolution for this handler's two clock
+// lanes (area-shape buff expiry + SetConditionModal thread). ONE parser pair,
+// no dual-format surface: undefined clock ⇒ caller decides (LOUD leg lives at
+// each site's contract).
+function resolveAuthoredDurationClock(duration) {
+    const rounds = clauseDurationRounds(duration);
+    if (rounds != null) return { rounds };
+    return clauseCombatScopedDuration(duration);
 }
 
 async function consumeTrackedUses(action, auto, playerStats, campaignName) {
@@ -250,6 +267,21 @@ async function buildConditionModal({ action, auto, playerStats, campaignName, ma
 
     const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name, campaignName);
 
+    // LANE G4 cure (owner ruling D6=A, 2026-11-29) for the 5e Grease
+    // save_attack instant-death bug: the retired parseDurationRounds stamped
+    // 0 for '1 minute' (spells.json:5052) and SetConditionModal armed that as
+    // expiryRounds:0 — the Prone clock matured the SAME round it landed. The
+    // canonical parsers now thread a FINITE clock + derived sweep marker
+    // into the modal (addExpiration-side discipline: `until` rides ONLY when
+    // derived): '1 minute' ⇒ {rounds:10,'combat'} — matching its
+    // grease_area_save twin (greaseAreaSaveHandler zoneDurationRounds/
+    // zoneExpirationUntil), 'Concentration, up to 1 hour' (Web) ⇒
+    // {rounds:600,'rest'}. Indeterminate 'until_*_turn' prose and absent
+    // bytes keep their exact pre-existing plain-hold contract: undefined
+    // rounds, null marker, NO new LOUD leg (that leg guards only bytes the
+    // buff-expiry lane already treated as clock material).
+    const clock = auto.duration ? resolveAuthoredDurationClock(auto.duration) : undefined;
+
     return {
         type: 'modal',
         modalName: 'setCondition',
@@ -264,7 +296,8 @@ async function buildConditionModal({ action, auto, playerStats, campaignName, ma
             conditionName: auto.conditionInflicted.toLowerCase(),
             saveType: auto.saveType || 'WIS',
             rangeFeet,
-            durationRounds: parseDurationRounds(auto.duration),
+            durationRounds: clock?.rounds,
+            expirationUntil: clock?.until ?? null,
             shape: resolvedShape,
             attackerGridX: attackerPlayer?.gridX,
             attackerGridY: attackerPlayer?.gridY,

@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 import { rollD20 } from '../../../dice/diceRoller.js';
@@ -15,9 +16,54 @@ const AVENGING_ANGEL_AURA_KEY = 'avengingAngelAuraTargets';
 const AVENGING_ANGEL_REST_KEY = 'avengingAngelRestUsed';
 const AURA_RANGE_FT = 30;
 
+// LANE G1 (owner ruling D4=A 2026-11-29 — Arjhan-disk-ghost producer fix,
+// the exact shape fix#49 deleted from Testing G3 disk) + LANE G5 (owner
+// ruling W1=A 2026-11-30 — PER-RULESET window). The Avenging Angel Channel
+// Divinity window is authored PER RULESET and the producer now follows the
+// caster's rules field, the G2 Blade Ward/Forcecage pattern
+// ((playerStats.rules || '5e') === '2024', rulesFactory.js:27 idiom):
+//   5e classes.json:8373 — "you undergo a transformation. For 1 hour, you
+//   gain the following benefits" (no concentration) ⇒ FINITE 600-round clock
+//   at 1 round = 6 seconds.
+//   2024 classes.json:7943 — "you gain the benefits below for 10 minutes or
+//   until you end them (no action required)" ⇒ FINITE 100-round clock.
+// Both classes DERIVED via the canonical sweepClassForRounds (600 ⇒ 'rest',
+// 100 ⇒ 'combat') — never hardcoded. UPDATE (owner ruling W15=A, 2026-11-30,
+// lane G6): the 5e row's automation.duration BYTE has been corrected
+// '10_minutes' → '1_hour' in public/data/classes.json, so the row is now
+// internally consistent (byte == its own "For 1 hour" prose == this table's
+// 5e window; clauseCombatScopedDuration('1_hour') ⇒ {600,'rest'} matches).
+// The byte stays unconsumed by this clock (rules-field windows above remain
+// the authority); the automationInfoBuilder temp.js row echoes it for
+// display. The buff stamp + activation-log time-words follow the ruleset too ('1_hour'/'1 hour' vs
+// '10_minutes'/'10 minutes'). The old ghost call carried no rounds/no
+// until — an immortal un-sweepable hold. The frightened leg's PRIMARY enders
+// stay: authored "for 1 minute or until it takes any damage" (BOTH rulesets
+// author the same 1-minute frightened clause) rides the damage lane
+// (applyDamage + cleanupAuraTargetOnDamage) — this clock is the
+// feature-window backstop.
+// Inverse-clear law: the drain dispatch must undo EXACTLY what the producer
+// writes — the old { type: 'frightened' } leg had NO EXPIRATION_HANDLERS
+// branch (silent no-op; the drain lane could not clear what it applied), so
+// the entry now carries { type: 'condition', condition: 'frightened' } →
+// removeConditionWithExpiryLog + { type: 'avenging_angel_aura' } →
+// handleAvengingAngelAura (clearExpirationEffects.js:578 — REACHABLE for the
+// first time with this conversion).
+const AVENGING_ANGEL_WINDOWS = {
+    '5e': { rounds: 600, buffDuration: '1_hour', timeWords: '1 hour' },
+    '2024': { rounds: 100, buffDuration: '10_minutes', timeWords: '10 minutes' },
+};
+
+// rulesFactory.js:27 binary idiom: absent/other rules values are 5e play.
+function angelWindow(playerStats) {
+    const is2024 = (playerStats.rules || '5e') === '2024';
+    return is2024 ? AVENGING_ANGEL_WINDOWS['2024'] : AVENGING_ANGEL_WINDOWS['5e'];
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
+    const featWindow = angelWindow(playerStats);
 
     // Check if already active — show popup, do NOT toggle off
     const isActive = getRuntimeValue(playerName, AVENGING_ANGEL_KEY, campaignName);
@@ -60,7 +106,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const buffEntry = {
             name: action.name,
             effect: 'avenging_angel_flight',
-            duration: '10_minutes',
+            duration: featWindow.buffDuration,
             flySpeed: auto.flySpeed || 60,
             hover: auto.hover || false,
         };
@@ -103,7 +149,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const buffEntry = {
         name: action.name,
         effect: 'avenging_angel_flight',
-        duration: '10_minutes',
+        duration: featWindow.buffDuration,
         flySpeed: auto.flySpeed || 60,
         hover: auto.hover || false,
     };
@@ -122,7 +168,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: action.name,
-        description: `${action.name} activated — Flight 60 ft (hover), Frightful Aura active for 10 minutes.`,
+        description: `${action.name} activated — Flight 60 ft (hover), Frightful Aura active for ${featWindow.timeWords}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[avengingAngel] Error:", e); });
 
@@ -141,6 +187,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 async function resolveFrightfulAura(action, playerStats, campaignName) {
     const saveDc = buildSaveDc({ saveDc: 'ability', saveAbility: 'Charisma' }, playerStats);
     const playerName = playerStats.name;
+    const featWindow = angelWindow(playerStats);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary || !combatSummary.creatures) return;
@@ -179,9 +226,9 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
                 auraTargets.push(creature.name);
 
                 addExpiration({ attackerName: playerName, targetName: creature.name, effects: [
-                    { type: 'frightened', condition: 'frightened' },
+                    { type: 'condition', condition: 'frightened' },
                     { type: 'avenging_angel_aura' },
-                ], campaignName });
+                ], campaignName, rounds: featWindow.rounds, until: sweepClassForRounds(featWindow.rounds) });
             }
 
             npcResults.push({ targetName: creature.name, success, roll: roll1, total, saveBonus });
@@ -198,9 +245,9 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
                     applyFrightenedToCreature(creature.name, saveDc, campaignName);
 
                     addExpiration({ attackerName: playerName, targetName: creature.name, effects: [
-                        { type: 'frightened', condition: 'frightened' },
+                        { type: 'condition', condition: 'frightened' },
                         { type: 'avenging_angel_aura' },
-                    ], campaignName });
+                    ], campaignName, rounds: featWindow.rounds, until: sweepClassForRounds(featWindow.rounds) });
 
                     const currentTargets = getRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, campaignName) || [];
                     const newTargets = currentTargets.includes(creature.name)

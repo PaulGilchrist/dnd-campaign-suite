@@ -142,6 +142,8 @@ describe('MassSuggestionModal - save-result event resolution', () => {
             targetName: 'PlayerAlly',
             effects: [{ type: 'charmed', condition: 'charmed' }],
             campaignName,
+            rounds: 14400,
+            until: 'longRest',
         });
         const failures = targetResultCalls('failure');
         expect(failures).toHaveLength(1);

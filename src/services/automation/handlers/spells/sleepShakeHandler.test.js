@@ -25,14 +25,20 @@
  * - #1958 owns handle() filter rules + full-shape modal payload contract; modal payload
  *   assertions below stay targets-focused (map outcome), never full-contract.
  *
- * LANE LIVENESS (verified honestly 2026-10-16): PENDING-WIRING whole family.
- * - index.js imports handle ONLY (:227); 'sleep_shake' dispatch key registered at :533;
- *   grep across public/ data and src/ finds ZERO producers of type sleep_shake.
- * - modalName 'sleepShake' is NOT in useCharActionsAutomation.js modalMap (:281+)
- *   → even a wired producer's modal result would be silently dropped.
- * - Manifest SP-107 gap; SaveAttackAoeModal.jsx:740: shake-awake stays GM-enforced.
- * Kept as contract-preservation (grease #1922 precedent) so the map-wired selection seam
- * is executable the moment a producer AND a modal are wired.
+ * LANE LIVENESS (flipped honestly 2026-11-29 — Q5-C door WIRED): the family is LIVE.
+ * - Producer: CharActions.jsx 'Shake Awake' runtime row (SP-103 row idiom), gated on a
+ *   sleep_staged te on the board → handleAutomationAction → executeHandler →
+ *   HANDLER_MAP['sleep_shake'] → handle() (index.js imports handle ONLY; registration
+ *   survives the 2026-11-29 dead-token census because Q5 parked this key ON-QUEUE).
+ * - modalName 'sleepShake' IS in useCharActionsAutomation.js modalMap → mounts
+ *   CharActionModals.SecondaryModals.jsx → SleepShakeModal.jsx (chooser confirm calls
+ *   sleepService.wakeSleepTarget + this family's handleConfirm directly).
+ * - Integration pins: modals/shared/SleepShakeModal.test.jsx +
+ *   CharActions.sleepShakeRow.test.jsx + condition-modals ROUTES + secondary-targets
+ *   mount leg. The old §7 'GM-enforced' posture (SaveAttackAoeModal, saveProcessing)
+ *   was superseded by the owner ruling 2026-11-29 and refreshed to past tense.
+ * Contract-preservation history (grease #1922 precedent): the suites held the seam
+ * executable from 2026-10-16 until the door landed.
  *
  * No timers / no writes on this path: handle() is pure selection — setRuntimeValue and
  * addEntry no-side-effect guards keep writes in #1957's confirm lane.

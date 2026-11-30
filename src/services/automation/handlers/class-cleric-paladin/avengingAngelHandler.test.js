@@ -198,7 +198,7 @@ describe('avengingAngelHandler.handle - activation', () => {
       type: 'ability_use',
       characterName: 'TestPaladin',
       abilityName: 'Avenging Angel',
-      description: 'Avenging Angel activated — Flight 60 ft (hover), Frightful Aura active for 10 minutes.',
+      description: 'Avenging Angel activated — Flight 60 ft (hover), Frightful Aura active for 1 hour.',
     }));
   });
 
@@ -356,7 +356,79 @@ describe('avengingAngelHandler.handle - activation', () => {
       type: 'ability_use',
       characterName: 'TestPaladin',
       abilityName: 'Avenging Angel',
+      description: 'Avenging Angel activated — Flight 60 ft (hover), Frightful Aura active for 1 hour.',
+    }));
+  });
+
+  // G5 (owner ruling W1=A 2026-11-30): the window is PER-RULESET. Every test
+  // above defaults to rules-less stats ⇒ 5e play (rulesFactory.js:27 binary
+  // idiom) — '1_hour' stamp + '1 hour' log words from the 5e prose "For 1
+  // hour". A 2024 caster rides the 2024 prose "for 10 minutes".
+  it('5e caster (explicit rules field) stamps the flight buff with 1_hour', async () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'avengingAngelActive') return false;
+      if (key === 'activeBuffs') return [];
+      return null;
+    });
+    utils.guid.mockReturnValue('test-guid');
+
+    await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'TestPaladin',
+      'activeBuffs',
+      expect.arrayContaining([
+        expect.objectContaining({ effect: 'avenging_angel_flight', duration: '1_hour' }),
+      ]),
+      campaignName,
+    );
+  });
+
+  it('2024 caster stamps the flight buff with 10_minutes and logs 10 minutes', async () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'avengingAngelActive') return false;
+      if (key === 'activeBuffs') return [];
+      return null;
+    });
+    utils.guid.mockReturnValue('test-guid');
+
+    await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'TestPaladin',
+      'activeBuffs',
+      expect.arrayContaining([
+        expect.objectContaining({ effect: 'avenging_angel_flight', duration: '10_minutes' }),
+      ]),
+      campaignName,
+    );
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      characterName: 'TestPaladin',
+      abilityName: 'Avenging Angel',
       description: 'Avenging Angel activated — Flight 60 ft (hover), Frightful Aura active for 10 minutes.',
     }));
+  });
+
+  it('2024 spell-slot reactivation also stamps the 10_minutes buff duration', async () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'avengingAngelActive') return false;
+      if (key === 'avengingAngelRestUsed') return true;
+      if (key === 'spell_slots_level_5') return 1;
+      if (key === 'activeBuffs') return [];
+      return null;
+    });
+    utils.guid.mockReturnValue('test-guid');
+
+    await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'TestPaladin',
+      'activeBuffs',
+      expect.arrayContaining([
+        expect.objectContaining({ effect: 'avenging_angel_flight', duration: '10_minutes' }),
+      ]),
+      campaignName,
+    );
   });
 });

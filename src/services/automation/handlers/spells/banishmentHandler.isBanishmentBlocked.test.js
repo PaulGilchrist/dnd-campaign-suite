@@ -21,13 +21,12 @@
  * third arg (blockChecks.js:149 passes it; L14 ignores it — 'campaign' sentinel read),
  * and strict target/source equality (near-miss names never trap — L34-35/42).
  *
- * Cross-lane handoff: the dishonest test flagged by the audit — 'returns false when
- * creature is not in banishment effects' asserting TRUE on Goblin-matching data — lives
- * in #1875 isCreatureTrappedInBanishment.test.js L34-40, NOT in this lane (this file is
- * isBanishmentBlocked-only; its mismatch-false test here reaches L37 honestly). Fix for
- * #1875 (closes next): rename to what it pins ('true when trapped by any caster, even a
- * second source') or make it genuine mismatch-false with an Orc-only store — then shed
- * the helpers lane's target-mismatch complement back.
+ * Cross-lane handoff (CLOSED 2026-11-30, W7=A): the dishonest test flagged by the
+ * audit — 'returns false when creature is not in banishment effects' asserting TRUE
+ * on Goblin-matching data — lived in #1875 isCreatureTrappedInBanishment.test.js;
+ * that lane and its dead export were DELETED whole in the trapped-check retirement
+ * sweep, so the handoff retired with them (this file is isBanishmentBlocked-only;
+ * its mismatch-false test here reaches L37 honestly).
  *
  * Turn-based: pure read predicate over the runtime store — no timers, no writes.
  */

@@ -298,6 +298,8 @@ describe('holdMonsterHandler.handle', () => {
         targetName,
         effects: [{ type: 'condition', condition: 'paralyzed' }],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,

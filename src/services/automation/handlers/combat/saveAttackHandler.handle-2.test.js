@@ -3,7 +3,9 @@
 // modal routing, effect-only and condition popups, pushEffect normalization, and
 // buildSaveAttackRollResult payload + notes composition (darkness-dispelled note
 // only reachable when condition+damage bypasses the AoE modal guard). Pure logic
-// through module-boundary mocks; resolveScaling/resolveUses/parseDurationRounds run
+// through module-boundary mocks; resolveScaling/resolveUses and the canonical
+// duration parsers (clauseDurationRounds/clauseCombatScopedDuration,
+// zoneDurationClock.js — lane G4: parseDurationRounds is RETIRED) run
 // REAL (pure) instead of mirrored mocks. Full-shape toEqual on popups/modals/roll
 // results; it.each tables for refusal copy, rider copy, and attacker-position lanes;
 // argument-keyed getRuntimeValue re-seeds (no *Once chains). Stable unless runtime
@@ -58,6 +60,7 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -310,6 +313,11 @@ describe('saveAttackHandler - handle (part 2)', () => {
           saveType: 'WIS',
           rangeFeet: 30,
           durationRounds: undefined,
+          // Lane G4: no authored duration byte on this fixture → the modal
+          // thread keeps the pre-existing plain-hold contract (rounds
+          // undefined, marker null — the `until` key rides only when the
+          // canonical parsers derive a class).
+          expirationUntil: null,
           shape: 'cone',
           attackerGridX: undefined,
           attackerGridY: undefined,
@@ -324,6 +332,51 @@ describe('saveAttackHandler - handle (part 2)', () => {
         null,
       );
       expect(custom.payload.saveType).toBe('CON');
+    });
+
+    it('G4 GREASE CURE: minute-clause duration arms {10,combat} into the modal; sub-minute N_rounds stays plain finite', async () => {
+      // Owner-ruled cure (D6=A, 2026-11-29) for the 5e Grease save_attack
+      // instant-death bug: the retired parseDurationRounds stamped 0 for the
+      // disk byte '1 minute' (public/data/spells.json:5052) and
+      // SetConditionModal armed expiryRounds:0 — the cast-time Prone matured
+      // the SAME round it landed. The canonical parser threads the FINITE
+      // count + derived class instead, matching the grease_area_save twin
+      // (greaseAreaSaveHandler zoneDurationRounds '1_minute' → 10 +
+      // sweepClassForRounds 'combat').
+      damageUtils.getCombatContext.mockResolvedValue({ round: 2 });
+
+      const grease = await handle(
+        makeAction({ shape: 'square', conditionInflicted: 'Prone', saveType: 'DEX', duration: '1 minute' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expect(grease.modalName).toBe('setCondition');
+      expect(grease.payload.durationRounds).toBe(10);
+      expect(grease.payload.expirationUntil).toBe('combat');
+
+      // Real-table drain matrix (fix#41/#43 house pattern): the entry
+      // SetConditionModal arms from these payload bytes matures at
+      // appliedRound+10 and drains at EVERY sweep seam, whichever first.
+      const row = { target: 'TestCaster', effects: [{ type: 'prone', condition: 'prone' }], appliedRound: 7, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      expect(processExpirationList([row], 7 + 10 - 1, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 7 + 10, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
+
+      // Sub-minute authored counts keep the PLAIN finite contract (no marker
+      // — clauseDurationRounds precedent): '2_rounds' → rounds 2, until null.
+      const subMinute = await handle(
+        makeAction({ shape: 'square', conditionInflicted: 'Prone', saveType: 'DEX', duration: '2_rounds' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expect(subMinute.payload.durationRounds).toBe(2);
+      expect(subMinute.payload.expirationUntil).toBeNull();
     });
 
     it.each([

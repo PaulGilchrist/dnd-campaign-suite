@@ -238,7 +238,7 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
                     type: 'remove_active_buff',
                     buffName: 'GreaterInvisibility',
                 }),
-            ]), campaignName });
+            ]), campaignName, rounds: 10, until: 'combat' });
 
         // Check log entry
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({

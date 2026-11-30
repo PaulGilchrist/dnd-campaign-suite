@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { createSaveListener, logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { KEY as EXPIRATION_KEY } from '../../../services/rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 import { getCurrentCombatRound } from '../../../services/encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
@@ -80,6 +81,18 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                 appliedRound: getCurrentCombatRound(campaignName),
                 expiryRounds: 10,
                 expireOnCreatureName: null,
+                // OWNER RULING D5 (2026-11-29): the CLA-053 merged-write
+                // contract keeps this entry hand-built (addExpiration would
+                // fire its own separate store write, re-opening the
+                // network-reorder hole CLA-053 closed) — the sweep-class
+                // marker therefore rides INLINE, still DERIVED off the same
+                // 10-round count via the PURE durationLadder leaf (P-leaf:
+                // components never import the queue's engine graph):
+                // sweepClassForRounds(10) ⇒ 'combat' — drains at a new
+                // initiative roll or any rest, at worst alongside the 10-
+                // round maturity; the save-success/dismiss cancel stays the
+                // primary user-facing ender.
+                until: sweepClassForRounds(10),
             },
         ];
 
@@ -123,10 +136,15 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
 
             // Cancel the armed clock (endSelfBuffOnTrigger shape) — an un-cancelled
             // clock would strip a later pact-magic-refire grant's buff early.
+            // G3c (lane G10, owner ruling 2026-11-30): the filter must honor the
+            // removal-effect's OWN target — a cla clock armed against a different
+            // target (same en.target + featureName source) survives, matching the
+            // te filter and the buff filter above/below, which both key on
+            // target. Closes the expiration-lane header flag.
             const queue = getRuntimeValue(playerName, EXPIRATION_KEY, campaignName);
             const keptQueue = Array.isArray(queue)
                 ? queue.filter(en => !(en.target === playerName && Array.isArray(en.effects)
-                    && en.effects.some(ef => ef.type === 'remove_target_effect' && ef.effectKey === 'clairvoyant_combatant' && ef.source === featureName)))
+                    && en.effects.some(ef => ef.type === 'remove_target_effect' && ef.effectKey === 'clairvoyant_combatant' && ef.source === featureName && ef.target === targetName)))
                 : queue;
 
             // Clear the active target + remove from activeBuffs

@@ -17,9 +17,10 @@
  *    NOT subrace.traits — a subrace carrying only .traits contributes
  *    nothing, pinned as a negative here.
  *
- * DISK ANCHOR: public/data/races.json (verified 2026-10-16). Routing is
- * automation.casting_time-driven: Breath Weapon/Half-Orc features '1 action',
- * Stonecunning '1 bonus action', Fey Ancestry/Dwarven Resilience 'passive'
+ * DISK ANCHOR: public/data/races.json (verified 2026-10-16; 5e Stonecunning
+ * migrated to an automation-free passive row 2026-11-30, owner ruling W6=A).
+ * Routing is automation.casting_time-driven: Breath Weapon/Half-Orc features
+ * '1 action', Fey Ancestry/Dwarven Resilience 'passive'
  * (→ specialActions: passive only reaches characterAdvancement for names in
  * that list). The active 5e name lists (actions ['Avenging Angel'], reactions
  * ['Bend Luck'], characterAdvancement ['Mystic Arcanum'], bonusActions [])
@@ -125,21 +126,22 @@ describe('raceRules 5e - getTraits', () => {
     expect(elf.reactions).toEqual([]);
     expect(elf.characterAdvancement).toEqual([]);
 
-    // public/data/races.json — Dwarf: Stonecunning '1 bonus action'; passive
-    // Dwarven Resilience and un-timed Darkvision/Tool Proficiency stay special
+    // public/data/races.json — Dwarf: Stonecunning is a PASSIVE row with NO
+    // automation key (W6=A migration 2026-11-30 — the 5e trait doubles
+    // History checks, it never activated tremorsense); like un-timed
+    // Darkvision/Tool Proficiency and passive Dwarven Resilience it lands in
+    // specialActions, and nothing routes to bonusActions.
     const dwarf = raceRules.getTraits({
       race: {
         traits: [
           ELF_DARKVISION,
           { index: 'dwarven-resilience', name: 'Dwarven Resilience', description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.', proficiencies: [], automation: { type: 'conditional_advantage', target: 'saving_throw', condition: 'poison', effect: 'advantage', casting_time: 'passive' } },
-          { index: 'stonecunning', name: 'Stonecunning', description: 'Whenever you make an Intelligence (History) check related to the origin of stonework, you are considered proficient in the History skill and add double your proficiency bonus to the check, instead of your normal proficiency bonus.', proficiencies: [], automation: { type: 'stonecunning', effect: 'tremorsense_60ft', uses: 'proficiency_bonus', recharge: 'long_rest', casting_time: '1 bonus action' } }
+          { index: 'stonecunning', name: 'Stonecunning', description: 'Whenever you make an Intelligence (History) check related to the origin of stonework, you are considered proficient in the History skill and add double your proficiency bonus to the check, instead of your normal proficiency bonus.', proficiencies: [] }
         ]
       }
     });
-    expect(dwarf.bonusActions.map((t) => t.name)).toEqual(['Stonecunning']);
-    // automation object survives into the envelope verbatim
-    expect(dwarf.bonusActions[0].automation.casting_time).toBe('1 bonus action');
-    expect(dwarf.specialActions.map((t) => t.name)).toEqual(['Darkvision', 'Dwarven Resilience']);
+    expect(dwarf.bonusActions).toEqual([]);
+    expect(dwarf.specialActions.map((t) => t.name)).toEqual(['Darkvision', 'Dwarven Resilience', 'Stonecunning']);
     expect(dwarf.actions).toEqual([]);
 
     // public/data/races.json — Dragonborn: Breath Weapon '1 action' → actions

@@ -1,5 +1,5 @@
 import { toggleBuff } from '../../common/buffToggle.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
+import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 
@@ -33,9 +33,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     );
 
     if (!wasActive) {
-        addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
-            { type: 'remove_active_buff', buffName: action.name }
-        ], campaignName });
+        // G2 D1=B: the former designed-hold emitter is folded into the shared
+        // buffBackstopClock emitter (single source of truth across all three
+        // Haste lanes — hasteHandler, buffAllyHandler, buffHandler). Disk law:
+        // type 'buff_ally' IS the Haste automation row (both rulesets,
+        // automation.duration 'Concentration, up to 1 minute') ⇒ {rounds:10,
+        // until:'combat'} backstop; concentration stays the primary ender.
+        armBuffBackstopClock({ attackerName: playerStats.name, targetName: playerStats.name, buffName: action.name, durationText: auto.duration, campaignName });
     }
 
     return {

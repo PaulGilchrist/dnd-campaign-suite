@@ -2,7 +2,11 @@ import { cloneDeep } from 'lodash'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import storage from '../../services/ui/storage.js'
 import { rollConditionSave, removeCondition, buildConditionPopup } from '../../services/combat/conditions/conditionSaveService.js'
-import { removeForcecageEffect } from '../../services/automation/handlers/spells/forcecageHandler.js'
+// handleForcecageSuccess (badge reroll CHA-save escape) + its removeForcecageEffect
+// import: RETIRED 2026-11-30 (owner ruling W17=A). Forcecage grants NO repeat
+// save — the app-invented reroll seam is gone; the te clears only at clock
+// maturity {600,'rest'} (5e), concentration break (2024), or a manual GM
+// badge-× removal.
 import { removeMazeEffect } from '../../services/automation/handlers/spells/mazeHandler.js'
 import { removeSlowEffectsForTarget } from '../../services/combat/conditions/slowEffects.js'
 import { getAbilityLabel } from '../../services/combat/conditions/conditionUtils.js'
@@ -122,31 +126,6 @@ async function handleConfusionSuccess({ combatSummary, creatureName, condition, 
     })
 }
 
-async function handleForcecageSuccess({ creatureName, condition, campaignName }) {
-    const forcecageEffect = findTargetEffect(creatureName, 'forcecage')
-    if (!forcecageEffect) return
-    removeForcecageEffect(creatureName, forcecageEffect.source, campaignName)
-    await logEntry(campaignName, {
-        type: 'save_result',
-        characterName: forcecageEffect.source,
-        rollType: 'save-forcecage',
-        targetName: creatureName,
-        saveDc: condition.dc,
-        saveType: 'CHA',
-        success: true,
-        description: `${creatureName} succeeded on CHA save against Forcecage and escaped the prison using teleportation or interplanar travel.`,
-    })
-    await logEntry(campaignName, {
-        type: 'condition',
-        action: 'removed',
-        characterName: creatureName,
-        condition: 'Forcecaged',
-        reason: 'Forcecage escape (successful CHA save)',
-        note: `${creatureName} succeeded on the CHA reroll; the Forcecage no longer traps them.`,
-        timestamp: Date.now(),
-    })
-}
-
 async function handleMazeSuccess({ combatSummary, creatureName, condition, campaignName, r1, bonus }) {
     const mazeEffect = findTargetEffect(creatureName, 'maze')
     if (!mazeEffect) return
@@ -164,14 +143,14 @@ async function handleMazeSuccess({ combatSummary, creatureName, condition, campa
         saveDc: condition.dc,
         saveType: 'INT',
         success: true,
-        description: `${creatureName} succeeded on INT (Investigation) check (${r1} + ${bonus} = ${r1 + bonus} vs DC ${condition.dc}) and escaped the Maze.`,
+        description: `${creatureName} used its Study action and succeeded on the INT (Investigation) check (${r1} + ${bonus} = ${r1 + bonus} vs DC ${condition.dc}) and escaped the Maze.`,
     })
     await logEntry(campaignName, {
         type: 'condition',
         action: 'removed',
         characterName: creatureName,
         condition: 'Incapacitated',
-        reason: 'Maze escape (successful INT Investigation check)',
+        reason: 'Maze escape (successful Study action — INT Investigation check)',
         note: `${creatureName} escaped the Maze and is no longer Incapacitated.`,
         timestamp: Date.now(),
     })
@@ -184,7 +163,7 @@ async function handleMazeSuccess({ combatSummary, creatureName, condition, campa
                 automationType: 'maze_concentration_released',
                 characterName: mazeEffect.source,
                 abilityName: 'Maze',
-                description: `${mazeEffect.source}'s concentration on Maze ends — ${creatureName} escaped the Maze.`,
+                description: `${mazeEffect.source}'s concentration on Maze ends — ${creatureName} escaped the Maze with its Study action.`,
                 timestamp: Date.now(),
             })
         }
@@ -239,7 +218,8 @@ const SUCCESS_CLEANUPS = [
     { matches: (key) => key === 'charmed', run: handleOttoSuccess },
     { matches: (key) => key === 'prone' || key === 'incapacitated', run: handleTashasLaughterSuccess },
     { matches: (key) => key === 'confused', run: handleConfusionSuccess },
-    { matches: (key) => key === 'forcecaged', run: handleForcecageSuccess },
+    // forcecaged branch retired 2026-11-30 (W17=A) with handleForcecageSuccess —
+    // see the import-site note above.
     { matches: (key) => key === 'incapacitated', run: handleMazeSuccess },
     { matches: (key) => key === 'ray_of_enfeeble_debuff', run: handleEnfeeblementSuccess },
 ]

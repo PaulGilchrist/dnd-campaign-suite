@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -145,9 +146,21 @@ export async function applyBardicInspiration({ action, playerStats, campaignName
         }
     }
 
+    // LANE G1 (owner ruling D4=A 2026-11-29): classes.json Bardic Inspiration
+    // authors "Once within the next 10 minutes, the creature can roll the
+    // die" (classes.json:660; no concentration) ⇒ FINITE 100-round clock at
+    // 1 round = 6 seconds + the class DERIVED via sweepClassForRounds
+    // (100 ⇒ 'combat': a new initiative roll, short rest, or long rest drains
+    // it earlier; whichever seam hits first). The SPEND lanes are the PRIMARY
+    // enders and stay untouched — CharSheet.handlers.js:185/:230 and
+    // AttackResultPopup.jsx:110 clear the die/grantedBy/combatOptions keys on
+    // use; this clock is the elapsed-time backstop for an unspent die AND the
+    // fix for the pre-fix ghost shape (no rounds/no until = an immortal grant
+    // token — permanent bard-store residue the remove_bardic_inspiration
+    // drain leg finally makes sweepable).
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_bardic_inspiration' }
-    ], campaignName });
+    ], campaignName, rounds: 100, until: sweepClassForRounds(100) });
 
     addEntry(campaignName, {
         type: 'ability_use',

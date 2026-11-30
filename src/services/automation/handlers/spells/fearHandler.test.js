@@ -389,6 +389,8 @@ describe('fearHandler.handle', () => {
         targetName: 'Goblin',
         effects: [{ type: 'condition', condition: 'frightened' }],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

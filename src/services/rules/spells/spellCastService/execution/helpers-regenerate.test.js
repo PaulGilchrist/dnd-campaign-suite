@@ -45,8 +45,9 @@ import { join } from 'node:path';
 /*  boolean/string seam flags (regenerateActive/regenerateSource)    */
 /*  consumed at the initiative seam; per the 2026-11-29 OWNER        */
 /*  DURATION LAW the addExpiration row carries the FINITE authored   */
-/*  '1 hour' → rounds:600 (1 round = 6 seconds) + until:'combat'     */
-/*  sweep marker — maturity rides round seams, the sweeps drain      */
+/*  '1 hour' → rounds:600 (1 round = 6 seconds) + the class DERIVED  */
+/*  via canonical sweepClassForRounds (600 ⇒ 'rest'; lane D flip)    */
+/*  sweep marker — maturity rides round seams, the REST sweeps drain */
 /*  earlier; countdown ownership is expirations.js's lane.           */
 /*  Date.now() appears only as benign log timestamps (spied).        */
 /* ------------------------------------------------------------------ */
@@ -122,6 +123,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../../hooks/runtime/u
 import { addEntry } from '../../../../ui/logService.js';
 import { rollExpression, rollExpressionMaximized, applyHealingRerollOnes } from '../../../../dice/diceRoller.js';
 import { addExpiration } from '../../../effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../effects/expirationQueue.js';
 import { applyHealingToTarget } from '../../../combat/applyHealing.js';
 import { getCombatContext } from '../../../combat/damageUtils.js';
 import {
@@ -243,13 +245,26 @@ describe('helpers.js applyRegenerateSpell — module-direct span (:381-:491); de
         ['Goblin', 'regenerateActive', true, CAMPAIGN],
         ['Goblin', 'regenerateSource', 'TestWizard', CAMPAIGN],
       ]);
-      // OWNER DURATION LAW (2026-11-29): disk '1 hour' ⇒ FINITE rounds:600
-      // (1 round = 6 seconds) + until:'combat' sweep marker — never Infinity.
+      // OWNER DURATION LAW (2026-11-29; lane D ladder flip): disk '1 hour' ⇒
+      // FINITE rounds:600 (1 round = 6 seconds) + the class DERIVED via the
+      // canonical sweepClassForRounds (600 ⇒ 'rest') — never Infinity.
       expect(vi.mocked(addExpiration).mock.calls).toEqual([[{
         attackerName: 'TestWizard', targetName: 'Goblin',
         effects: [{ type: 'remove_regenerate_buff' }], campaignName: CAMPAIGN,
-        rounds: 600, until: 'combat',
+        rounds: 600, until: 'rest',
       }]]);
+      // Real-table drain matrix (fix#41/#43 house pattern): the class
+      // predicate (expirationQueue SWEEP_CLASS_SEAMS.rest) SURVIVES
+      // newCombat and drains at shortRest + longRest; the round-seam
+      // process matures exactly at appliedRound + 600 — whichever-first.
+      const row = { target: 'Goblin', effects: [{ type: 'remove_regenerate_buff' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      expect(processExpirationList([row], 606, 'TestWizard', CAMPAIGN, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 607, 'TestWizard', CAMPAIGN, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
       // Ordered log census: hp_change (:407) precedes ability_use (:482).
       expect(vi.mocked(addEntry).mock.calls).toEqual([
         hpTuple(33, 83, 100, '4d8 + 15', undefined),

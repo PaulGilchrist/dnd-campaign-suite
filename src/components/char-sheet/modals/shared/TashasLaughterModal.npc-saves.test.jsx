@@ -174,6 +174,10 @@ describe('TashasLaughterModal NPC saves', () => {
                     { type: 'tashas_laughter_expiration' },
                 ],
                 campaignName,
+                // G2 D1=B: authored '1 minute' ⇒ {10,'combat'} backstop;
+                // concentration + repeat-save lanes stay primary.
+                rounds: 10,
+                until: 'combat',
             });
 
             expect(targetEffectWrites()).toHaveLength(1);

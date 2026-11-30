@@ -114,6 +114,49 @@ function endDraconicFlightIfIncapacitated(activeName, campaignName) {
     }).catch((e) => { console.error("[turnStartEffects:draconic-flight-incapacitated-log-error]", e); });
 }
 
+// SF2 (lane G10, owner ruling 2026-11-30): 2024 Starry Form (Circle of the
+// Stars, 2024 classes.json Starry Form row) — "It ends early if you dismiss
+// it (no action required), have the Incapacitated condition, or use this
+// feature again." The Incapacitated clause joins the sibling condition-watch
+// lanes at the turn-start seam (Wrath of the Sea CLA-393 / Cloak of Shadows /
+// Draconic Flight CLA-096 precedents — inline revert BY DESIGN: importing
+// clearExpirationEffects would cycle back into this module via
+// expirationQueue's KEY import). The revert mirrors the handlers' ceiling-
+// clock revert arm (starryFormHandler.js / twinklingConstellationHandler.js:
+// buff by name 'Starry Form' + te keyed effect+source+target — name-keyed
+// because Dragon mode re-stamps effect 'fly_speed_20_hover') and additionally
+// cancels the pending clock entry (queue-filter cancel shape,
+// ClairvoyantCombatantModal.jsx endSelfBuffOnTrigger) so the matured clock
+// can never act on a re-assumed form. Dismiss stays manual GM removal;
+// re-use reverts through the handler lanes (SF3). No-timers compliant:
+// condition-triggered at the turn seam only.
+function endStarryFormIfIncapacitated(activeName, campaignName) {
+    const starryBuffs = getRuntimeValue(activeName, 'activeBuffs', campaignName);
+    if (!Array.isArray(starryBuffs) || !starryBuffs.some(b => b.name === 'Starry Form')) return;
+    const conds = getRuntimeValue(activeName, 'activeConditions', campaignName);
+    if (!(Array.isArray(conds) && conds.some(c => String(c).toLowerCase() === 'incapacitated'))) return;
+    setRuntimeValue(activeName, 'activeBuffs', starryBuffs.filter(b => b.name !== 'Starry Form'), campaignName);
+    const tes = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    const filteredTes = tes.filter(te => !(te.effect === 'starry_form' && te.source === activeName && te.target === activeName));
+    if (filteredTes.length !== tes.length) {
+        setRuntimeValue('campaign', 'targetEffects', filteredTes, campaignName);
+    }
+    const queue = getRuntimeValue(activeName, KEY, campaignName);
+    if (Array.isArray(queue)) {
+        const kept = queue.filter(en => !(Array.isArray(en?.effects)
+            && en.effects.some(ef => ef.type === 'remove_target_effect' && ef.effectKey === 'starry_form' && ef.source === activeName)));
+        if (kept.length !== queue.length) {
+            setRuntimeValue(activeName, KEY, kept, campaignName);
+        }
+    }
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: activeName,
+        abilityName: 'Starry Form',
+        description: `${activeName}'s Starry Form ended early due to the Incapacitated condition.`,
+    }).catch((e) => { console.error("[turnStartEffects:starry-form-incapacitated-log-error]", e); });
+}
+
 // Turn start effect type → handler. Async handlers return a Promise and are
 // awaited by the dispatch loop; sync handlers return undefined and run
 // synchronously — matching the original per-branch await semantics exactly.
@@ -290,6 +333,7 @@ export async function applyTurnStartEffects(activeName, playerStats, campaignNam
     endWrathOfTheSeaIfIncapacitated(activeName, campaignName);
     endCloakOfShadowsIfIncapacitated(activeName, campaignName);
     endDraconicFlightIfIncapacitated(activeName, campaignName);
+    endStarryFormIfIncapacitated(activeName, campaignName);
 
     // Clean up Topple weapon mastery Prone condition at start of target's next turn
     cleanUpToppleConditions(activeName, campaignName);

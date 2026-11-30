@@ -19,18 +19,23 @@
  * This lane owns ONLY the expiration queue: exact armed-entry byte shape (expiryRounds=10 — the 1_minute
  * duration converted to ROUNDS per §5; appliedRound is a snapshot of getCurrentCombatRound, i.e. a round
  * counter matured at initiative seams, never wall-clock — no-timers architecture; anchorless per §38; the
- * ordered removal-effects trio), the clock-queue presence contract of the merged writes (the key rides the
+ * ordered removal-effects trio; lane G3 owner ruling D5 2026-11-29 — the armed entry also carries the
+ * sweep-class marker INLINE, derived on the same 10-round count via the PURE durationLadder leaf
+ * (sweepClassForRounds(10) ⇒ 'combat'); drain seams are asserted by the REAL queue consumer in
+ * src/services/rules/effects/parkedSitesG3DrainMatrix.test.js — 'combat' drains AT the newCombat seam,
+ * it does not survive it), the clock-queue presence contract of the merged writes (the key rides the
  * arm write and the success-cancel write when the queue is an array; it is never fabricated when it is
  * not), and exact removal behavior: save-success trims ONLY this feature's en.target+effectKey+source
- * queue entries, save-failure leaves the armed clock in place untouched.
+ * AND removal-effect-target (ef.target) queue entries, save-failure leaves the armed clock in place
+ * untouched.
  *
- * Defect disposition (component, not fixed here — queue-filter target verdict, resolved 2026-11-27):
- * - ClairvoyantCombatantModal.jsx:127-129 — the success-cancel queue filter keys on
- *   en.target + effectKey + source and IGNORES the removal-effect's own target: a cla clock armed
- *   against a DIFFERENT target (same en.target/source) is trimmed alongside this activation's, while
- *   the SIBLING te filter (:120) and buff filter (:135) both honor target (edgeCases lane proved
- *   foreign-target survives in te/buffs). The asymmetry is pinned below as current behavior; a
- *   product fix would add `ef.target === targetName` to :129.
+ * Defect disposition:
+ * - ClairvoyantCombatantModal.jsx queue filter — CLOSED (lane G10, owner ruling 2026-11-30, G3c):
+ *   the success-cancel filter previously keyed on en.target + effectKey + source and IGNORED the
+ *   removal-effect's own target, over-trimming a cla clock armed against a DIFFERENT target (same
+ *   en.target/source). The filter now carries the fourth clause `ef.target === targetName`, matching
+ *   the SIBLING te filter and buff filter, which always honored target. The behavior test below was
+ *   flipped from over-trim-current-behavior to the fixed contract: foreign-target clocks survive.
  * - Inline style :239 — flagged in .confirm/.edgeCases lanes, not repeated here.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -72,6 +77,7 @@ import * as runtime from '../../../hooks/runtime/useRuntimeState.js';
 import { createSaveListener } from '../../../services/automation/common/savePrompt.js';
 import { getCurrentCombatRound } from '../../../services/encounters/combatData.js';
 import { KEY } from '../../../services/rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 
 // ── Fixtures ──
 
@@ -116,15 +122,19 @@ function exactArmedEntry(round) {
     appliedRound: round,
     expiryRounds: 10,
     expireOnCreatureName: null,
+    // Lane G3 D5 (2026-11-29): marker DERIVED via the canonical leaf — the
+    // unmocked durationLadder import here doubles as the derivation
+    // round-trip (equal to the literal 'combat' pinned below).
+    until: sweepClassForRounds(10),
   };
 }
 
-// Trim-filter seeds exercising each clause of the :127-129 filter. The filter
-// keeps an entry when en.target ≠ playerName, or no removal-effect row matches
-// effectKey+source. Foreign SOURCE survives; the OTHER-CREATURE clock survives
-// via the en.target clause; the foreign-TARGET cla clock shares all three
-// matched clauses (the row's own target is ignored) and is over-trimmed —
-// pinned as current behavior, flagged in the header.
+// Trim-filter seeds exercising each clause of the success-cancel filter. The
+// filter keeps an entry when en.target ≠ playerName, or no removal-effect row
+// matches effectKey+source+ef.target. Foreign SOURCE survives; the
+// OTHER-CREATURE clock survives via the en.target clause; the foreign-TARGET
+// cla clock survives via the ef.target clause (G3c fix, owner ruling
+// 2026-11-30 — previously over-trimmed, flag CLOSED in the header).
 const foreignSourceClock = {
   target: PLAYER,
   effects: [
@@ -223,6 +233,9 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     // conversion (§5), anchorless (§38), numeric appliedRound = the live round.
     // toEqual on the whole array pins all of it.
     expect(payload[KEY]).toEqual([exactArmedEntry(round)]);
+    // Literal-class pin (lane G3 D5): the 10-round boundary — exactly
+    // 1 minute — must materialize as 'combat' in the armed entry.
+    expect(payload[KEY][0].until).toBe('combat');
   });
 
   // ── Save-success: exact removal against the live store ──
@@ -251,14 +264,14 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     expect(stores.buffs).toEqual([]);
   });
 
-  it('save-success queue trim keys on en.target+effectKey+source and IGNORES the removal-effect target — foreign-source and other-creature clocks survive, foreign-target clock also trimmed (flagged)', async () => {
-    // Live queue seeded with three clocks predating this arm. The :127-129 filter
-    // must keep the foreign-SOURCE clock (no matching effectKey+source row) and the
-    // OTHER-CREATURE clock (en.target ≠ player). The foreign-TARGET cla clock shares
-    // all three matched clauses — ef.target is never consulted (jsx:129) — so the
-    // component trims it too. Pinned as current behavior; flagged in the header for
-    // a product fix (contrast: te filter :120 and buff filter :135 DO honor target,
-    // proven surviving in the .edgeCases lane).
+  it('save-success queue trim keys on en.target+effectKey+source+ef.target — foreign-source, foreign-target, and other-creature clocks all survive', async () => {
+    // Live queue seeded with three clocks predating this arm. The cancel filter
+    // must keep the foreign-SOURCE clock (no matching effectKey+source row), the
+    // OTHER-CREATURE clock (en.target ≠ player), and — G3c (lane G10, owner
+    // ruling 2026-11-30) — the foreign-TARGET cla clock: the filter consults the
+    // removal-effect's own target (ef.target === targetName), so only THIS
+    // activation's own-target clock is trimmed. Contrast CLOSED: the te filter
+    // and buff filter always honored target (edgeCases lane).
     const stores = liveStores({ queue: [foreignSourceClock, foreignTargetClock, otherCreatureClock] });
     const { dispatchSuccess } = await arm();
 
@@ -273,11 +286,13 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     await screen.findByText(/succeeded on Wisdom save/);
 
     const cancelQueue = runtime.setRuntimeObject.mock.calls[1][1][KEY];
-    expect(cancelQueue).toEqual([foreignSourceClock, otherCreatureClock]);
-    expect(cancelQueue[0]).toBe(foreignSourceClock); // survives untouched
-    expect(cancelQueue[1]).toBe(otherCreatureClock); // survives via en.target clause
-    expect(cancelQueue).not.toContain(foreignTargetClock); // over-trim: flagged
-    expect(stores.queue).toEqual([foreignSourceClock, otherCreatureClock]);
+    // Exactly the three seeds survive — the trimmed entry is the armed
+    // own-target clock and nothing else.
+    expect(cancelQueue).toEqual([foreignSourceClock, foreignTargetClock, otherCreatureClock]);
+    expect(cancelQueue[0]).toBe(foreignSourceClock); // survives via the source clause
+    expect(cancelQueue[1]).toBe(foreignTargetClock); // survives via the ef.target clause (G3c)
+    expect(cancelQueue[2]).toBe(otherCreatureClock); // survives via the en.target clause
+    expect(stores.queue).toEqual([foreignSourceClock, foreignTargetClock, otherCreatureClock]);
   });
 
   // ── Save-failure: the armed clock survives ──

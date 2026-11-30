@@ -1,16 +1,20 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { KEY } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 
 // OWNER DURATION LAW (2026-11-29, AGENTS.md Duration policy + expirationQueue.js
 // :7-22 — supersedes the 2026-10/16 SP-125/T3 "≥1 minute ⇒ combat-scoped
-// Infinity sentinel" program): the disk authors a real duration — 5e AND 2024
-// spells.json Warding Bond "1 hour" (concentration: false) — so the backstop
-// clock is FINITE at 1 round = 6 seconds: 1 hour → 600 rounds, and it ALSO
-// carries the until:'combat' sweep marker (a new initiative roll, short rest,
-// or long rest drains it earlier — whichever seam hits first wins). The clock
+// Infinity sentinel" program; lane D 2026-11-29 ladder flip): the disk authors
+// a real duration — 5e AND 2024 spells.json Warding Bond "1 hour"
+// (concentration: false) — so the backstop clock is FINITE at 1 round = 6
+// seconds: 1 hour → 600 rounds, and it ALSO carries the sweep marker DERIVED
+// off the same count via the canonical sweepClassForRounds: 600 rounds = 1
+// hour ⇒ 'rest' (a short rest or long rest drains it earlier — a new
+// initiative roll NEVER does; AGENTS.md Duration policy: an hour-scale clock
+// is class 'rest', whichever seam hits first wins). The clock
 // is only the authored backstop: the RAW enders from the disk prose — "ends
 // if you drop to 0 hit points or if you and the target become separated by
 // more than 60 feet", plus cast-again-on-either and the dismiss action — live
@@ -102,12 +106,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     await setRuntimeValue(targetName, 'activeBuffs', finalTargetBuffs, campaignName);
     await setRuntimeValue(casterName, 'activeBuffs', finalCasterBuffs, campaignName);
 
-    // Owner duration law (2026-11-29): FINITE 600-round authored backstop
-    // (1 hour at 1 round = 6 seconds) + until:'combat' sweep marker for BOTH
+    // Owner duration law (2026-11-29; lane D ladder flip): FINITE 600-round
+    // authored backstop (1 hour at 1 round = 6 seconds) + the sweep marker
+    // DERIVED via sweepClassForRounds (600 ⇒ 'rest': a short OR long rest
+    // drains it earlier, an initiative roll never does) for BOTH
     // bonded buffs, with NO expireOnCreatureName anchor (CLA-345 anchor-
     // first-turn drain: an anchor strips the ward at the caster's NEXT
     // turn-start, round+1). Matures at round seams OR drains earlier at the
-    // initiative/rest sweeps — whichever hits first wins.
+    // rest sweeps — whichever hits first wins.
     // Registered in ONE merged write (§6-#18: sequential addExpiration calls race —
     // each POST wholesale-replaces the char store, so only one clock survived live).
     // Keeps any non-warding-bond expirations so stale ward clocks cannot strip
@@ -122,7 +128,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         appliedRound,
         expiryRounds: 600,
         expireOnCreatureName: null,
-        until: 'combat',
+        until: sweepClassForRounds(600),
     });
     await setRuntimeValue(casterName, KEY, [...keptExpirations, wardClock(targetName), wardClock(casterName)], campaignName);
 

@@ -23,6 +23,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    // G2 drain-matrix legs drive the REAL expirationQueue/clearExpirationEffects
+    // dispatcher; its merged-write lane needs setRuntimeObject (+ getAllStoreKeys).
+    setRuntimeObject: vi.fn(),
+    getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({
@@ -47,6 +51,8 @@ import { addEntry } from '../../../services/ui/logService.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
 import { addSilencedTarget } from '../../../services/rules/features/silenceService.js';
 import { getCombatContext } from '../../../services/rules/combat/damageUtils.js';
+// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../services/rules/effects/expirationQueue.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -309,6 +315,9 @@ describe('SilenceModal', () => {
         await confirm(1);
 
         expect(addExpiration).toHaveBeenCalledTimes(2);
+        // G2 D1=B fix#32-Hex backstop clocks: authored 'Up to 10 minutes' ⇒
+        // {rounds:100, until:'combat'} derived via sweepClassForRounds at the
+        // site. Concentration remains the primary ender; clock is backstop.
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'Wizard1',
             targetName: 'Goblin1',
@@ -317,6 +326,8 @@ describe('SilenceModal', () => {
                 { type: 'remove_active_buff', buffName: 'Silence' },
             ],
             campaignName: CAMPAIGN,
+            rounds: 100,
+            until: 'combat',
         });
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'Wizard1',
@@ -329,7 +340,20 @@ describe('SilenceModal', () => {
                 { type: 'clear_runtime_value', creatureName: 'Wizard1', key: 'silenceRadius' },
             ],
             campaignName: CAMPAIGN,
+            rounds: 100,
+            until: 'combat',
         });
+
+        // Drain matrix (fix#41/#43 house pattern): combat class drains at
+        // newCombat/shortRest/longRest; matures exactly at appliedRound + 100.
+        const row = { target: 'Goblin1', effects: [{ type: 'condition', condition: 'deafened' }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
+        expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+        expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+        expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+        expect(processExpirationList([row], 106, 'Goblin1', CAMPAIGN, 'Nobody'))
+            .toEqual({ processed: [row], expiredCount: 0, changed: false });
+        expect(processExpirationList([row], 107, 'Goblin1', CAMPAIGN, 'Nobody'))
+            .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('logs a condition entry per target plus a final ability_use carrying radius and accepted names, then refreshes and closes', async () => {

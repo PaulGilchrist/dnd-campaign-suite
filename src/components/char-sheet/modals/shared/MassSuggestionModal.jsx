@@ -6,11 +6,24 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
 import { prepareSpellCast, isFreeCastAuthorized } from '../../../../services/rules/spells/spellPreparationService.js';
 import { normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { logConditionApplied, logSaveResultEntry } from './saveResultLogging.js';
+
+// LANE G1 (owner ruling D4=A 2026-11-29): Mass Suggestion is authored
+// '24 hours', concentration FALSE on BOTH disk rulesets (spells.json /
+// 2024/spells.json) ⇒ day-scale ladder class: FINITE 14,400-round count at
+// 1 round = 6 seconds + the class DERIVED via sweepClassForRounds
+// (14400 ⇒ 'longRest': ONLY a long rest sweeps it early — an initiative
+// roll or short rest never does — or the count matures, whichever seam hits
+// first; AGENTS.md law names Mass Suggestion as longRest class). The
+// pre-fix ghost calls (no rounds/no until) were immortal un-sweepable holds.
+// Primary enders stay: "The spell ends if you or your allies deal damage to
+// the target" rides the generic damage→charm lane.
+const MASS_SUGGESTION_ROUNDS = 14400;
 
 // SP-079 (§CLA-208 pay-at-open family): the lv6 spell slot is spent at chooser
 // CONFIRM, not at row-click/open. The open lane (handleNonSorcererCast) forwards
@@ -100,7 +113,7 @@ function MassSuggestionModal({
                     applyCharmedToTarget(targetName, campaignName);
                     addExpiration({ attackerName: casterName, targetName, effects: [
                         { type: 'charmed', condition: 'charmed' },
-                    ], campaignName });
+                    ], campaignName, rounds: MASS_SUGGESTION_ROUNDS, until: sweepClassForRounds(MASS_SUGGESTION_ROUNDS) });
 
                     await addEntry(campaignName, {
                         type: 'condition',
@@ -231,7 +244,7 @@ function MassSuggestionModal({
             applyCharmedToTarget(targetName, campaignName);
             addExpiration({ attackerName: casterName, targetName, effects: [
                 { type: 'charmed', condition: 'charmed' },
-            ], campaignName });
+            ], campaignName, rounds: MASS_SUGGESTION_ROUNDS, until: sweepClassForRounds(MASS_SUGGESTION_ROUNDS) });
 
             await logConditionApplied(campaignName, {
                 targetName,

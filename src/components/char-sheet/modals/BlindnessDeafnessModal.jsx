@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import './BlindnessDeafnessModal.css';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 import { rollD20 } from '../../../services/dice/diceRoller.js';
 import { addCondition } from '../../../services/combat/conditions/conditionSaveService.js';
 import utils from '../../../services/ui/utils.js';
@@ -45,9 +46,19 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
         const effectKey = `blindnessDeafness_${effect.condition}`;
         setRuntimeValue(targetName, effectKey, true, campaignName);
 
+        // LANE G1 (owner ruling D4=A 2026-11-29): BOTH disk rulesets author
+        // Blindness/Deafness '1 minute', concentration FALSE (spells.json) —
+        // no concentration machinery lives here, so this clock is THE ender:
+        // FINITE 10 rounds at 1 round = 6 seconds + the class DERIVED via
+        // sweepClassForRounds (10 ⇒ 'combat': a new initiative roll, short
+        // rest, or long rest drain it early; whichever seam hits first). The
+        // pre-fix ghost call carried no rounds — an immortal hold. The modal's
+        // own 'initiative-rolled' listener above stays the in-modal primary
+        // clear for the caster's next combat, and the GM manual-remove lane
+        // stays available; the clock backstops both.
         addExpiration({ attackerName, targetName, effects: [
             { type: 'condition', condition: effect.condition },
-        ], campaignName });
+        ], campaignName, rounds: 10, until: sweepClassForRounds(10) });
 
         setAffectedTargets(prev => [...prev, { targetName, condition: effect.condition }]);
 

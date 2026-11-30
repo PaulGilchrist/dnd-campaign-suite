@@ -18,8 +18,10 @@ const ROLL_ICON_TYPES = {
   'save-prismatic-spray-violet': 'fa-door-open',
   'save-imprisonment': 'fa-shield-halved',
   'save-confusion': 'fa-shield-halved',
-  'save-forcecage': 'fa-shield-halved',
-  'save-forcecage-escape': 'fa-shield-halved',
+  // 'save-forcecage' / 'save-forcecage-escape' icons removed 2026-11-30
+  // (owner ruling W17=A): the Forcecage reroll/escape seam that produced them
+  // is retired — no producer remains ('save-forcecage-escape' had none since
+  // the Q6 dead-handleEscape trim 2026-11-29).
   'save-maze': 'fa-shield-halved',
   'save-maze-escape': 'fa-shield-halved',
   'aoe-damage': 'fa-wand-magic-sparkles',

@@ -560,6 +560,8 @@ describe('confusionHandler - save results', () => {
           { type: 'confusion_turn_start', name: 'Confusion' },
         ],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

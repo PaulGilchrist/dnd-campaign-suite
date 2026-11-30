@@ -168,6 +168,14 @@ describe('MA-1842 ongoing grapple-damage producer', () => {
             targetName: 'ElderPaladin',
             campaignName: 'test-campaign',
             rounds: 100,
+            // Lane G3 owner ruling D5 (2026-11-29): the backstop clock arms
+            // with the class DERIVED via sweepClassForRounds(100) ⇒ 'combat'
+            // (derivation round-trip + drain seams pinned in
+            // parkedSitesG3DrainMatrix.test.js). The release lanes in
+            // constrictGrappleService.js (Grappled-gate / grappler-dead)
+            // stay the PRIMARY enders; the marker only prunes the te
+            // across combats.
+            until: 'combat',
             effects: [{ type: 'remove_target_effect', effectKey: 'constrict_grapple', source: 'Apep 1', target: 'ElderPaladin' }],
         }));
         // "ONE backstop clock" is the contract: a duplicate second grant

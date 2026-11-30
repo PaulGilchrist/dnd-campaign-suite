@@ -44,6 +44,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -94,6 +97,10 @@ function makeServiceShell(automation = {}) {
   return {
     name: 'Dominate Person',
     automation: { type: 'dominate_person', saveDc: 15, targetName: 'Decoy Villager', advantage: false, ...automation },
+    // G2 D1=B: the handler derives the fix#32-Hex backstop clock off THIS disk
+    // row (services thread the full spell; 5e 'Up to 1 minute' / 2024
+    // 'Concentration, up to 1 minute' are the same ladder rung ⇒ {10,'combat'}).
+    spell: { name: 'Dominate Person', duration: 'Up to 1 minute' },
   };
 }
 
@@ -108,6 +115,10 @@ function setupBaseMocks(saveResult = { success: true }) {
     promise: Promise.resolve(saveResult),
   });
 }
+
+import { addExpiration } from '../../../rules/effects/expirations.js';
+// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 describe('dominateHandler.handle (Dominate Person — name-variant lane, trio close)', () => {
   beforeEach(() => {
@@ -194,12 +205,34 @@ describe('dominateHandler.handle (Dominate Person — name-variant lane, trio cl
       payload: {
         type: 'automation_info',
         name: 'Dominate Person',
-        description: 'Goblin failed WIS save (DC 18) against Dominate Person. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost, on initiative roll, short rest, or long rest.',
+        description: 'Goblin failed WIS save (DC 18) against Dominate Person. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A new combat or a rest ends it earlier.',
       },
     });
     // Charm mechanics themselves (dedup, latch, single-write count) are #1901 canon —
     // only the person-name identity of the write is evidence-checked here.
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+  });
+
+  it('G2 D1=B slot leg (Person, combat rung): exact raw-arg {10,combat} + drain matrix vs the real queue', async () => {
+    setupBaseMocks({ success: false, roll: 5, total: 7 });
+    getRuntimeValue.mockReturnValue([]);
+    await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
+    expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+      attackerName: 'TestCaster',
+      targetName: 'Goblin',
+      effects: [{ type: 'dominated', condition: 'charmed' }],
+      campaignName,
+      rounds: 10,
+      until: 'combat',
+    }));
+    const row = { target: 'Goblin', effects: [{ type: 'dominated', condition: 'charmed' }], appliedRound: 7, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+    expect(processExpirationList([row], 16, 'TestCaster', campaignName, 'Nobody'))
+      .toEqual({ processed: [row], expiredCount: 0, changed: false });
+    expect(processExpirationList([row], 17, 'TestCaster', campaignName, 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
   });
 
   it('no-target early return still carries the spell name', async () => {
@@ -234,5 +267,82 @@ describe('dominateHandler.handle (Dominate Person — name-variant lane, trio cl
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('Goblin');
     consoleSpy.mockRestore();
+  });
+
+  // G5 (owner ruling W3=A 2026-11-30 — UPCAST DATA ENRICHMENT): the 5e disk
+  // row now authors the established upcast_at_slot_level shape, byte-true to
+  // the row's OWN higher_level prose ("6th-level slot → 10 minutes; 7th-level
+  // → 1 hour; 8th level or higher → 8 hours"). The engine picks the HIGHEST
+  // AUTHORED RUNG ≤ action.spellSlotLevel and parses it through the canonical
+  // clauseCombatScopedDuration. The G2 leg above is the slot-5 base rung,
+  // byte-identical. The 2024 row authors NO upcast prose — 2024 casts ride
+  // the base byte at every slot (a rung is never invented — MA-1215).
+  describe('G5 upcast-ladder boundary legs (Person disk ladder)', () => {
+    const PERSON_LADDER = { 5: '1_minute', 6: '10_minutes', 7: '1_hour', 8: '8_hours', 9: '8_hours' };
+
+    function makeLadderedShell(ladder, slotLevel) {
+      const shell = makeServiceShell();
+      shell.spell = { ...shell.spell, upcast_at_slot_level: ladder };
+      shell.spellSlotLevel = slotLevel;
+      return shell;
+    }
+
+    it.each([
+      [5, 10, 'combat'],
+      [6, 100, 'combat'],
+      [7, 600, 'rest'],
+      [8, 4800, 'rest'],
+      [9, 4800, 'rest'],
+    ])('slot %i → clock {rounds:%i, until:%s}', async (slotLevel, rounds, until) => {
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeLadderedShell(PERSON_LADDER, slotLevel), makePlayerStats(), campaignName, null);
+
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+        attackerName: 'TestCaster',
+        targetName: 'Goblin',
+        effects: [{ type: 'dominated', condition: 'charmed' }],
+        campaignName,
+        rounds,
+        until,
+      }));
+    });
+
+    it('no authored ladder (2024-shape row: no upcast prose): base byte drives every slot', async () => {
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+      const shell = makeServiceShell();
+      shell.spell = { name: 'Dominate Person', duration: 'Concentration, up to 1 minute' };
+      shell.spellSlotLevel = 9;
+
+      await handle(shell, makePlayerStats(), campaignName, null);
+
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
+    });
+
+    it('malformed ladder byte is LOUD and arms NO clock (dominated latch still registers)', async () => {
+      const localSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeLadderedShell({ 6: 'who-knows' }, 6), makePlayerStats(), campaignName, null);
+
+      expect(localSpy).toHaveBeenCalledWith(expect.stringContaining('who-knows'));
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: undefined, until: undefined }));
+      localSpy.mockRestore();
+    });
+
+    it('non-numeric ladder key is LOUD and the rung is ignored (base byte drives)', async () => {
+      const localSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeLadderedShell({ 'sixth': '10_minutes' }, 6), makePlayerStats(), campaignName, null);
+
+      expect(localSpy).toHaveBeenCalledWith(expect.stringContaining('Non-numeric upcast_at_slot_level key'));
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
+      localSpy.mockRestore();
+    });
   });
 });

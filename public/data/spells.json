@@ -3190,7 +3190,15 @@
             "Druid",
             "Sorcerer"
         ],
-        "subclasses": []
+        "subclasses": [],
+        "upcast_at_slot_level": {
+            "4": "1_minute",
+            "5": "1_minute",
+            "6": "1_minute",
+            "7": "1_minute",
+            "8": "1_minute",
+            "9": "8_hours"
+        }
     },
     {
         "index": "dominate-monster",
@@ -3238,6 +3246,10 @@
                     }
                 ]
             }
+        },
+        "upcast_at_slot_level": {
+            "8": "1_hour",
+            "9": "8_hours"
         }
     },
     {
@@ -3270,7 +3282,14 @@
             "Sorcerer",
             "Wizard"
         ],
-        "subclasses": []
+        "subclasses": [],
+        "upcast_at_slot_level": {
+            "5": "1_minute",
+            "6": "10_minutes",
+            "7": "1_hour",
+            "8": "8_hours",
+            "9": "8_hours"
+        }
     },
     {
         "index": "dream",
@@ -5630,7 +5649,7 @@
         ],
         "material": "A gem-encrusted bowl worth at least 1,000gp, which the spell consumes.",
         "ritual": false,
-        "duration": "Instantaneous",
+        "duration": "24_hours",
         "concentration": false,
         "casting_time": "10 minutes",
         "level": 6,

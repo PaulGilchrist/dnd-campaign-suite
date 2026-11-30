@@ -1,6 +1,7 @@
 import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
 import { handle as handleTeleport } from '../class-warlock/tempTeleportHandler.js';
 import { handle as handleVowOfEnmity } from '../class-cleric-paladin/vowOfEnmityHandler.js';
 import { handle as handleSacredWeapon } from '../class-cleric-paladin/sacredWeaponHandler.js';
@@ -16,6 +17,7 @@ import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { endDraconicFlightBuff } from '../../../rules/features/draconicFlightService.js';
 import { resolveHalfSpeedFeet } from '../../../rules/core/speedUtils.js';
 import { clauseDurationRounds, clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 const FLY_SPEED_EFFECT = 'fly_speed_equals_walk_speed';
 
@@ -583,9 +585,12 @@ function logSeeInvisibilityToggle(action, playerStats, campaignName, wasActive) 
 
 async function handleHasteToggle(action, playerStats, targetName, campaignName, wasActive) {
     if (!wasActive) {
-        addExpiration({ attackerName: playerStats.name, targetName, effects: [
-            { type: 'remove_active_buff', buffName: action.name }
-        ], campaignName });
+        // G2 D1=B: the former designed-hold emitter is folded into the shared
+        // buffBackstopClock emitter (third Haste lane). auto.effect === 'haste'
+        // gate upstream proves the automation row; authored 'Concentration, up
+        // to 1 minute' ⇒ {rounds:10, until:'combat'} backstop; concentration
+        // stays the primary ender (whichever seam/clock hits first ends it).
+        armBuffBackstopClock({ attackerName: playerStats.name, targetName, buffName: action.name, durationText: action.automation?.duration, campaignName });
         return;
     }
     const storedConditions = getRuntimeValue(targetName, 'activeConditions') || [];
@@ -828,9 +833,23 @@ export async function confirmTelepathicSpeech(action, playerStats, campaignName,
     }
 
     if (!wasActive) {
+        // OWNER RULING D5 (2026-11-29): Telepathic Speech "lasts minutes
+        // equal to the caster's level — convert to rounds" at 1 round = 6 s.
+        // The clock is already the rounds shape (minutes×10); it now carries
+        // the sweep class DERIVED via sweepClassForRounds — every reachable
+        // level (1–20 ⇒ 10–200 rounds) lands on the 'combat' rung. The clock
+        // is the deterministic entry ender; the toggle-off leg above stays
+        // the primary user-facing ender (it removes the buff keys).
+        // Disk note: TWO level-minutes rows ride this lane — 2024 Sorcerer
+        // "Telepathic Speech" (classes.json:10982, "Duration: minutes equal
+        // to Sorcerer level") and 2024 Warlock "Awakened Mind"
+        // (classes.json:12524, "Duration: minutes equal to Warlock level");
+        // the 5e Awakened Mind row (classes.json:12832) authors NO duration
+        // (Special/at-will). The code's playerStats.level mechanic is kept
+        // as ruled.
         addExpiration({ attackerName: playerName, targetName: playerName, effects: [
             { type: 'remove_active_buff', buffName: featureName }
-        ], campaignName, rounds: durationMinutes * 10 });
+        ], campaignName, rounds: durationMinutes * 10, until: sweepClassForRounds(durationMinutes * 10) });
     }
 
     await addEntry(campaignName, {

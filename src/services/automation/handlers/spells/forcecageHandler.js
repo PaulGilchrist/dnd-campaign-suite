@@ -7,19 +7,39 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 /**
- * Forcecage spell handler (2024 ruleset).
+ * Forcecage spell handler (per-ruleset).
  * Mechanics:
  * - 100-foot range, Cube-shaped prison of magical force (cage or box)
  * - Creatures completely inside the area are trapped (selected via CreatureSelectionModal)
  * - Trapped creatures can't leave by nonmagical means
  * - No attack, spell, or effect can pass between inside and outside the prison
- * - Trapped creature can attempt a CHA save (click the badge) to use
- *   teleportation/interplanar travel to exit; success ends the trap for that creature
+ * - W17=A (owner ruling 2026-11-30, textbook): there is NO repeat escape save.
+ *   A trapped creature only gets a CHA save when it ATTEMPTS teleportation or
+ *   interplanar travel (success exits and wastes the magic, failure can't exit
+ *   and wastes it) — GM-adjudicated; the teleport-attempt lane is a NEW QUEUE.
  * - Cage extends into the Ethereal Plane (blocks ethereal travel)
  * - Can't be dispelled by Dispel Magic
- * - Concentration, up to 1 hour (2024)
+ * - G2 FACET 3 (owner ruling D3=B-then-A 2026-11-29 — textbook-verified, the
+ *   disk rows are TRUE and the handler's blanket concentration stamp was the
+ *   defect): 5e public/data/spells.json '1 hour' concentration FALSE (SRD);
+ *   2024 public/data/2024/spells.json 'Concentration, up to 1 hour' TRUE. The
+ *   per-ruleset diskRow envelope from forcecageService.js (#1365) rides
+ *   action.automation.duration/.concentration and SELECTS the semantics here:
+ *   5e casts write ZERO concentration (no addConcentration, te concentration
+ *   false, log copy without the 'Concentration' word); 2024 keeps it.
+ *   BOTH rulesets arm the same finite clock off the authored hour via the
+ *   canonical parser clauseCombatScopedDuration ⇒ {rounds:600, until:'rest'}
+ *   (≥1 h <24 h ladder rung: a short OR long rest sweeps it — an initiative
+ *   roll never drains an hour-scale clock; maturity at +600 is the whichever-
+ *   first partner). For 5e the clock is the ender (nothing else clears the
+ *   cage); for 2024 CONCENTRATION remains the primary ender
+ *   (clearPendingExpirations, concentrationService.js:289, untouched) and the
+ *   clock is the fix#32-Hex BACKSTOP. The badge-CHA-save reroll seam
+ *   (createRollConditionSaveHandler handleForcecageSuccess) was RETIRED
+ *   2026-11-30 (owner ruling W17=A) — Forcecage grants no repeat save.
  */
 
 function getForcecageEffects() {
@@ -27,13 +47,12 @@ function getForcecageEffects() {
     return Array.isArray(effects) ? effects.filter(te => te.effect === 'forcecage') : [];
 }
 
-/**
- * True when a creature is inside any Forcecage.
- */
-export function isCreatureTrappedInForcecage(creatureName) {
-    if (!creatureName) return false;
-    return getForcecageEffects().some(te => te.target === creatureName);
-}
+// isCreatureTrappedInForcecage: DEAD EXPORT — REMOVED 2026-11-30 (owner
+// ruling W7=A, trapped-check retirement sweep). Zero call sites repo-wide and
+// unused inside this module (isForcecageBlocked below reads
+// getForcecageEffects() directly; the retired handleEscape twin — deleted
+// 2026-11-29, Q6 — did its own find()). Symmetric twin of the
+// banishment/maze/imprisonment removals in the same sweep.
 
 /**
  * True when an attack/effect between attacker and target must be blocked by
@@ -59,27 +78,19 @@ export function isForcecageBlocked(attackerName, targetName, _campaignName) {
     return true;
 }
 
-/**
- * Remove the Forcecage target effect for a creature inside a specific cage.
- * Returns the removed effect, or null when none was found.
- */
-export function removeForcecageEffect(targetName, sourceName, campaignName) {
-    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const effects = Array.isArray(storedEffects) ? storedEffects : [];
-    const existing = effects.find(te => te.effect === 'forcecage' && te.target === targetName && te.source === sourceName);
-    if (!existing) return null;
+// removeForcecageEffect: dead export — REMOVED 2026-11-30 (owner ruling
+// W17=A). Its sole production consumer was createRollConditionSaveHandler's
+// handleForcecageSuccess reroll seam, retired with the ruling. The te enders
+// now are the {600,'rest'} clock (both rulesets; 5e ender / 2024 backstop),
+// 2024 concentration loss (clearPendingExpirations), the rest-sweep filters
+// (restRules-shortRest/restRules-longRest), and the manual GM badge-×
+// (ConditionEffectBadges REMOVE_HANDLERS.target_effect) — none of which route
+// through this function (expiry removals use the generic handleRemoveTargetEffect).
 
-    setRuntimeValue(
-        'campaign',
-        'targetEffects',
-        effects.filter(te => !(te.effect === 'forcecage' && te.target === targetName && te.source === sourceName)),
-        campaignName
-    );
-    return existing;
-}
-
-function imprisonTarget(targetName, casterName, dc, campaignName) {
-    // Track the Forcecage effect with DC and source for cleanup and escape checks
+function imprisonTarget(targetName, casterName, dc, campaignName, { isConcentrating, durationLabel, clock }) {
+    // Track the Forcecage effect with DC and source for cleanup and the
+    // GM-adjudicated teleport-attempt save (dc is reference data; W17=A: the
+    // engine never re-rolls it automatically)
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = Array.isArray(storedEffects) ? [...storedEffects] : [];
     const forcecageEffect = {
@@ -88,8 +99,10 @@ function imprisonTarget(targetName, casterName, dc, campaignName) {
         source: casterName,
         dc: dc,
         saveAbility: 'CHA',
-        duration: 'concentration',
-        concentration: true,
+        // FACET 3 (D3): 5e te reflects the authored '1 hour' NON-concentrating
+        // duration (no concentration flag); 2024 keeps the concentration stamp.
+        duration: isConcentrating ? 'concentration' : durationLabel,
+        ...(isConcentrating ? { concentration: true } : {}),
     };
     const existingIdx = effects.findIndex(
         te => te.target === targetName && te.effect === 'forcecage'
@@ -101,9 +114,13 @@ function imprisonTarget(targetName, casterName, dc, campaignName) {
     }
     setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
 
+    // FACET 3: the pre-fix unmarked hold becomes the authored-hour clock
+    // {rounds:600, until:'rest'} (canonical parser off the disk duration). 5e:
+    // the clock is the ENDER (nothing else clears the cage); 2024: BACKSTOP under
+    // concentration (clearPendingExpirations stays primary) — first seam wins.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'forcecage', target: targetName, source: casterName },
-    ], campaignName });
+    ], campaignName, rounds: clock?.rounds, until: clock?.until });
 
     addEntry(campaignName, {
         type: 'condition',
@@ -111,7 +128,9 @@ function imprisonTarget(targetName, casterName, dc, campaignName) {
         characterName: targetName,
         condition: 'Forcecaged',
         reason: 'Forcecage spell',
-        note: `${targetName} is trapped in a Forcecage cast by ${casterName}. Cannot leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. Must make a CHA save (DC ${dc}) to use teleportation or interplanar travel to exit. Cage extends into the Ethereal Plane. Can't be dispelled by Dispel Magic. Concentration, up to 1 hour.`,
+        // FACET 3: class-true duration copy — 5e drops the false 'Concentration'
+        // word (authored '1 hour'); 2024 keeps 'Concentration, up to 1 hour'.
+        note: `${targetName} is trapped in a Forcecage cast by ${casterName}. Cannot leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. No repeat save — attempting teleportation or interplanar travel forces a CHA save (DC ${dc}): success exits the cage, failure wastes the magic. Cage extends into the Ethereal Plane. Can't be dispelled by Dispel Magic. ${durationLabel}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[forcecage] Error:", e); });
 }
@@ -177,18 +196,33 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    // Register concentration (2024 rules — concentration, up to 1 hour)
-    registerForcecageConcentration(casterName, playerStats, campaignName);
+    // FACET 3 (D3=B-then-A): the ruleset diskRow (duration + concentration flag)
+    // rides action.automation from forcecageService.js. The clock is DERIVED off
+    // the authored hour via the canonical parser — 5e '1 hour' and 2024
+    // 'Concentration, up to 1 hour' both ⇒ {rounds:600, until:'rest'}.
+    const durationLabel = auto.duration || '1 hour';
+    const isConcentrating = auto.concentration === true;
+    const clock = clauseCombatScopedDuration(durationLabel);
+    if (!clock) {
+        console.error(`[forcecage] Unparseable authored duration "${durationLabel}" — no clock armed (manual GM removal only)`);
+    }
+
+    // Register concentration ONLY when the ruleset row is concentrated (2024).
+    // 5e Forcecage (concentration:false) writes ZERO concentration — the clock
+    // and the manual GM badge-× are the only enders (W17=A: no escape reroll).
+    if (isConcentrating) {
+        registerForcecageConcentration(casterName, playerStats, campaignName);
+    }
 
     const trapped = [];
 
     for (const target of targets) {
-        imprisonTarget(target.name, casterName, dc, campaignName);
+        imprisonTarget(target.name, casterName, dc, campaignName, { isConcentrating, durationLabel, clock });
         trapped.push(target.name);
     }
 
     const summary = trapped.length > 0
-        ? `Forcecage traps ${trapped.length} creature(s): ${trapped.join(', ')}. Trapped creatures can't leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. Click a creature's Forcecaged badge to attempt a CHA save (DC ${dc}); on success the creature can use teleportation or interplanar travel to exit.`
+        ? `Forcecage traps ${trapped.length} creature(s): ${trapped.join(', ')}. Trapped creatures can't leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. There is no repeat escape save — a creature attempting teleportation or interplanar travel must first make a CHA save (DC ${dc}).`
         : 'No creatures trapped by Forcecage.';
 
     return {
@@ -197,112 +231,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'automation_info',
             name: action.name,
             description: summary,
-        },
-    };
-}
-
-/**
- * forcecageEscapeHandler — triggered when a forcecaged creature attempts
- * teleportation or interplanar travel to escape (forcecage_escape action).
- * Mechanics:
- * - CHA saving throw against the caster's DC
- * - On success: creature escapes and the Forcecage effect is removed
- * - On failure: creature doesn't exit and wastes the spell/effect
- */
-function resolveEscapeTargetName(action) {
-    return action.metaCtx?.target || action.metaCtx?.forcecageTargetName;
-}
-
-function resolveForcecageCreatureBonuses(targetCreature) {
-    return {
-        chaBonus: targetCreature?.abilities?.CHA?.bonus ?? 0,
-        chaProficiency: targetCreature?.proficiency ?? 0,
-    };
-}
-
-export async function handleEscape(action, playerStats, campaignName, _mapName) {
-    const targetName = resolveEscapeTargetName(action);
-
-    if (!targetName) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Forcecage Escape',
-                description: 'No target specified for Forcecage escape check.',
-            },
-        };
-    }
-
-    const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const effects = Array.isArray(targetEffects) ? targetEffects : [];
-    const forcecageEffect = effects.find(
-        te => te.effect === 'forcecage' && te.target === targetName
-    );
-
-    if (!forcecageEffect) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Forcecage Escape',
-                description: `${targetName} is not trapped by Forcecage.`,
-            },
-        };
-    }
-
-    const targetCreature = (action.metaCtx?.creatures || []).find(c => c.name === targetName);
-    const { chaBonus, chaProficiency } = resolveForcecageCreatureBonuses(targetCreature);
-    const saveDc = forcecageEffect.dc || 15;
-
-    // Roll the CHA saving throw
-    const roll = Math.floor(Math.random() * 20) + 1;
-    const total = roll + chaBonus + chaProficiency;
-    const success = total >= saveDc;
-
-    if (success) {
-        const removed = removeForcecageEffect(targetName, forcecageEffect.source, campaignName);
-
-        addEntry(campaignName, {
-            type: 'save_result',
-            characterName: targetName,
-            rollType: 'save-forcecage-escape',
-            targetName,
-            saveDc,
-            saveType: 'CHA',
-            success: true,
-            description: `${targetName} succeeded on CHA save and escaped the Forcecage.`,
-        }).catch((e) => { console.error("[forcecageEscape] Error:", e); });
-
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Forcecage Escape',
-                description: removed
-                    ? `${targetName} succeeded on CHA save (${total} vs DC ${saveDc}) and escaped the Forcecage using teleportation/interplanar travel.`
-                    : `${targetName} succeeded on CHA save (${total} vs DC ${saveDc}).`,
-            },
-        };
-    }
-
-    addEntry(campaignName, {
-        type: 'save_result',
-        characterName: targetName,
-        rollType: 'save-forcecage-escape',
-        targetName,
-        saveDc,
-        saveType: 'CHA',
-        success: false,
-        description: `${targetName} failed CHA save and remains trapped in Forcecage.`,
-    }).catch((e) => { console.error("[forcecageEscape] Error:", e); });
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: 'Forcecage Escape',
-            description: `${targetName} failed CHA save (${total} vs DC ${saveDc}) and remains trapped in the Forcecage. The teleportation/interplanar travel spell or effect is wasted.`,
         },
     };
 }

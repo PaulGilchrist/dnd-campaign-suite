@@ -6,6 +6,18 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Ray of
+// Enfeeblement authored 'Up to 1 minute' (disk 5e spells.json,
+// concentration:true) / 2024 'Concentration, up to 1 minute' ⇒ {rounds:10,
+// until:'combat'} (canonical parser ×10 — the pre-fix '1 minute = 10 rounds
+// default' comment is now actually TRUE). BACKSTOP ONLY — CONCENTRATION remains
+// the primary ender (clearPendingExpirations, concentrationService.js:289,
+// untouched); the end-of-turn repeat-CON-save lane ends it earlier by RAW; the
+// anchored disadvantage_next_attack leg below keeps its expireOnCreatureName
+// shape (not a hold — untouched); first seam wins.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -89,10 +101,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         window.dispatchEvent(new CustomEvent('combat-summary-updated'));
     }
 
-    // Apply expiration (concentration handles duration; 1 minute = 10 rounds default)
+    // Apply expiration (concentration handles duration; authored 1 minute is the
+    // backstop clock {10,'combat'} — see concentrationBackstopClock doc)
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'ray_of_enfeeble_debuff', source: playerStats.name },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     addEntry(campaignName, {
         type: 'condition',

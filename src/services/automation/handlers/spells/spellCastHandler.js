@@ -4,6 +4,15 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../../../services/rules/spells/postCastRiderService.js';
 import { addEntry } from '../../../ui/logService.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Mantle of
+// Majesty is CODE-STAMPED '1_minute' (this file's own authored duration literal,
+// matching the 2024 College of Glamours feature text) ⇒ canonical parser ×10 ⇒
+// {rounds:10, until:'combat'}. BACKSTOP ONLY — CONCENTRATION remains the primary
+// ender (clearPendingExpirations, concentrationService.js:289, untouched); first
+// seam wins.
+const MANTLE_OF_MAJESTY_BACKSTOP_AUTHORED_DURATION = '1_minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import storage from '../../../ui/storage.js';
@@ -91,7 +100,7 @@ async function handleMantleOfMajesty(action, auto, playerStats, campaignName) {
     await setRuntimeValue(playerStats.name, 'activeBuffs', newBuffs, campaignName);
     addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
         { type: 'remove_active_buff', buffName: 'Mantle of Majesty' }
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(MANTLE_OF_MAJESTY_BACKSTOP_AUTHORED_DURATION) });
 
     // Set concentration on combat summary so initiative tracker shows it
     const combatSummary = getCombatSummary(campaignName);

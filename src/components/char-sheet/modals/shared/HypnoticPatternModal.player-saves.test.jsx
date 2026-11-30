@@ -180,6 +180,9 @@ describe('HypnoticPatternModal - Player Saves', () => {
                     { type: 'speed_zero', condition: 'speed_zero' },
                 ],
                 campaignName,
+                // G2 D1=B: {10,'combat'} backstop (Hypnotic Pattern authored 1 min).
+                rounds: 10,
+                until: 'combat',
             });
 
             const entries = saveResultLogs('PlayerAlly');

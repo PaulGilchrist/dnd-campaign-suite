@@ -223,6 +223,9 @@ describe('protectionFromEnergyHandler', () => {
         targetName: TARGET_NAME,
         effects: [{ type: 'remove_active_buff', buffName: 'Protection from Energy' }],
         campaignName: CAMPAIGN_NAME,
+        // G2 D1=B: authored 'Concentration, up to 1 hour' ⇒ {600,'rest'} backstop.
+        rounds: 600,
+        until: 'rest',
       });
     });
 

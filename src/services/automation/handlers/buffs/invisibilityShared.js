@@ -1,6 +1,26 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock), SHARED
+// lane: the clock is DERIVED per cast off the caller-threaded authored duration
+// string (Invisibility 5e 'Up to 1 hour' / 2024 'Concentration, up to 1 hour' ⇒
+// {rounds:600, until:'rest'}; Greater Invisibility 'Up to 1 minute' /
+// 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'}) via the
+// canonical parser clauseCombatScopedDuration — one emitter, both classes, no
+// per-spell constant can cover the lane. Unparseable text is LOUD, arms NO
+// clock (MA-1215 never-fabricate). DOCTRINE: BACKSTOP ONLY — CONCENTRATION
+// remains the primary ender (clearPendingExpirations, concentrationService.js:289,
+// untouched) and the attack/cast/roll-initiative early ender stays primary too;
+// whichever seam/clock hits first ends it.
+function invisibilityBackstopClock(durationText, logPrefix) {
+    const clock = clauseCombatScopedDuration(durationText);
+    if (!clock) {
+        console.error(`[${logPrefix}] Unparseable authored duration "${durationText}" — no backstop clock armed (concentration/attack-cast enders remain)`);
+    }
+    return clock;
+}
 
 function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName, buffName, abilityName, invisKeyPrefix, duration, logPrefix }) {
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -33,9 +53,10 @@ function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName
     };
     setRuntimeValue('campaign', 'targetEffects', [...targetEffects, invisEffect], campaignName);
 
+    const invisClock = invisibilityBackstopClock(duration, logPrefix);
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_active_buff', buffName }
-    ], campaignName });
+    ], campaignName, rounds: invisClock?.rounds, until: invisClock?.until });
 
     const isSelf = targetName === playerStats.name;
     addEntry(campaignName, {

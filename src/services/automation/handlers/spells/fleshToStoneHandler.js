@@ -6,6 +6,17 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { sendFleshToStonePrompt } from '../../../combat/conditions/savePromptService.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Flesh to
+// Stone authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
+// 2024 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'} (canonical
+// parser ×10). BACKSTOP ONLY for the RESTRAINED start of the procedure —
+// CONCENTRATION remains the primary ender (clearPendingExpirations,
+// concentrationService.js:289, untouched); first seam wins. Fix#42 law stands:
+// the STAGED-PETRIFY legs (3-fail terminal 'petrified' condition, applySpeedZero
+// anchor lane above) stay CLASS 5 — a statue lasts 'until cured', no clock.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 
 function applySpeedZero(campaignName, casterName, targetName) {
@@ -139,7 +150,7 @@ async function handleFleshToStoneRestrained({ campaignName, casterName, action, 
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'restrained' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     addEntry(campaignName, {
         type: 'save_result',

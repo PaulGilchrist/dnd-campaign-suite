@@ -11,9 +11,10 @@
  * forcecage mention in tests vi.mock's this module (caller-evidence grep,
  * 2026-10-20) — this is the sole lane exercising its internals.
  * Downstream owned by forcecageHandler.test.js (dispatch automation/index.js
- * forcecage → handle; the dead forcecage_escape key was purged 2026-11-29 — the
- * live escape lane is createRollConditionSaveHandler's direct removeForcecageEffect
- * import), targetEffectDefinitions.js:564
+ * forcecage → handle; the dead forcecage_escape key was purged 2026-11-29; the
+ * live reroll seam that then remained — createRollConditionSaveHandler's direct
+ * removeForcecageEffect import — was RETIRED 2026-11-30 per owner ruling W17=A:
+ * Forcecage grants no repeat save), targetEffectDefinitions.js:564
  * 'forcecage' te, and rest purge restRules-longRest.js:92 / restRules-shortRest.js:334
  * — those filters consume te rows PRODUCED by the handler, NOT here:
  * triggerForcecage performs ZERO store writes (no skipSync surface, no expiry

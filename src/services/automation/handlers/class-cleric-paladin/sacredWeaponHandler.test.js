@@ -188,7 +188,11 @@ describe('sacredWeaponHandler', () => {
         [expect.objectContaining({ name: 'Sacred Weapon', effect: 'sacred_weapon', damageTypeChoice: 'Radiant', duration: '10_minutes' })],
         campaignName,
       );
-      expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'TestHero', targetName: 'TestHero', effects: [{ type: 'remove_active_buff', buffName: 'Sacred Weapon' }], campaignName, rounds: 100 });
+      // Lane G3 owner ruling D7 (2026-11-29): the 100-round clock carries the
+      // class DERIVED via sweepClassForRounds(100) ⇒ 'combat' (drain matrix:
+      // parkedSitesG3DrainMatrix.test.js); toggle-off in handle() remains the
+      // primary user-facing ender and cancels this clock.
+      expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'TestHero', targetName: 'TestHero', effects: [{ type: 'remove_active_buff', buffName: 'Sacred Weapon' }], campaignName, rounds: 100, until: 'combat' });
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -238,6 +242,51 @@ describe('sacredWeaponHandler', () => {
         [expect.objectContaining({ damageTypeChoice: null })],
         campaignName,
       );
+    });
+
+    // G5 (owner ruling W4=A-fallback-kill 2026-11-30): the `|| '10_minutes'`
+    // fallback is DELETED — the disk byte (2024/classes.json:7563, always
+    // authored '10_minutes') is the single authority. An absent byte goes LOUD
+    // (G4 idiom) and stamps honestly (undefined); nothing silently inherits a
+    // code-side duration.
+    it('absent disk duration byte: LOUD console.error, buff stamped with NO duration (no fallback)', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
+
+        await applyDamageTypeChoice(
+          makeAction({ automation: { duration: undefined } }),
+          makePlayerStats(),
+          campaignName,
+          'Radiant Damage'
+        );
+
+        expect(consoleError).toHaveBeenCalledWith(
+          expect.stringContaining('Missing disk automation.duration byte on Sacred Weapon')
+        );
+        const buffWrite = setRuntimeValue.mock.calls.find(call => call[1] === 'activeBuffs');
+        expect(buffWrite).toBeDefined();
+        expect(buffWrite[2][0].duration).toBeUndefined();
+        // The 100-round clock is the sweep-contract lane, unaffected by the stamp.
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 100, until: 'combat' }));
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('disk byte present (the production shape): stamped verbatim, NO console.error', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
+
+        await applyDamageTypeChoice(makeAction(), makePlayerStats(), campaignName, 'Radiant Damage');
+
+        expect(consoleError).not.toHaveBeenCalled();
+        const buffWrite = setRuntimeValue.mock.calls.find(call => call[1] === 'activeBuffs');
+        expect(buffWrite[2][0].duration).toBe('10_minutes');
+      } finally {
+        consoleError.mockRestore();
+      }
     });
   });
 

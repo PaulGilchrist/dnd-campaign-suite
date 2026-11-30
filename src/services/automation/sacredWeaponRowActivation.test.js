@@ -211,7 +211,12 @@ describe('Sacred Weapon row activation → fingerprint delegation (CLA-301, pair
             [expect.objectContaining({ name: 'Sacred Weapon', effect: 'sacred_weapon', damageTypeChoice: 'Radiant', duration: '10_minutes' })],
             campaignName,
         );
-        expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'remove_active_buff', buffName: 'Sacred Weapon' }], campaignName, rounds: 100 });
+        // Lane G3 owner ruling D7 (2026-11-29): the 100-round clock carries
+        // the class DERIVED via sweepClassForRounds(100) ⇒ 'combat' (twin of
+        // sacredWeaponHandler.test.js:191; drain matrix:
+        // parkedSitesG3DrainMatrix.test.js). Toggle-off stays the primary
+        // user-facing ender and cancels this clock.
+        expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'remove_active_buff', buffName: 'Sacred Weapon' }], campaignName, rounds: 100, until: 'combat' });
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'ability_use', abilityName: 'Sacred Weapon' }));
     });
 

@@ -147,6 +147,7 @@ describe('MA-1369 honest triple press — AT WILL zero-spend, real te latch, re-
       targetName: 'Quasit 1',
       campaignName: 'test-campaign',
       rounds: 600,
+      until: 'rest',
       effects: [{ type: 'remove_target_effect', effectKey: 'invisible', source: 'Quasit 1', target: 'Quasit 1' }],
     }]);
     expect(logs).toHaveLength(1);

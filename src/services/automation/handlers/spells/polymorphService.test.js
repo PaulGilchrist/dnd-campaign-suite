@@ -45,7 +45,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *
  * Turn-based only: no timers in this lane's source or tests; expiry is the
  * owner-law FINITE 600-round backstop (authored "Concentration, up to 1
- * hour" at 1 round = 6 seconds) + until:'combat' sweep marker, cleared at
+ * hour" at 1 round = 6 seconds) + until:'rest' sweep marker (lane D ladder flip), cleared at
  * maturity or the earlier initiative/rest sweep — whichever seam hits first.
  */
 
@@ -87,7 +87,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { processExpirationList, sweepCombatScopedExpirations } from '../../../rules/effects/expirationQueue.js';
+import { processExpirationList, sweepCombatScopedExpirations, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
 import { handle as runPolymorphHandler } from './polymorphHandler.js';
 
 const campaignName = 'TestCampaign';
@@ -347,7 +347,7 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.any(Object), campaignName);
   });
 
-  it('writes the exact owner-law finite-clock pending expiration (1 hour ⇒ 600 + until:combat, never the retired Infinity sentinel) and preserves unrelated ones', async () => {
+  it('writes the exact owner-law finite-clock pending expiration (1 hour ⇒ 600 + until:rest — lane D ladder flip, never the retired Infinity sentinel) and preserves unrelated ones', async () => {
     const otherTarget = { target: 'Orc', effects: [{ type: 'hex' }], expiryRounds: Infinity };
     const otherType = { target: targetName, effects: [{ type: 'bless' }], expiryRounds: 5 };
     makeRuntime({ pendingExpirations: [otherTarget, otherType, { target: targetName, effects: [{ type: 'polymorph' }], expiryRounds: 1 }]});
@@ -357,7 +357,7 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
       otherTarget,
       otherType,
-      { target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+      { target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
     ], campaignName);
   });
 
@@ -367,7 +367,7 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     await confirmPolymorphTransform(baseTransform);
 
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
-      { target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' },
+      { target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
     ], campaignName);
   });
 
@@ -385,13 +385,15 @@ describe('polymorphService.confirmPolymorphTransform', () => {
       description: "Goblin is transformed into Wolf (CR 1/4) by TestCaster's Polymorph.",
     });
   });
-  // OWNER DURATION LAW (2026-11-29): the authored "Concentration, up to 1
-  // hour" backstop is a FINITE 600-round count (1 round = 6 seconds) + the
-  // until:'combat' sweep marker — whichever seam hits first wins. The
+  // OWNER DURATION LAW (2026-11-29; lane D ladder flip): the authored
+  // "Concentration, up to 1 hour" backstop is a FINITE 600-round count
+  // (1 round = 6 seconds) + the class DERIVED via the canonical
+  // sweepClassForRounds (600 ⇒ 'rest': drains at short/long rest seams,
+  // NEVER at an initiative roll) — whichever seam hits first wins. The
   // concentration break machinery (addConcentration above the clock write) is
   // the real ender and stays untouched; the clock/sweep only drains THIS
   // expiration entry. These legs drive the REAL queue.
-  describe('owner-law finite clock (1h ⇒ 600 + until:combat)', () => {
+  describe('owner-law finite clock (1h ⇒ 600 + until:rest)', () => {
     async function armClock() {
       makeRuntime();
       await confirmPolymorphTransform(baseTransform);
@@ -406,7 +408,7 @@ describe('polymorphService.confirmPolymorphTransform', () => {
 
     it('is SILENT and retained through round appliedRound+599, then matures exactly at appliedRound+600', async () => {
       const armed = await armClock();
-      expect(armed[0]).toEqual({ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' });
+      expect(armed[0]).toEqual({ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' });
       storeBacked(armed);
 
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -419,10 +421,22 @@ describe('polymorphService.confirmPolymorphTransform', () => {
       spy.mockRestore();
     });
 
-    it('marker leg: sweepCombatScopedExpirations drains the entry EARLY at the initiative/rest seam, long before the 600 count matures', async () => {
+    it('marker leg (universal-ladder drain matrix): SURVIVES the newCombat seam, drains EARLY at the shortRest AND longRest seams — long before the 600 count matures', async () => {
       const armed = await armClock();
+      const entry = armed[0];
+      // Class predicate (expirationQueue SWEEP_CLASS_SEAMS.rest).
+      expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
+
+      // Initiative seam touches NOTHING (byte-parity: zero rewrite).
       storeBacked(armed);
-      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName })).toBe(1);
+      setRuntimeValue.mockClear();
+      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+
+      // Short rest drains it exactly once and rewrites the store.
+      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(1);
       expect(setRuntimeValue).toHaveBeenLastCalledWith(casterName, 'pendingExpirations', [], campaignName);
     });
   });
@@ -446,7 +460,7 @@ describe('polymorphService.revertPolymorph', () => {
       if (key === 'campaign' && subKey === 'targetEffects') return [polymorphEffect];
       if (key === targetName && subKey === 'polymorphTempHp') return 22;
       if (key === targetName && subKey === 'tempHp') return 22;
-      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' }];
+      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' }];
       return undefined;
     });
   });
@@ -516,7 +530,7 @@ describe('polymorphService.revertPolymorph', () => {
   it('removes the polymorph expiration from the caster, preserving other types', () => {
     const bless = { target: targetName, effects: [{ type: 'bless' }], expiryRounds: 5 };
     getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' }, bless];
+      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' }, bless];
       return undefined;
     });
 
@@ -530,7 +544,7 @@ describe('polymorphService.revertPolymorph', () => {
     const otherEffect = { target: targetName, source: casterName, effect: 'polymorph', beastName: 'Wolf' };
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [otherEffect];
-      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'combat' }];
+      if (key === casterName && subKey === 'pendingExpirations') return [{ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' }];
       return undefined;
     });
 

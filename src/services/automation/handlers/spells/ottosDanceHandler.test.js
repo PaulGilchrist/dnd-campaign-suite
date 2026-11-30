@@ -368,6 +368,8 @@ describe('ottosDanceHandler.handle', () => {
           { type: 'speed_zero', condition: 'speed_zero' },
         ],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

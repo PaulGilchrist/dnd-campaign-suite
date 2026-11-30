@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 // 10 minutes × 10 rounds/minute — expirationQueue round-based pattern
 // (naturesSanctuaryHandler precedent: 1 minute = 10 rounds).
@@ -114,10 +115,20 @@ async function activateSacredWeapon(action, playerStats, campaignName, chosenOpt
         ? (auto.options || []).find(o => o.name === chosenOptionName)
         : null;
 
+    // G5 (owner ruling W4=A-fallback-kill 2026-11-30): the old `|| '10_minutes'`
+    // code-side fallback is DELETED. Owner book-verified 2024 PHB p.113 = 10
+    // minutes and the disk row (public/data/2024/classes.json:7563) ALWAYS
+    // authors "duration": "10_minutes" — the byte is the single authority. If
+    // the byte is ever absent we go LOUD (G4 idiom) and stamp honestly
+    // (undefined) rather than invent a duration (no-fallbacks law).
+    if (!auto.duration) {
+        console.error(`[sacredWeaponHandler] Missing disk automation.duration byte on ${action.name} — buff stamped with NO duration (2024/classes.json always authors '10_minutes'; investigate the row)`);
+    }
+
     const buff = {
         name: action.name,
         effect: 'sacred_weapon',
-        duration: auto.duration || '10_minutes',
+        duration: auto.duration,
         damageTypeChoice: chosen?.damageType || null,
     };
 
@@ -126,9 +137,15 @@ async function activateSacredWeapon(action, playerStats, campaignName, chosenOpt
     const newBuffs = [...activeBuffs.filter(b => b.name !== action.name), buff];
     await setRuntimeValue(playerName, 'activeBuffs', newBuffs, campaignName);
 
+    // OWNER RULING D7 (2026-11-29): the 100-round clock carries the sweep
+    // class DERIVED via sweepClassForRounds(100) ⇒ 'combat' — a new
+    // initiative roll or a rest prunes a stale buff across encounters, at
+    // worst whichever-first with the 100-round maturity. The toggle-off leg
+    // in handle() stays the primary user-facing ender (it also cancels this
+    // clock so it can never kill a future re-activation).
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'remove_active_buff', buffName: action.name },
-    ], campaignName, rounds: SACRED_WEAPON_ROUNDS });
+    ], campaignName, rounds: SACRED_WEAPON_ROUNDS, until: sweepClassForRounds(SACRED_WEAPON_ROUNDS) });
 
     const chaMod = Math.max(1, getAbilityModifier(playerStats.abilities, 'CHA'));
     const charges = getRemainingCharges(playerStats, campaignName);

@@ -556,7 +556,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(consoleSpy).not.toHaveBeenCalled();
     });
 
-    it('wake face: damage 0 is read-INERT (:287 gate precedes the store); damage 3 wakes a stage-1 sleeper on the ternary FALSE branch (condition byte "Incapacitated" — the breath twin wakes only escalated "Unconscious" te); array te wakes ONLY its [0] element; post-wake re-hits are false; the dormant direct wakeSleepTarget ("shaken awake" reason — production shake strips te in sleepShakeHandler, kept as drift detector #1413) sheds a stage-2 te with zero condition writes; and the wake log catch fires the exact prefix with the identical Error while the strip commits', async () => {
+    it('wake face: damage 0 is read-INERT (:287 gate precedes the store); damage 3 wakes a stage-1 sleeper on the ternary FALSE branch (condition byte "Incapacitated" — the breath twin wakes only escalated "Unconscious" te); array te wakes ONLY its [0] element; post-wake re-hits are false; the direct wakeSleepTarget ("shaken awake" reason — LIVE since the 2026-11-29 Q5-C door: SleepShakeModal confirm calls THIS to strip the te, then handleConfirm for the conditions/log — no longer the dormant #1413 drift detector, the guard is proven reachable; pre-door the claim "production shake strips te in sleepShakeHandler" was byte-false, the factory strips conditions only) sheds a stage-2 te with zero condition writes; and the wake log catch fires the exact prefix with the identical Error while the strip commits', async () => {
         store.campaign.targetEffects = [spellTe(), HEX];
         store[T1] = { activeConditions: ['incapacitated'] };
 

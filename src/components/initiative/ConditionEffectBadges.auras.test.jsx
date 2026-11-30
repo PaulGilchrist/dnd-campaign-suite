@@ -134,15 +134,19 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'poisoned', label: 'Poisoned', dc: 13, ability: 'con' });
     });
 
-    // Mutant kill vs re-lazification: forcecage's spec sits AFTER
+    // Mutant kill vs re-lazification: confusion's spec sits AFTER
     // protection_from_poison in BADGE_SPECS, so a lazified onClick closure
-    // would read the stale forcecage te (dc 19) off ctx.te at click time
-    // instead of this badge's eagerly captured dc.
-    it('keeps each badge click payload pinned to its own te when a later spec reassigns ctx.te', () => {
+    // would read the stale confusion te (dc 16) off ctx.te at click time
+    // instead of this badge's eagerly captured dc. (The former second click
+    // subject, forcecage, lost its click affordance 2026-11-30 — owner ruling
+    // W17=A retires the app-invented reroll CHA-save seam; Forcecage grants no
+    // repeat save. Its badge's click-inertness is pinned below.)
+    it('keeps each badge click payload pinned to its own te when a later spec reassigns ctx.te, and the Forcecaged badge offers no click', () => {
         const onRollConditionSave = vi.fn();
         renderBadges({
             targetEffects: [
                 { target: [CREATURE_NAME], effect: 'protection_from_poison', source: 'Cleric', dc: 13 },
+                { target: CREATURE_NAME, effect: 'confusion', source: 'Wizard', dc: 16 },
                 { target: [CREATURE_NAME], effect: 'forcecage', source: 'Wizard', dc: 19 },
             ],
             onRollConditionSave,
@@ -152,9 +156,14 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(onRollConditionSave).toHaveBeenCalledTimes(1);
         expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'poisoned', label: 'Poisoned', dc: 13, ability: 'con' });
 
-        fireEvent.click(screen.getByText('Forcecaged'));
+        fireEvent.click(screen.getByText('Confused'));
         expect(onRollConditionSave).toHaveBeenCalledTimes(2);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'forcecaged', label: 'Forcecaged', dc: 19, ability: 'cha' });
+        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'confused', label: 'Confused', dc: 16, ability: 'wis' });
+
+        // W17=A regression pin: the Forcecaged badge is inert to clicks —
+        // it renders as the span face, and its × removal is unaffected.
+        fireEvent.click(screen.getByText('Forcecaged', { selector: 'span.creature-badge' }));
+        expect(onRollConditionSave).toHaveBeenCalledTimes(2);
     });
 
     it('renders Warding Bond from activeBuffs with exact registry bytes and a remove affordance', () => {

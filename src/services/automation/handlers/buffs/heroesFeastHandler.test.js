@@ -2,13 +2,15 @@
 // Deterministic unit tests for heroesFeastHandler: stable contracts (popup payload shape,
 // runtime-store keys, expiration registration, log entry shape). Mocks are keyed by
 // (name, key) — not call order — so internal call-order churn does not break this file.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -32,6 +34,7 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyHeroesFeast } from './heroesFeastHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as automationExpressions from '../../../combat/automation/automationExpressions.js';
 import * as logPoster from '../../../ui/logService.js';
@@ -54,6 +57,10 @@ function makeAction(overrides = {}) {
       maxTargets: 12,
       ...overrides.automation,
     },
+    // G5 (W2=A): the handler reads the DISK duration byte off action.spell —
+    // verbatim from public/data/spells.json + 2024/spells.json ("heroes-feast"
+    // row, "duration": "24_hours" after the sanctioned cold-disk edit).
+    spell: { name: "Heroes' Feast", duration: '24_hours' },
     ...overrides,
   };
 }
@@ -72,7 +79,7 @@ function buffsWrites() {
 const FEAST_BUFF_ENTRY = {
   name: "Heroes' Feast",
   effect: 'heroes_feast',
-  duration: '24 hours',
+  duration: '24_hours',
   sourceCharacter: 'TestHero',
   resistanceTypes: ['Poison'],
   conditionImmunity: ['Frightened', 'Poisoned'],
@@ -102,7 +109,7 @@ describe("heroesFeastHandler", () => {
       expect(result.payload.creatureTargets).toEqual(['TestHero', 'Goblin1', 'Goblin2']);
       expect(result.payload.maxTargets).toBe(12);
       expect(result.payload.hpIncrease).toBe(11);
-      expect(result.payload.duration).toBe('24 hours');
+      expect(result.payload.duration).toBe('24_hours');
       expect(result.payload.automation).toEqual(action.automation);
     });
 
@@ -260,6 +267,14 @@ describe("heroesFeastHandler", () => {
 
       await applyHeroesFeast(makeAction(), makePlayerStats(), campaignName, null, ['Goblin1']);
 
+      // LANE G5 (owner ruling W2=A 2026-11-30): the clock is DERIVED from the
+      // disk byte (action.spell.duration '24_hours') via the canonical parser
+      // — clauseCombatScopedDuration ⇒ FINITE 14,400 rounds + DERIVED
+      // until:'longRest' (ONLY a long rest sweeps it early; initiative rolls
+      // and short rests never touch it; or maturity, whichever hits first).
+      // getDuration()'s code-stamped '24 hours' word is retired — the disk
+      // rows themselves now author the byte (sanctioned cold-disk edit).
+      // Drain matrix (fix#41/#43 house pattern):
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestHero',
         targetName: 'Goblin1',
@@ -271,7 +286,17 @@ describe("heroesFeastHandler", () => {
           },
         ],
         campaignName,
+        rounds: 14400,
+        until: 'longRest',
       });
+      const hfRow = { target: 'Goblin1', effects: [{ type: 'remove_heroes_feast_buff', buffName: "Heroes' Feast", hpKey: 'heroesFeastHpMaxIncrease' }], appliedRound: 7, expiryRounds: 14400, expireOnCreatureName: null, until: 'longRest' };
+      expect(entryDrainsAtSweepSeam(hfRow, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(hfRow, 'shortRest')).toBe(false);
+      expect(entryDrainsAtSweepSeam(hfRow, 'longRest')).toBe(true);
+      expect(processExpirationList([hfRow], 14406, 'TestHero', campaignName, 'Nobody'))
+        .toEqual({ processed: [hfRow], expiredCount: 0, changed: false });
+      expect(processExpirationList([hfRow], 14407, 'TestHero', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('should add the activeBuffs entry once and not duplicate an existing feast', async () => {
@@ -380,6 +405,79 @@ describe("heroesFeastHandler", () => {
       expect(result).toBeDefined();
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
+    });
+
+    describe('disk-byte-drives-clock (G5 W2=A regression)', () => {
+      // The clock is DERIVED from the fixture's action.spell.duration byte via
+      // the canonical parser — flip the byte, the clock follows; a garbage or
+      // absent byte is LOUD and arms NO clock (never a fabricated duration).
+      let consoleError;
+      beforeEach(() => {
+        consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      });
+      afterEach(() => {
+        consoleError.mockRestore();
+      });
+
+      it.each([
+        ['24_hours', 14400, 'longRest'],
+        ['1_hour', 600, 'rest'],
+        ['10_minutes', 100, 'combat'],
+      ])('fixture byte %s derives clock {rounds:%s, until:%s}', async (byte, rounds, until) => {
+        automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+
+        await applyHeroesFeast(
+          makeAction({ spell: { name: "Heroes' Feast", duration: byte } }),
+          makePlayerStats(),
+          campaignName,
+          null,
+          ['Goblin1']
+        );
+
+        expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+          targetName: 'Goblin1',
+          rounds,
+          until,
+        }));
+        // Sibling tests leak an addEntry rejection log ([heroesFeast] Error:)
+        // through clearAllMocks — assert NO parse-loud error, not zero errors.
+        expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('Disk duration byte'));
+      });
+
+      it('garbage byte is LOUD and arms NO clock (addExpiration never called)', async () => {
+        automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+
+        const result = await applyHeroesFeast(
+          makeAction({ spell: { name: "Heroes' Feast", duration: 'who-knows' } }),
+          makePlayerStats(),
+          campaignName,
+          null,
+          ['Goblin1']
+        );
+
+        expect(result.type).toBe('popup');
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(consoleError).toHaveBeenCalledWith(
+          expect.stringContaining('who-knows')
+        );
+      });
+
+      it('missing spell row is LOUD and arms NO clock', async () => {
+        automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+
+        await applyHeroesFeast(
+          makeAction({ spell: undefined }),
+          makePlayerStats(),
+          campaignName,
+          null,
+          ['Goblin1']
+        );
+
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(consoleError).toHaveBeenCalledWith(
+          expect.stringContaining('undefined')
+        );
+      });
     });
   });
 });

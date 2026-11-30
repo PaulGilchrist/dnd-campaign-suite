@@ -1,6 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration, KEY } from '../effects/expirations.js';
-import { parseDurationRounds } from '../effects/durationParser.js';
 import { clauseCombatScopedDuration } from '../effects/zoneDurationClock.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatContext } from '../combat/damageUtils.js';
@@ -70,39 +69,32 @@ function buildSpiritualWeaponForceBuff({ spell, forceMarkerName, appearsInRange,
     };
 }
 
-// #1420 falsy-zero law (fix#5/fix#58 family): parseDurationRounds DOCUMENTS 0
-// as the encounter-scoped marker (durationParser.js L9-10) and both disk rows
-// hit it ('1 minute' 5e spells.json:9331, 'Concentration, up to 1 minute' 2024
-// spells.json:12294). 2026-11-29 OWNER-LAW reversion (fix#20-era Infinity
-// sentinel RETIRED): the 0 marker converts through the CANONICAL parser
-// clauseCombatScopedDuration (zoneDurationClock.js:75-80) to a FINITE count
-// at 1 round = 6 seconds — 1 minute ⇒ rounds: 10 — carrying the until:'combat'
-// sweep marker (a new initiative roll, short rest, or long rest drains it
-// even before the count matures; AGENTS.md Duration policy). CONCENTRATION
-// stays concentration: this clock is only the auto-success backstop, the
-// break machinery lives in concentrationService unchanged. Unparseable/absent
-// duration, or a 0 marker whose text names no minute/hour clause, is LOUD
+// #1420 falsy-zero law (fix#5/fix#58 family) + LANE G4 retirement (owner
+// ruling D6=A, 2026-11-29): the retired parseDurationRounds DOCUMENTED 0 as
+// the encounter-scoped marker and both disk rows hit it ('1 minute' 5e
+// spells.json:9331, 'Concentration, up to 1 minute' 2024 spells.json:12294) —
+// that 0-sentinel is GONE; the CANONICAL ladder parser clauseCombatScopedDuration
+// (zoneDurationClock.js:84-90) is the ONLY duration route. 2026-11-29 OWNER-LAW
+// reversion (fix#20-era Infinity sentinel RETIRED): authored ≥1-minute
+// durations convert to a FINITE count at 1 round = 6 seconds — 1 minute ⇒
+// rounds: 10 — carrying the until:'combat' sweep marker (a new initiative
+// roll, short rest, or long rest drains it even before the count matures;
+// AGENTS.md Duration policy). CONCENTRATION stays concentration: this clock
+// is only the auto-success backstop, the break machinery lives in
+// concentrationService unchanged. Unparseable/absent duration is LOUD
 // (no-fallbacks, MA-1215 never-fabricate) with no expiry armed — initiative/
 // rest cleanup still drops the buff. Returns { clock, lastsNote }.
 function resolveForceDurationClock(duration) {
     const noClock = { clock: null, lastsNote: 'Force lasts until concentration breaks or the next initiative roll.' };
-    const parsedRounds = parseDurationRounds(duration);
-    if (parsedRounds === undefined) {
-        console.error(`[spiritualWeaponService:duration-unparseable] "${duration}" — no expiration armed (force drops at initiative/rest cleanup).`);
+    const combatScoped = clauseCombatScopedDuration(duration);
+    if (!combatScoped) {
+        console.error(`[spiritualWeaponService:duration-unparseable] "${duration}" — no minute/hour clause for the canonical ladder parser; no expiration armed (force drops at initiative/rest cleanup).`);
         return noClock;
     }
-    if (parsedRounds === 0) {
-        const combatScoped = clauseCombatScopedDuration(duration);
-        if (!combatScoped) {
-            console.error(`[spiritualWeaponService:duration-unparseable] "${duration}" — encounter-scope marker with no minute/hour clause; no expiration armed (force drops at initiative/rest cleanup).`);
-            return noClock;
-        }
-        return {
-            clock: combatScoped,
-            lastsNote: `Force lasts ${combatScoped.rounds} rounds (authored 1 minute at 1 round = 6 seconds; a new combat or a rest ends it earlier) or until concentration breaks.`,
-        };
-    }
-    return { clock: { rounds: parsedRounds }, lastsNote: `Force lasts until ${parsedRounds} rounds elapse or concentration breaks.` };
+    return {
+        clock: combatScoped,
+        lastsNote: `Force lasts ${combatScoped.rounds} rounds (authored 1 minute at 1 round = 6 seconds; a new combat or a rest ends it earlier) or until concentration breaks.`,
+    };
 }
 
 export async function activateSpiritualWeaponForce(spell, playerStats, campaignName, { slotLevel, formula } = {}) {

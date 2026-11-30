@@ -251,7 +251,7 @@ describe('rayOfEnfeeblementHandler', () => {
             expect(newEffects[2]).toEqual({ target: 'Goblin', effect: 'other' });
         });
 
-        it('queues a concentration-latched expiration — no rounds passed (expiryRounds Infinity at queue, never a clock)', async () => {
+        it('queues the concentration-latched expiration WITH the authored-minute backstop clock (G2 D1=B 2026-11-29: the unmarked Infinity hold is lawfully replaced by the finite {10,combat} fix#32-Hex backstop; concentration stays the primary ender)', async () => {
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
             expect(addExpiration).toHaveBeenCalledWith({
@@ -263,6 +263,8 @@ describe('rayOfEnfeeblementHandler', () => {
                     source: 'Test Wizard',
                 }],
                 campaignName: 'test-campaign',
+                rounds: 10,
+                until: 'combat',
             });
         });
 

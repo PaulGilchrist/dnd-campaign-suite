@@ -42,6 +42,7 @@ import CelestialRevelationModal from './modals/CelestialRevelationModal.jsx';
 import FiendishLegacyModal from './modals/FiendishLegacyModal.jsx';
 import BreathWeaponShapeModal from './modals/racial/BreathWeaponShapeModal.jsx';
 import HypnoticPatternShakeModal from './modals/shared/HypnoticPatternShakeModal.jsx';
+import SleepShakeModal from './modals/shared/SleepShakeModal.jsx';
 import ArcaneWardRestoreModal from './modals/arcane/ArcaneWardRestoreModal.jsx';
 import CombatSuperiorityModal from './modals/CombatSuperiorityModal.jsx';
 import AttackRiderManeuverPrompt from './modals/AttackRiderManeuverPrompt.jsx';
@@ -476,6 +477,12 @@ function LegacyLineageModals({ mergedModalState, setModalState, playerStats, cam
                 <HypnoticPatternShakeModal
                     {...mergedModalState.hypnoticPatternShakeModal}
                     onClose={() => setModalState({ hypnoticPatternShakeModal: null })}
+                />
+            )}
+            {mergedModalState.sleepShakeModal && (
+                <SleepShakeModal
+                    {...mergedModalState.sleepShakeModal}
+                    onClose={() => setModalState({ sleepShakeModal: null })}
                 />
             )}
             {mergedModalState.arcaneWardRestoreModal && (

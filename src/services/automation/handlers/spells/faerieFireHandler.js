@@ -6,6 +6,18 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { spellNoticePopup, registerSpellConcentration } from './areaSpellUtils.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Faerie
+// Fire authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
+// 2024 'Concentration, up to 1 minute' (the byte this file's buff stamps) ⇒
+// {rounds:10, until:'combat'} (canonical parser ×10). BACKSTOP ONLY —
+// CONCENTRATION remains the primary ender (clearPendingExpirations,
+// concentrationService.js:289, untouched). The pre-existing comment below
+// ("clears on initiative roll, short rest, and long rest") is now backed by an
+// actual armed combat-class clock — it was a prose promise with no entry bytes
+// before this fix.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 /**
  * Faerie Fire spell handler.
  * Mechanics:
@@ -61,7 +73,7 @@ async function outlineTarget(campaignName, casterName, targetName, dc, saveResul
     // Register expiration so the effect clears on initiative roll, short rest, and long rest
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_faerie_fire' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Remove invisible condition — Faerie Fire prevents benefiting from invisibility
     const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];

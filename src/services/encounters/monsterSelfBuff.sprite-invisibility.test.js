@@ -150,6 +150,7 @@ describe('MA-1522 honest triple press — AT WILL zero-spend, real te latch, re-
       targetName: 'Sprite 1',
       campaignName: 'test-campaign',
       rounds: 600,
+      until: 'rest',
       effects: [{ type: 'remove_target_effect', effectKey: 'invisible', source: 'Sprite 1', target: 'Sprite 1' }],
     }]);
     expect(logs).toHaveLength(1);

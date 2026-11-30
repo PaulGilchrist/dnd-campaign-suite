@@ -337,6 +337,8 @@ describe('slowHandler.handle', () => {
         targetName,
         effects: [{ type: 'condition', condition: 'slow' }],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 

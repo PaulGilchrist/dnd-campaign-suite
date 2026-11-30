@@ -26,6 +26,8 @@
  *   flesh prompt NOT cleared mid-progress, full save_result descriptions — none existed before.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import spells5e from '../../../public/data/spells.json';
+import spells2024 from '../../../public/data/2024/spells.json';
 import {
     createFleshToStoneHandler,
     createPrismaticSprayIndigoHandler,
@@ -45,6 +47,7 @@ vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    getAllStoreKeys: vi.fn(() => []),
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -414,5 +417,84 @@ describe('prismatic-spray-violet save-result handler', () => {
             banishmentOtherOnName,   // OtherCaster's banishment on NAME: untouched (wrong source)
             BANISHMENT,              // fresh te for (NAME, CASTER)
         ], CAMPAIGN);
+    });
+});
+
+/**
+ * NBb-3 (lane D 2026-11-29) — PETRIFICATION-RULING CONFIRMATION LEG: the
+ * residual Petrified produced by the flesh-to-stone repeat-save ladder must
+ * be CLASS 5 (indeterminate "until cured" — no clock, NO sweep marker, manual
+ * GM action only; AGENTS.md Duration policy + the 2026-11-29 petrification
+ * ruling). BY-name disk law quoted first:
+ *   • 5e  public/data/spells.json   Flesh to Stone: duration 'Up to 1 minute',
+ *     concentration: true  → the ceiling is 1 minute (generic concentration
+ *     lane, class 'combat' at 10 rounds — lane C derived);
+ *   • 2024 public/data/2024/spells.json: duration 'Concentration, up to 1
+ *     minute', concentration: true — same ceiling.
+ * The ceiling bounds the CONCENTRATION only; after three failed saves the
+ * statue is permanent until a GM (or dispel/cure) ends it. This leg pins
+ * that the 3-failure terminal arms NOTHING: exactly the three documented
+ * store writes (conditions / targetEffects / tracker-null), zero
+ * pendingExpirations writes, and no until/expiryRounds key in ANY payload;
+ * plus the REAL queue predicate on a hypothetical unmarked residual row —
+ * it drains at NO sweep seam and matures at NO round seam.
+ */
+describe('NBb-3 — flesh-to-stone residual petrification is class 5 (no clock, no marker)', () => {
+    const combatSummary = { round: 1, creatures: [{ name: NAME, type: 'player' }] };
+    const FLESH_TRACKER = {
+        trackingKey: `_fleshToStone_${NAME.replace(/\s+/g, '_')}`,
+        teEffect: 'flesh_to_stone',
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('both disk rows by name: the ceiling is 1 minute, concentration true — and neither row authors any petrification duration', () => {
+        const row5e = spells5e.find(s => s.name === 'Flesh to Stone');
+        const row24 = spells2024.find(s => s.name === 'Flesh to Stone');
+        expect(row5e.duration).toBe('Up to 1 minute');
+        expect(row5e.concentration).toBe(true);
+        expect(row24.duration).toBe('Concentration, up to 1 minute');
+        expect(row24.concentration).toBe(true);
+        for (const row of [row5e, row24]) {
+            expect(JSON.stringify(row)).not.toMatch(/petrified_(hours|rounds|minutes)/);
+        }
+    });
+
+    it('3rd failure writes bare condition bytes ONLY — zero pendingExpirations writes, zero until/expiryRounds keys anywhere', async () => {
+        setCombatSummary = vi.fn();
+        setupTracker({ ...FLESH_TRACKER }, { failures: 2 });
+
+        await createFleshToStoneHandler(CAMPAIGN, combatSummary, setCombatSummary)(event(NAME, { success: false }));
+
+        // Exactly the three documented writes: conditions, targetEffects, tracker null.
+        const writes = setRuntimeValue.mock.calls;
+        expect(writes).toHaveLength(3);
+        expect(writes[0]).toEqual([NAME, 'activeConditions', ['petrified'], CAMPAIGN]);
+        // Nothing anywhere carries a clock or a sweep marker: the statue is
+        // class 5 — no maturity, no seam drain, manual GM only.
+        expect(writes.some(c => c[1] === 'pendingExpirations')).toBe(false);
+        expect(JSON.stringify(writes)).not.toMatch(/until|expiryRounds|"rounds"/);
+        // The applied log stays duration-free on the petrified leg (no sweep claim).
+        const petrifiedLog = logService.addEntry.mock.calls
+            .map(([, entry]) => entry)
+            .find(e => e.action === 'applied' && e.condition === 'Petrified');
+        expect(petrifiedLog.note).toBe(`${NAME} is Petrified by Flesh to Stone after failing 3 saves.`);
+        expect(petrifiedLog.note).not.toMatch(/ends it earlier|new combat|rest/);
+    });
+
+    it('real-queue predicate: an unmarked residual row drains at NO sweep seam and matures at NO round seam', async () => {
+        const { entryDrainsAtSweepSeam, processExpirationList } =
+            await import('../../services/rules/effects/expirationQueue.js');
+        const statueRow = { target: NAME, effects: [{ type: 'condition', condition: 'petrified' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: null };
+        expect(entryDrainsAtSweepSeam(statueRow, 'newCombat')).toBe(false);
+        expect(entryDrainsAtSweepSeam(statueRow, 'shortRest')).toBe(false);
+        expect(entryDrainsAtSweepSeam(statueRow, 'longRest')).toBe(false);
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(processExpirationList([statueRow], 10_000_000, NAME, CAMPAIGN, 'Nobody'))
+            .toEqual({ processed: [statueRow], expiredCount: 0, changed: false });
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
     });
 });

@@ -1,5 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
+import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -70,9 +70,10 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
         };
         setRuntimeValue(targetName, 'conditionEffects', newConditionEffects, campaignName);
 
-        addExpiration({ attackerName: playerStats.name, targetName, effects: [
-            { type: 'remove_active_buff', buffName: HASTE_BUFF_NAME }
-        ], campaignName });
+        // G2 D1=B: the former designed-hold emitter is folded into the shared
+        // buffBackstopClock emitter (single source of truth) — authored 1 minute
+        // ⇒ {rounds:10, until:'combat'} backstop; concentration stays primary.
+        armBuffBackstopClock({ attackerName: playerStats.name, targetName, buffName: HASTE_BUFF_NAME, durationText: duration, campaignName });
 
         addEntry(campaignName, {
             type: 'ability_use',

@@ -48,9 +48,19 @@ function applyFearCondition(campaignName, casterName, targetName, condition) {
     const filtered = conditions.filter(c => String(c).toLowerCase() !== condition.toLowerCase());
     setRuntimeValue(targetName, 'activeConditions', [...filtered, condition], campaignName);
 
+    // LANE G1 (owner ruling D4=A 2026-11-29): 2024/classes.json:8932 Mass Fear
+    // option authors "Frightened until start of next turn" — a SUB-MINUTE
+    // duration ⇒ class 1: plain FINITE count, NO sweep marker
+    // (sweepClassForRounds(2) ⇒ undefined; no sweep seam may drain it early).
+    // rounds: 2 is the house 'until (the start of) the next turn' idiom
+    // (saveProcessing.js:741/1083, weaponMasteryHandler.js:143 —
+    // appliedRound+2 matures two round-seams later, the engine's nearest
+    // boundary to the authored next-turn seam). The clock IS the clear
+    // identity here: the pre-fix ghost call carried no rounds — an immortal
+    // frightened hold no seam could drain.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition },
-    ], campaignName });
+    ], campaignName, rounds: 2 });
 }
 
 export async function resolveMassFear({ campaignName, casterName, primaryTargetName, option, playerStats }) {

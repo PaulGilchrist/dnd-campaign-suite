@@ -274,7 +274,11 @@ describe('buffHandler.confirmTelepathicSpeech', () => {
       'Listener',
       campaignName
     );
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Channeler', targetName: 'Channeler', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff' })]), campaignName, rounds: 70 });
+    // Lane G3 owner ruling D5 (2026-11-29): minutes-equal-level converts to
+    // rounds (level 7 ⇒ 70) and carries the class DERIVED via
+    // sweepClassForRounds(70) ⇒ 'combat' (all reachable 10–200 rounds land
+    // on this rung — matrix in parkedSitesG3DrainMatrix.test.js).
+    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Channeler', targetName: 'Channeler', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff' })]), campaignName, rounds: 70, until: 'combat' });
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({

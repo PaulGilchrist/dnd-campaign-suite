@@ -5,6 +5,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
 import { handle as runShapechangeHandler } from './shapechangeHandler.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 const SHAPECHANGE_EFFECT = 'shapechange';
 
@@ -124,12 +125,15 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
         // OWNER DURATION LAW (2026-11-29, AGENTS.md Duration policy +
         // expirationQueue.js :7-22 — supersedes the 2026-10/16 T3
         // "≥1 minute ⇒ combat-scoped Infinity sentinel" program and the even
-        // older §37 hours×600 laundering): the disk authors a real duration —
+        // older §37 hours×600 laundering; lane D ladder flip): the disk
+        // authors a real duration —
         // 5e spells.json Shapechange "Up to 1 hour" (concentration: true),
         // 2024 spells.json "Concentration, up to 1 hour" — so the backstop
         // clock is FINITE at 1 round = 6 seconds: 1 hour → 600 rounds, and it
-        // ALSO carries the until:'combat' sweep marker (a new initiative
-        // roll, short rest, or long rest drains it earlier — whichever seam
+        // ALSO carries the sweep marker DERIVED off the same count via the
+        // canonical sweepClassForRounds: 600 rounds = 1 hour ⇒ 'rest' (a short
+        // rest or long rest drains it earlier — a new initiative roll NEVER
+        // does — whichever seam
         // hits first wins). The count matures at round seams via
         // processExpirationList, running the shapechange clear effect
         // (clearExpirationEffects.js → revertShapechange). The clock is ONLY
@@ -145,7 +149,7 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
             appliedRound: getCurrentCombatRound(campaignName),
             expiryRounds: 600,
             expireOnCreatureName: null,
-            until: 'combat',
+            until: sweepClassForRounds(600),
         });
         setRuntimeValue(casterName, 'pendingExpirations', filteredExp, campaignName);
     }

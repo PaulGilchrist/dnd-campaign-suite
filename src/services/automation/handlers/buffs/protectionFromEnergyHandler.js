@@ -5,6 +5,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import storage from '../../../ui/storage.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
 
 const PROTECTION_FROM_ENERGY_KEY = 'protectionFromEnergyDamageType';
 
@@ -75,9 +76,16 @@ export async function applyProtectionFromEnergy(action, playerStats, campaignNam
 
     setRuntimeValue(targetName, PROTECTION_FROM_ENERGY_KEY, damageType, campaignName);
 
+    // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): the
+    // authored `duration` literal above (5e 'Up to 1 hour' / 2024
+    // 'Concentration, up to 1 hour', both concentration:true) is PARSED by the
+    // canonical law parser at 1 round = 6 seconds ⇒ {rounds:600, until:'rest'}.
+    // BACKSTOP ONLY — CONCENTRATION remains the primary ender
+    // (clearPendingExpirations, concentrationService.js:289, untouched); first
+    // seam wins (a new initiative roll must never drain this hour-scale clock).
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_active_buff', buffName: action.name }
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(duration) });
 
     const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
     const combatSummary = getCombatSummary(campaignName);

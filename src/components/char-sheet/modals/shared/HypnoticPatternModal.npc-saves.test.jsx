@@ -161,6 +161,10 @@ describe('HypnoticPatternModal - NPC Saves', () => {
                 { type: 'speed_zero', condition: 'speed_zero' },
             ],
             campaignName,
+            // G2 D1=B: authored '1 minute' ⇒ {10,'combat'} backstop (drain matrix
+            // for this family rides concentrationBackstopDrainMatrix.test.js).
+            rounds: 10,
+            until: 'combat',
         });
 
         expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({

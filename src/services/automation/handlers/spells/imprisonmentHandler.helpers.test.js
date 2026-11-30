@@ -21,20 +21,22 @@
  *            dispatchSaveResult L46-69, rollNpcImprisonmentSave L71-79,
  *            applyImprisonmentEffect L81-140. No overlap with this lane.
  *
- * DEAD-API FLAG — isCreatureTrappedInImprisonment L19-22: zero non-test callers
- * repo-wide (grep incl. bracket-string dispatch, barrels — the sole `export *`
- * barrel is encounters/combatData.js, which does not reach this module;
- * automation/index.js L259 imports `handle` only; no dynamic dispatch found).
- * Not used inside its own module either (handle never calls it; effect application
- * does its own inline filter L86-88; this spell has no handleEscape — removal is
- * via expiration cleanup L107-109 + removable badge). No revival/inline-duplication
- * evidence for the bare trapped form: the inline copy in
- * components/char-sheet/modals/shared/AreaEffectTargetModalBase.jsx L132-140
- * duplicates the full BLOCK rule (same-source intersection), not this predicate,
- * and is pinned by its own targets test. Symmetric with confirmed-dead twins
- * (isCreatureTrappedInForcecage — #1916 removed block + flag comment;
- * isCreatureTrappedInBanishment): tests removed, export deletion flagged for
- * owner sign-off — deleting the export removes nothing here.
+ * W7 RETIRED TWIN (owner ruling W7=A 2026-11-30, trapped-check sweep): the
+ * dead export isCreatureTrappedInImprisonment (L19-22 at flag time) was
+ * DELETED. Census at deletion: zero non-test callers repo-wide (grep incl.
+ * bracket-string dispatch, barrels — the sole `export *` barrel is
+ * encounters/combatData.js, which does not reach this module; automation/index.js
+ * L259 imports `handle` only; no dynamic dispatch); unused inside its own
+ * module (handle never calls it; effect application does its own inline filter;
+ * this spell never had a handleEscape twin — the maze/forcecage pair was
+ * retired 2026-11-29, owner ruling Q6; removal is via badge-✕ release). The
+ * inline copy in components/char-sheet/modals/shared/AreaEffectTargetModalBase.jsx
+ * duplicates the full BLOCK rule (same-source intersection), not this
+ * predicate — no revival/inline-duplication dependency. Symmetric twins
+ * (isCreatureTrappedInForcecage #1916-era flag, isCreatureTrappedInBanishment
+ * #1875-era flag, isCreatureTrappedInMaze) retired in the same sweep. This
+ * lane was already export-free (its describe was removed at flag time), so
+ * nothing here changed beyond this note.
  *
  * Consolidation flag (separate owner decision): AreaEffectTargetModalBase.jsx
  * L132-140 re-implements isImprisonmentBlocked's same-source rule inline —

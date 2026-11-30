@@ -5,6 +5,17 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Otto's
+// Irresistible Dance (2024-only spell; 5e disk carries no row) authored
+// 'Concentration, up to 1 minute' (2024 spells.json, concentration:true) ⇒
+// {rounds:10, until:'combat'} (canonical parser ×10). BACKSTOP ONLY —
+// CONCENTRATION remains the primary ender (clearPendingExpirations,
+// concentrationService.js:289, untouched); the end-of-turn repeat-WIS-save lane
+// ends it earlier by RAW; first seam wins. The save-success next-turn anchor leg
+// (processOttoDanceSuccessSave, expireOnCreatureName) is NOT a hold — untouched.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 
 /**
@@ -153,7 +164,7 @@ async function processOttoDanceFailedSave({ casterName, targetName, action, dc, 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
         { type: 'speed_zero', condition: 'speed_zero' },
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Register the spell badge targetEffect. Its `conditions` array and
     // `duration: 'concentration'` let concentrationService remove the badge and

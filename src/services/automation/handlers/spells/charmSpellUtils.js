@@ -5,6 +5,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
@@ -129,9 +130,18 @@ async function applyCharmFailure({ campaignName, casterName, action, targetName,
         appliedDamage: 0,
     });
 
+    // LANE G1 (owner ruling D4=A 2026-11-29): Charm Person and Charm Monster
+    // are BOTH authored '1 hour', concentration FALSE on both disk rulesets
+    // (spells.json / 2024/spells.json — same row for this shared util, so no
+    // per-row split needed) ⇒ hour-scale ladder class: FINITE 600 rounds at
+    // 1 round = 6 seconds + the class DERIVED via sweepClassForRounds
+    // (600 ⇒ 'rest': a short or long rest sweeps it early, an initiative roll
+    // never does; or count maturity, whichever seam hits first). The pre-fix
+    // ghost call (no rounds/no until) was an immortal un-sweepable hold;
+    // damage-ends-the-charm stays the primary ender.
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
-    ], campaignName });
+    ], campaignName, rounds: 600, until: sweepClassForRounds(600) });
 
     addEntry(campaignName, {
         type: 'condition',

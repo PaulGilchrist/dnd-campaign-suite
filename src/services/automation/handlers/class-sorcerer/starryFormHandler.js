@@ -43,6 +43,29 @@ function starryDurationToExpiry(duration) {
     return null;
 }
 
+// SF3 (lane G10, owner ruling 2026-11-30): re-choose must REVERT-THEN-ARM.
+// The applyConstellationOption lanes already replace buff + te in place
+// (splice above + the source-keyed te filter), but the prior mode's ceiling
+// clock entry LINGERS and strips the fresh form early at its older seam
+// (fix#48 SF3). This cancels every pending starry_form revert entry (keyed
+// off the files' own revert arm: remove_target_effect effectKey 'starry_form'
+// source = caster) BEFORE the fresh addExpiration, leaving exactly ONE
+// starry clock. The 'pendingExpirations' store byte rides the sibling revert
+// lanes' literal (polymorphService.js:122 — importing KEY from the
+// expirations barrel would pull the whole engine into this handler's graph).
+// Awaited at both call sites so this write serializes BEFORE addExpiration's
+// own store write (BA-001 same-route ordering).
+export async function cancelStarryFormClock(playerName, campaignName) {
+    const stored = getRuntimeValue(playerName, 'pendingExpirations', campaignName);
+    if (!Array.isArray(stored)) return;
+    const kept = stored.filter(en => !(Array.isArray(en?.effects)
+        && en.effects.some(ef => ef.type === 'remove_target_effect'
+            && ef.effectKey === 'starry_form' && ef.source === playerName)));
+    if (kept.length !== stored.length) {
+        await setRuntimeValue(playerName, 'pendingExpirations', kept, campaignName);
+    }
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -193,6 +216,10 @@ export async function applyConstellationOption(action, playerStats, campaignName
     // clearExpirationEffects dispatcher removes the buff AND the campaign
     // targetEffect — no duplicated revert logic. ONE merged addExpiration
     // (§38/BA-001).
+    // SF3 (fix#48 NEW QUEUE, owner ruling 2026-11-30): revert-then-arm —
+    // cancel any prior-mode starry clock before re-arming so a re-choose
+    // leaves exactly ONE starry clock (see cancelStarryFormClock above).
+    await cancelStarryFormClock(playerName, campaignName);
     addExpiration({
         attackerName: playerName,
         targetName: playerName,

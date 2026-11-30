@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-11-30 (W17=A seam retirement — see retirement notes)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { handle, handleEscape, isForcecageBlocked, removeForcecageEffect } from './forcecageHandler.js';
+import { handle, isForcecageBlocked } from './forcecageHandler.js';
 import * as savePrompt from '../../common/savePrompt.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -9,6 +9,8 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import * as combatData from '../../../encounters/combatData.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as logService from '../../../ui/logService.js';
+// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
@@ -25,6 +27,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -58,7 +63,7 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: 'Forcecage',
-    automation: { type: 'forcecage', saveDc: 'ability', saveAbility: 'CHA', concentration: true, ruleset: '2024', ...automation },
+    automation: { type: 'forcecage', saveDc: 'ability', saveAbility: 'CHA', concentration: true, ruleset: '2024', duration: 'Concentration, up to 1 hour', ...automation },
   };
 }
 
@@ -170,7 +175,7 @@ describe('forcecageHandler.handle', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toBe(
-        'Forcecage traps 2 creature(s): Goblin, Orc. Trapped creatures can\'t leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. Click a creature\'s Forcecaged badge to attempt a CHA save (DC 17); on success the creature can use teleportation or interplanar travel to exit.',
+        'Forcecage traps 2 creature(s): Goblin, Orc. Trapped creatures can\'t leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. There is no repeat escape save — a creature attempting teleportation or interplanar travel must first make a CHA save (DC 17).',
       );
 
       // exact te shapes — handler writes these fields verbatim per trapped creature
@@ -185,7 +190,47 @@ describe('forcecageHandler.handle', () => {
         'Forcecage',
         expect.any(Number),
       );
-      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'remove_target_effect', effectKey: 'forcecage', target: 'Goblin', source: 'TestCaster' }], campaignName });
+      // G2 D3 (2024 leg): concentration KEPT + authored-hour backstop clock
+      // {600,'rest'} (canonical parser on the disk row's '1 hour'). The clock is
+      // a backstop under concentration; first seam wins.
+      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'remove_target_effect', effectKey: 'forcecage', target: 'Goblin', source: 'TestCaster' }], campaignName, rounds: 600, until: 'rest' });
+    });
+
+    it('D3 5e caster: ZERO concentration writes — te duration reflects the authored "1 hour", clock {600,rest} is the ender, log copy drops the false "Concentration" word', async () => {
+      let teStore = [];
+      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
+      savePrompt.buildSaveDc.mockReturnValue(17);
+      combatData.getCombatSummary.mockReturnValue({ creatures: baseCombatContext.creatures });
+      runtimeState.getRuntimeValue.mockImplementation((_scope, key) => (key === 'targetEffects' ? teStore : null));
+      runtimeState.setRuntimeValue.mockImplementation((_scope, key, value) => {
+        if (key === 'targetEffects') teStore = value;
+      });
+      // forcecageService diskRow envelope for a 5e host (forcecageService.js
+      // #1365): duration '1 hour', concentration FALSE.
+      const action = makeAction({ concentration: false, ruleset: '5e', duration: '1 hour' });
+      action.metaCtx = { creatures: ['Goblin'] };
+
+      await handle(action, makePlayerStats({ rules: '5e' }), campaignName, null);
+
+      // No concentration registration anywhere on the 5e lane.
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      expect(teStore).toEqual([
+        { target: 'Goblin', effect: 'forcecage', source: 'TestCaster', dc: 17, saveAbility: 'CHA', duration: '1 hour' },
+      ]);
+      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'remove_target_effect', effectKey: 'forcecage', target: 'Goblin', source: 'TestCaster' }], campaignName, rounds: 600, until: 'rest' });
+      const condLog = logService.addEntry.mock.calls.map(c => c[1]).find(e => e?.type === 'condition' && e?.condition === 'Forcecaged');
+      expect(condLog.note).toContain('Dispel Magic. 1 hour.');
+      expect(condLog.note).not.toContain('Concentration');
+      // Drain matrix (rest rung): survives a new initiative roll, drains at both
+      // rests, matures at appliedRound+600 — the 5e cage has no other ender.
+      const row = { target: 'Goblin', effects: [{ type: 'remove_target_effect', effectKey: 'forcecage', target: 'Goblin', source: 'TestCaster' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      expect(processExpirationList([row], 606, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 607, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('allows trapping the caster when selected', async () => {
@@ -278,101 +323,20 @@ describe('forcecageHandler.isForcecageBlocked', () => {
   });
 });
 
-// isCreatureTrappedInForcecage: DEAD export — zero call sites repo-wide
-// (not used inside its own module either; handleEscape does its own find()).
-// Symmetric with banishment's isCreatureTrappedInBanishment: tests removed,
-// export deletion flagged for owner sign-off.
-
-describe('forcecageHandler.removeForcecageEffect', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
-
-  it('removes only the matching forcecage effect', () => {
-    mockGetRuntimeValue([
-      { target: 'Goblin', effect: 'forcecage', source: 'Wizard' },
-      { target: 'Orc', effect: 'forcecage', source: 'Wizard' },
-      { target: 'Goblin', effect: 'silenced', source: 'Enemy' },
-    ]);
-
-    const removed = removeForcecageEffect('Goblin', 'Wizard', campaignName);
-
-    expect(removed).toEqual({ target: 'Goblin', effect: 'forcecage', source: 'Wizard' });
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'campaign',
-      'targetEffects',
-      [
-        { target: 'Orc', effect: 'forcecage', source: 'Wizard' },
-        { target: 'Goblin', effect: 'silenced', source: 'Enemy' },
-      ],
-      campaignName,
-    );
-  });
-
-  it('returns null when no matching effect exists', () => {
-    mockGetRuntimeValue([{ target: 'Orc', effect: 'forcecage', source: 'Wizard' }]);
-
-    const removed = removeForcecageEffect('Goblin', 'Wizard', campaignName);
-
-    expect(removed).toBeNull();
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-  });
-});
-
-describe('forcecageHandler.handleEscape', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
-
-  it('returns popup when no target specified', async () => {
-    const result = await handleEscape({ metaCtx: {} }, makePlayerStats(), campaignName, null);
-    expect(result.payload.description).toContain('No target specified');
-  });
-
-  it('returns popup when creature is not trapped', async () => {
-    mockGetRuntimeValue([{ target: 'Goblin', effect: 'forcecage', source: 'Wizard' }]);
-    const result = await handleEscape({ metaCtx: { target: 'Orc' } }, makePlayerStats(), campaignName, null);
-    expect(result.payload.description).toContain('is not trapped');
-  });
-
-  it('resolves the target from the metaCtx.forcecageTargetName alias key', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    mockGetRuntimeValue([{ target: 'Goblin', effect: 'forcecage', source: 'Wizard', dc: 15 }]);
-    const action = { metaCtx: { forcecageTargetName: 'Goblin', creatures: [{ name: 'Goblin', abilities: { CHA: { bonus: 0 } }, proficiency: 0 }] } };
-
-    const result = await handleEscape(action, makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('escaped');
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName);
-    vi.restoreAllMocks();
-  });
-
-  it('removes the forcecage effect and logs success on a successful save', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    mockGetRuntimeValue([{ target: 'Goblin', effect: 'forcecage', source: 'Wizard', dc: 15 }]);
-    const action = { metaCtx: { target: 'Goblin', creatures: [{ name: 'Goblin', abilities: { CHA: { bonus: 5 } }, proficiency: 4 }] } };
-
-    const result = await handleEscape(action, makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('escaped');
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'campaign',
-      'targetEffects',
-      [],
-      campaignName,
-    );
-    vi.restoreAllMocks();
-  });
-
-  it('keeps the effect and logs failure on a failed save', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.0);
-    mockGetRuntimeValue([{ target: 'Goblin', effect: 'forcecage', source: 'Wizard', dc: 15 }]);
-    const action = { metaCtx: { target: 'Goblin', creatures: [{ name: 'Goblin', abilities: { CHA: { bonus: 0 } }, proficiency: 0 }] } };
-
-    const result = await handleEscape(action, makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('remains trapped');
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-  });
-});
+// isCreatureTrappedInForcecage: DEAD export — REMOVED 2026-11-30 (owner ruling
+// W7=A, trapped-check retirement sweep; this comment replaces the #1916-era
+// deletion flag). It had zero call sites repo-wide and was unused inside its
+// own module (the retired handleEscape twin — deleted 2026-11-29, owner ruling
+// Q6 — did its own find()). Symmetric with the banishment/maze/imprisonment
+// twin removals in the same sweep: tests removed at flag time, export now gone.
+//
+// Q6 TRIM: handleEscape's describe (no-target/not-trapped refusals, the
+// forcecageTargetName alias key, rigged success/failure rolls) retired with the
+// function; its laws rode the then-live badge reroll seam's "Q6 escape-law
+// migration legs" in createRollConditionSaveHandler.test.jsx. W17=A (owner
+// ruling 2026-11-30) retired THAT seam too — Forcecage grants no repeat save —
+// deleting handleForcecageSuccess and, with it, removeForcecageEffect's ONLY
+// production consumer. The removeForcecageEffect describe below was therefore
+// retired in the same pass (dead-export doctrine, W7/Q6 precedent): the te
+// enders are the {600,'rest'} clock, 2024 concentration loss, the rest sweeps,
+// and the manual GM badge-× — none route through that function.

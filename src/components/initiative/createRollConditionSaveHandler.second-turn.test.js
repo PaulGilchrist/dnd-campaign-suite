@@ -28,9 +28,8 @@ vi.mock('../../services/combat/conditions/conditionSaveService.js', () => ({
     addCondition: vi.fn(),
     buildConditionPopup: vi.fn(),
 }));
-vi.mock('../../services/automation/handlers/spells/forcecageHandler.js', () => ({
-    removeForcecageEffect: vi.fn(),
-}));
+// forcecageHandler mock retired 2026-11-30 (W17=A): createRollConditionSaveHandler
+// no longer imports it (the handleForcecageSuccess reroll seam is deleted).
 vi.mock('../../services/automation/handlers/spells/mazeHandler.js', () => ({
     removeMazeEffect: vi.fn(),
 }));

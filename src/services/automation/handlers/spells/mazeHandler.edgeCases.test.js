@@ -2,43 +2,45 @@
 /**
  * mazeHandler edge-case lane — FIRST of the maze TRIO (spells/):
  *
- *   #  mazeHandler.sp080-escape-concentration.test.js — SP-080 fix contract:
- *      escape success must break the caster's Maze concentration. Mocks
- *      breakConcentration/storage/combatSummary; pins the cache-hit path of
- *      releaseCasterMazeConcentration.
  *   #  mazeHandler.test.js — MAIN: core handle() validation + activation
- *      telemetry, handleEscape refusals, structure-only escape success,
- *      escape failure, removeMazeEffect + isCreatureTrappedInMaze +
- *      isMazeBlocked truth tables.
- *   ✔ THIS FILE — edge-case guards: addEntry rejection resilience (the
- *      .catch guards on every logService call), the vision-gate ALLOW
- *      branches (truesight/blindsight) and object-shaped invisible
- *      conditions, null/empty/missing-shape inputs (null casterCreature,
- *      empty/null metaCtx.creatures, missing abilities/proficiency/dc),
- *      and the trio's only DETERMINISTIC escape-success state-clearing pin
- *      (main's success twin rolls live Math.random and asserts nothing —
- *      flagged to #1934).
+ *      telemetry, removeMazeEffect + isMazeBlocked truth tables (the dead
+ *      isCreatureTrappedInMaze export + its pins retired before this file was
+ *      trimmed — W7=A sweep 2026-11-30).
+ *   ✔ THIS FILE — handle() edge-case guards: addEntry rejection resilience
+ *      (the .catch guards on the cast-lane logService calls), the vision-gate
+ *      ALLOW branches (truesight/blindsight) and object-shaped invisible
+ *      conditions, null casterCreature (concentration guard).
  *
- * Cross-file notes (verified at split time):
- *   - getCombatSummary is intentionally NOT mocked here: real implementation
- *     is a pure cache read returning null uncached, pinning the null-guard
- *     in releaseCasterMazeConcentration — complements #1933's cache-hit
- *     lane. storeSpellLastAttack/addExpiration/addConcentration run real
- *     against the mocked runtime store (same posture as main).
- *   - Maze is a no-save automatic trap; the only check is the DC 20 INT
- *     (Investigation) Study action at a turn seam. Escape rolls are rigged
- *     via riggedRandom() (exact capture/restore) — no game timers.
- *   - isCreatureTrappedInMaze has NO production callers (automation/index.js
- *     registers only maze→handle and maze_escape→handleEscape; isMazeBlocked
- *     is consumed by attackBlockers/blockChecks/attackRollHousekeeping;
- *     removeMazeEffect by createRollConditionSaveHandler). Confirmed dead
- *     twin of the banishment/forcecage/imprisonment trapped-predicates —
- *     removal+flag belongs to #1934, which owns its unit tests. Not
- *     covered in this lane.
+ * Q6 TRIM (owner ruling 2026-11-29): the dead action-chip escape twin
+ * handleEscape (maze_escape dispatch key purged by fix#38) is DELETED; this
+ * lane's three handleEscape describes (addEntry-rejection escape, the trio's
+ * deterministic state-clearing pin, missing-shape/DC-default guards) retired
+ * with it. The escape state-clearing and log-rejection LAWS migrated FIRST to
+ * the sole live escape seam — see "Q6 escape-law migration legs" in
+ * createRollConditionSaveHandler.test.jsx. The sp080 suite that pinned the
+ * caster-concentration release retired in the same change; its canon lives in
+ * that migration block too (SP-080: escape ENDS the spell — release, not
+ * retention).
+ *
+ * Cross-file notes (verified 2026-11-29):
+ *   - storeSpellLastAttack/addExpiration/addConcentration run real against the
+ *     mocked runtime store (same posture as main).
+ *   - Maze is a no-save automatic trap. Owner ruling W10 (2026-11-30): on its
+ *     turn the creature uses its action to Study (DC 20 INT Investigation); the
+ *     engine's badge reroll at the initiative seam is the opportunistic
+ *     modeling of that choice, NOT the only ender — caster concentration loss
+ *     and the 10-minute duration also end the maze. No game timers.
+ *   - isCreatureTrappedInMaze was a dead export (no production callers ever:
+ *     automation/index.js registers maze→handle only; isMazeBlocked is consumed
+ *     by attackBlockers/blockChecks/attackRollHousekeeping; removeMazeEffect by
+ *     createRollConditionSaveHandler). Confirmed dead twin of the
+ *     banishment/forcecage/imprisonment trapped predicates — DELETED
+ *     2026-11-30 under the owner ruling W7=A that closed the sign-off queue.
+ *     Not covered in this lane.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { handle, handleEscape } from './mazeHandler.js';
+import { handle } from './mazeHandler.js';
 import * as savePrompt from '../../common/savePrompt.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
@@ -84,15 +86,6 @@ function makeAction(automation = {}) {
     name: 'Maze',
     automation: { type: 'maze', saveDc: 'ability', ...automation },
   };
-}
-
-// Exact capture/restore: the old `Math.random = () => Math.random` "restore"
-// left Math.random returning a function (NaN rolls) for the rest of the
-// worker run — guards "passed" by accident, and leaked into other files.
-function riggedRandom(value) {
-  const original = Math.random;
-  Math.random = () => value;
-  return () => { Math.random = original; };
 }
 
 const baseCombatContext = {
@@ -142,70 +135,6 @@ describe('mazeHandler.handle - addEntry error handling', () => {
       ]),
     );
     expect(currentConditions['Goblin']).toContain('incapacitated');
-  });
-});
-
-describe('mazeHandler.handleEscape - addEntry error handling', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
-
-  it('handles addEntry rejection on successful escape (save_result log)', async () => {
-    let currentTargetEffects = [
-      { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 },
-    ];
-    let currentConditions = { Goblin: ['incapacitated'] };
-    let currentMazeData = { Goblin: { casterName: 'TestCaster', dc: 20, timestamp: Date.now() } };
-
-    logService.addEntry.mockRejectedValue(new Error('Log service error'));
-
-    runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
-      if (key === 'targetEffects') return currentTargetEffects;
-      if (key === 'activeConditions') return currentConditions[creatureName] || [];
-      if (key === 'mazeData') return currentMazeData[creatureName] || null;
-      return null;
-    });
-    runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
-      if (key === 'targetEffects') currentTargetEffects = value;
-      if (key === 'activeConditions') currentConditions[creatureName] = value;
-      if (key === 'mazeData') currentMazeData[creatureName] = value;
-    });
-
-    const restore = riggedRandom(0.95); // natural 20, +INT 5 +prof 6 → deterministic success
-    const result = await handleEscape(
-      { metaCtx: { mazeTargetName: 'Goblin', creatures: [{ name: 'Goblin', abilities: { INT: { bonus: 5 } }, proficiency: 6 }] } },
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
-    restore();
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('succeeded on INT (Investigation) check');
-    expect(currentTargetEffects).toHaveLength(0);
-    expect(currentConditions['Goblin']).not.toContain('incapacitated');
-  });
-
-  it('handles addEntry rejection on failed escape', async () => {
-    logService.addEntry.mockRejectedValue(new Error('Log service error'));
-
-    runtimeState.getRuntimeValue.mockImplementation((_scope, key, _campaign) => {
-      if (key === 'targetEffects') return [{ effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 }];
-      return null;
-    });
-
-    const restore = riggedRandom(0); // roll 1, +0 +0 → deterministic failure
-    const result = await handleEscape(
-      { metaCtx: { mazeTargetName: 'Goblin', creatures: [{ name: 'Goblin', abilities: { INT: { bonus: 0 } }, proficiency: 0 }] } },
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
-    restore();
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('failed INT (Investigation) check');
-    expect(result.payload.description).toContain('remains trapped in the Maze');
   });
 });
 
@@ -301,146 +230,5 @@ describe('mazeHandler.handle - truesight/blindsight', () => {
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
     expect(currentTargetEffects).toHaveLength(1);
-  });
-});
-
-describe('mazeHandler.handleEscape - successful escape state clearing (deterministic)', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
-
-  // Trio-strongest success pin: main's twin (#1934) rolls live Math.random
-  // and asserts popup structure only. Here the d20 is rigged so the full
-  // state cleanup contract is pinned, including the uncached-getCombatSummary
-  // guard in releaseCasterMazeConcentration (real module returns null).
-  it('removes maze effect, mazeData, and incapacitated condition on successful escape', async () => {
-    let currentTargetEffects = [
-      { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 },
-    ];
-    let currentConditions = { Goblin: ['incapacitated'] };
-    let currentMazeData = { Goblin: { casterName: 'TestCaster', dc: 20, timestamp: Date.now() } };
-
-    runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
-      if (key === 'targetEffects') return currentTargetEffects;
-      if (key === 'activeConditions') return currentConditions[creatureName] || [];
-      if (key === 'mazeData') return currentMazeData[creatureName] || null;
-      return null;
-    });
-    runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
-      if (key === 'targetEffects') currentTargetEffects = value;
-      if (key === 'activeConditions') currentConditions[creatureName] = value;
-      if (key === 'mazeData') currentMazeData[creatureName] = value;
-    });
-
-    const restore = riggedRandom(0.95); // natural 20 +INT 5 +prof 6 → deterministic success
-    const result = await handleEscape(
-      { metaCtx: { mazeTargetName: 'Goblin', creatures: [{ name: 'Goblin', abilities: { INT: { bonus: 5 } }, proficiency: 6 }] } },
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
-    restore();
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toContain('succeeded on INT (Investigation) check');
-    expect(result.payload.description).toContain('escaped the Maze');
-    expect(currentTargetEffects).toHaveLength(0);
-    expect(currentConditions['Goblin']).not.toContain('incapacitated');
-    expect(currentMazeData['Goblin']).toBeNull();
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({ type: 'condition', action: 'removed', condition: 'Incapacitated' }),
-    );
-  });
-});
-
-describe('mazeHandler.handleEscape - missing-shape guards and DC defaults', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
-
-  // metaCtx.creatures empty/null → targetCreature undefined → INT bonus and
-  // proficiency default to 0, effect without dc defaults to 20.
-  for (const { label, creatures } of [
-    { label: 'empty creatures array', creatures: [] },
-    { label: 'null creatures', creatures: null },
-  ]) {
-    it(`handles ${label} in metaCtx`, async () => {
-      runtimeState.getRuntimeValue.mockImplementation((_scope, key, _campaign) => {
-        if (key === 'targetEffects') return [{ effect: 'maze', target: 'Goblin', source: 'TestCaster' }];
-        return null;
-      });
-
-      const restore = riggedRandom(0); // roll 1 + 0 + 0 → deterministic failure
-      const result = await handleEscape(
-        { metaCtx: { mazeTargetName: 'Goblin', creatures } },
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-      restore();
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('failed INT (Investigation) check (1 vs DC 20)');
-    });
-  }
-
-  it('uses default INT bonus 0 when creature abilities missing', async () => {
-    runtimeState.getRuntimeValue.mockImplementation((_scope, key, _campaign) => {
-      if (key === 'targetEffects') return [{ effect: 'maze', target: 'Goblin', source: 'TestCaster' }];
-      return null;
-    });
-
-    const restore = riggedRandom(0.5); // roll 11, +0 (abilities missing) +0
-    const result = await handleEscape(
-      { metaCtx: { mazeTargetName: 'Goblin', creatures: [{ name: 'Goblin', proficiency: 0 }] } },
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
-    restore();
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('11 vs DC 20');
-  });
-
-  it('uses default proficiency 0 when creature proficiency missing', async () => {
-    runtimeState.getRuntimeValue.mockImplementation((_scope, key, _campaign) => {
-      if (key === 'targetEffects') return [{ effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 }];
-      return null;
-    });
-
-    const restore = riggedRandom(0.5); // roll 11 +INT 3 +0 (proficiency missing)
-    const result = await handleEscape(
-      { metaCtx: { mazeTargetName: 'Goblin', creatures: [{ name: 'Goblin', abilities: { INT: { bonus: 3 } } }] } },
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
-    restore();
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('14 vs DC 20');
-  });
-
-  it('uses mazeEffect.dc when provided instead of default 20', async () => {
-    runtimeState.getRuntimeValue.mockImplementation((_scope, key, _campaign) => {
-      if (key === 'targetEffects') return [{ effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 25 }];
-      return null;
-    });
-
-    const restore = riggedRandom(0.95); // natural 20 + 0 + 0 = 20 → fails vs custom DC 25
-    const result = await handleEscape(
-      { metaCtx: { mazeTargetName: 'Goblin', creatures: [{ name: 'Goblin', abilities: { INT: { bonus: 0 } }, proficiency: 0 }] } },
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
-    restore();
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('(20 vs DC 25)');
   });
 });

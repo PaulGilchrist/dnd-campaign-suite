@@ -206,6 +206,10 @@ describe('auraOfLifeHandler', () => {
                 const entry = calls.find(c => c.targetName === ally);
                 expect(entry).toBeTruthy();
                 expect(entry.rounds).toBe(100);
+                // Lane G3 owner ruling D5 (2026-11-29): 'combat' class
+                // DERIVED via sweepClassForRounds(100) — BACKSTOP only,
+                // concentration stays the primary ender.
+                expect(entry.until).toBe('combat');
                 expect(entry.expireOnCreatureName).toBeUndefined();
                 expect(entry.effects).toEqual(expect.arrayContaining([
                     { type: 'remove_active_buff', buffName: 'Aura of Life' },

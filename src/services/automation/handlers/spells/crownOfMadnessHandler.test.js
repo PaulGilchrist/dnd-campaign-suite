@@ -406,6 +406,8 @@ describe('crownOfMadnessHandler.handle', () => {
         targetName: 'Goblin',
         effects: [{ type: 'charmed', condition: 'charmed' }],
         campaignName,
+        rounds: 10,
+        until: 'combat',
       });
       expect(addConcentration).toHaveBeenCalledWith(combatSummaryRef, 'TestCaster', 'Crown of Madness', 12);
       expect(storage.set).toHaveBeenCalledWith('combatSummary', combatSummaryRef, campaignName);

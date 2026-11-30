@@ -13,6 +13,7 @@ import { loadMapData } from '../../../maps/mapsService.js';
 import { getDistanceFeet } from '../../../rules/combat/rangeValidation.js';
 import { isDistanceInRange } from '../../../rules/combat/rangeCheck.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 // Calm Emotions: Concentration, up to 1 minute = 10 rounds (CLA-033 clock
 // convention). Concentration break clears the clock via
@@ -143,6 +144,10 @@ export async function logCalmEmotionsEligibility({ campaignName, casterName, ine
  * caster's store. Expiry clears calm_emotions + indifferent effects via the
  * 'calm_emotions_end' expiration handler; concentration break purges both
  * the clock and the effects — each path is idempotent.
+ * OWNER RULING D7 (2026-11-29): the clock carries the sweep class DERIVED
+ * via sweepClassForRounds(10) ⇒ 'combat' (boundary: exactly 1 minute) as a
+ * BACKSTOP — concentration break is the primary ender; the marker just
+ * prunes the latch across combats/rests, whichever seam hits first.
  */
 export function registerCalmEmotionsExpiration({ casterName, campaignName }) {
     addExpiration({
@@ -151,6 +156,7 @@ export function registerCalmEmotionsExpiration({ casterName, campaignName }) {
         effects: [{ type: 'calm_emotions_end', source: casterName }],
         campaignName,
         rounds: CALM_EMOTIONS_DURATION_ROUNDS,
+        until: sweepClassForRounds(CALM_EMOTIONS_DURATION_ROUNDS),
         expireOnCreatureName: null,
     });
 }

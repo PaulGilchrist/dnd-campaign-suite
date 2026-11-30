@@ -8,6 +8,7 @@ import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { handle as runTruePolymorphHandler } from './truePolymorphHandler.js';
 import { revertPolymorph } from './polymorphService.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 
 const TRUE_POLYMORPH_EFFECT = 'true_polymorph';
 const OBJECT_TRANSFORM_EFFECT = 'object_transform';
@@ -172,13 +173,16 @@ export async function confirmTruePolymorphTransform({ targetName, creature, cast
     const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
     const expList = Array.isArray(expirations) ? expirations : [];
     const filteredExp = expList.filter(e => !(e.target === targetName && (e.effects || []).some(ef => ef.type === TRUE_POLYMORPH_EFFECT)));
-    // OWNER DURATION LAW (2026-11-29, expirationQueue.js :7-22): the disk
+    // OWNER DURATION LAW (2026-11-29, expirationQueue.js :7-22; lane D ladder
+    // flip): the disk
     // authors a real duration — 5e spells.json True Polymorph "Up to 1 hour"
     // (concentration: true), 2024 spells.json "Concentration, up to 1 hour" —
     // so the backstop clock is FINITE at 1 round = 6 seconds: 1 hour → 600
-    // rounds, with the until:'combat' sweep marker (a new initiative roll,
-    // short rest, or long rest drains it earlier; whichever seam hits first
-    // wins). The retired Infinity sentinel is never emitted. The clock is
+    // rounds, with the sweep marker DERIVED off the same count via the
+    // canonical sweepClassForRounds: 600 rounds = 1 hour ⇒ 'rest' (a short
+    // rest or long rest drains it earlier; a new initiative roll NEVER does;
+    // whichever seam hits first wins). The retired Infinity sentinel is never
+    // emitted. The clock is
     // ONLY the backstop — the concentration break machinery (addCaster-
     // Concentration above) is the real ender and stays untouched (MA-1215).
     filteredExp.push({
@@ -187,7 +191,7 @@ export async function confirmTruePolymorphTransform({ targetName, creature, cast
         appliedRound: getCurrentCombatRound(campaignName),
         expiryRounds: 600,
         expireOnCreatureName: null,
-        until: 'combat',
+        until: sweepClassForRounds(600),
     });
     setRuntimeValue(casterName, 'pendingExpirations', filteredExp, campaignName);
 

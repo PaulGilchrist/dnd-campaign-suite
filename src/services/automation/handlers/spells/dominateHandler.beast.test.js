@@ -66,6 +66,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
+  setRuntimeObject: vi.fn(),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -94,6 +97,8 @@ import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
@@ -117,6 +122,9 @@ function makeAction(automation = {}, rest = {}) {
   return {
     name: 'Dominate Beast',
     automation: { type: 'dominate_beast', saveType: 'WIS', saveDc: 15, ...automation },
+    // G2 D1=B: backstop clock derives off this disk row ('Up to 1 minute' 5e /
+    // 'Concentration, up to 1 minute' 2024 — same rung ⇒ {10,'combat'}).
+    spell: { name: 'Dominate Beast', duration: 'Up to 1 minute' },
     ...rest,
   };
 }
@@ -378,7 +386,30 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         targetName: 'Goblin',
         effects: [{ type: 'dominated', condition: 'charmed' }],
         campaignName,
+        // G2 D1=B (owner ruling 2026-11-29): disk-row-derived backstop clock.
+        // Beast row 'Up to 1 minute' ⇒ {rounds:10, until:'combat'}; the spell's
+        // concentration + damage/repeat-save ender stay primary — first wins.
+        rounds: 10,
+        until: 'combat',
       });
+    });
+
+    it('drain matrix (fix#41/#43): combat rung drains at newCombat/shortRest/longRest and matures at appliedRound+10 — BOTH SLOT LEGS (Person/Beast 1 min vs Monster 1 h)', async () => {
+      // Exact raw-arg capture from a real failed-save cast (fixture spell row
+      // 'Up to 1 minute' → canonical parser ×10).
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const args = addExpiration.mock.calls[0][0];
+      expect({ rounds: args.rounds, until: args.until }).toEqual({ rounds: 10, until: 'combat' });
+      const beastRow = { target: 'Goblin', effects: args.effects, appliedRound: 7, expiryRounds: args.rounds, expireOnCreatureName: null, until: args.until };
+      expect(entryDrainsAtSweepSeam(beastRow, 'newCombat')).toBe(true);
+      expect(entryDrainsAtSweepSeam(beastRow, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(beastRow, 'longRest')).toBe(true);
+      expect(processExpirationList([beastRow], 16, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [beastRow], expiredCount: 0, changed: false });
+      expect(processExpirationList([beastRow], 17, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('ledger + condition/save_result logs + popup, full strings; roll/total default to 0', async () => {
@@ -414,7 +445,7 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         payload: {
           type: 'automation_info',
           name: 'Dominate Beast',
-          description: 'Goblin failed WIS save (DC 16) against Dominate Beast. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost, on initiative roll, short rest, or long rest.',
+          description: 'Goblin failed WIS save (DC 16) against Dominate Beast. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A new combat or a rest ends it earlier.',
         },
       });
 
@@ -462,6 +493,47 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
       expect(result.payload.description).toContain('Charmed');
       consoleSpy.mockRestore();
+    });
+  });
+
+  // G5 (owner ruling W3=A 2026-11-30): Beast's 5e disk row authors
+  // upcast_at_slot_level byte-true to its higher_level prose ("9th level slot
+  // → 8 hours"; base 'Up to 1 minute' at 4th–8th). Highest authored rung ≤
+  // action.spellSlotLevel, parsed via the canonical clauseCombatScopedDuration.
+  describe('G5 upcast-ladder boundary legs (Beast disk ladder)', () => {
+    const BEAST_LADDER = { 4: '1_minute', 5: '1_minute', 6: '1_minute', 7: '1_minute', 8: '1_minute', 9: '8_hours' };
+
+    it.each([
+      [4, 10, 'combat'],
+      [7, 10, 'combat'],
+      [8, 10, 'combat'],
+      [9, 4800, 'rest'],
+    ])('slot %i → clock {rounds:%i, until:%s}', async (slotLevel, rounds, until) => {
+      setupBaseMocks({ success: false });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeAction({}, {
+        spell: { name: 'Dominate Beast', duration: 'Up to 1 minute', upcast_at_slot_level: BEAST_LADDER },
+        spellSlotLevel: slotLevel,
+      }), makePlayerStats(), campaignName, null);
+
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+        attackerName: 'TestCaster',
+        targetName: 'Goblin',
+        rounds,
+        until,
+      }));
+    });
+
+    it('base cast (no spellSlotLevel) stays byte-identical to the G2 {10,combat} pin', async () => {
+      setupBaseMocks({ success: false });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeAction({}, {
+        spell: { name: 'Dominate Beast', duration: 'Up to 1 minute', upcast_at_slot_level: BEAST_LADDER },
+      }), makePlayerStats(), campaignName, null);
+
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
     });
   });
 });

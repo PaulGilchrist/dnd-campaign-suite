@@ -14,9 +14,10 @@
 /*     VERBATIM: 'helpers.test.js owns applyHexEffects DIRECT unit    */
 /*     bytes (guards, stamps, merged expiry legs)'; :351 VERBATIM    */
 /*     'rounds byte itself owned by helpers.test.js' — the clock      */
-/*     stamp lives here (#1497 FIXED, 2026-11-29 OWNER-LAW reversion: */
-/*     rounds:600 + until:'combat' finite combat-scoped canonical,     */
-/*     fix#108 mirror — the Infinity sentinel is RETIRED).             */
+/*     stamp lives here (#1497 FIXED, 2026-11-29 OWNER-LAW reversion:     */
+/*     rounds:600 + until:'rest' finite hour-scale rest-class canonical,   */
+/*     fix#108 mirror + lane D ladder flip — the Infinity sentinel is     */
+/*     RETIRED).                                                           */
 /*   triggerArcaneWard :75-100    SPLIT: seam happy-path exact        */
 /*     5-tuple + gate near-misses school/slotless-cantrip/             */
 /*     passive_rule-MISMATCH/empty = #1495                            */
@@ -64,17 +65,19 @@
 /*  campaign arg that the :63 write carries — tuple pin, not bug.   */
 /*  :89 `|| spell.level` fallback bytes pinned at 2 both disks.     */
 /*  ROUND-SEAM LAW: expiry arms here are CLA-107 removal clocks;     */
-/*  #1497 FIXED, 2026-11-29 OWNER-LAW reversion — Hex '1 hour'       */
-/*  stores the canonical FINITE rounds:600 + until:'combat' marker    */
-/*  (1 round = 6 seconds; maturity OR sweep, never wall-clock).      */
+/*  #1497 FIXED, 2026-11-29 OWNER-LAW reversion + lane D ladder flip   */
+/*  — Hex '1 hour' stores the canonical FINITE rounds:600 with the     */
+/*  sweep class DERIVED via sweepClassForRounds (600 ⇒ 'rest';          */
+/*  1 round = 6 seconds; maturity OR rest-sweep, never wall-clock).    */
 /*                                                                    */
 /*  KILL-MATRIX (declared analytically; LIVE cp-backup only, NEVER   */
 /*  git checkout): 'always-add-save-te' killed by arm-1 exact 1-set  */
 /*  + guard-table; 'push-not-replace' killed by positional bystander */
 /*  equality; 'stale-ability-survives' killed by ability:DEX byte;   */
 /*  'clock-drops-save-leg' killed by arm-2 exact effects census;     */
-/*  'rounds-mutant' killed by rounds:600+until:'combat' exact tuple   */
-/*  (never Infinity, never a wrong number); 'name-lowercase-accepts' */
+/*  'rounds-mutant' killed by rounds:600+until:'rest' exact tuple      */
+/*  (never Infinity, never a wrong number, never a wrong class);      */
+/*  'name-lowercase-accepts' */
 /*  killed by case trail; 'throws-removed-at-:77' killed by rejects; */
 /*  'rejection-rethrows' killed by A2; 'passive_rule-arm-dropped'    */
 /*  killed by A3 r1; ':89 fallback dropped' killed by A3 r3 byte 2.  */
@@ -156,6 +159,7 @@ import {
 } from './helpers.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../effects/expirations.js';
+import { entryDrainsAtSweepSeam, processExpirationList } from '../../../effects/expirationQueue.js';
 import { usesSpellSlot } from '../../../features/spellUtils.js';
 import { onAbjurationSpellCast } from '../../../../automation/handlers/class-wizard/arcaneWardHandler.js';
 
@@ -190,7 +194,7 @@ describe('helpers.js BASE lane', () => {
   /* bystander to pin in-place positional replacement and the           */
   /* target/source triple match (:27/:47). No weak matchers: every     */
   /* assertion below is exact-value.                                    */
-  it('Hex direct unit: both Eldritch arms write exact full-set tes stamps and arm ONE merged remove_target_effect clock with rounds:600 + until:combat (finite combat-scoped, #1497 fix#108-mirror, 2026-11-29 OWNER law); stale legs replaced in place, bystanders preserved positionally, seed store and inputs never mutated', () => {
+  it('Hex direct unit: both Eldritch arms write exact full-set tes stamps and arm ONE merged remove_target_effect clock with rounds:600 + until:rest (finite hour-scale rest-class, #1497 fix#108-mirror + lane D ladder flip, 2026-11-29 OWNER law); stale legs replaced in place, bystanders preserved positionally, seed store and inputs never mutated', () => {
     const bystander = { target: 'Goblin', effect: 'sanctuary', source: 'Cleric One' };
     const arms = [
       {
@@ -240,20 +244,21 @@ describe('helpers.js BASE lane', () => {
         ['campaign', 'targetEffects', expectedStored, CAMPAIGN],
       ]);
       expect(addExpiration.mock.calls, label).toEqual([
-        [{ attackerName: CASTER, targetName: 'Goblin', effects: expectedExpiry, campaignName: CAMPAIGN, rounds: 600, until: 'combat' }],
+        [{ attackerName: CASTER, targetName: 'Goblin', effects: expectedExpiry, campaignName: CAMPAIGN, rounds: 600, until: 'rest' }],
       ]);
-      // OWNER DURATION LAW pin (2026-11-29 reversion): Hex is
-      // 'Concentration, up to 1 hour' (2024 spells.json:7143,
+      // OWNER DURATION LAW pin (2026-11-29 reversion; lane D ladder flip):
+      // Hex is 'Concentration, up to 1 hour' (2024 spells.json:7143,
       // concentration:true) / 'Up to 1 hour' (5e) — FINITE count at
-      // 1 round = 6 seconds ⇒ 600 rounds + until:'combat' sweep marker
-      // (the exact sweeper predicate, expirationQueue.js
-      // sweepCombatScopedExpirations: e?.until === 'combat').
+      // 1 round = 6 seconds ⇒ 600 rounds + the sweep class DERIVED by
+      // the canonical sweepClassForRounds: 600 ⇒ 'rest' (AGENTS.md
+      // Duration policy: hour-scale clocks drain at short/long rest
+      // seams, NEVER at an initiative roll).
       // CONCENTRATION stays concentration: the clock is the auto-success
       // backstop, cleanupConcentrationEffects still purges on a break.
       const expiryArg = addExpiration.mock.calls[0][0];
       expect(expiryArg.rounds, label).toBe(600);
       expect(Number.isFinite(expiryArg.rounds), label).toBe(true);
-      expect(expiryArg.until, label).toBe('combat');
+      expect(expiryArg.until, label).toBe('rest');
       // Inputs pristine: :23 copies the store; helper must never mutate.
       expect(getRuntimeValue, label).toHaveBeenCalledTimes(1);
       if (seed !== undefined) expect(seed, label).toEqual(seedCopy);
@@ -262,29 +267,25 @@ describe('helpers.js BASE lane', () => {
     }
   });
 
-  /* H3 — #1497 seam-claims pin (2026-11-29 OWNER-LAW reversion): the   */
-  /* armed Hex row carries the FINITE 600-round clock (1 hour at          */
-  /* 1 round = 6 seconds) + the until:combat sweep marker; whichever      */
-  /* seam hits first wins:                                                */
-  /* (1) Round seam: matures exactly at appliedRound + 600 (process      */
-  /*     ExpirationList matures on currentRound >= appliedRound +         */
-  /*     expiryRounds) — never at wall-clock, counts ride round seams.    */
-  /* (2) Sweeper claim: sweepCombatScopedExpirations drains per the      */
-  /*     2026-11-29 class ladder — e?.until 'combat' at seam newCombat   */
-  /*     (entryDrainsAtSweepSeam) and runs each doomed row's             */
-  /*     clearExpirationEffects — 'remove_target_effect' is wired        */
-  /*     to handleRemoveTargetEffect (clearExpirationEffects.js:461).    */
-  /* (3) Initiative seam: clearAllExpirationEffects (initiativeProcessing */
-  /*     .js:67, seam 'newCombat') drains the caster store's             */
-  /*     class-marked entries — until:combat at initiative; unmarked     */
-  /*     holds never survive-drained (sweep-class ladder 2026-11-29).    */
-  /* (4) Rest seams: restRules-shortRest/longRest -> sweepRestClocks     */
-  /*     (zoneDurationClock.js) -> same class ladder (short drains       */
-  /*     combat+rest, long drains all marked classes).                   */
-  /* Real-sweeper bytes are owned by the infra lanes (zoneDurationClock */
-  /* .test.js:265, clearAllExpirationEffects_additional.test.js:115);   */
-  /* this lane owns the PRODUCER row shape the sweeps claim.            */
-  it('Hex expiry row is combat-scoped: finite 600 matures only at its round-seam horizon and the until:combat byte is the exact sweeper predicate (initiative + rest seams claim it earlier)', () => {
+  /* H3 — #1497 seam-claims pin (2026-11-29 OWNER-LAW reversion; lane D   */
+  /* ladder flip): the armed Hex row carries the FINITE 600-round clock      */
+  /* (1 hour at 1 round = 6 seconds) + the sweep class DERIVED via the       */
+  /* canonical sweepClassForRounds (600 ⇒ 'rest'); whichever seam hits       */
+  /* first wins — real-table drain matrix (fix#41/#43 house pattern):        */
+  /* (1) Round seam: matures exactly at appliedRound + 600 (process          */
+  /*     ExpirationList matures on currentRound >= appliedRound +            */
+  /*     expiryRounds) — never at wall-clock, counts ride round seams.       */
+  /* (2) Class predicate (expirationQueue SWEEP_CLASS_SEAMS.rest): drains    */
+  /*     at shortRest AND longRest seams; SURVIVES newCombat (an hour-scale  */
+  /*     clock never dies to an initiative roll — AGENTS.md Duration        */
+  /*     policy universal ladder).                                           */
+  /* (3) 'remove_target_effect' is wired to handleRemoveTargetEffect         */
+  /*     (clearExpirationEffects.js:461) — the drained row's effects run     */
+  /*     through the real dispatcher.                                        */
+  /* Real-sweeper bytes are owned by the infra lanes (zoneDurationClock      */
+  /* .test.js:265, clearAllExpirationEffects_additional.test.js:115);        */
+  /* this lane owns the PRODUCER row shape the sweeps claim.                 */
+  it('Hex expiry row is rest-class (universal ladder): finite 600 matures only at its round-seam horizon, drains at shortRest/longRest seams, SURVIVES newCombat — whichever seam hits first wins', () => {
     getRuntimeValue.mockImplementation(() => []);
     applyHexEffects(HEX_DISK, makePlayerStats(), CAMPAIGN, 'Goblin', 'DEX');
     expect(addExpiration.mock.calls.length).toBe(1);
@@ -294,14 +295,25 @@ describe('helpers.js BASE lane', () => {
     // (1) Canonical finite count — the RETIRED Infinity sentinel must never
     // return; maturity lands exactly on the round-seam horizon.
     expect(row.expiryRounds).toBe(600);
-    for (const currentRound of [7, 8, 601, 606]) {
-      expect(currentRound >= row.appliedRound + row.expiryRounds, `round ${currentRound}`).toBe(false);
-    }
-    expect(607 >= row.appliedRound + row.expiryRounds, 'round 607 = 7 + 600').toBe(true);
-    // (2) Exact sweeper predicate byte (expirationQueue.js:127).
-    expect(row?.until === 'combat').toBe(true);
+    expect(row.until).toBe('rest');
     // Never the retired Infinity sentinel.
     expect(Number.isFinite(rounds)).toBe(true);
+
+    // (1b) REAL round-seam process: SILENT + retained through
+    // appliedRound+599, matures exactly at +600.
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(processExpirationList([row], 606, CASTER, CAMPAIGN, 'Nobody'))
+      .toEqual({ processed: [row], expiredCount: 0, changed: false });
+    expect(spy).not.toHaveBeenCalled();
+    expect(processExpirationList([row], 607, CASTER, CAMPAIGN, 'Nobody'))
+      .toEqual({ processed: [], expiredCount: 1, changed: true });
+    spy.mockRestore();
+
+    // (2) REAL class predicate (SWEEP_CLASS_SEAMS.rest): whichever-first —
+    // the rest seams claim it EARLY; a new initiative roll never does.
+    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
   });
 
   /* H2 — guard table (:18 name gate incl. #1457 case trail on the   */

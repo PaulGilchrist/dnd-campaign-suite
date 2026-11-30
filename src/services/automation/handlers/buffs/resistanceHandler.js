@@ -4,6 +4,15 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { clauseCombatScopedDuration } from '../../../rules/effects/zoneDurationClock.js';
+
+// G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Resistance
+// authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
+// 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'} (canonical
+// parser ×10). BACKSTOP ONLY — CONCENTRATION remains the primary ender
+// (clearPendingExpirations, concentrationService.js:289, untouched); the
+// once-per-duration use lane is untouched; first seam wins.
+const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseCombatScopedDuration (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 const DAMAGE_TYPES = [
     'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
@@ -59,7 +68,7 @@ export async function applyResistance(action, playerStats, campaignName, targetN
 
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'resistance_damage_reduction', source: playerStats.name }
-    ], campaignName });
+    ], campaignName, ...clauseCombatScopedDuration(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     await addEntry(campaignName, {
         type: 'spell_effect',

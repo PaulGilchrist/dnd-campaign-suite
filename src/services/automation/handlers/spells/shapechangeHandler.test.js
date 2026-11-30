@@ -9,7 +9,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * RETURNS popup payloads, performs ZERO writes (no-write guard pinned below).
  * Application lives in shapechangeService (#1954): confirmShapechangeTransform
  * (cs stat swap, first-form THP anchor, concentration stamp, expiryRounds:
- * Infinity + until:'combat', targetEffects push), revertShapechange,
+ * Infinity + until:'combat' → post 2026-11-29 owner law + lane D flip:
+ * expiryRounds: 600 + until:'rest', targetEffects push), revertShapechange,
  * revertShapechangeTempHp. SHED for #1954:
  * every cs-write, THP, concentration, pendingExpirations, revert, applyShapechange,
  * getActiveShapechanges/getShapechangeCaster lane.

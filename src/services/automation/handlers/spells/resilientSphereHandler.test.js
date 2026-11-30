@@ -294,6 +294,8 @@ describe('resilientSphereHandler', () => {
             { type: 'remove_target_effect', effectKey: 'resilient_sphere', target: targetName, source: casterName },
           ],
           campaignName,
+          rounds: 10,
+          until: 'combat',
         });
       });
 
@@ -383,6 +385,8 @@ describe('resilientSphereHandler', () => {
             expect.objectContaining({ type: 'remove_target_effect', effectKey: 'resilient_sphere' }),
           ]),
           campaignName,
+          rounds: 10,
+          until: 'combat',
         });
       });
     });

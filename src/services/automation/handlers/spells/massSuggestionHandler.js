@@ -4,7 +4,17 @@ import { addEntry } from '../../../ui/logService.js';
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+
+// LANE G1 (owner ruling D4=A 2026-11-29): Mass Suggestion authors '24 hours'
+// concentration-FALSE on BOTH disk rulesets ⇒ day-scale ladder class:
+// FINITE 14,400 rounds (1 round = 6 seconds) + the class DERIVED via
+// sweepClassForRounds (14400 ⇒ 'longRest' — only a long rest sweeps it
+// early, or count maturity, whichever seam hits first). The pre-fix ghost
+// call (no rounds/no until) was an immortal un-sweepable hold; damage-ends-
+// the-charm stays the primary ender.
+const MASS_SUGGESTION_ROUNDS = 14400;
 
 async function massSuggestionSavedLeg({ campaignName, casterName, targetName, dc, saveResult }) {
     await addTargetResult(campaignName, {
@@ -54,7 +64,7 @@ async function massSuggestionAffectedLeg({ campaignName, casterName, targetName,
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
-    ], campaignName });
+    ], campaignName, rounds: MASS_SUGGESTION_ROUNDS, until: sweepClassForRounds(MASS_SUGGESTION_ROUNDS) });
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {

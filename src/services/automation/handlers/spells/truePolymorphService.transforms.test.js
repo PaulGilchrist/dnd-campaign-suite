@@ -43,7 +43,7 @@
 //     name-based array lookup on prod array-shaped abilities' + no-CON-entry contrast.
 //   · 'writes a true_polymorph pending expiration with infinite rounds' → #1983
 //     'pendingExpirations: owner-law FINITE clock (1 hour ⇒ 600 rounds +
-//     until:combat...), replace-not-duplicate, appliedRound from cs.round with 1
+//     until:rest...), replace-not-duplicate, appliedRound from cs.round with 1
 //     fallback' (2026-11-29 owner-duration-law reversion).
 //   · 'logs the transformation' (includes-filter weak twin) → #1983
 //     'logs the transformation with the exact composed save_result entry (saveDc 0 /
