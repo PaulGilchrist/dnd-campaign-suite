@@ -521,7 +521,8 @@ const revertHpBuff = (defaultHpKey) => (effect, targetName, _attackerName, campa
 
 // Expiration type → cleanup handler. Each handler performs exactly the
 // runtime reads/writes, log entries, and SSE posts its original switch
-// case did, in the same order. Unknown types fall through to a no-op.
+// case did, in the same order. Unknown types are LOUD-skipped (see
+// reportUnknownExpirationEffect) — the entry still evicts, never silently.
 // NB-1 (lane B, 2026-11-29) — delegated leg registry. Some expiration legs
 // must route through a producer-side service that already depends on this
 // module (transitively via expirationQueue), so a static
@@ -682,6 +683,30 @@ const EXPIRATION_HANDLERS = {
     },
 };
 
+// ASLAN-1 loud-skip leg (2026-11-30): an effects[] item whose type has no
+// EXPIRATION_HANDLERS entry (misspelled/retired producer, or a malformed
+// non-object item like a bare string 'poisoned') used to evaporate in total
+// silence — the clock evicted, the cleanup never ran, zero trace. One LOUD
+// tagged console.error per unknown item, naming the type and carrying the
+// full effect item plus carrier identity (target/attacker/campaign + the
+// clock's expireOnCreatureName) so the producer is traceable. The SKIP
+// behavior is unchanged — the entry still counts/evicts; ONLY the silence
+// is fixed. Known handlers drain byte-identically.
+function reportUnknownExpirationEffect(effect, targetName, attackerName, campaignName, clock) {
+    const type = effect && typeof effect === 'object' ? effect.type : undefined;
+    console.error(
+        `[clearExpirationEffects:no-handler] effects[] item has no EXPIRATION_HANDLERS entry for type ${JSON.stringify(type)} — skipped with zero cleanup (misspelled or retired type, or a malformed non-object effect item)`,
+        {
+            type,
+            targetName,
+            attackerName,
+            campaignName,
+            expireOnCreatureName: clock ? clock.expireOnCreatureName : undefined,
+            effect,
+        },
+    );
+}
+
 /**
  * Clear expiration effects from a target when an expiration entry is removed.
  * This is the large switch that handles all effect type cleanup.
@@ -695,9 +720,17 @@ export function clearExpirationEffects(effects, targetName, attackerName, campai
     if (!effects || !Array.isArray(effects)) return;
 
     for (const effect of effects) {
-        const handler = EXPIRATION_HANDLERS[effect.type];
+        const type = effect && typeof effect === 'object' ? effect.type : undefined;
+        // Own-property lookup only: a raw table read would let 'constructor'
+        // and friends resolve through Object.prototype and "fire" a bogus
+        // handler instead of being reported as unknown.
+        const handler = typeof type === 'string' && Object.hasOwn(EXPIRATION_HANDLERS, type)
+            ? EXPIRATION_HANDLERS[type]
+            : null;
         if (handler) {
             handler(effect, targetName, attackerName, campaignName, clock);
+        } else {
+            reportUnknownExpirationEffect(effect, targetName, attackerName, campaignName, clock);
         }
     }
 }

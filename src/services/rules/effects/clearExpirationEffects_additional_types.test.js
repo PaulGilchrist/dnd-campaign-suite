@@ -22,7 +22,7 @@
  * Cited by: smiteOfProtectionHandler.test.js (remove_smite_of_protection expiry
  * side) and SilenceModal.test.jsx (clear_silence_zone zone consumption).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -290,16 +290,121 @@ describe('clearExpirationEffects — clear_silence_zone', () => {
 });
 
 // ---------------------------------------------------------------------------
-// dispatcher contract: unknown types are inert
+// dispatcher contract: unknown types are LOUD-skipped (ASLAN-1, 2026-11-30)
+// The skip behavior is unchanged (entry still counts/evicts, zero writes
+// from the unknown leg); ONLY the silence is fixed — every unknown item
+// emits exactly one tagged console.error naming the type and carrying the
+// effect item + carrier identity so the producer is traceable.
 // ---------------------------------------------------------------------------
-describe('clearExpirationEffects — unknown effect types', () => {
-  beforeEach(resetMocks);
+describe('clearExpirationEffects — unknown effect types (loud skip)', () => {
+  let errorSpy;
 
-  it('ignores unknown types without writing anything', () => {
+  beforeEach(() => {
+    resetMocks();
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
+  });
+
+  it('unknown type — exactly ONE console.error naming the type, zero writes', () => {
     clearExpirationEffects([{ type: 'not_a_registered_type' }], 'Orc', 'Caster', CAMPAIGN);
 
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const [message, context] = errorSpy.mock.calls[0];
+    expect(message).toContain('[clearExpirationEffects:no-handler]');
+    expect(message).toContain('not_a_registered_type');
+    // Traceability context: the whole effect item + carrier identity.
+    expect(context).toMatchObject({
+      type: 'not_a_registered_type',
+      targetName: 'Orc',
+      attackerName: 'Caster',
+      campaignName: CAMPAIGN,
+      effect: { type: 'not_a_registered_type' },
+    });
+    // Skip semantics unchanged: the unknown leg writes nothing.
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(setRuntimeObject).not.toHaveBeenCalled();
     expect(revertPolymorph).not.toHaveBeenCalled();
+  });
+
+  it('unknown type — console.error context carries the clock carrier identity (expireOnCreatureName)', () => {
+    const clock = {
+      target: 'Orc',
+      effects: [{ type: 'retired_clock_leg' }],
+      expireOnCreatureName: 'Goblin',
+    };
+    clearExpirationEffects(clock.effects, 'Orc', 'Caster', CAMPAIGN, clock);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][1]).toMatchObject({
+      type: 'retired_clock_leg',
+      expireOnCreatureName: 'Goblin',
+      effect: clock.effects[0],
+    });
+  });
+
+  it('bare-string effect item (e.g. "poisoned") — reported loudly, never silently skipped', () => {
+    clearExpirationEffects(['poisoned'], 'Orc', 'Caster', CAMPAIGN);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const [message, context] = errorSpy.mock.calls[0];
+    expect(message).toContain('[clearExpirationEffects:no-handler]');
+    expect(context).toMatchObject({ effect: 'poisoned', targetName: 'Orc' });
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('null effect item — reported loudly instead of throwing', () => {
+    expect(() => clearExpirationEffects([null], 'Orc', 'Caster', CAMPAIGN)).not.toThrow();
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][1]).toMatchObject({ effect: null });
+  });
+
+  it('prototype key as type ("constructor") — reported as unknown, never "fired"', () => {
+    clearExpirationEffects([{ type: 'constructor' }], 'Orc', 'Caster', CAMPAIGN);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('constructor');
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('known types — drain byte-identically with ZERO console.error calls', () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'activeConditions' && name === 'Orc') return ['stunned', 'poisoned'];
+      return null;
+    });
+
+    clearExpirationEffects(
+      [{ type: 'condition', condition: 'stunned' }],
+      'Orc', 'Caster', CAMPAIGN,
+      { target: 'Orc', effects: [{ type: 'condition', condition: 'stunned' }], expiresRound: 3 },
+    );
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    // Merged one-write strip unchanged (§5 MA-0809 law).
+    expect(setRuntimeObject).toHaveBeenCalledWith('Orc', { activeConditions: ['poisoned'] }, CAMPAIGN);
+  });
+
+  it('mixed entry — the known leg drains, each unknown leg reports exactly once', () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'activeConditions' && name === 'Orc') return ['stunned', 'poisoned'];
+      return null;
+    });
+
+    clearExpirationEffects(
+      [
+        { type: 'condition', condition: 'stunned' },
+        { type: 'not_a_registered_type' },
+        'poisoned',
+      ],
+      'Orc', 'Caster', CAMPAIGN,
+    );
+
+    expect(errorSpy).toHaveBeenCalledTimes(2);
+    expect(errorSpy.mock.calls[0][0]).toContain('not_a_registered_type');
+    expect(setRuntimeObject).toHaveBeenCalledWith('Orc', { activeConditions: ['poisoned'] }, CAMPAIGN);
   });
 });
 

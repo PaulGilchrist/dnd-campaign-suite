@@ -52,7 +52,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-improve consumes and REMOVES them. -->
 
-- (2026-11-30 explore) `clearExpirationEffects` silently skips any `effects[]` item whose `type` has no `EXPIRATION_HANDLERS` entry (a misspelled/retired type evaporates with zero trace) — the ASLAN-1 doctrine would prefer a LOUD `console.error` per unknown type (or an explicit allowlist of deliberately-ignored types). File: `src/services/rules/effects/clearExpirationEffects.js:694`.
 - (2026-11-30 explore) Hex map docs silently tolerate a nested `view:{zoom,panX,panY}` object that the loader ignores (the real shape is flat top-level fields) — an authoring foot-gun for API-level tools: a whole-doc PUT carrying only the nested shape 200s and persists nothing useful. Consider rejecting/naming unknown top-level keys in the map PUT, or normalizing nested `view` into the flat fields. File: `server/routes/maps.js` (+ `services/maps/hexViewMath.js`).
 
 ## Blocked / not verified (replaced this run)
