@@ -17,7 +17,7 @@ function renderCreaturePopup(spec, props) {
             icon={spec.icon}
             targets={spec.targets(spec.guard)}
             maxTargets={spec.maxTargets ? spec.maxTargets(spec.guard) : undefined}
-            description={spec.description}
+            description={typeof spec.description === 'function' ? spec.description(spec.guard) : spec.description}
             confirmLabel={spec.confirmLabel}
             confirmIcon={spec.confirmIcon}
             onConfirm={spec.onConfirm}
@@ -66,7 +66,12 @@ const CREATURE_POPUP_RENDERERS = [
 ];
 
 const ANIMAL_SHAPES_RENDERERS = [
-    (h) => ({ guard: h.flowAnimalShapes, title: 'Animal Shapes', icon: 'fa-paw', targets: creatureTargets, description: animalShapesPopupDescription(h.flowAnimalShapes?.spell), confirmLabel: 'Cast Animal Shapes', confirmIcon: 'fa-paw', onConfirm: h.handleAnimalShapesTargetConfirm, onSkip: h.handleAnimalShapesSkip }),
+    // ASLAN-1: the description is LAZY (function-of-guard, same pattern as
+    // targets/maxTargets) so it is only computed INSIDE renderCreaturePopup
+    // AFTER the guard passes — an idle render with no Animal Shapes flow
+    // armed must never reach animalShapesPopupDescription(undefined) and
+    // false-fire the loud data-hole console.error.
+    (h) => ({ guard: h.flowAnimalShapes, title: 'Animal Shapes', icon: 'fa-paw', targets: creatureTargets, description: (guard) => animalShapesPopupDescription(guard.spell), confirmLabel: 'Cast Animal Shapes', confirmIcon: 'fa-paw', onConfirm: h.handleAnimalShapesTargetConfirm, onSkip: h.handleAnimalShapesSkip }),
 ];
 
 const LATE_CREATURE_POPUP_RENDERERS = [
