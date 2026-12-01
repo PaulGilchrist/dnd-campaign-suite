@@ -297,6 +297,30 @@ async function fetchCampaignChangeData(campaignName) {
 export const CAMPAIGN_ENTER_TIMEOUT_MS = 10000;
 
 /**
+ * Enter-seam ordering law (bug-reload-sheet-mount-seed-wipes-auto-mounted-
+ * chars-runtime-bucket): adopt every roster character's SERVER bucket from the
+ * one entry snapshot into its runtime store BEFORE the enter gate opens. The
+ * auto-mounted sheet's mount seed (CharSheet's setRuntimeValue('hitPoints', …))
+ * serializes Object.fromEntries(store) as a whole-bucket REPLACE POST — while
+ * the freshly-evicted store held ONLY that just-set key, so the POST silently
+ * evicted every parked runtime key (currentHitPoints, gold, death-save
+ * counters) server-side. Seeding the bucket in first makes that seed a
+ * valuesEqual no-op (hitPoints matches the adopted server value) or a full-
+ * bucket POST carrying every key — a reload can no longer mutate the bucket.
+ * Memory-only set-if-absent adoption (seedCharServerKeys, the same lane the
+ * character seed effect uses — skipSync law: an adopted snapshot is never
+ * re-POSTed); it JOINS the settled entry read (zero extra GETs, single-GET
+ * law). A null snapshot (failed read) seeds nothing: unknown ≠ empty.
+ */
+async function adoptCharBucketsFromEntry(campaignName, loaded) {
+  const snapshot = await fetchCampaignChangeData(campaignName);
+  if (!snapshot) return;
+  for (const char of loaded) {
+    seedCharServerKeys(char.name, snapshot[char.name]);
+  }
+}
+
+/**
  * Bounded enter-seam combatSummary preload. The load JOINS the ONE entry GET
  * (single-GET law, caa1d0b0c) via the STRICT lane, so a genuine GET failure
  * rejects fast; the timer is a benign-UI escape only (no-timers policy
@@ -381,6 +405,11 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
       setCombatSummaryCache(initial, name);
       storage.set('combatSummary', initial, name);
     }
+    // Ordering law: character buckets are adopted from the entry snapshot
+    // BEFORE the gate opens, so no sheet-mount seed can ever flush a
+    // partially-hydrated store as a whole-bucket replace (see the helper).
+    await adoptCharBucketsFromEntry(name, loaded);
+    if (attempt !== attemptRef.current) return;
     setCombatSummaryLoaded(true);
     if (loaded.length > 0) {
       charMgmtRef.current.setActiveCharacter(cloneDeep(loaded[0]));

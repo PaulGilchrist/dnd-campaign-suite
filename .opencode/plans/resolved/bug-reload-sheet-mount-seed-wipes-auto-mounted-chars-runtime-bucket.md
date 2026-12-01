@@ -43,3 +43,45 @@ First, stack-capture the POST at the enter seam to pin the exact writer. The str
 ## Severity
 
 **Data integrity risk.** Every mid-session reload silently resets the last-viewed character to full HP/max resources and strands any parked adjudication (death saves, concentration checks) against amnesiac counters — combat outcomes (deaths, stabilization ladders) measurably change across a refresh, with zero console or UI feedback.
+
+## Resolution
+
+**FIXED 2026-12-01 (fixer run).**
+
+### What was actually wrong
+
+The black-box diagnosis was confirmed exactly. The enter-seam wipe is an ORDERING defect, not a value defect:
+
+- `useRuntimeState.js` `setRuntimeValue` character branch serializes `Object.fromEntries(store)` — a WHOLE-BUCKET REPLACE POST (the server wildcard route stores every write as a full bucket replace).
+- The auto-mounted sheet's mount seed (`CharSheet.jsx` ~:366: `setRuntimeValue(name, 'hitPoints', playerStats.hitPoints, campaignName)`) fires as soon as THAT character's stats compute — while the freshly-evicted client store for the character held nothing but the just-set key. Witnessed live again at fix time: `POST /api/campaigns/test-campaign/AasimarTest {"value":{"hitPoints":143}}` ~1.7 s after the enter GET, bucket confirmed collapsed (1/1 repro).
+- The three hydration lanes that COULD have hydrated the bucket first all lose the race by construction: the SSE-connect replay (`Subscriber`) mounts in the same gated commit as the sheet; App's character seed effect waits on `computedCharacters` (the whole roster's async rules-engine pass — slower than one sheet's compute); and `hydrateCampaignRuntimeData` adopts only the `'campaign'` store, never character buckets.
+
+### The fix (ordering law, mirroring the existing campaign-store adopt lane)
+
+`src/App.jsx`: new module-scope `adoptCharBucketsFromEntry(campaignName, loaded)` — called in `runEnter` AFTER the enter GET settles and BEFORE `setCombatSummaryLoaded(true)` (the render gate). It joins the settled entry snapshot via the App-local `fetchCampaignChangeData` (zero extra GETs — single-GET law intact; null snapshot = unknown, seeds nothing) and adopts every roster character's server bucket into its runtime store through the EXISTING `seedCharServerKeys` set-if-absent lane (memory-only, skipSync law — never re-POSTed). A stale attempt is fenced by the existing attempt-token check.
+
+Because adoption completes strictly before the gate opens, no sheet-mount seed can ever flush a partially-hydrated store: the hitPoints seed becomes a `valuesEqual` NO-OP (zero wire) when the server value matches, or a full-bucket POST carrying every parked key when it legitimately differs (level-up). The combat-critical instance is repaired transitively: the replayed `DeathSavePromptModal.handleRoll` reads `readDeathSaveState` off the client mirror, which now holds the matured parked track. No serializer/transport change (whole-bucket POST stays the one canonical character write shape), no backward-compat branch, no timer, ruleset-agnostic lane (no 5e/2024 twin).
+
+### Files changed
+
+- `src/App.jsx` — `adoptCharBucketsFromEntry` helper + its call in `runEnter` (before the gate opens) with the attempt re-check.
+- `src/App.enter-seam-bucket-adopt.test.jsx` — NEW regression suite (harness mirrors `App.campaign-store-rescope.test.jsx`, real `useRuntimeState` via importActual).
+
+### Verification
+
+**Live (test-campaign, dev pair on the CAMPAIGN_LOCKed lane):**
+1. Pre-fix repro re-confirmed first: real card arm (HP 143→100→0, trusted type+Enter) armed `.dsp-overlay`; reload + re-select re-mounted it but the bucket collapsed to `{"hitPoints":143}` — and the exact wiping wire `POST /AasimarTest {"value":{"hitPoints":143}}` was captured at 1.72 s after the enter GET.
+2. Post-fix, richer variant (bug step 5): API-seeded `deathSaves:[false,true,false]` + `deathFailures:[true,true,false]` + armed `deathSavePrompt-AasimarTest` → reload + re-select TWICE: bucket byte-intact both times (steps 4 Expected satisfied), `.dsp-overlay` replay-mounted.
+3. Pressed **Roll Death Save** with `Math.random` pinned to 0 → NATURAL 1 double failure rolled onto the PARKED ladder: `death_save` rows `totalSuccesses:1, totalFailures:3` + finality row "AasimarTest Has Perished — three death save failures (1 successes, 3 failures)", `isDead:1`, prompt DELETEd. Pre-fix this same leg logged `totalFailures:1` and left the creature alive.
+4. Original steps 1–4 post-fix with a REAL card arm: reload + re-select → bucket kept `hitPoints:143, currentHitPoints:0, deathSaves:[false,false,false], deathFailures:[false,false,false], isDead:0` — exactly the bug file's Expected.
+5. Adjacent sanity: GM `Cancel` on the replayed prompt = honest zero-write (only `DELETE deathSavePrompt-AasimarTest`); card revive 0→20 reset counters correctly; the character-bucket POST that DOES happen (roll answer) carries the full hydrated bucket (spell slots etc. ride along). Console clean (0 errors/0 warnings) through every cycle. Enter seam now POSTs only the campaign-key `__campaign__` stamp — zero character-bucket writes.
+6. Cleanup: closed tab, Admin Clear Change Data + Clear Campaign Log → API verifies `{}` / `[]`, disk store absent, `git status --porcelain public/` empty.
+
+**Automated:**
+- `npx vitest run src/App.enter-seam-bucket-adopt.test.jsx` → 5/5 green. Negative control (fix temporarily disabled) → exactly 3 reds on the pinned behaviors, proving the suite guards the fix.
+- Touched-area run: `src/App.*` (all 26 root files) + `src/hooks/runtime/` + `src/services/campaign/` → 58 files, 588 tests, all green.
+- `npm run lint` → clean (zero warnings, exit 0). `node .opencode/plans/no-timers-guard.mjs` → OK (no timer changes).
+
+### Playbook delta for the orchestrator to fold
+
+`docs/test-setup-playbook.md` §109 (enter-seam mount-seed BUCKET-WIPE hazard) and the §"fresh-enter oldHp" workaround notes are DEAD post-fix: parked runtime buckets (counter ladders, gold, currentHitPoints) now SURVIVE reload+re-select byte-exact; rigs no longer need to keep the probe character off the auto-mount seat.

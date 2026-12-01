@@ -1,0 +1,353 @@
+// @maintained-by-ai 2026-12-01
+/**
+ * Regression: bug-reload-sheet-mount-seed-wipes-auto-mounted-chars-runtime-bucket.
+ *
+ * After a reload + re-select, the auto-mounted sheet's mount seed
+ * (CharSheet's setRuntimeValue(name, 'hitPoints', max)) serialized
+ * Object.fromEntries(store) from a FRESHLY-EVICTED, never-hydrated character
+ * store — a one-key body ({hitPoints:143}) the server treats as a WHOLE-BUCKET
+ * REPLACE — silently evicting every parked runtime key (currentHitPoints,
+ * gold, deathSaves/deathFailures/isDead) from the SERVER bucket. The parked
+ * death-save ladder re-appeared as nothing, so the next Roll Death Save logged
+ * totalFailures:1 instead of finality.
+ *
+ * The fix is the enter-seam ORDERING LAW: runEnter adopts every roster
+ * character's server bucket from the ONE entry snapshot (adoptCharBuckets-
+ * FromEntry → seedCharServerKeys, memory-only set-if-absent, zero extra GETs)
+ * BEFORE the gate opens, so no sheet-mount seed can ever flush a partially-
+ * hydrated store.
+ *
+ * Pins:
+ *  - after the enter seam, the character store holds EVERY parked server key
+ *    byte-intact (the adoption precedes any sheet mount — the gate is the
+ *    ordering barrier), and the adoption itself is POST-free (skipSync law);
+ *  - a CharSheet-style hitPoints seed with the server-matching value is a
+ *    valuesEqual NO-OP — the bucket-wiping wire is never issued at all;
+ *  - a seed whose value legitimately DIFFERS (level-up max) POSTs the FULL
+ *    bucket — parked siblings ride along, nothing is evicted;
+ *  - the enter seam still issues exactly ONE change-data GET (single-GET law
+ *    unchanged by the adoption);
+ *  - a snapshot without a character bucket seeds nothing (no phantom store).
+ */
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import App from './App.jsx';
+
+import { mockState } from './test/appTestState.js';
+import {
+  clearRuntimeState,
+  getStore,
+  setRuntimeValue,
+} from './hooks/runtime/useRuntimeState.js';
+
+// --- Core mocks (harness parity with App.campaign-store-rescope.test.jsx) ---
+
+vi.mock('./services/ui/dataLoader.js', async () => {
+  const { dataLoaderMocks } = await import('./test/appTestState.js');
+  return dataLoaderMocks;
+});
+
+vi.mock('./services/ui/utils.js', () => ({
+  default: { getName: vi.fn((name) => name || '') },
+}));
+
+vi.mock('file-saver', () => ({ saveAs: vi.fn() }));
+
+vi.mock('./services/maps/mapsService.js', () => ({
+  loadMaps: vi.fn(),
+}));
+
+vi.mock('./services/ui/storage.js', () => ({
+  __esModule: true,
+  default: {
+    get: vi.fn(() => Promise.resolve(null)),
+    set: vi.fn(() => Promise.resolve()),
+  },
+}));
+
+vi.mock('./services/encounters/combatData.js', async () => ({
+  loadCombatSummary: vi.fn(() => Promise.resolve(null)),
+  setCombatSummaryCache: vi.fn(),
+  getCombatSummary: vi.fn(() => null),
+}));
+
+// useRuntimeState stays REAL (importActual): the ordering law must be proven
+// on the production store + valuesEqual short-circuit, not a double.
+vi.mock('./hooks/runtime/useRuntimeState.js', async () => {
+  const actual = await vi.importActual('./hooks/runtime/useRuntimeState.js');
+  return { ...actual };
+});
+
+vi.mock('./services/campaign/campaignService.js', () => ({
+  getCharacterFolders: vi.fn(async () => []),
+  getCharacterFiles: vi.fn(async () => []),
+  loadCharacters: vi.fn(async () => []),
+  deleteCharacter: vi.fn(async () => {}),
+  createCharacter: vi.fn(async (_campaign, characterData) => ({ character: characterData })),
+  updateCharacter: vi.fn(async () => {}),
+}));
+
+const _appDataRef = { value: null };
+
+vi.mock('./hooks/runtime/useAppData.js', () => ({
+  default: vi.fn(() => _appDataRef.value),
+}));
+
+// --- Component mocks (shared doubles) ---
+
+vi.mock('./components/char-sheet/CharSheet.jsx', async () => {
+  const { MockCharSheet } = await import('./test/mockComponents.jsx');
+  return { default: MockCharSheet };
+});
+vi.mock('./components/initiative/Initiative.jsx', async () => {
+  const { MockInitiative } = await import('./test/mockComponents.jsx');
+  return { default: MockInitiative };
+});
+vi.mock('./components/campaign-selection/CampaignSelection.jsx', async () => {
+  const { MockCampaignSelection } = await import('./test/mockComponents.jsx');
+  return { default: MockCampaignSelection };
+});
+vi.mock('./components/character-creation/CharacterCreationWizard.jsx', async () => {
+  const { MockWizard } = await import('./test/mockComponents.jsx');
+  return { default: MockWizard };
+});
+vi.mock('./components/sidebar/Sidebar.jsx', async () => {
+  const { MockSidebar } = await import('./test/mockComponents.jsx');
+  return { default: MockSidebar };
+});
+vi.mock('./components/maps-manager/MapsManager.jsx', async () => {
+  const { MockMapsManager } = await import('./test/mockComponents.jsx');
+  return { default: MockMapsManager };
+});
+vi.mock('./components/map/Map.jsx', async () => {
+  const { MockMap } = await import('./test/mockComponents.jsx');
+  return { default: MockMap };
+});
+vi.mock('./components/encounter/EncounterBuilder.jsx', async () => {
+  const { MockEncounterBuilder } = await import('./test/mockComponents.jsx');
+  return { default: MockEncounterBuilder };
+});
+vi.mock('./components/notes/Notes.jsx', async () => {
+  const { MockNotes } = await import('./test/mockComponents.jsx');
+  return { default: MockNotes };
+});
+vi.mock('./components/quests/Quests.jsx', async () => {
+  const { MockQuests } = await import('./test/mockComponents.jsx');
+  return { default: MockQuests };
+});
+vi.mock('./components/npcs/NPCs.jsx', async () => {
+  const { MockNPCs } = await import('./test/mockComponents.jsx');
+  return { default: MockNPCs };
+});
+vi.mock('./components/factions/Factions.jsx', async () => {
+  const { MockFactions } = await import('./test/mockComponents.jsx');
+  return { default: MockFactions };
+});
+vi.mock('./components/settlements/Settlements.jsx', async () => {
+  const { MockSettlements } = await import('./test/mockComponents.jsx');
+  return { default: MockSettlements };
+});
+vi.mock('./components/log/Log.jsx', async () => {
+  const { MockLog } = await import('./test/mockComponents.jsx');
+  return { default: MockLog };
+});
+vi.mock('./components/music/MusicPlayer.jsx', async () => {
+  const { MockMusicPlayer } = await import('./test/mockComponents.jsx');
+  return { default: MockMusicPlayer };
+});
+vi.mock('./components/campaign-admin/CampaignAdmin.jsx', async () => {
+  const { MockCampaignAdmin } = await import('./test/mockComponents.jsx');
+  return { default: MockCampaignAdmin };
+});
+
+vi.mock('./components/common/Subscriber.jsx', () => ({
+  default: () => null,
+}));
+
+// --- Helpers ---
+
+// The combat-critical fixture (bug steps 2/5): a parked death-save ladder —
+// 2 failures + 1 success matured at the moment the GM reloaded.
+const PARKED_BUCKET = {
+  hitPoints: 143,
+  currentHitPoints: 0,
+  deathSaves: [false, true, false],
+  deathFailures: [true, true, false],
+  isDead: 0,
+};
+
+const DEFAULT_SNAPSHOT = {
+  combatSummary: { round: 1, creatures: [] },
+  AasimarTest: { ...PARKED_BUCKET },
+};
+
+let SNAPSHOTS;
+let posts; // non-GET /api calls captured per test: { url, body }
+
+function jsonResponse(body) {
+  return { ok: true, json: () => Promise.resolve(body) };
+}
+
+async function flushEffects() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await flushEffects();
+}
+
+async function selectCampaign() {
+  await waitFor(() => {
+    expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('select-campaign-btn'));
+  });
+  await waitFor(() => {
+    expect(screen.queryByTestId('campaign-selection')).not.toBeInTheDocument();
+  });
+  await settle();
+}
+
+// --- Test suite ---
+
+describe('App — enter-seam character-bucket adoption (reload must never mutate the bucket)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    SNAPSHOTS = { 'test-campaign': JSON.parse(JSON.stringify(DEFAULT_SNAPSHOT)) };
+    posts = [];
+    clearRuntimeState('campaign');
+    clearRuntimeState('AasimarTest');
+    clearRuntimeState('FeyRanger');
+
+    _appDataRef.value = {
+      abilityScores: [{ full_name: 'Strength' }],
+      classes: [{ name: 'Fighter' }],
+      classes2024: [{ name: 'Fighter 2024' }],
+      equipment: [{ name: 'Longsword' }],
+      magicItems: [{ name: 'Wand' }],
+      magicItems2024: [{ name: 'Wand 2024' }],
+      monsters: [],
+      races: [{ name: 'Human' }],
+      races2024: [{ name: 'Human 2024' }],
+      spells: [{ name: 'Fireball' }],
+      spells2024: [{ name: 'Fireball 2024' }],
+      isLoading: false,
+    };
+
+    mockState.campaignName = 'test-campaign';
+    // The roster the enter seam adopts buckets FOR (runEnter's `loaded`).
+    mockState.characters = [{ name: 'AasimarTest', level: 20 }];
+
+    window.alert = vi.fn();
+    window.confirm = vi.fn(() => true);
+
+    Object.defineProperty(window, 'location', {
+      value: { hostname: 'localhost', reload: vi.fn() },
+      writable: true,
+      configurable: true,
+    });
+
+    global.fetch = vi.fn((url, init = {}) => {
+      const method = init.method || 'GET';
+      if (method !== 'GET') {
+        posts.push({ url: String(url), body: init.body });
+      }
+      const match = String(url).match(/\/api\/campaigns\/([^/]+)\/change-data/);
+      if (match) {
+        const snap = SNAPSHOTS[decodeURIComponent(match[1])];
+        return Promise.resolve(jsonResponse(snap ?? {}));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('the enter seam adopts the parked character bucket into the store BEFORE any sheet can flush — every parked key survives byte-intact, POST-free', async () => {
+    render(<App />);
+    await selectCampaign();
+
+    // Ordering law: the gate only opens after adoption, so by the time this
+    // assertion runs (sheet mounted), the store already carries the FULL
+    // parked bucket — the pre-fix window where it held nothing but the
+    // just-seeded hitPoints no longer exists.
+    const store = getStore('AasimarTest');
+    expect(store.get('currentHitPoints')).toBe(0);
+    expect(store.get('deathSaves')).toEqual([false, true, false]);
+    expect(store.get('deathFailures')).toEqual([true, true, false]);
+    expect(store.get('isDead')).toBe(0);
+    expect(store.get('hitPoints')).toBe(143);
+
+    // The adoption is memory-only (skipSync law): the enter seam POSTs no
+    // character bucket at all.
+    expect(posts.filter((p) => p.url.endsWith('/AasimarTest'))).toHaveLength(0);
+  });
+
+  it('the sheet-mount hitPoints seed on the hydrated store is a valuesEqual NO-OP — the bucket-wiping wire is never issued', async () => {
+    render(<App />);
+    await selectCampaign();
+
+    // Exactly what CharSheet.jsx's mount effect does once its stats compute.
+    await act(async () => {
+      setRuntimeValue('AasimarTest', 'hitPoints', 143, 'test-campaign');
+      await flushEffects();
+    });
+
+    // Pre-fix this POSTed {"value":{"hitPoints":143}} — a whole-bucket
+    // REPLACE that evicted currentHitPoints/deathSaves/deathFailures/isDead
+    // server-side. Post-fix: zero writes, bucket intact.
+    expect(posts.filter((p) => p.url.endsWith('/AasimarTest'))).toHaveLength(0);
+    const store = getStore('AasimarTest');
+    expect(store.get('deathFailures')).toEqual([true, true, false]);
+    expect(store.get('currentHitPoints')).toBe(0);
+  });
+
+  it('a seed whose value legitimately differs POSTs the FULL bucket — parked siblings ride along, nothing evicted', async () => {
+    render(<App />);
+    await selectCampaign();
+
+    // Level-up face: the recomputed max differs from the stored one, so the
+    // write DOES flush — but now the store is hydrated, so the whole-bucket
+    // POST is a faithful replace, not an eviction.
+    await act(async () => {
+      setRuntimeValue('AasimarTest', 'hitPoints', 150, 'test-campaign');
+      await flushEffects();
+    });
+
+    const bucketPosts = posts.filter((p) => p.url.endsWith('/AasimarTest'));
+    expect(bucketPosts).toHaveLength(1);
+    const sent = JSON.parse(bucketPosts[0].body).value;
+    expect(sent.hitPoints).toBe(150);
+    expect(sent.currentHitPoints).toBe(0);
+    expect(sent.deathSaves).toEqual([false, true, false]);
+    expect(sent.deathFailures).toEqual([true, true, false]);
+    expect(sent.isDead).toBe(0);
+  });
+
+  it('the adoption JOINs the settled entry read — the seam still issues exactly ONE change-data GET', async () => {
+    render(<App />);
+    let changeDataGets = 0;
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, init) => {
+      const method = (init && init.method) || 'GET';
+      if (String(url).includes('/change-data') && method === 'GET') changeDataGets += 1;
+      return baseFetch(url, init);
+    });
+    await selectCampaign();
+
+    expect(changeDataGets).toBe(1);
+  });
+
+  it('a snapshot without a character bucket seeds nothing — no phantom store is created', async () => {
+    SNAPSHOTS['test-campaign'] = {};
+    render(<App />);
+    await selectCampaign();
+
+    // Store absent (never created) — the sheet's own seed still owns the key.
+    expect(getStore('AasimarTest').has('currentHitPoints')).toBe(false);
+    expect(getStore('AasimarTest').has('hitPoints')).toBe(false);
+  });
+});
