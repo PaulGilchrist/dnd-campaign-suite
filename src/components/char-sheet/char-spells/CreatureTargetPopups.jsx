@@ -5,6 +5,7 @@ import TruePolymorphPathModal from '../modals/TruePolymorphPathModal.jsx';
 import { confirmShapechangeTransform } from '../../../services/automation/handlers/spells/shapechangeService.js';
 import { prepareSpellCast, isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js';
 import { rangeToFeet } from '../../../services/rules/combat/rangeValidation.js';
+import { authoredCubeSideFt } from '../../../services/maps/areaMembership.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 
 function renderCreaturePopup(spec, props) {
@@ -20,6 +21,7 @@ function renderCreaturePopup(spec, props) {
             description={typeof spec.description === 'function' ? spec.description(spec.guard) : spec.description}
             confirmLabel={spec.confirmLabel}
             confirmIcon={spec.confirmIcon}
+            areaCubeFt={spec.areaCubeFt ? spec.areaCubeFt(spec.guard) : undefined}
             onConfirm={spec.onConfirm}
             onSkip={spec.onSkip}
             campaignName={props.campaignName}
@@ -97,7 +99,14 @@ const LATE_CREATURE_POPUP_RENDERERS = [
     (h) => ({ guard: h.pendingWindWalk, title: 'Wind Walk', icon: 'fa-wind', targets: creatureTargets, maxTargets: flowMaxTargets, description: 'You and up to ten willing creatures you can see within range assume gaseous cloud forms for 8 hours (Fly Speed 300 feet). Choose the creatures to transform.', confirmLabel: 'Cast Wind Walk', onConfirm: h.handleWindWalkConfirm, onSkip: h.handleWindWalkSkip }),
     (h) => ({ guard: h.pendingGlobe, title: 'Globe of Invulnerability', icon: 'fa-shield-halved', targets: creatureTargets, description: 'Choose creatures within 10 feet to protect by the globe barrier. All creatures inside the barrier are protected from spells of 5th level or lower from outside the globe.', confirmLabel: 'Activate Globe', onConfirm: h.handleGlobeConfirm, onSkip: h.handleGlobeSkip }),
     (h) => ({ guard: h.pendingAntimagicField, title: 'Antimagic Field', icon: 'fa-shield-halved', targets: creatureTargets, description: 'Select all creatures within the 10-foot radius of the antimagic field. The caster is included by default. Only weapon attacks are allowed within the field — all magic and spells are suppressed.', confirmLabel: 'Cast Antimagic Field', onConfirm: h.handleAntimagicFieldConfirm, onSkip: h.handleAntimagicFieldSkip }),
-    (h) => ({ guard: h.pendingForcecage, title: 'Forcecage', icon: 'fa-dungeon', targets: creatureTargets, description: "Select the creatures completely inside the prison to trap. Trapped creatures can't leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. There is no repeat save — attempting teleportation or interplanar travel forces a CHA save (GM-adjudicated). Duration 1 hour (2024: Concentration, up to 1 hour).", confirmLabel: 'Cast Forcecage', onConfirm: h.handleForcecageConfirm, onSkip: h.handleForcecageSkip }),
+    // Forcecage area helper (owner shape "A: in-modal area helper", 2026-12-01
+    // run D): the cube side comes from the CAST ROW's authored area_of_effect —
+    // 5e {type:'cube', size:20} and 2024 {shape:'cage', size:'20 feet on a
+    // side'} both parse to 20 (rules text: "A prison in the shape of a cage
+    // can be up to 20 feet on a side"). Lazily computed inside the guard like
+    // targets/description so an idle render never touches the pending; an
+    // unparseable/absent area yields undefined → today's free roster pick.
+    (h) => ({ guard: h.pendingForcecage, title: 'Forcecage', icon: 'fa-dungeon', targets: creatureTargets, areaCubeFt: (guard) => authoredCubeSideFt(guard.spell?.area_of_effect), description: "Select the creatures completely inside the prison to trap. Trapped creatures can't leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. There is no repeat save — attempting teleportation or interplanar travel forces a CHA save (GM-adjudicated). Duration 1 hour (2024: Concentration, up to 1 hour).", confirmLabel: 'Cast Forcecage', onConfirm: h.handleForcecageConfirm, onSkip: h.handleForcecageSkip }),
     (h) => ({ guard: h.pendingStinkingCloud, title: 'Stinking Cloud', icon: 'fa-cloud', targets: creatureTargets, description: 'A 20-foot-radius sphere of yellow, nauseating gas appears. Each creature in the area must make a CON save or become Poisoned. The cloud is heavily obscured. Concentration, up to 1 minute. Expires on concentration loss, initiative roll, short rest, or long rest.', confirmLabel: 'Cast Stinking Cloud', onConfirm: h.handleStinkingCloudConfirm, onSkip: h.handleStinkingCloudSkip }),
     (h) => ({ guard: h.pendingConfusion, title: 'Confusion', icon: 'fa-circle-notch', targets: creatureTargets, description: 'A 10-foot-radius sphere of swirling chaos appears at a point within range. Each creature in the area must make a WIS save or become Charmed and unable to take Bonus Actions or Reactions. At the start of each turn, a confused creature rolls 1d10 for behavior. End of turn: repeat WIS save (DC {dc}); success ends the spell. Concentration, up to 1 minute.', confirmLabel: 'Cast Confusion', confirmIcon: 'fa-circle-notch', onConfirm: h.handleConfusionConfirm, onSkip: h.handleConfusionSkip }),
     (h) => ({ guard: h.pendingWeb, title: 'Web', icon: 'fa-spider-web', targets: creatureTargets, description: 'A 20-foot cube of sticky webbing appears at a point within range. Each creature in the area must make a DEX save or become Restrained. The webs are difficult terrain and lightly obscured. Concentration, up to 1 hour. STR save each turn or remain Restrained. Restrained creatures can use action for STR (Athletics) check vs DC to break free.', confirmLabel: 'Cast Web', onConfirm: h.handleWebConfirm, onSkip: h.handleWebSkip }),

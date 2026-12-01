@@ -50,7 +50,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run D — Forcecage (roster-picker prisons) has no spatial/targeting affordance:** the CreatureSelectionModal prison spells select trapped creatures purely by board-roster membership (button `Cast Forcecage (N)`), with no way to indicate WHICH 20-ft cube on the map the caster placed; adjacent roster members who aren't actually inside the chosen cube still get caged (RAW is area-based). By-design for the current roster-pick engine (many AoE spells share it) — noting as a completeness gap, not a per-cast bug. Lower priority than the material item.
 
 ## Blocked / not verified (replaced this run)
 

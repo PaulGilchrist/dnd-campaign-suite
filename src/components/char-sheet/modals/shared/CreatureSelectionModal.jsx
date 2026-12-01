@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import './SecondaryTargetModal.css';
 import { getCurrentOverlayTarget, getCreaturesInsideOverlay, getTargetMapStatuses, distanceBadgeText } from '../../../../services/maps/spellOverlayService.js';
+import { loadActiveIndoorMap, listTokenCandidates, computeCubeMembership } from '../../../../services/maps/areaMembership.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -30,24 +31,46 @@ function rowHpPercent(target) {
     return `${Math.round((currentHp / maxHp) * 100)}%`;
 }
 
+// Cube-membership badge (area helper). Its own component keeps PickerTargetRow
+// under the complexity ceiling — the three faces are pure presentation.
+function AreaStatusBadge({ areaStatus }) {
+    if (areaStatus === 'inside') {
+        return <span className="secondary-target-dist secondary-target-dist-in">In area</span>;
+    }
+    if (areaStatus === 'outside') {
+        return <span className="secondary-target-dist secondary-target-dist-out">Outside area</span>;
+    }
+    if (areaStatus === 'unknown') {
+        return <span className="secondary-target-dist secondary-target-dist-off-map">No map token</span>;
+    }
+    return null;
+}
+
 // Per-row presentation of one candidate. A component (not inline JSX) so the
 // picker body stays inside the complexity ceiling; HP resolves through
 // rowHpPercent at render — the runtime store is fully hydrated at campaign
 // select, well before any cast opens this modal.
-function PickerTargetRow({ target, selected, maxTargets, mapStatuses, metamagicHeighten, heightenTarget, heightenWasCheckedRef, onToggle, onHeightenToggle }) {
+// areaStatus (Forcecage area helper, backlog 2026-12-01 run D): 'inside' |
+// 'outside' | 'unknown' | null — null means the helper is not armed (every
+// non-Forcecage consumer, and Forcecage with no spatial data, keeps today's
+// free roster pick byte-identical). 'outside' rows are provably not in the
+// chosen cube: disabled + marked, never checkable.
+function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus, metamagicHeighten, heightenTarget, heightenWasCheckedRef, onToggle, onHeightenToggle }) {
     const name = target.name || target;
     const isSelected = selected.includes(name);
-    const atMax = maxTargets && typeof maxTargets === 'number' && selected.length >= maxTargets && !isSelected;
+    const outsideArea = areaStatus === 'outside';
+    const atMax = !outsideArea && maxTargets && typeof maxTargets === 'number' && selected.length >= maxTargets && !isSelected;
+    const rowDisabled = atMax || outsideArea;
     const hpDisplay = rowHpPercent(target);
     const status = mapStatuses ? mapStatuses[name] : null;
     return (
         <label
-            className={`secondary-target-row ${isSelected ? 'secondary-target-selected' : ''} ${atMax ? 'secondary-target-disabled' : ''}`}
+            className={`secondary-target-row ${isSelected ? 'secondary-target-selected' : ''} ${rowDisabled ? 'secondary-target-disabled' : ''}`}
         >
             <input
                 type="checkbox"
                 checked={isSelected}
-                disabled={atMax}
+                disabled={rowDisabled}
                 onChange={() => onToggle(name)}
             />
             <span className="secondary-target-name">
@@ -63,6 +86,7 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, metamagicH
                     {distanceBadgeText(status)}
                 </span>
             )}
+            <AreaStatusBadge areaStatus={areaStatus} />
             {target.carefulSpellProtected && (
                 <span className="sp-note" style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful Spell protected</span>
             )}
@@ -115,9 +139,22 @@ export default function CreatureSelectionModal({
     campaignName,
     attackerName,
     rangeFt,
+    // Forcecage area helper (backlog 2026-12-01 run D, owner shape "A:
+    // in-modal area helper"): the authored cube side in feet (disk row).
+    // Undefined for every other consumer — the picker stays a byte-identical
+    // free roster multi-select.
+    areaCubeFt,
 }) {
     const [selected, setSelected] = useState(defaultSelected || []);
     const [mapStatuses, setMapStatuses] = useState(null);
+    // Area-helper state: null doc = helper unavailable (no active indoor map
+    // or no candidate holds a token → today's free pick renders untouched);
+    // '' center = armed but no cube placed yet (free pick until one is);
+    // areaStatus = { name: 'inside' | 'outside' | 'unknown' } once centered.
+    const [areaMapData, setAreaMapData] = useState(null);
+    const [areaCenters, setAreaCenters] = useState([]);
+    const [areaCenter, setAreaCenter] = useState('');
+    const [areaStatus, setAreaStatus] = useState(null);
     // Snapshot of the Heighten radio's native checkedness at pointerdown, before the
     // click completes. Radio change events never fire on an already-checked radio, so
     // re-click deselect is gated on this snapshot (and stays inert when the same click
@@ -161,7 +198,51 @@ export default function CreatureSelectionModal({
         return () => { cancelled = true; };
     }, [campaignName, attackerName, rangeFt]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Area-helper arm: load the active indoor map once and list the
+    // token-holding candidates. No active map / outdoor map / zero candidate
+    // tokens leaves the helper un-armed — the picker renders and behaves
+    // exactly as the free roster pick it is today (criterion: fallback face).
+    useEffect(() => {
+        if (!areaCubeFt || !campaignName || targets.length === 0) return undefined;
+        let cancelled = false;
+        (async () => {
+            const mapData = await loadActiveIndoorMap(campaignName);
+            if (!mapData || cancelled) return;
+            const centers = listTokenCandidates(mapData, targets.map(t => t.name || t));
+            if (!centers.length || cancelled) return;
+            setAreaMapData(mapData);
+            setAreaCenters(centers);
+        })();
+        return () => { cancelled = true; };
+    }, [campaignName, areaCubeFt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Choosing the cube's center re-derives membership from the map tokens:
+    // inside candidates are pre-checked, provably-outside ones are dropped
+    // from the selection, and manual picks among position-unknown candidates
+    // survive a center change (they were never measurable).
+    const handleAreaCenterSelect = (centerName) => {
+        setAreaCenter(centerName);
+        if (!centerName || !areaMapData) {
+            setAreaStatus(null);
+            return;
+        }
+        const membership = computeCubeMembership(
+            areaMapData, targets.map(t => t.name || t), centerName, areaCubeFt);
+        if (!membership) {
+            setAreaStatus(null);
+            return;
+        }
+        const status = {};
+        for (const name of membership.inside) status[name] = 'inside';
+        for (const name of membership.outside) status[name] = 'outside';
+        for (const name of membership.unknown) status[name] = 'unknown';
+        setAreaStatus(status);
+        setSelected(prev => [...membership.inside,
+            ...prev.filter(n => membership.unknown.includes(n))]);
+    };
+
     const toggleTarget = (name) => {
+        if (areaStatus && areaStatus[name] === 'outside') return;
         setSelected(prev =>
             prev.includes(name)
                 ? prev.filter(n => n !== name)
@@ -195,6 +276,24 @@ export default function CreatureSelectionModal({
                     {description && <p dangerouslySetInnerHTML={{ __html: description }} />}
                     {!description && targets.length > 0 && <p>{description || `Choose ${maxTargets ? `up to ${maxTargets}` : 'multiple'} targets:`}</p>}
                     {note && <p className="sp-note" dangerouslySetInnerHTML={{ __html: note }} />}
+                    {areaCenters.length > 0 && (
+                        <div className="secondary-target-note">
+                            <label>
+                                <i className="fa-solid fa-dungeon"></i>{' '}
+                                {`Area helper — center the ${areaCubeFt}-ft cube on a creature with a map token: `}
+                                <select
+                                    data-testid="area-center-select"
+                                    value={areaCenter}
+                                    onChange={(e) => handleAreaCenterSelect(e.target.value)}
+                                >
+                                    <option value="">— no cube placed (free pick) —</option>
+                                    {areaCenters.map(name => (
+                                        <option key={name} value={name}>{`Center cube on ${name}`}</option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
+                    )}
                     <div className="secondary-target-list">
                         {targets.map((target, i) => (
                             <PickerTargetRow
@@ -203,6 +302,7 @@ export default function CreatureSelectionModal({
                                 selected={selected}
                                 maxTargets={maxTargets}
                                 mapStatuses={mapStatuses}
+                                areaStatus={areaStatus ? areaStatus[target.name || target] : null}
                                 metamagicHeighten={metamagicHeighten}
                                 heightenTarget={heightenTarget}
                                 heightenWasCheckedRef={heightenWasCheckedRef}
