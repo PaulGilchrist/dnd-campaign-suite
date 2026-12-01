@@ -403,11 +403,15 @@ export function endWindWalkCloud(_effect, targetName, casterName, campaignName, 
         ...storedEffects.filter(te => !(te.effect === WIND_WALK_DESCENT_EFFECT && te.target === targetName && te.source === casterName)),
         { target: targetName, source: casterName, effect: WIND_WALK_DESCENT_EFFECT, rounds, rate: '60_ft_per_round' },
     ], campaignName);
+    // PLAYER-VISIBLE COPY LAW (improve 2026-11-30): the row carries ONLY the
+    // authored prose outcome. The implementation honesty (no altitude state —
+    // the 60-ft math and "falls the remaining distance" tail stay GM
+    // narrative) belongs in the comment above, never in the append-only log.
     logRow(campaignName, {
         type: 'ability_use',
         characterName: casterName,
         abilityName: WIND_WALK_BUFF_NAME,
-        description: `${targetName} is in cloud form and flying as Wind Walk ends — the creature descends 60 feet per round for ${rounds} rounds (1 minute) until it lands, which it does safely; 60-ft altitude math is GM-enforced (no altitude state in this engine).`,
+        description: `${targetName} is in cloud form and flying as Wind Walk ends — the creature descends 60 feet per round for ${rounds} rounds (1 minute) until it lands, which it does safely.`,
     });
 }
 

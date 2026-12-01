@@ -50,7 +50,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-11-30 run C) The WW descent-arm chronicle row ends with an engine-implementation parenthetical visible to players: "…which it does safely; 60-ft altitude math is GM-enforced (no altitude state in this engine)." Implementation notes belong in code comments, not the append-only log — trim the clause (or gate it to the GM-side log voice). File: `src/services/automation/handlers/spells/windWalkService.js` (:408-412 description).
 - (2026-11-30 run C) Abilities-table Save/Bonus/Check chips are bare-text `.clickable` cells ("+5") indistinguishable from the Attacks-table hit chips by accessible name — every harness (and screen-reader user) must disambiguate by DOM scoping (this run's first mis-press landed an INT save because of it). Adding `aria-label="<Ability> saving throw"` / `"<Weapon> attack roll"` to the chips kills the whole pitfall class. Files: `src/components/char-sheet/CharAbilities.jsx` (:413/:423), `CharSummary`/attacks table renderers.
 
 ## Blocked / not verified (replaced this run)

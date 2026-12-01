@@ -349,9 +349,17 @@ describe('windWalkService (lane WW2)', () => {
         expireOnCreatureName: null,
         until: 'combat',
       });
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-        description: expect.stringContaining('descends 60 feet per round for 10 rounds (1 minute) until it lands, which it does safely'),
-      }));
+      const descentRow = addEntry.mock.calls.find(([, entry]) =>
+        String(entry.description).includes('is in cloud form and flying'));
+      expect(descentRow[1].description).toBe(
+        `${TARGET} is in cloud form and flying as Wind Walk ends — the creature descends 60 feet per round for 10 rounds (1 minute) until it lands, which it does safely.`);
+      // PLAYER-VISIBLE COPY LAW (improve 2026-11-30): engine-implementation
+      // parentheticals are banned from the append-only log — the descent row
+      // must never carry the removed "60-ft altitude math is GM-enforced (no
+      // altitude state in this engine)" clause or its jargon tokens.
+      expect(descentRow[1].description).not.toMatch(/engine/i);
+      expect(descentRow[1].description).not.toMatch(/GM-enforced/i);
+      expect(descentRow[1].description).not.toMatch(/altitude/i);
     });
 
     it('EARLY rest-sweep drain (count not matured): anchor cleared, NO descent — W-RULE-2 rests end everything cleanly', () => {
