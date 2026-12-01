@@ -168,7 +168,7 @@ describe('DeathSavePromptModal cross-tab resolution', () => {
     emitPrompt(ROLLER);
     emitPrompt(ROLLER, 'ghost-of-the-same-down'); // stale accumulation face
     emitPrompt(OTHER);
-    await screen.findByText('(1 of 3)');
+    await screen.findByText('(2 remaining)');
 
     emitPromptCleared(ROLLER);
     // Both ROLLER entries retire; the other target's live prompt remains.

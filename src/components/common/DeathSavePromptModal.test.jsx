@@ -167,21 +167,24 @@ describe('DeathSavePromptModal', () => {
     expect(await screen.findByText(/must make a/i)).toBeInTheDocument();
   });
 
-  // ── Queue display (pins promptQueueCounterText's two faces via mount) ──
+  // ── Queue display (pins promptQueueCounterText's pending-count-only copy
+  // via mount — backlog 2026-12-01 run J: no "x of N" denominator anywhere) ──
 
   it('shows a queue counter only when a second prompt is waiting', async () => {
     await renderWithPrompt('target1');
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
     emitPrompt('target2');
-    expect(await screen.findByText('(1 of 2)')).toBeInTheDocument();
+    expect(await screen.findByText('(1 remaining)')).toBeInTheDocument();
   });
 
-  it('resolved head with a waiting sibling reads "(1 remaining)" — never the frozen "(1 of 2)"', async () => {
-    // Resolved-face counter honesty (QE 2026-11-19 backlog), same pattern as
-    // SavePromptModal: the answered head leaves the pending tally.
+  it('resolved head with a waiting sibling reads "(1 remaining)" — no "of" face on either stage', async () => {
+    // Resolved-face counter honesty (QE 2026-11-19 backlog) survives the run-J
+    // re-shape: the answered head leaves the pending tally. The armed face now
+    // shares the same "(N remaining)" shape, so the only "x of y" face left is
+    // none.
     await renderWithPrompt('target1');
     emitPrompt('target2');
-    await screen.findByText('(1 of 2)');
+    await screen.findByText('(1 remaining)');
 
     await rollAndWaitForResult();
 
@@ -189,10 +192,40 @@ describe('DeathSavePromptModal', () => {
     expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
   });
 
+  it('draining a 3-deep queue never re-baselines a denominator: 2 → 1 remaining, no "of 3"/"of 2"', async () => {
+    // The run-J bug face: "(1 of 3)" → after the head is consumed → "(1 of 2)"
+    // hid whether a prompt was lost or consumed. Pending-count-only copy lets
+    // the count fall honestly as each head is consumed.
+    await renderWithPrompt('target1');
+    emitPrompt('target2');
+    emitPrompt('target3');
+    await screen.findByText('(2 remaining)');
+
+    await rollAndWaitForResult();
+    // Resolved head: the two queued twins still read 2 remaining.
+    expect(screen.getByText('(2 remaining)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('target2');
+    // The old face would have re-baselined to "(1 of 2)" here.
+    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+
+    await rollAndWaitForResult();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('target3');
+    // Last outstanding prompt: counter hidden entirely.
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
+
+    await rollAndWaitForResult();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
+  });
+
   it('ignores a repeated prompt with the same promptId', async () => {
     await renderWithPrompt('target1');
     emitPrompt('target1');
-    expect(screen.queryByText(/\(2 of/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
     // proving nothing extra was queued: rolling + Done closes the modal entirely
     await rollAndWaitForResult();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -202,14 +235,14 @@ describe('DeathSavePromptModal', () => {
   it('drains queued prompts in order, rolling each target with its own payload', async () => {
     await renderWithPrompt('target1');
     emitPrompt('target2');
-    await screen.findByText('(1 of 2)');
+    await screen.findByText('(1 remaining)');
 
     await rollAndWaitForResult();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     // advanced to a fresh prompt for target2 (counter hidden, Roll restored)
     expect(await screen.findByText('target2')).toBeInTheDocument();
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Roll Death Save' }));
     await screen.findByText('DEATH SAVE SUCCESS');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -223,14 +256,14 @@ describe('DeathSavePromptModal', () => {
   it('cannot be dismissed by clicking the modal or its backdrop', async () => {
     await renderWithPrompt('target1');
     emitPrompt('target2');
-    await screen.findByText('(1 of 2)');
+    await screen.findByText('(1 remaining)');
 
     // The overlay/modal are plain divs, so class selectors are the only handles.
     fireEvent.click(document.querySelector('.dsp-modal'));
     fireEvent.click(document.querySelector('.dsp-overlay'));
 
     expect(screen.getByText('target1')).toBeInTheDocument();
-    expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Roll Death Save' })).toBeInTheDocument();
     expect(clearDeathSavePrompt).not.toHaveBeenCalled();
   });

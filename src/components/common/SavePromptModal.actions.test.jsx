@@ -273,7 +273,7 @@ describe('SavePromptModal — actions', () => {
     await openPrompt();
 
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
 
     await rollAndWaitForResult();
 

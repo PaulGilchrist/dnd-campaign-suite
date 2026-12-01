@@ -161,7 +161,7 @@ describe('ConcentrationPromptModal', () => {
     expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     // single-prompt queue shows no progress counter
-    expect(screen.queryByText(/\d+ of \d+/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+ (of \d+|remaining)/)).not.toBeInTheDocument();
   });
 
   // ── Queue semantics ──
@@ -170,7 +170,7 @@ describe('ConcentrationPromptModal', () => {
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger'));
     fireEvent.click(screen.getByTestId('subscriber-trigger'));
-    expect(screen.queryByText(/\d+ of \d+/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+ (of \d+|remaining)/)).not.toBeInTheDocument();
 
     await rollAndSeeResult();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
@@ -186,14 +186,14 @@ describe('ConcentrationPromptModal', () => {
     expect(rollD20).not.toHaveBeenCalled();
   });
 
-  it('resolved head with a waiting sibling reads "(1 remaining)" — never the frozen "(1 of 2)"', async () => {
-    // Resolved-face counter honesty (QE 2026-11-19 backlog), same pattern as
-    // SavePromptModal: the answered head leaves the pending tally. The
-    // shared promptQueueCounterText helper has no unit coverage, so this
-    // modal-level mount is what pins the resolved-face copy.
+  it('resolved head with a waiting sibling reads "(1 remaining)" — no "of" face on either stage', async () => {
+    // Resolved-face counter honesty (QE 2026-11-19 backlog) survives the
+    // 2026-12-01 run-J re-shape: the answered head leaves the pending tally,
+    // and the armed face now shares the same "(N remaining)" shape (the
+    // helper's own faces are unit-pinned in savePromptUtils.test.js).
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     await rollAndSeeResult();
 
@@ -204,7 +204,7 @@ describe('ConcentrationPromptModal', () => {
   it('dismiss advances to the next queued prompt', async () => {
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => { expect(screen.getByText(ROLLER2)).toBeInTheDocument(); });
@@ -216,7 +216,7 @@ describe('ConcentrationPromptModal', () => {
   it('walks the whole queue, submitting one result per prompt', async () => {
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     await rollAndSeeResult();
     const next = screen.getByRole('button', { name: 'Next Check' });

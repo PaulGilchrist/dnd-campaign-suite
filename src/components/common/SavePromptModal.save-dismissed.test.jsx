@@ -170,7 +170,7 @@ describe('SavePromptModal — save-dismissed broadcast', () => {
     await openPrompt();
     fireEvent.click(screen.getByTestId('trigger-p2'));
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));

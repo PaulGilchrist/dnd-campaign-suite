@@ -4,7 +4,7 @@
 // dispatching tab. Locks the identity gate in appendSavePrompt:
 //  • the same promptId delivered twice (local write echo racing the SSE echo
 //    of the same savePrompt-<Target>-<promptId> key) appends ONE queue entry —
-//    no '(1 of 2)' face, and one Dismiss/Roll+Done drains the queue (no
+//    no '(1 remaining)' face, and one Dismiss/Roll+Done drains the queue (no
 //    stranded stale twin over an already-DELETEd server key);
 //  • an echo on an ARRIVAL KEY already in the queue whose payload lacks the
 //    queued promptId (identity drift) is suppressed by arrival-key identity —
@@ -13,7 +13,7 @@
 //    (the old `undefined === undefined` equality cross-suppressed distinct
 //    legacy bare-target prompts);
 //  • genuine multi-prompt behavior unchanged: two DIFFERENT promptIds for the
-//    same target still stack as "Saving Throw Required (1 of 2)";
+//    same target still stack as "Saving Throw Required (1 remaining)";
 //  • a cleared-key (null) echo still evicts the un-adjudicated prompt.
 // Key-shape memory of the queue (arrival suffixes, drain-to-evict, re-DELETE
 // hygiene) is owned by .dismiss-hygiene — not repeated here.
@@ -185,7 +185,7 @@ describe('SavePromptModal — duplicate same-kind overlay mounts', () => {
     // The keyed prompt queued first; the pid-less echo of the SAME server key
     // (one slot, one live prompt) must not append a twin that a Roll+Done on
     // the head would strand over an already-DELETEd key.
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
     expect(document.querySelectorAll('.sp-overlay')).toHaveLength(1);
   });
 
@@ -196,17 +196,17 @@ describe('SavePromptModal — duplicate same-kind overlay mounts', () => {
     // The old promptId-only equality (undefined === undefined) suppressed the
     // second target's prompt entirely; arrival-key identity keeps both.
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
   });
 
-  it('two DIFFERENT promptIds for the same target still stack "(1 of 2)"', async () => {
+  it('two DIFFERENT promptIds for the same target still stack "(1 remaining)"', async () => {
     renderModal();
     await openPrompt('trigger-p1');
     fireEvent.click(screen.getByTestId('trigger-p2'));
 
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
     expect(document.querySelectorAll('.sp-overlay')).toHaveLength(1);
   });

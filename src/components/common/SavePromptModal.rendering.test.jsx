@@ -8,14 +8,14 @@
 // .infernal-wound's), the dual-formula MA-0427 row, and source attribution —
 // including negative paths (what must NOT render).
 //
-// Queue-counter census note (for the future unit-census owner):
-// promptQueueCounterText has NO dedicated unit test file; its faces are
-// modal-mount-pinned ELSEWHERE with full-string header toBe —
-// .resolved-header.test.jsx ('Saving Throw Required (1 of 2)',
-// 'Saving Throw (1 remaining)', and the no-counter face) plus
-// DeathSavePromptModal.test.jsx for the shared function. This lane never
-// mounts a multi-prompt queue, so it pins ONLY the null face (a single armed
-// prompt renders no .sp-queue-info node) — not re-added here.
+// Queue-counter census note:
+// promptQueueCounterText is unit-pinned directly in savePromptUtils.test.js
+// (backlog 2026-12-01 run J pending-count-only copy) and modal-mount-pinned
+// with full-string header toBe by .resolved-header.test.jsx ('Saving Throw
+// Required (1 remaining)', 'Saving Throw (1 remaining)', and the no-counter
+// face) plus DeathSavePromptModal.test.jsx (incl. the 3-deep drain face).
+// This lane never mounts a multi-prompt queue, so it pins ONLY the null face
+// (a single armed prompt renders no .sp-queue-info node) — not re-added here.
 //
 // Owned ELSEWHERE — do not re-add here:
 // - Done payloads, hold-until-Done, rolled Next Save advancement, Apply(0)

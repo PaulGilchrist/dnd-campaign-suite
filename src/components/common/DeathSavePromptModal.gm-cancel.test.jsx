@@ -201,7 +201,7 @@ describe('DeathSavePromptModal GM-only Cancel', () => {
       await openPrompt();
       emitPrompt(OTHER);
       seedPromptMirror(OTHER);
-      await screen.findByText('(1 of 2)');
+      await screen.findByText('(1 remaining)');
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 

@@ -68,8 +68,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-01 run J — Queue-counter denominators RE-BASELINE as the queue drains (`(1 of 3)` → after the head is consumed → `(1 of 2)`): an adjudicator who saw "of 3" can't tell whether a prompt was lost or consumed — `promptQueueCounterText` (`src/components/common/savePromptUtils.js`) indexes against the live array; consider `Check 1 of 3`-style stable totals or pending-count-only copy (shared by all three prompt families).
-
 ## Blocked / not verified (replaced this run)
 
 - Advisory round-wrap sweep survival — my stamped row carried no duration/marker, so a sweep probe would only prove the trivial; needs an authored-marker row + real round seam (PT item 4).

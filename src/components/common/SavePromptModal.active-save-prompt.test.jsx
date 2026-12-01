@@ -237,10 +237,10 @@ describe('SavePromptModal — active-save-prompt testid', () => {
     await openPrompt('trigger-stack');
     fireEvent.click(screen.getByTestId('trigger-queue'));
 
-    // Two queued prompts, one rendered face: exactly one match showing "1 of 2".
+    // Two queued prompts, one rendered face: exactly one match showing "1 remaining".
     expect(activePromptMatches()).toHaveLength(1);
     let prompt = activePromptMatches()[0];
-    expect(within(prompt).getByText('(1 of 2)')).toBeInTheDocument();
+    expect(within(prompt).getByText('(1 remaining)')).toBeInTheDocument();
 
     fireEvent.click(within(prompt).getByRole('button', { name: 'Roll Save' }));
     await waitFor(() => {

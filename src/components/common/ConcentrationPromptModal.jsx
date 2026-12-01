@@ -262,9 +262,9 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
 
   const queueCount = prompts.length;
   const hasResult = current?.result != null;
-  // Family-wide resolved-face counter honesty (QE 2026-11-19 backlog) via the
-  // shared promptQueueCounterText helper.
-  const counterText = promptQueueCounterText(prompts, current, hasResult);
+  // Family-wide counter honesty (QE 2026-11-19 + backlog 2026-12-01 run J) via
+  // the shared promptQueueCounterText helper.
+  const counterText = promptQueueCounterText(prompts, current);
 
   return (
     <>

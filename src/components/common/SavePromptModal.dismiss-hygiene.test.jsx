@@ -185,7 +185,7 @@ describe('SavePromptModal — dismiss hygiene', () => {
     await openPrompt('trigger-p1');
     await clickTestId('trigger-p2');
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
 
     await dismiss();
@@ -233,7 +233,7 @@ describe('SavePromptModal — dismiss hygiene', () => {
     await openPrompt('trigger-dupe-a');
     await clickTestId('trigger-dupe-b');
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
 
     await dismiss();
@@ -280,7 +280,7 @@ describe('SavePromptModal — dismiss hygiene', () => {
     await openPrompt('trigger-p1');
     await clickTestId('trigger-p2');
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
 
     await clickTestId('trigger-null-p1');

@@ -256,7 +256,7 @@ describe('SavePromptModal — Leading Evasion chooser UX & queue advancement', (
     await openPrompt();
 
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('subscriber-trigger-cleared'));
 
@@ -270,7 +270,7 @@ describe('SavePromptModal — Leading Evasion chooser UX & queue advancement', (
     // indicator drops with the single remaining prompt.
     expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
     expect(savePromptService.clearSavePrompt).not.toHaveBeenCalled();
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
   });
 
   it('advances to the second prompt when the first unrolled prompt is dismissed, clearing only the first', async () => {
@@ -278,7 +278,7 @@ describe('SavePromptModal — Leading Evasion chooser UX & queue advancement', (
     await openPrompt();
 
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 

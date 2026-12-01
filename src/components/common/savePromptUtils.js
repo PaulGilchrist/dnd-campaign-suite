@@ -5,19 +5,21 @@ import utils from '../../services/ui/utils.js';
 import { abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
 // Queue-counter copy shared by the save-prompt modal family (SavePromptModal /
-// DeathSavePromptModal / ConcentrationPromptModal). Resolved-face counter
-// honesty (QE 2026-11-19 backlog): once the head is answered its result rides
-// prompts[0], so the resolved face counts ONLY still-pending heads
-// " (N remaining)" (nothing once the answered head is the last one), while the
-// armed face keeps the position counter " (x of N)". Returns null when no
-// counter should render.
-export function promptQueueCounterText(prompts, current, hasResult) {
-  if (hasResult) {
-    const pending = prompts.filter(p => !p.result).length;
-    return pending > 0 ? ` (${pending} remaining)` : null;
-  }
-  if (prompts.length <= 1) return null;
-  return ` (${prompts.findIndex(p => p.promptId === current.promptId) + 1} of ${prompts.length})`;
+// DeathSavePromptModal / ConcentrationPromptModal). Pending-count-only honesty
+// (backlog 2026-12-01 run J): the old armed-face " (x of N)" indexed against
+// the LIVE array, so it re-baselined as earlier entries drained — "(1 of 3)"
+// → "(1 of 2)" — leaving an adjudicator unable to tell whether a prompt was
+// lost or consumed. Both faces now show ONE shape: the count of still-pending
+// prompts BEHIND the current one, " (N remaining)" — it visibly decrements as
+// heads are consumed (the QE 2026-11-19 resolved-face tail rule), grows when
+// prompts are appended mid-answer, and renders nothing once this is the last
+// outstanding prompt. Returns null when no counter should render.
+export function promptQueueCounterText(prompts, current) {
+  if (!current) return null;
+  // Identity comparison, not promptId: legacy bare-target prompts carry no
+  // promptId (undefined === undefined would drop a genuine queued twin).
+  const pending = prompts.filter(p => p !== current && !p.result).length;
+  return pending > 0 ? ` (${pending} remaining)` : null;
 }
 
 export function getSaveDisadvantage(current, campaignName) {

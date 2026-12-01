@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-11-19
-// SavePromptModal — header honesty across faces (backlog QE 2026-11-19).
-// The ARMED face (Roll Save/Dismiss) keeps the existing "Saving Throw Required"
-// copy and the legitimate "(x of N)" queue counter unchanged; the RESOLVED
-// face (SAVE SUCCESS/FAILURE, Next Save/Done) must drop "Required" and its
-// counter must reflect only STILL-PENDING heads — "(N remaining)" with a real
-// backlog, nothing at all once the answered head is the last one.
+// @maintained-by-ai 2026-12-01
+// SavePromptModal — header honesty across faces (backlog QE 2026-11-19,
+// re-baseline re-shape backlog 2026-12-01 run J). The ARMED face
+// (Roll Save/Dismiss) keeps the "Saving Throw Required" copy; both faces now
+// show ONE pending-count-only counter — "(N remaining)" counting ONLY
+// still-pending heads behind the current one, nothing at all once this is the
+// last outstanding prompt. The old armed "(x of N)" denominator indexed the
+// live array and re-baselined as heads drained ("(1 of 3)" → "(1 of 2)"),
+// hiding whether a prompt was lost or consumed.
 // Face plumbing (queue dedupe, submission hygiene, roll math) is owned by the
 // sibling suites — not re-tested here.
 
@@ -139,15 +141,19 @@ describe('SavePromptModal — resolved-face header honesty', () => {
     expect(screen.queryByText(/\(\d+ (of|remaining)\)/)).not.toBeInTheDocument();
   });
 
-  it('armed multi-head face keeps "Saving Throw Required (1 of 2)" unchanged', async () => {
+  it('armed multi-head face reads "Saving Throw Required (1 remaining)" — no "of" denominator', async () => {
+    // Backlog 2026-12-01 run J: the armed face used to show "(1 of 2)", which
+    // re-baselined against the live array as heads drained. Pending-count-only
+    // copy shares the resolved face's shape.
     renderModal();
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
 
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
-    expect(headerText()).toBe('Saving Throw Required (1 of 2)');
+    expect(headerText()).toBe('Saving Throw Required (1 remaining)');
+    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
   });
 
   // ── Criterion 2: resolved face drops "Required" and the stale counter ──
@@ -165,12 +171,12 @@ describe('SavePromptModal — resolved-face header honesty', () => {
 
   // ── Criterion 3: multi-head counter decrements honestly ──
 
-  it('resolved face of a queued head reads "(1 remaining)" — never the frozen "(1 of 2)"', async () => {
+  it('resolved face of a queued head keeps "(1 remaining)" — never an "of" face on either stage', async () => {
     renderModal();
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
 
     await rollHeadAndWaitForResult();
@@ -185,7 +191,7 @@ describe('SavePromptModal — resolved-face header honesty', () => {
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
     await waitFor(() => {
-      expect(screen.getByText('(1 of 2)')).toBeInTheDocument();
+      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
     await rollHeadAndWaitForResult();
 

@@ -23,8 +23,8 @@
 // Covered ELSEWHERE — do not re-add here:
 // - Hold-until-Done submit + exact payload shape ... actions.test.jsx (#1935)
 // - Queue-counter copy: this lane NEVER mounts a multi-prompt queue, so it
-//   pins no '(x of N)'/'(N remaining)' face — promptQueueCounterText still has
-//   NO unit test anywhere (census note for the eventual unit-census owner).
+//   pins no '(N remaining)' face — promptQueueCounterText's own faces are
+//   unit-tested in savePromptUtils.test.js (backlog 2026-12-01 run J).
 // - Aura-of-Protection fold display ..... pre-roll-bonus.test.jsx:255 and
 //   live-breakdown.test.jsx:199 exact-pin the same resolved 'd20 (…) + N
 //   (+M aura from X)' string — stronger real-store reads, deleted from here.

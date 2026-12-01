@@ -241,7 +241,7 @@ describe('DeathSavePromptModal mount-side stale re-verdict', () => {
       emitPrompt(ALIVE);
       seedPromptMirror(DYING);
       emitPrompt(DYING);
-      await screen.findByText('(1 of 2)');
+      await screen.findByText('(1 remaining)');
 
       act(() => seedBucketHp(ALIVE, 18));
 

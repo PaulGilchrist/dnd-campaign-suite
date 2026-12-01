@@ -914,7 +914,7 @@ function SavePromptDialog({
   useOverlayEntranceFocus(overlayRef);
   const { abilityLabel, promptHasDisadvantage, promptHasAdvantage } = display;
   const queueCount = prompts.length;
-  const counterText = promptQueueCounterText(prompts, current, hasResult);
+  const counterText = promptQueueCounterText(prompts, current);
   return (
     <div className={`sp-overlay${dimmed ? ' sp-overlay--dimmed' : ''}`} ref={overlayRef}>
       {/* Stable probe anchor (backlog 2026-11-11 IE): after an AoE picker confirm the

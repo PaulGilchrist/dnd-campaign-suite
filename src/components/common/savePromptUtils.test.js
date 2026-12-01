@@ -46,7 +46,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
   getCombatSummary: () => ({ creatures: combatCreatures }),
 }));
 
-import { getSaveDisadvantage, getHolyAuraSaveAdvantage, getHolyNimbusSaveAdvantage } from './savePromptUtils.js';
+import { getSaveDisadvantage, getHolyAuraSaveAdvantage, getHolyNimbusSaveAdvantage, promptQueueCounterText } from './savePromptUtils.js';
 
 const CAMPAIGN = 'test-campaign';
 const ALL_SAVES = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
@@ -283,5 +283,73 @@ describe('campaign scoping', () => {
     getHolyAuraSaveAdvantage({ targetName: 'Thug 1', saveType: 'DEX' }, CAMPAIGN);
     expect(storeCampaigns.length).toBeGreaterThan(0);
     expect(storeCampaigns.every(campaign => campaign === CAMPAIGN)).toBe(true);
+  });
+});
+
+// Backlog 2026-12-01 run J: the armed face used to index the LIVE array
+// "(x of N)", so it re-baselined as heads drained — "(1 of 3)" → "(1 of 2)" —
+// and an adjudicator could not tell a lost prompt from a consumed one. Both
+// faces now show the pending count BEHIND the current prompt only:
+// " (N remaining)", no denominator at all.
+describe('promptQueueCounterText — pending-count-only queue copy', () => {
+  const p = (id, result) => ({ promptId: id, result });
+
+  it('first-of-3 armed head reads "(2 remaining)" — never an "of 3" denominator', () => {
+    const prompts = [p('a'), p('b'), p('c')];
+    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (2 remaining)');
+  });
+
+  it('after-head-consumed position (the old re-baselining face) keeps counting pending, never re-indexing', () => {
+    // Old copy: head 'a' armed "(1 of 3)"; after it drains, 'b' armed showed
+    // "(1 of 2)". New copy: the count simply decrements 2 → 1, no total to
+    // shrink.
+    const prompts = [p('a'), p('b'), p('c')];
+    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (2 remaining)');
+    const drained = prompts.slice(1);
+    expect(promptQueueCounterText(drained, drained[0])).toBe(' (1 remaining)');
+    const last = drained.slice(1);
+    expect(promptQueueCounterText(last, last[0])).toBeNull();
+  });
+
+  it('2-deep queue: armed head "(1 remaining)", resolved head keeps the same honest tail count', () => {
+    const prompts = [p('a'), p('b')];
+    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (1 remaining)');
+    const resolved = [{ ...prompts[0], result: { success: true } }, prompts[1]];
+    // Resolved-face tail honesty (QE 2026-11-19 rule preserved): the answered
+    // head leaves the tally, the one queued twin still counts.
+    expect(promptQueueCounterText(resolved, resolved[0])).toBe(' (1 remaining)');
+  });
+
+  it('a single prompt (armed or resolved) renders no counter', () => {
+    const armed = [p('a')];
+    expect(promptQueueCounterText(armed, armed[0])).toBeNull();
+    const resolved = [p('a', { success: true })];
+    expect(promptQueueCounterText(resolved, resolved[0])).toBeNull();
+  });
+
+  it('appending mid-answer grows the count instead of freezing a mount-time total', () => {
+    // Criterion: queues grow dynamically — a total captured at mount would lie.
+    const prompts = [p('a'), p('b')];
+    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (1 remaining)');
+    const grown = [...prompts, p('c')];
+    expect(promptQueueCounterText(grown, grown[0])).toBe(' (2 remaining)');
+  });
+
+  it('cross-tab cleared (null-echo-dropped) twins drop out of the count visibly', () => {
+    const prompts = [p('a'), p('b'), p('c')];
+    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (2 remaining)');
+    const evicted = prompts.filter(entry => entry.promptId !== 'b');
+    expect(promptQueueCounterText(evicted, evicted[0])).toBe(' (1 remaining)');
+  });
+
+  it('pid-less bare-target twins still count (identity, not promptId, separates entries)', () => {
+    // Legacy bare savePrompt-<Target> echoes carry no promptId: an
+    // undefined === undefined comparison would drop the queued twin.
+    const prompts = [{ targetName: 'Alpha' }, { targetName: 'Beta' }];
+    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (1 remaining)');
+  });
+
+  it('null current prompt renders no counter', () => {
+    expect(promptQueueCounterText([], null)).toBeNull();
   });
 });

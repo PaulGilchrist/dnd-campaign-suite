@@ -11,7 +11,7 @@
 //
 // Fix contract locked here (promptId-scoped lane):
 // - prompts arrive under `concentrationPrompt-<Target>-<promptId>` keys, so
-//   two same-target hits queue TWO checks ((1 of 2) header);
+//   two same-target hits queue TWO checks ((1 remaining) header);
 // - resolving A (Roll + Done) ADVANCES to B — B gets its own roll and its
 //   own sendConcentrationResult submission (one save per damage event);
 // - clears are promptId-scoped: answering A never DELETEs B's key;
@@ -115,7 +115,7 @@ describe('ConcentrationPromptModal same-target multi-hit queue', () => {
     fire(promptEvent(PROMPT_A));
     await waitFor(() => { expect(screen.getByText(/must make a/i)).toBeInTheDocument(); });
     fire(promptEvent(PROMPT_B));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     // Adjudicate A: success (10 + 3 ≥ DC 10).
     await rollAndSeeResult();
@@ -143,7 +143,7 @@ describe('ConcentrationPromptModal same-target multi-hit queue', () => {
 
     fire(promptEvent(PROMPT_A));
     fire(promptEvent(PROMPT_B));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     // Another client answered A: DELETE echo on A's key only.
     fire(clearedEvent(`${TARGET}-${PROMPT_A}`));
@@ -163,7 +163,7 @@ describe('ConcentrationPromptModal same-target multi-hit queue', () => {
 
     fire(promptEvent(PROMPT_A));
     fire(promptEvent(PROMPT_B));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     // Staged/legacy clear lane: key without a promptId suffix.
     fire(clearedEvent(TARGET));
@@ -177,7 +177,7 @@ describe('ConcentrationPromptModal same-target multi-hit queue', () => {
 
     fire(promptEvent(PROMPT_A));
     fire(promptEvent(PROMPT_B));
-    await waitFor(() => { expect(screen.getByText('(1 of 2)')).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
