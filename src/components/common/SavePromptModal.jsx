@@ -14,6 +14,7 @@ import { addEntry } from '../../services/ui/logService.js';
 import { normalizeSaveType } from '../../services/rules/combat/applyDamage.js';
 import { stampLeadingEvasionSelections, clearLeadingEvasionSelection, isLeadingEvasionSelected, LEADING_EVASION_KEY } from '../../services/rules/combat/evasionUtils.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
+import { readCampaignChangeData } from '../../services/campaign/changeDataSnapshot.js';
 import storage from '../../services/ui/storage.js';
 import './SavePromptModal.css';
 import { getPendingPopupSetter } from '../../services/combat/auras/pendingPopupRegistry.js';
@@ -1038,6 +1039,40 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
     getPendingSavePrompt(event.data.promptId);
     getPendingPopupSetter(event.data.promptId);
     setPrompts(prev => prev.filter(p => p.promptId !== event.data.promptId));
+  }, [campaignName]);
+
+  // Reload-replay hydration (bug-armed-save-prompt-never-remounts-after-reload):
+  // the server writes the change-data connect snapshot the MOMENT the shared
+  // EventSource opens (server/routes/sse.js) — while the enter gate still
+  // parks the tab on "Loading campaign...", so by the time this modal's
+  // Subscriber registers below, the snapshot bytes were already dispatched to
+  // the early handlers and dropped (sseClient has no late-subscriber buffer).
+  // A prompt armed BEFORE a reload / fresh join therefore never reaches
+  // handleEvent: the key stays armed server-side with no UI anywhere to answer
+  // it, and the consumerless-rescue lane becomes unreachable. The enter-seam
+  // GET already lands every savePrompt-* key, so adopt THAT snapshot on mount
+  // (readCampaignChangeData — the established adopt lane, zero extra fetch
+  // inside the seam) and seed the queue through the SAME appendSavePrompt
+  // dedupe gate the SSE echo path uses: a prompt that already mounted live
+  // never doubles, and a replayed prompt answers through the normal
+  // Roll Save/Dismiss lanes (resolveConsumerlessSavePrompt included).
+  useEffect(() => {
+    if (!campaignName || typeof EventSource === 'undefined') return undefined;
+    let cancelled = false;
+    readCampaignChangeData(campaignName)
+      .then(snapshot => {
+        if (cancelled || !snapshot || typeof snapshot !== 'object') return;
+        const keyPrefix = 'savePrompt-';
+        const prefix = `change-${campaignName}-${keyPrefix}`;
+        const armed = Object.entries(snapshot)
+          .filter(([key, value]) => key.startsWith(keyPrefix) && value && typeof value === 'object')
+          .map(([key, value]) => ({ key: prefix + key.slice(keyPrefix.length), data: value }));
+        if (armed.length === 0) return;
+        setPrompts(prev => armed.reduce((acc, event) => appendSavePrompt(acc, event, prefix), prev));
+      })
+      .catch(() => { /* No snapshot (cold store / transport failure): the live
+                        SSE echo lane still delivers every future arm. */ });
+    return () => { cancelled = true; };
   }, [campaignName]);
 
   const handleDismiss = useCallback(() => {
