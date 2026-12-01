@@ -61,8 +61,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-01 run H) Death-save modal result face hides the running counter:** `CONCENTRATION`-family modals disclose `Total: X vs DC Y`; the death-save result face discloses only `Roll: N` — after a replay where the ladder state is ambiguous, the GM sees no `0/1 failures so far` frame (the concentration modal's disclosure is the in-app precedent; `dsp-result-total` could carry the track tally).
-
 ## Blocked / not verified (replaced this run)
 
 - Modal-seam natural DEAD / double-NAT20-stabilize ladders (sheet-seam only so far) — deliberate: the mount-seed wipe bug made counter-ladder seeding across reload unreliable this cycle; post-fix, PT#2 rides it.

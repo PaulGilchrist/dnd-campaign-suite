@@ -136,6 +136,13 @@
   margin: 4px 0;
 }
 
+/* Running ladder tally beside the roll — secondary weight so the roll
+   value keeps visual precedence on the result face. */
+.dsp-result-tally {
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+
 .dsp-result-hp {
   font-size: 1.05em;
   font-weight: bold;

@@ -98,11 +98,27 @@ function resultCssClass(result) {
   return 'dsp-result-fail';
 }
 
+// Running ladder tally beside the roll (2026-12-01 run H backlog): after a
+// reload-replay the ladder state is ambiguous, so the face discloses both
+// `/3` tallies — the concentration modal's `cnp-result-total` disclosure is
+// the in-app precedent. The counts ride THIS roll's result object via the
+// SAME `filter(Boolean).length` computation the adjudication log rows run
+// (useLoggedDiceRollEventHandlers' death-save-result listener +
+// logFinalityRow above), so face and log row can never disagree, and a
+// replayed prompt needs no extra counter read that could go stale.
+// Sub-face truthfulness: the rules module returns post-roll ladders (NAT 1
+// gains two failures, NAT 20 resets both tracks to empty, stable/dead carry
+// the final 3-slot fill) — the tally is always the state after this roll.
 function DeathSaveResult({ result }) {
+  const totalFailures = result.newFailures.filter(Boolean).length;
+  const totalSuccesses = result.newSaves.filter(Boolean).length;
   return (
     <div className={`dsp-result ${resultCssClass(result)}`}>
       <p className="dsp-result-label">{resultLabel(result)}</p>
-      <p className="dsp-result-total">Roll: <strong>{result.roll}</strong></p>
+      <p className="dsp-result-total">
+        Roll: <strong>{result.roll}</strong>
+        <span className="dsp-result-tally"> · Failures <strong>{totalFailures}/3</strong> · Successes <strong>{totalSuccesses}/3</strong></span>
+      </p>
       {result.restoredToHp !== null && <p className="dsp-result-hp">Restored to {result.restoredToHp} HP</p>}
     </div>
   );
