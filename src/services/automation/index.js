@@ -189,7 +189,7 @@ import { handle as handleAuraOfVitality, applyAuraOfVitality as applyAuraOfVital
 import { handle as handleCircleOfPower, applyCircleOfPower as applyCircleOfPowerEffect, isCircleOfPowerActive } from './handlers/buffs/circleOfPowerHandler.js';
 import { handle as handleBladeWard } from './handlers/buffs/bladeWardHandler.js';
 import { handle as handleShield } from './handlers/shieldHandler.js';
-import { handle as handleShieldOfFaith, applyShieldOfFaith as applyShieldOfFaithEffect, isShieldOfFaithActive, getShieldOfFaithBonus } from './handlers/shieldOfFaithHandler.js';
+import { handle as handleShieldOfFaith, isShieldOfFaithActive, getShieldOfFaithBonus } from './handlers/shieldOfFaithHandler.js';
 import { handle as handleCounterSpell } from './handlers/spells/counterSpellHandler.js';
 import { handle as handleBlindnessDeafness } from './handlers/spells/blindnessDeafnessHandler.js';
 import { handle as handleEyebite } from './handlers/spells/eyebiteHandler.js';
@@ -610,7 +610,7 @@ export {
     isStoneSkinActive, getStoneSkinDamageTypes, isRayOfEnfeeblementActive, getResistanceDamageType,
     isCompelledDuelActive, checkCompelledDuelAttackExpiry, endCompelledDuel,
     isSanctuaryActive, endSanctuary, getSanctuaryTarget, handleSanctuary,
-    isResistanceUsedThisTurn, applyShieldOfFaithEffect, isShieldOfFaithActive, getShieldOfFaithBonus,
+    isResistanceUsedThisTurn, isShieldOfFaithActive, getShieldOfFaithBonus,
     getWardingBondTarget, getWardingBondSource,     isWardingBondActive,
     applyHaste,
     isHasteActive,

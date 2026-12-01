@@ -228,7 +228,7 @@ const GUARDED_KEYS = [
   'SpareTheDying', 'BeaconOfHope', 'HeroesFeast', 'AuraOfLife', 'AuraOfPurity',
   'CircleOfPower', 'Compulsion', 'AuraOfVitality', 'DeathWard', 'Heroism',
   'GreaterRestoration', 'LesserRestoration', 'RemoveCurse', 'MageArmor',
-  'Foresight', 'ProtectionFromEvilAndGood', 'ShieldOfFaith', 'Regenerate',
+  'Foresight', 'ProtectionFromEvilAndGood', 'Regenerate',
   'Sanctuary', 'SleetStorm', 'CureWounds', 'HoldMonster', 'HoldPerson',
   'Polymorph', 'AnimalFriendship', 'CharmPerson', 'CharmMonster', 'Banishment',
   'PrismaticSpray', 'Hex', 'Revivify', 'StinkingCloud', 'Confusion',

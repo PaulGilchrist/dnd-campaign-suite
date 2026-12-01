@@ -906,6 +906,16 @@ const spellGateMap = {
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
+// Gate-picker host-audit guard (spellGates.host-audit.test.js): exposes the
+// registered gate spell names so the guard can enumerate producers DYNAMICALLY
+// (each gate then executed with a recording cfSetPending) — never a
+// hand-maintained key snapshot that silently rots the way the
+// pendingStates-vs-CharSpells registry diff did for Wind Walk
+// (bug-wind-walk-spells-tab-picker-never-renders).
+export function getGateSpellNames() {
+  return Object.keys(spellGateMap);
+}
+
 export function tryGateSpell(spellName, campaignName, cfSetPending, extra = {}) {
   const normalized = (spellName || '').toLowerCase();
   const handler = spellGateMap[normalized];

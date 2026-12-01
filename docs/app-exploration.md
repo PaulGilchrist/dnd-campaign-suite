@@ -48,7 +48,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-11-30 (run B): gate-picker host audit — `pendingStates.js` carries 66 keys but the Spells-tab host (`CharSpells.jsx` destructure + `char-spells/TargetSpellPopups.jsx`) renders only its destructured subset; `windWalk` fell through silently (filed bug). One guard test that every `tryGateSpell` producer key has a renderer on BOTH sheet hosts would prevent the whole family; also `pendingShieldOfFaith` has a SIMPLE_SPECS runner but no `spellGates` producer — confirm intentional.
 - 2026-11-30 (run B): the Spawn-monsters dialog ignores Escape while `.sp-overlay` gated pickers likewise require explicit Skip/Cancel — consistent, but a keyboard-cancel affordance on modal cancel lanes would match the wizard's Escape law (check owner intent before implementing).
 
 ## Blocked / not verified (replaced this run)

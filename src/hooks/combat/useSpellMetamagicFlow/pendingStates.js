@@ -20,7 +20,6 @@ export function buildPendingStates(getPending) {
     pendingGreaterRestoration: getPending('greaterRestoration'),
     pendingLesserRestoration: getPending('lesserRestoration'),
     pendingMageArmor: getPending('mageArmor'),
-    pendingShieldOfFaith: getPending('shieldOfFaith'),
     pendingProtectionFromEvilAndGood: getPending('protectionFromEvilAndGood'),
     pendingProtectionFromPoison: getPending('protectionFromPoison'),
     pendingStoneSkin: getPending('stoneSkin'),

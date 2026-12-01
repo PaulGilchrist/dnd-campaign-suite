@@ -317,11 +317,17 @@ describe('useSpellMetamagicFlow — Magic Missile dart count', () => {
 
 describe('useSpellMetamagicFlow — ungated spells fall through to metamagic', () => {
   it('Shield of Faith skips the gate map and opens pendingMetamagic', () => {
-    const { pendingShieldOfFaith, pendingMetamagic } = gate({ name: 'Shield of Faith', level: 1 });
+    // 2026-11-30 dead-lane removal (gate-picker host audit): Shield of Faith
+    // has NO spellGates producer — its LIVE lane is the CharSheet popup
+    // (handleShieldOfFaithTargetSelected → applyShieldOfFaith) plus the
+    // automation registry's shield_of_faith dispatch. The producerless
+    // pendingShieldOfFaith getter + SIMPLE_SPECS runner were removed; this
+    // pin keeps them dead (a pending may only exist behind a real producer).
+    const shape = gate({ name: 'Shield of Faith', level: 1 });
 
-    expect(pendingShieldOfFaith).toBeNull();
-    expect(pendingMetamagic).not.toBeNull();
-    expect(pendingMetamagic.spellName).toBe('Shield of Faith');
+    expect(shape).not.toHaveProperty('pendingShieldOfFaith');
+    expect(shape.pendingMetamagic).not.toBeNull();
+    expect(shape.pendingMetamagic.spellName).toBe('Shield of Faith');
   });
 });
 
