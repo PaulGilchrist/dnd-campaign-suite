@@ -75,8 +75,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-01 run L: **Admin clear leaves armed prompt modals dangling-and-answerable.** Both admin clears null-echo only `combatSummary` (+overlay/log) (`campaigns-admin.js:327-329`), so mounted cnp/DSP/save-prompt overlays survive the wipe still fully rollable — answers honestly re-create store keys/log rows the GM just erased, and the mirror-gated DSP evict then honestly 404s the cleared key (benign console noise). Not a bug (per-lane convergence law + honest server truth), but a GM pressing "clear the table" reasonably expects adjudication UIs to retire too. Suggested: at the clear seam, additionally publish null echoes for `change-<c>-{concentrationPrompt,deathSavePrompt,savePrompt}*` keys the store still holds (the store map is in hand pre-delete at `:319`), or widen the Admin advisory strip copy to name pending saves.
-
 ## Blocked / not verified (replaced this run)
 
 - Advisory round-wrap sweep survival — unchanged carry (needs an authored-marker row + real round seam).

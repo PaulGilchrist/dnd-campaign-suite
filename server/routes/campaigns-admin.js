@@ -297,6 +297,26 @@ router.get('/api/campaigns/:campaign/admin/change-data-census', asyncHandler((re
     res.json(censusChangeDataKeys(data, knownBucketSlugs(campaign, data)));
 }));
 
+// Adjudication-prompt retire echoes (backlog 2026-12-01 run L): the Admin
+// clears wipe every change key, but mounted ConcentrationPrompt/DeathSave/
+// SavePrompt overlays retire ONLY on a null echo naming their exact key
+// (same convergence the DELETE lane's cleared-key echo gets at
+// campaigns-changedata.js:801). Without these the wiped table leaves
+// dangling, still-answerable prompts whose honest answers re-create the
+// store keys and log rows the GM just erased. Read the store map BEFORE the
+// wipe and null-echo each live prompt-family key, mirroring the
+// combatSummary null-echo pattern below.
+const PROMPT_RETIRE_PREFIXES = ['concentrationPrompt-', 'deathSavePrompt-', 'savePrompt-'];
+function publishPromptRetireEchoes(campaign) {
+    const data = characterChangeData.get(campaign);
+    if (!data) return;
+    for (const key of Object.keys(data)) {
+        if (PROMPT_RETIRE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+            publish(`change-${campaign}-${key}`, null, campaign);
+        }
+    }
+}
+
 // POST /api/campaigns/:campaign/admin/clear-change-data
 router.post('/api/campaigns/:campaign/admin/clear-change-data', asyncHandler((req, res) => {
     if (!isLocalhost(req)) {
@@ -321,6 +341,9 @@ router.post('/api/campaigns/:campaign/admin/clear-change-data', asyncHandler((re
         return res.status(500).json({ error: 'Failed to delete change data file' });
     }
 
+    // Retire mounted prompt overlays BEFORE the store map goes away (the
+    // helper reads it live) — see publishPromptRetireEchoes above.
+    publishPromptRetireEchoes(campaign);
     characterChangeData.delete(campaign);
     activeMaps.delete(campaign);
     spellOverlayData.delete(campaign);
@@ -373,6 +396,8 @@ async function fullResetClearFiles(campaign, dir, safetyPath) {
         await extractZipToDir(safetyPath, dir);
         return 'Failed to clear change data';
     }
+    // Same retire-echo seam as clear-change-data (see helper above).
+    publishPromptRetireEchoes(campaign);
     characterChangeData.delete(campaign);
     activeMaps.delete(campaign);
     spellOverlayData.delete(campaign);
