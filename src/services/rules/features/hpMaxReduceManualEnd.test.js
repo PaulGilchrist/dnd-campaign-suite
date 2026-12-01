@@ -15,6 +15,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 vi.mock('../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
@@ -24,7 +25,7 @@ vi.mock('../../ui/storage.js', () => ({
     default: { set: vi.fn() },
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js';
 import storage from '../../ui/storage.js';
 import { manualEndHpMaxReduce } from './hpMaxReduceManualEnd.js';
@@ -110,9 +111,11 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
 
         expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
         expect(bandit).toMatchObject({ maxHp: 11, currentHp: 9 });
-        expect(writes('campaign', 'targetEffects')).toEqual([
-            ['campaign', 'targetEffects', [], CAMPAIGN],
-        ]);
+        // Draining the bucket's last rows EVICTS the key (drain-to-evict),
+        // never POSTs the empty `[]` ghost bucket.
+        expect(writes('campaign', 'targetEffects')).toEqual([]);
+        expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
     });
 
     it('SURVIVES-SEAM companion: another creature\'s ledger and cs entry are untouched', () => {
@@ -138,15 +141,17 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
         expect(bandit).toMatchObject({ maxHp: 4, currentHp: 4 });
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummaryCache).not.toHaveBeenCalled();
-        expect(writes('campaign', 'targetEffects')).toEqual([
-            ['campaign', 'targetEffects', [], CAMPAIGN],
-        ]);
+        // Sole ledger evicted → the drained bucket evicts the key, not `[]`.
+        expect(writes('campaign', 'targetEffects')).toEqual([]);
+        expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
     });
 
     it('no standing ledger → false, zero writes, zero combatSummary touches', () => {
         effects = [{ effect: 'blur', target: 'Bandit 1' }];
         expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(false);
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummaryCache).not.toHaveBeenCalled();
         expect(getCombatSummary).not.toHaveBeenCalled();

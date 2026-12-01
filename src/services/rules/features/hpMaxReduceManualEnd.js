@@ -14,9 +14,23 @@
 // hpMaxReduction = 0). Writes are SYNCED (plain 4-arg + combatSummary
 // persistence) so every seat sees the cure. Returns true when at least one
 // ledger was refunded+evicted, false when nothing stood.
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js';
 import storage from '../../ui/storage.js';
+
+// Drain-to-evict bucket writer (backlog 2026-12-01 run G, mirrors
+// setSavePromptBucket in services/automation/common/savePrompt.js and
+// setTargetEffectsBucket in components/initiative/ConditionEffectBadges.jsx):
+// curing the LAST ledger row DELETEs the campaign targetEffects key instead of
+// persisting an empty `[]` ghost bucket; survivors keep the exact 4-arg
+// SYNCED whole-bucket POST.
+function setTargetEffectsBucket(filtered, campaignName) {
+    if (filtered.length === 0) {
+        deleteRuntimeKey('campaign', 'targetEffects', campaignName);
+        return;
+    }
+    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+}
 
 export function manualEndHpMaxReduce(campaignName, targetName) {
     const drains = (getRuntimeValue('campaign', 'targetEffects') || [])
@@ -46,7 +60,9 @@ export function manualEndHpMaxReduce(campaignName, targetName) {
         setCombatSummaryCache(cs, campaignName);
     }
     const effects = getRuntimeValue('campaign', 'targetEffects') || [];
-    setRuntimeValue('campaign', 'targetEffects',
-        effects.filter(te => !(te.effect === 'hp_max_reduce' && te.target === targetName)), campaignName);
+    setTargetEffectsBucket(
+        effects.filter(te => !(te.effect === 'hp_max_reduce' && te.target === targetName)),
+        campaignName
+    );
     return true;
 }

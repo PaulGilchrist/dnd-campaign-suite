@@ -1,5 +1,5 @@
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js'
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../hooks/runtime/useRuntimeState.js'
 import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDescriptions.js'
 import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/conditions/targetEffectDefinitions.js'
 import { resolveEffectTone } from '../../services/combat/conditions/conditionDisplay.js'
@@ -20,13 +20,30 @@ function removeConditionByKey(creatureName, conditionKey, campaignName) {
     setRuntimeValue(creatureName, 'activeConditions', filtered, campaignName)
 }
 
+// Bucket write with drain-to-evict (backlog 2026-12-01 run G: after the LAST
+// targetEffects row was ×-removed the key lingered as an empty `[]` ghost
+// bucket in change-data until an Admin Clear). Mirrors setSavePromptBucket
+// (services/automation/common/savePrompt.js): the lane that drains the bucket
+// to zero evicts the key outright (deleteRuntimeKey → server DELETE + null
+// echo → applyStoreUpdate removes it on every mounted tab) instead of POSTing
+// `[]`; buckets that still hold rows keep the exact whole-bucket POST. Every
+// reader already does `getRuntimeValue('campaign', 'targetEffects') || []`, so
+// GET-absent and `[]` are the same truth — only the dust differs.
+function setTargetEffectsBucket(filtered, campaignName) {
+    if (filtered.length === 0) {
+        deleteRuntimeKey('campaign', 'targetEffects', campaignName)
+        return
+    }
+    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName)
+}
+
 function removeTargetEffect(targetName, effectType, campaignName) {
     const existingEffects = getRuntimeValue('campaign', 'targetEffects') || []
     const filtered = existingEffects.filter(te => {
         const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
         return !(teTarget === targetName && te.effect === effectType)
     })
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName)
+    setTargetEffectsBucket(filtered, campaignName)
 }
 
 function removeTargetEffectsByTypes(targetName, effectTypes, campaignName) {
@@ -35,7 +52,7 @@ function removeTargetEffectsByTypes(targetName, effectTypes, campaignName) {
         const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
         return !(teTarget === targetName && effectTypes.includes(te.effect))
     })
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName)
+    setTargetEffectsBucket(filtered, campaignName)
 }
 
 function removeBuffsByTypes(creatureName, buffEffects, campaignName) {

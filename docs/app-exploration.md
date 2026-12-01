@@ -58,8 +58,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-01 run G, minor) After removing the LAST `targetEffects` row via badge ×, the campaign key lingers as `[]` in change-data forever (GET shows an empty-array ghost bucket until an admin clear; contrast the rescue lane's prompt/books keys which DELETE cleanly). Cosmetic store-hygiene, not gameplay-visible. Likely location: the removal lane in `ConditionEffectBadges.jsx`/`useRuntimeState` whole-bucket POST path.
-
 ## Blocked / not verified (replaced this run)
 
 - Sibling-family (death/concentration) Roll/Dismiss ANSWER legs — mount census only this run; adjudication bucket/log behavior for off-roster decoy targets untested; replayed-answer legs blocked by the filed bug.

@@ -57,6 +57,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     useRuntimeValue: vi.fn(() => null),
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
     listeners: new Map(),
 }));
 
@@ -159,11 +160,13 @@ describe('CreatureCard - second-turn badge display parity (CLA-360)', () => {
         expect(screen.getByText(SLASHER_LABEL, { selector: '.creature-badge' })).toBeInTheDocument();
 
         fireEvent.click(screen.getByTitle('Remove effect'));
-        // Holder subject: the filter drops the 'Alice'-targeted row (survivors
-        // empty). A synthetic-name subject would have found nothing to remove
-        // and written the te back unchanged.
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], CAMPAIGN);
+        // Holder subject: the filter drops the 'Alice'-targeted row (bucket
+        // drains). A synthetic-name subject would have found nothing to remove
+        // and written the te back unchanged. Drained bucket EVICTS the key
+        // (drain-to-evict, backlog 2026-12-01 run G) — never POSTs `[]`.
+        expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledTimes(1);
+        expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(combatLogging.logConditionEvent).toHaveBeenCalledTimes(1);
         expect(combatLogging.logConditionEvent).toHaveBeenCalledWith({
             campaignName: CAMPAIGN,
