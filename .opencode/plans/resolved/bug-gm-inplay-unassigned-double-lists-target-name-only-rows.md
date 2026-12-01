@@ -28,3 +28,22 @@ One-line: filter with the shared resolver — `zones.filter(te => !partyNames.ha
 
 ## Severity
 Minor UX issue — no state corruption (display-only), but the In Play strip is the GM's authoritative readout of what is on the table, and listing an assigned marker as "Unassigned" is actively misleading while fallback-shape rows are an app-tolerated (and API-producible) shape.
+
+## Resolution
+FIXED 2026-12-01 (fixer run). The "Likely location" was confirmed exactly: `GMScreenInPlay.jsx:143` `campaignOnly` filtered on the raw `te.target`, so a `targetName`-only fallback row never matched a party name and fell into the "Unassigned effects" bucket while `CharacterActivity` (line 23) ALSO rendered it via `resolveTeTarget`.
+
+**Fix (one line):** `zones.filter(te => !partyNames.has(resolveTeTarget(te)))` — the shared resolver is already imported in this file; rows resolving to `undefined` (ghost rows missing BOTH fields) still correctly land in "Unassigned effects".
+
+**Sweep result:** grepped all of `src/components/gm-screen/` for raw `.target` reads — line 143 was the ONLY residual consumer. `StatusBadges.jsx` receives pre-filtered rows and never reads `.target`; the `ZoneBadge` feeder consumes spell-overlay transport rows (`shape`/`label`/grid fields only, no target subject); `GMScreenPartyTable.jsx:95` already uses `resolveTeTarget`. No dual-ruleset (5e/2024) sibling — display-only resolver lane is ruleset-agnostic.
+
+**Files changed:**
+- `src/components/gm-screen/GMScreenInPlay.jsx` (line 143 filter)
+- `src/components/gm-screen/GMScreenInPlay.test.jsx` (new regression test "fallback-shape rows (targetName only) resolve to their party member and are never double-listed as unassigned" — pins the control pair: target-row AND targetName-only-row both on the character line, "Unassigned effects" absent, plus a ghost-row leg pinning that a row missing BOTH fields still lists as unassigned)
+
+**Verification:**
+- Live repro (pre-fix): seeded the control pair via `POST /api/campaigns/test-campaign/targetEffects`; GM Screen In Play showed `AasimarTest Forcecage HP Max Reduced` AND `Unassigned effects HP Max Reduced` — exact described duplication, control leg clean (target-shaped forcecage absent from Unassigned).
+- Test red/green: the new test FAILS against the reverted raw-`.target` filter (1 failed | 10 passed) and passes with the fix (11 passed).
+- Folder suite: `npx vitest run src/components/gm-screen/` → 5 files, 35 tests, all green.
+- `npm run lint` → zero warnings, exit 0.
+- Live re-verification (post-fix, Vite HMR, fresh nav): seeded rows render ONLY as `AasimarTest143 / 143 Forcecage HP Max Reduced` (combat row) and `AasimarTest Forcecage HP Max Reduced` (activity row) — the "Unassigned effects" line is GONE. Adjacent sanity: adding a third target-less `hp_max_reduce` row brought back exactly one `Unassigned effects HP Max Reduced` line (ghost leg intact, both resolved rows unchanged).
+- Cleanup: closed tab, admin `clear-change-data` + `clear-log` POST-verified — GET shows `{}` and `[]`.

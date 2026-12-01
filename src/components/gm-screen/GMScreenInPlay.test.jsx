@@ -67,6 +67,33 @@ describe('GMScreenInPlay', () => {
         expect(document.querySelector('.gm-inplay-line')).toHaveTextContent('Disadv On Next Attack Roll');
     });
 
+    it('fallback-shape rows (targetName only) resolve to their party member and are never double-listed as unassigned', () => {
+        // Control pair (bug-gm-inplay-unassigned-double-lists-target-name-only-rows):
+        // one normalized row and one tolerated fallback-shape row for the same
+        // character. Both must resolve via resolveTeTarget to the per-character
+        // line ONLY; "Unassigned effects" must stay absent. A row missing BOTH
+        // fields still resolves to no subject and remains unassigned (ghost leg).
+        renderInPlay([makePartyMember()], [
+            { target: 'Aragorn', effect: 'forcecage', source: 'QA-J Cage' },
+            { targetName: 'Aragorn', effect: 'hp_max_reduce', source: 'QA-J Ghost3', baseMax: 143 },
+        ]);
+        const line = screen.getByText('Aragorn').closest('.gm-inplay-line');
+        expect(line).toHaveTextContent('Forcecage');
+        expect(line).toHaveTextContent('HP Max Reduced');
+        expect(screen.queryByText('Unassigned effects')).not.toBeInTheDocument();
+
+        // Ghost leg: a row with neither target nor targetName is unassigned.
+        render(
+            <GMScreenInPlay
+                party={[makePartyMember()]}
+                campaignName={CAMPAIGN}
+                campaignEffects={[{ effect: 'hp_max_reduce', source: 'QA-Zone' }]}
+                spellZones={[]}
+            />
+        );
+        expect(screen.getByText('Unassigned effects')).toBeInTheDocument();
+    });
+
     it('spell-overlay zones surface as a labelled badge row and lift the empty line', () => {
         renderInPlay([makePartyMember()], [], [ZONE]);
         const line = screen.getByText('Spell zones').closest('.gm-inplay-line');

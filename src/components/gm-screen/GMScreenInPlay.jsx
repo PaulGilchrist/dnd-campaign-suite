@@ -140,7 +140,7 @@ export default function GMScreenInPlay({ party, campaignName, campaignEffects, s
     const zones = useMemo(() => campaignEffects || [], [campaignEffects]);
     const campaignOnly = useMemo(() => {
         const partyNames = new Set(party.map(character => character.computedStats.name));
-        return zones.filter(te => !partyNames.has(te.target));
+        return zones.filter(te => !partyNames.has(resolveTeTarget(te)));
     }, [zones, party]);
     return (
         <section className="gm-section" aria-label="What is in play">
