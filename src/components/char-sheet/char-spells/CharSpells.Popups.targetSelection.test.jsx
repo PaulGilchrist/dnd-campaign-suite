@@ -365,6 +365,10 @@ const CREATURE_MODAL_SPELLS = [
   { pending: 'pendingBeaconOfHope', title: 'Beacon of Hope', confirm: 'handleBeaconOfHopeConfirm', skip: 'handleBeaconOfHopeSkip' },
   { pending: 'pendingSlow', title: 'Slow', confirm: 'handleSlowConfirm', skip: 'handleSlowSkip' },
   { pending: 'pendingPassWithoutTrace', title: 'Pass Without Trace', confirm: 'handlePassWithoutTraceConfirm', skip: 'handlePassWithoutTraceSkip' },
+  // LANE WW1 regression (bug-wind-walk-spells-tab-picker-never-renders): the
+  // Spells-tab Cast press is consumed by gateWindWalk (handled:true) — without
+  // this renderer the pending lands unread and the cast silently vanishes.
+  { pending: 'pendingWindWalk', title: 'Wind Walk', confirm: 'handleWindWalkConfirm', skip: 'handleWindWalkSkip' },
   { pending: 'pendingGlobe', title: 'Globe of Invulnerability', confirm: 'handleGlobeConfirm', skip: 'handleGlobeSkip' },
   { pending: 'pendingAntimagicField', title: 'Antimagic Field', confirm: 'handleAntimagicFieldConfirm', skip: 'handleAntimagicFieldSkip' },
   { pending: 'pendingForcecage', title: 'Forcecage', confirm: 'handleForcecageConfirm', skip: 'handleForcecageSkip' },
@@ -571,6 +575,26 @@ describe('CharSpells - Target selection modals', () => {
       fireEvent.click(confirmButton(dialog));
 
       expect(flow.handleBlessConfirm).toHaveBeenCalledWith(['Orc', 'Goblin']);
+    });
+
+    it('honors the Wind Walk gate maxTargets byte on the Spells-tab picker (WW1)', () => {
+      // gateWindWalk arms maxTargets: 10 (disk byte) on the pending; the
+      // renderer must thread it through flowMaxTargets so the chooser caps.
+      castPending({
+        ...CREATURE_MODAL_SPELLS.find((s) => s.pending === 'pendingWindWalk'),
+        state: { creatureTargets: ['Orc', 'Goblin', 'Ogre'], maxTargets: 2, range: '30 feet' },
+      });
+
+      const dialog = screen.getByRole('dialog', { name: 'Wind Walk' });
+      expect(dialog).toHaveTextContent(/gaseous cloud forms for 8 hours/i);
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Orc' }));
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Goblin' }));
+      const ogre = within(dialog).getByRole('checkbox', { name: 'Ogre' });
+      expect(ogre).toBeDisabled();
+      fireEvent.click(confirmButton(dialog));
+
+      expect(flow.handleWindWalkConfirm).toHaveBeenCalledWith(['Orc', 'Goblin']);
+      expect(flow.handleWindWalkSkip).not.toHaveBeenCalled();
     });
   });
 

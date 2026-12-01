@@ -30,3 +30,27 @@ Mirror the Pass Without Trace / True Seeing wiring on the Spells-tab host: destr
 
 ## Severity
 Broken feature — a fully built, owner-sanctioned lane (WW1/WW2, shipped 2026-11-30) has an inert primary cast entry that silently swallows the press with zero feedback; the cast can never arm its clock/buff/revert machine.
+
+## Resolution (FIXED 2026-11-30, fixer run)
+
+**What was actually wrong (deeper than the "Likely location"):** the dead gate had TWO stacked layers, both verified live before any code was touched.
+
+1. **Root layer — `src/hooks/combat/useSpellMetamagicFlow/index.js` never re-exposed the Wind Walk trio.** `buildPendingStates` produces `pendingWindWalk` and `useSimpleSpellHandlers` builds `handleWindWalkConfirm`/`handleWindWalkSkip` (SIMPLE_SPECS key `WindWalk`), but the composition hook destructures/returns an explicit name-list that omitted all three. Every host destructuring them (CharSpells AND CharActions — whose `actionPendingWindWalk` at `CharActions.jsx:639` was pulling `undefined`) got dead props, which is why the ALLY_SELECTION_MODAL_SPECS entry at `CharActionSpellPopups.jsx:48` never fired either — effectively NO host anywhere could render the picker. (Live tell during the fix: wiring only the Spells-tab host per this file's suggestion still reproduced the silent no-op — the pending simply never reached the component.)
+2. **Host layer (this file's diagnosis, confirmed):** `CharSpells.jsx` never destructured/passed the trio and no `char-spells/` renderer existed for it — confirmed by the first live repro (Cast Spell → popup closes; 0 overlays, 0 toasts, 0 log rows, no `Wild_Sage_Druid` change-data bucket, zero console).
+
+**Correction to the suggested fix:** the renderer belongs in `char-spells/CreatureTargetPopups.jsx`, NOT `TargetSpellPopups.jsx`. Wind Walk is a multi-target chooser (up to 10) — its twins are the Pass Without Trace / Bless `CreatureSelectionModal` entries (which support `maxTargets`); `TargetSpellPopups` hosts single-radio `SecondaryTargetModal`s with no cap concept. The filed suggestion conflated the two files.
+
+**Files changed:**
+- `src/hooks/combat/useSpellMetamagicFlow/index.js` — export `pendingWindWalk`, `handleWindWalkConfirm`, `handleWindWalkSkip` (mirror the True Seeing wiring).
+- `src/components/char-sheet/char-spells/CharSpells.jsx` — destructure the trio; pass as props into `<CreatureTargetPopups>` beside the Pass Without Trace wiring.
+- `src/components/char-sheet/char-spells/CreatureTargetPopups.jsx` — new `pendingWindWalk` entry in `LATE_CREATURE_POPUP_RENDERERS` (title/icon/copy byte-matching the CharActions host's WW1 spec; `maxTargets` threaded via `flowMaxTargets` so the disk 10-cap rides the pending).
+- `src/components/char-sheet/char-spells/CharSpells.Popups.targetSelection.test.jsx` — regression pins: `CREATURE_MODAL_SPELLS` Wind Walk row (pending → modal → confirm-array/skip routing) + a cap pin asserting the gate's `maxTargets` byte threads to the chooser and dispatches only the checked names.
+
+**Verification:**
+- Red-once: renderer guard disabled → both new pins fail with NO dialog (the exact broken face); restored.
+- Tests: `CharSpells.Popups.targetSelection.test.jsx` 64/64; `src/components/char-sheet/char-spells/` 348/348; `src/hooks/combat/useSpellMetamagicFlow/` 145/145. Lint: zero warnings.
+- Live (test-campaign, grant recipe + restore per file, md5 `5eb3c237a…` verified byte-exact after): Wind Walk Cast press now opens the `.sp-overlay` picker ("Wind Walk" / 16 candidates incl. caster + Goblin / "Cast Wind Walk (0)" / "Skip"); selecting 10 disables the remaining 6 (disk cap honored); confirming 2 lands `spell` cast row + two `ability_use` rows ("Goblin assumes a gaseous cloud form (Wind Walk, 8 hours) — Fly Speed 300 feet (hover)…"), lv6 slot 2→1, and the `{expiryRounds: 4800, 'rest'}` ladder clock in `pendingExpirations` — the WW machine now arms its clock/buff/revert chain from the sheet entry (the run-B "natural cast producer legs" unblock).
+- Adjacency sanity: Pass Without Trace control from the same tab opens and Skip closes zero-write.
+- Closeout: tab closed → admin clear-change-data `{}` + clear-log `[]` → fixture restored byte-exact → dev pair killed, ports dark → `git status public/` clean.
+
+Note: `pendingShieldOfFaith` remains a producerless pending (no `spellGates` entry) — untouched, per this file's own ruling. The gate-picker host-audit guard-test idea in the improvement backlog would have caught the index.js drop-layer too.

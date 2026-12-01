@@ -40,6 +40,11 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
     handleHeroesFeastConfirm, handleHeroesFeastSkip,
     handleLongstriderConfirm, handleLongstriderSkip,
     handleTrueSeeingConfirm, handleTrueSeeingSkip,
+    // LANE WW1 (bug-wind-walk-spells-tab-picker-never-renders): the Wind Walk
+    // confirm runners are built by useSimpleSpellHandlers (SIMPLE_SPECS key
+    // 'WindWalk') but were never re-exposed here, so BOTH sheet hosts
+    // destructured undefined handlers against a defined pending.
+    handleWindWalkConfirm, handleWindWalkSkip,
     handleSpareTheDyingConfirm, handleSpareTheDyingSkip,
     handleBeaconOfHopeConfirm, handleBeaconOfHopeSkip,
     handleAuraOfLifeConfirm, handleAuraOfLifeSkip,
@@ -131,7 +136,7 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
     pendingRegenerate, pendingHealingWord, pendingCureWounds, pendingStinkingCloud, pendingWeb,
     pendingAnimalFriendship, pendingAuraOfLife, pendingAuraOfPurity, pendingCircleOfPower,
     pendingCompulsion, pendingAuraOfVitality, pendingForesight, pendingLongstrider,
-    pendingTrueSeeing,
+    pendingTrueSeeing, pendingWindWalk,
     pendingSpareTheDying, pendingPrismaticSpray, pendingConfusion, pendingRevivify,
     pendingSanctuary, pendingSleetStorm, pendingHoldMonster, pendingHoldPerson, pendingPolymorph,
     pendingShapechange, pendingAnimalShapes, pendingTruePolymorph, pendingCharmPerson,
@@ -150,6 +155,9 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
     pendingAnimalFriendship, pendingAuraOfLife, pendingAuraOfPurity, pendingCircleOfPower, pendingCompulsion,
     pendingAuraOfVitality, pendingForesight,     pendingLongstrider, handleLongstriderConfirm, handleLongstriderSkip,
     pendingTrueSeeing, handleTrueSeeingConfirm, handleTrueSeeingSkip,
+    // LANE WW1: gateWindWalk's pending + the SIMPLE_SPECS 'WindWalk' confirm
+    // runner must reach the hosts (bug-wind-walk-spells-tab-picker-never-renders).
+    pendingWindWalk, handleWindWalkConfirm, handleWindWalkSkip,
     pendingSpareTheDying, handleSpareTheDyingConfirm, handleSpareTheDyingSkip,
     pendingPrismaticSpray,
     handlePrismaticSprayConfirm, handlePrismaticSpraySkip,
