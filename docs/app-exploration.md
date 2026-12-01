@@ -50,7 +50,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run D — Consumed-material spell refusals offer no Inventory affordance:** when a costly-material spell (Forcecage/Imprisonment/etc.) refuses with the `material_refused` popup (`materialComponents.js`, "Ruby Dust (1,500 gp) is not in <name>'s backpack. Nothing spent"), the GM gets no shortcut to stock the component — they must hand-navigate to Inventory and add the exact registry item name (the gate is a strict `name === itemName` backpack match). Not breakage (the refusal is correct and clearly worded); an improvement would be a "Add to inventory" / Inventory-view link on the refusal popup, or a link to the material row in `MATERIAL_REGISTRY`. Likely location: `src/services/rules/spells/materialComponents.js` refusal popup builder + `useSpellMetamagicGates.js:271/274/295` backpack gate.
 - **2026-12-01 run D — Forcecage (roster-picker prisons) has no spatial/targeting affordance:** the CreatureSelectionModal prison spells select trapped creatures purely by board-roster membership (button `Cast Forcecage (N)`), with no way to indicate WHICH 20-ft cube on the map the caster placed; adjacent roster members who aren't actually inside the chosen cube still get caged (RAW is area-based). By-design for the current roster-pick engine (many AoE spells share it) — noting as a completeness gap, not a per-cast bug. Lower priority than the material item.
 
 ## Blocked / not verified (replaced this run)

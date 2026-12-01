@@ -1390,6 +1390,19 @@
     "capacity": "540 lb."
   },
   {
+    "index": "drop-of-blood-piece-of-flesh-pinch-of-bone-dust",
+    "name": "Drop of Blood, Piece of Flesh, Pinch of Bone Dust",
+    "equipment_category": "Material",
+    "cost": {
+      "quantity": 0,
+      "unit": "gp"
+    },
+    "weight": 0,
+    "description": [
+      "Used as a material component for the Animate Dead spell(s)."
+    ]
+  },
+  {
     "index": "drum",
     "name": "Drum",
     "equipment_category": "Tools",
