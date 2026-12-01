@@ -36,6 +36,13 @@ import { createMissingCampaignFolderGuard } from './server/utils/campaignReadGua
 
 const PORT = process.env.PORT || 80;
 
+// Dev mode marker: set only by the npm `dev`/`dev:locked` scripts (which pair
+// this process with Vite on :5173). Plain `npm run api`/`prod`/`start` leave
+// it unset and keep serving the built dist/ bundle at /.
+const DEV_MODE = process.env.DEV_MODE === '1';
+const VITE_PORT = 5173;
+const DEV_UI_URL = `http://localhost:${VITE_PORT}`;
+
 // Campaign lockdown: when CAMPAIGN_LOCK is set, all mutating requests to
 // /api/campaigns/* are rejected unless they target the locked campaign, AND
 // a rename of the locked campaign to any other name is rejected too (the
@@ -108,16 +115,52 @@ app.use(express.static(path.join(process.cwd(), 'public'), {
     }
 }));
 
-// Serve your React build (dist folder) - content-hashed assets cache forever
-app.use(express.static(path.join(process.cwd(), 'dist'), {
-    setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.css') || filePath.endsWith('.js') || filePath.match(/\.(woff2|woff|ttf|eot|otf|jpg|jpeg|png|gif|webp|svg|ico)$/i)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        } else {
-            res.setHeader('Cache-Control', 'no-store');
+// Serve your React build (dist folder) - content-hashed assets cache forever.
+// In dev mode (DEV_MODE=1) dist/ is NOT served at all: it is whatever the
+// last `npm run build` left behind, and a stale bundle silently re-materializes
+// fixed bugs (run K 2026-12-01 rode a 2026-11-25 bundle on :80 whose pre-fix
+// race face looked like a regressed fix). The live-source app is Vite on
+// :5173; :80 is API-only in dev and every non-API GET/HEAD that isn't served
+// by public/ above gets a pointer page instead. The /api, /subscribe,
+// /spell-overlay and /health lanes pass through to the routers below.
+if (DEV_MODE) {
+    app.use((req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+            return next();
         }
-    }
-}));
+        if (/^\/(api|subscribe|spell-overlay|health)(\/|$)/.test(req.path)) {
+            return next();
+        }
+        // Minimal self-contained page (server-side, not a React component).
+        res.status(200)
+            .type('html')
+            .send(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>D&D Campaign Suite — dev mode</title>
+</head>
+<body style="font-family: system-ui, sans-serif; margin: 3rem;">
+<h1>D&D Campaign Suite — dev mode</h1>
+<p>This Express process (port ${PORT}) serves the <strong>API only</strong> during
+<code>npm run dev</code>. The React app runs on Vite, with live source and hot reload:</p>
+<p><a href="${DEV_UI_URL}">${DEV_UI_URL}</a></p>
+<p>The static <code>dist/</code> build is deliberately not served here — it may be a
+stale bundle from an older <code>npm run build</code>.</p>
+</body>
+</html>`);
+    });
+} else {
+    app.use(express.static(path.join(process.cwd(), 'dist'), {
+        setHeaders: (res, filePath) => {
+            if (filePath.endsWith('.css') || filePath.endsWith('.js') || filePath.match(/\.(woff2|woff|ttf|eot|otf|jpg|jpeg|png|gif|webp|svg|ico)$/i)) {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else {
+                res.setHeader('Cache-Control', 'no-store');
+            }
+        }
+    }));
+}
 
 // SSE endpoint, health check, and React Router fallback
 app.use(sseRoutes);
@@ -140,9 +183,18 @@ const server = app.listen(PORT, () => {
     const portStr = PORT === 80 ? '' : `:${PORT}`;
     const trailingSlash = PORT === 80 ? '' : '/';
 
-    console.error(`Open browser and connect to one of the following:`);
-    console.error(`  Dungeon Master:   http://localhost${portStr}${trailingSlash}`);
-    console.error(`  Player's:         http://${lanIP}${portStr}${trailingSlash}`);
+    if (DEV_MODE) {
+        // The UI lives on Vite in dev — never point operators at this
+        // API-only process for the app (see the dev-mode dist gate above).
+        console.error(`Dev mode — the React app (live source) is served by Vite:`);
+        console.error(`  Dungeon Master (UI): ${DEV_UI_URL}`);
+        console.error(`  Player's (UI):       http://${lanIP}:${VITE_PORT}`);
+        console.error(`  http://localhost${portStr} serves the API only (dist/ is not served in dev).`);
+    } else {
+        console.error(`Open browser and connect to one of the following:`);
+        console.error(`  Dungeon Master:   http://localhost${portStr}${trailingSlash}`);
+        console.error(`  Player's:         http://${lanIP}${portStr}${trailingSlash}`);
+    }
 
     // Load character change data from disk at startup
     readFile();

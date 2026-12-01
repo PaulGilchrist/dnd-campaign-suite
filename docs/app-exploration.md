@@ -72,8 +72,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run K — dev pair serves a STALE `dist/` on :80 while :5173 serves live source (silent fix-reversion face):** `npm run dev`'s own banner says "Dungeon Master: http://localhost", but `server.js:112` serves the static `dist/` bundle on :80 regardless of dev mode — this run rode a 2026-11-25-era bundle that re-materialized the PRE-fix double-adjudication race face (3 log rows + divergent faces) even though HEAD contains the `67f4a39fa` fix, and the same bundle still renders the retired `(x of y)` queue counters. Anyone debugging a "regressed" fix in dev without checking `dist/` mtime chases ghosts. Suggest: dev-mode Express either refuses to serve `dist/` with a pointer page to :5173 when `NODE_ENV`/dev is detected, or the banner prints the :5173 URL as the GM address in dev; cheap first step: a boot-time warning line comparing `dist/index.html` mtime against `src/**` newest mtime. Non-blocking DX/observability.
-
 ## Blocked / not verified (replaced this run)
 
 - Race-window floor not measured (run-J carry stands) — the 1–3 ms rig already satisfies the invariant post-fix; threshold research belongs to no one now.
