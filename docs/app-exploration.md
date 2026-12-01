@@ -10,7 +10,7 @@
 
 - Change-data `{}` + log `[]` after CLOSED-TAB single-pass API admin clears (`/admin/clear-change-data` + `/admin/clear-log`); store files ABSENT on disk (data dir grep for change|log = no match).
 - 15-char roster byte-untouched ALL session — ZERO fixture surgery; `md5 -q *.json | sort | md5 -q` (run from `public/campaigns/test-campaign/`, the char JSONs live at the campaign ROOT, no characters/ dir) aggregate `e8fe6fa472899506211dc0a2615f1906` at start AND exit; `git status --porcelain public/` EMPTY (0 lines); campaigns/ = 5 baseline folders (no throwaways — seeded lanes event-clear vs the tail). Runtime churn ONLY (all swept): EvasiveFighter bucket (0/112 death-save cycles, isDead 0↔1, counter ladders), AasimarTest bucket (parked-keep-me reload-rig keys incl. decoy `qaParkI`), `deathSavePrompt-EvasiveFighter` (1 real card arm + 4 API decoys `qa-runI-*`/`qaQ3-dsp`) + `deathSaveResult-*` trios, `concentrationPrompt-HexWarlock-qaQ1/qaQ2` + `concentrationResult-*` (2 real roll rows via the roll lane — the arms BAKED a fresh `HexWarlock` bucket, swept), `targetEffects` 1-row seeds (inert-✕ bug rig ×2 + ghost row), HP-pending `combatSummary` select-bake. Dev pair (inline lock `test-campaign,qa-arena,qa-starter`) killed at exit; ports 80/5173 DARK (lsof counts 0/0), SSE closed with destroyed:true flushes, zero lock denials.
-- Console stayed CLEAN across the session: 0 app errors both tabs; the only warnings were my deliberate ghost-row `targetEffects row missing target:` (2 tabs, re-fired per echo — see backlog).
+- Console stayed CLEAN across the session: 0 app errors both tabs; the only warnings were my deliberate ghost-row `targetEffects row missing target:` (2 tabs, re-fired per echo — since FIXED same day by content-keyed dedupe, see playbook §2).
 - Server-log free: the `npm run dev` pair pipes Vite console through stdout — `[SSE] connection error` lines at every navigate are the browser's own teardown noise, not app defects (already playbook-documented doctrine).
 
 ## Priority Targets (deepen-first)
@@ -65,8 +65,6 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-
-- **(2026-12-01 run I) Ghost-row `targetEffects` warning re-fires per SSE echo, not strictly once per page:** `warnUnresolvedTeRow` is WeakSet-deduped per row OBJECT, but each change-data echo re-parses the payload into fresh objects, so a lingering unresolvable row logs `targetEffects row missing target:` once per echo burst per tab (server log showed 4 fires across 2 tabs for one row). The "warns once" claim holds per render pass but is chatty across sync churn — dedup on the serialized row identity (`JSON.stringify` key) instead of object identity, or drop the row at the read seam with a single eviction advisory.
 
 ## Blocked / not verified (replaced this run)
 

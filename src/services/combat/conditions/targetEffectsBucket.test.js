@@ -11,7 +11,7 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 import { setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
-import { writeTargetEffectsBucket, resolveTeTarget } from './targetEffectsBucket.js';
+import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from './targetEffectsBucket.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -107,5 +107,76 @@ describe('resolveTeTarget — canonical te-row subject resolution', () => {
         expect(resolveTeTarget({ target: '', targetName: '' })).toBeUndefined();
         expect(resolveTeTarget({ target: [], targetName: [] })).toBeUndefined();
         expect(resolveTeTarget(null)).toBeUndefined();
+    });
+});
+
+// Ghost warn dedupe (backlog 2026-12-01 run I): the old WeakSet keyed on row
+// OBJECT identity, but every change-data/SSE echo re-parses the bucket into
+// fresh objects, so one lingering ghost re-warned once per echo burst per
+// tab. Dedupe now keys on serialized row CONTENT: at most one warning per
+// page per unique ghost, repeated parses of the same content stay silent,
+// distinct ghosts each warn once, resolvable rows never warn.
+describe('warnUnresolvedTeRow — content-keyed dedupe', () => {
+    let warnSpy;
+
+    beforeEach(() => {
+        warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        warnSpy.mockRestore();
+    });
+
+    it('warns once for a ghost, then stays silent across echo-style re-parses of the same content', () => {
+        const ghost = { effect: 'hp_max_reduce', targetName: '', source: 'Vampire' };
+        warnUnresolvedTeRow(ghost);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledWith('targetEffects row missing target:', ghost);
+
+        // Successive SSE echoes hand over freshly parsed objects with the
+        // same content (JSON round-trip) — none may re-warn.
+        for (let burst = 0; burst < 5; burst++) {
+            warnUnresolvedTeRow(JSON.parse(JSON.stringify(ghost)));
+        }
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('two different ghost contents each warn exactly once', () => {
+        const ghostA = { effect: 'silenced', source: 'Bard' };
+        const ghostB = { effect: 'prone', source: 'Bard' };
+        warnUnresolvedTeRow(ghostA);
+        warnUnresolvedTeRow(ghostB);
+        warnUnresolvedTeRow({ ...ghostA });
+        warnUnresolvedTeRow({ ...ghostB });
+        expect(warnSpy).toHaveBeenCalledTimes(2);
+        expect(warnSpy.mock.calls[0][1]).toEqual(ghostA);
+        expect(warnSpy.mock.calls[1][1]).toEqual(ghostB);
+    });
+
+    it('never warns for resolvable rows or absent values', () => {
+        warnUnresolvedTeRow({ target: 'Orc', effect: 'prone' });
+        warnUnresolvedTeRow({ target: ['Orc'], effect: 'prone' });
+        warnUnresolvedTeRow({ targetName: 'Orc', effect: 'prone' });
+        warnUnresolvedTeRow(null);
+        warnUnresolvedTeRow(undefined);
+        expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('caps dedupe memory: displacement past the FIFO bound is the only re-warn path', () => {
+        const first = { effect: 'dedupe-cap-first', source: 'Cap' };
+        warnUnresolvedTeRow(first);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+
+        // Flood 200 DISTINCT ghost contents (the cap) to displace `first`.
+        for (let i = 0; i < 200; i++) {
+            warnUnresolvedTeRow({ effect: `dedupe-cap-flood-${i}`, source: 'Cap' });
+        }
+        expect(warnSpy).toHaveBeenCalledTimes(201);
+
+        // The displaced ghost may warn again; a still-held flood key may not.
+        warnUnresolvedTeRow({ ...first });
+        expect(warnSpy).toHaveBeenCalledTimes(202);
+        warnUnresolvedTeRow({ effect: 'dedupe-cap-flood-199', source: 'Cap' });
+        expect(warnSpy).toHaveBeenCalledTimes(202);
     });
 });

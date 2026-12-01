@@ -38,14 +38,40 @@ export function resolveTeTarget(te) {
 // Ghost disclosure for rows resolving to NO subject (missing both target and
 // targetName): filtering them out silently left a dead-effect row that only a
 // change-data GET revealed. console.warn names the offending row instead.
-// Deduped by row object identity so a 15-card board warns ONE time per
-// ghost, not once per card/re-render.
-const warnedGhosts = new WeakSet();
+// Deduped by SERIALIZED ROW CONTENT (backlog 2026-12-01 run I): every
+// change-data/SSE echo re-parses the bucket payload into fresh objects, so the
+// old WeakSet object-identity dedupe let one lingering ghost re-warn once per
+// echo burst per tab. A JSON.stringify key warns at most ONCE per page per
+// unique ghost content — two different ghosts each warn once, the same row
+// content re-parsed into new objects never re-warns, and a 15-card board
+// sharing one ghost still produces one line. The FIFO-capped set bounds
+// memory as ghost rows come and go: a warned ghost could only re-warn after
+// 200 DISTINCT ghost contents displaced its key.
+const warnedGhostKeys = new Set();
+const WARNED_GHOST_KEY_CAP = 200;
+
+// JSON key for a row, or null when unserializable (e.g. circular) — such a
+// row warns undeduped rather than colliding every other failure into one key.
+// Real te rows arrive through the JSON change-data lane, so this is defensive.
+function teRowDedupeKey(te) {
+    try {
+        const key = JSON.stringify(te);
+        return typeof key === 'string' ? key : null;
+    } catch {
+        return null;
+    }
+}
 
 export function warnUnresolvedTeRow(te) {
     if (!te || resolveTeTarget(te) !== undefined) return;
-    if (warnedGhosts.has(te)) return;
-    warnedGhosts.add(te);
+    const key = teRowDedupeKey(te);
+    if (key !== null) {
+        if (warnedGhostKeys.has(key)) return;
+        if (warnedGhostKeys.size >= WARNED_GHOST_KEY_CAP) {
+            warnedGhostKeys.delete(warnedGhostKeys.values().next().value);
+        }
+        warnedGhostKeys.add(key);
+    }
     console.warn('targetEffects row missing target:', te);
 }
 
