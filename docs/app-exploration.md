@@ -54,7 +54,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run E — helper badge/dist texts concatenate un-separated in the row's accessible name** (`"ElderPaladinIn range · 10 ftOutside area"`, `"AasimarTestOff mapNo map token"`, and `"Forcecage traps…"` popups glue similarly): screen readers get a word-salad label and Playwright a11y locators must substring-match glued text. Wrap the distance chip and the `AreaStatusBadge` in elements with a separating `aria-label` (e.g. `<input aria-label="<name>, <distance>, <area status>">`) or rely on the existing row `strong`/`span` structure with a label role. Scope: `CreatureSelectionModal.jsx` PickerTargetRow + `AreaStatusBadge`.
 
 
 ## Blocked / not verified (replaced this run)

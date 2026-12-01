@@ -31,19 +31,50 @@ function rowHpPercent(target) {
     return `${Math.round((currentHp / maxHp) * 100)}%`;
 }
 
-// Cube-membership badge (area helper). Its own component keeps PickerTargetRow
-// under the complexity ceiling — the three faces are pure presentation.
+// Cube-membership badge (area helper). One face table so the badge and the
+// row's separating aria-label (backlog 2026-12-01 run E: screen readers got
+// glued word-salad names like "ElderPaladinIn range · 10 ftOutside area")
+// can never drift apart. The tooltip rides the title attribute only — it is
+// hover/AT copy, never visible text, so the rows render byte-identically.
+const AREA_STATUS_FACES = {
+    inside: {
+        cls: 'secondary-target-dist-in',
+        text: 'In area',
+        tooltip: 'This creature\'s map token is inside the centered cube.',
+    },
+    outside: {
+        cls: 'secondary-target-dist-out',
+        text: 'Outside area',
+        tooltip: 'This creature\'s map token is provably outside the centered cube, so it cannot be selected.',
+    },
+    unknown: {
+        cls: 'secondary-target-dist-off-map',
+        text: 'No map token',
+        tooltip: 'This creature has no map token, so its position relative to the centered cube is unknown — it can still be selected manually.',
+    },
+};
+
 function AreaStatusBadge({ areaStatus }) {
-    if (areaStatus === 'inside') {
-        return <span className="secondary-target-dist secondary-target-dist-in">In area</span>;
-    }
-    if (areaStatus === 'outside') {
-        return <span className="secondary-target-dist secondary-target-dist-out">Outside area</span>;
-    }
-    if (areaStatus === 'unknown') {
-        return <span className="secondary-target-dist secondary-target-dist-off-map">No map token</span>;
-    }
-    return null;
+    const face = AREA_STATUS_FACES[areaStatus];
+    if (!face) return null;
+    return <span className={`secondary-target-dist ${face.cls}`} title={face.tooltip}>{face.text}</span>;
+}
+
+// Accessible name for a row's checkbox, mirroring the SecondaryTargetModal
+// rowAriaLabel idiom (comma-separated segments, backlog 2026-11-13 EH): the
+// label textContent used to concatenate the name, HP chip, distance chip and
+// area badge into one glued string ("AasimarTestOff mapNo map token"). The
+// explicit aria-label replaces that computation wholesale, so every segment
+// the row shows visually (HP, distance, area status, Careful Spell mark)
+// rides it as a distinct comma-separated token.
+function rowAriaLabel({ name, hpDisplay, status, areaStatus, carefulSpellProtected }) {
+    const parts = [name];
+    if (hpDisplay) parts.push(`${hpDisplay} HP`);
+    if (status) parts.push(distanceBadgeText(status));
+    const face = AREA_STATUS_FACES[areaStatus];
+    if (face) parts.push(face.text);
+    if (carefulSpellProtected) parts.push('Careful Spell protected');
+    return parts.join(', ');
 }
 
 // Per-row presentation of one candidate. A component (not inline JSX) so the
@@ -63,12 +94,20 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
     const rowDisabled = atMax || outsideArea;
     const hpDisplay = rowHpPercent(target);
     const status = mapStatuses ? mapStatuses[name] : null;
+    const ariaLabel = rowAriaLabel({
+        name,
+        hpDisplay,
+        status,
+        areaStatus,
+        carefulSpellProtected: !!target.carefulSpellProtected,
+    });
     return (
         <label
             className={`secondary-target-row ${isSelected ? 'secondary-target-selected' : ''} ${rowDisabled ? 'secondary-target-disabled' : ''}`}
         >
             <input
                 type="checkbox"
+                aria-label={ariaLabel}
                 checked={isSelected}
                 disabled={rowDisabled}
                 onChange={() => onToggle(name)}
