@@ -449,6 +449,18 @@ function usePreRollSaveBreakdown(current, characters, campaignName, activeMapNam
   latestRef.current = { current, characters, activeMapName };
   const promptId = current?.promptId || null;
   const abilityLabel = (current?.saveType || '').toUpperCase();
+  // Replay-adopt freshness keys (bug-replayed-save-prompt-header-shows-zero-
+  // modifier): a reload-replayed prompt is adopted at the enter seam BEFORE
+  // App's computedCharacters hydrate — that first read zero-defaults and,
+  // with promptId as the only refresh key, the header never re-derived once
+  // the real stats landed (display said +0 while the Roll seam adjudicated
+  // the true bonus). These two value keys flip when the roster arrives (or
+  // the target's resolved bonus changes); both are scalars, so the unstable
+  // `characters` prop identity still never re-loops the effect.
+  const charactersCount = (characters || []).length;
+  const liveSaveBonus = current
+    ? resolveTargetSaveBonus(current, characters, campaignName).saveBonus
+    : null;
 
   useEffect(() => {
     setCore(null);
@@ -471,9 +483,10 @@ function usePreRollSaveBreakdown(current, characters, campaignName, activeMapNam
       }
     })().catch((e) => { console.error('[SavePromptModal] Pre-roll save breakdown failed:', e); });
     return () => { active = false; };
-    // promptId is the intended refresh key; the other inputs are read from
+    // promptId/campaignName are the intended refresh keys, plus the two
+    // roster-hydration scalars above; the other inputs are read from
     // latestRef at effect time so unstable prop identities never re-loop.
-  }, [promptId, campaignName]);
+  }, [promptId, campaignName, charactersCount, liveSaveBonus]);
 
   // Recomposed on EVERY live buff change (DG 2026-11-06): base + aura come
   // from the prompt-open read, the flat buff folds from the live store.
