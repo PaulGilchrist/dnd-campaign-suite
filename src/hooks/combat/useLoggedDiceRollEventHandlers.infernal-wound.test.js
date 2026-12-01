@@ -68,6 +68,8 @@ vi.mock('./handlers/damageHandlerUtils.js', () => ({
     buildDamageBreakdownEntry: vi.fn((r, t, d) => ({ type: t, amount: d })),
     buildDamageBreakdownEntries: vi.fn((r, t, d) => [{ type: t, amount: d }]),
     resolveAppliedDamage: vi.fn((r) => r?.finalDamage ?? 0),
+    // No temp HP in these fixtures — merge never produces an absorb stamp.
+    mergeTempHpAbsorb: vi.fn(() => null),
 }));
 
 import { applyDamageToTarget } from '../../services/rules/combat/applyDamage.js';

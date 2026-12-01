@@ -23,7 +23,7 @@ import { isLeadingEvasionSelected } from '../../services/rules/combat/evasionUti
 import { cleanupConcentrationEffects } from '../../services/combat/concentration/concentrationService.js';
 import { isResilientSphereActive } from '../../services/combat/automation/automationPassives.js';
 import { triggerViciousMockeryForGeneric } from '../../services/rules/features/viciousMockeryService.js';
-import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, resolveAppliedDamage } from './handlers/damageHandlerUtils.js';
+import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, resolveAppliedDamage, mergeTempHpAbsorb } from './handlers/damageHandlerUtils.js';
 import { grantSoulTomeTrap } from '../../services/rules/features/soulTomeTrapService.js';
 import { grantInfernalWound } from '../../services/rules/features/infernalWoundService.js';
 import { setSavePromptBucket } from '../../services/automation/common/savePrompt.js';
@@ -108,6 +108,9 @@ async function applySecondaryDamage({ combatSummary, pendingTargetName, secondar
         damageType: secondaryData.damageType,
         finalDamage: secondaryFinalDamage,
         resistanceDetails: secondaryApplyResultData?.resistanceDetails || [],
+        // Temp-HP absorb frame rides the combined-row merge (see
+        // damageHandlerUtils.mergeTempHpAbsorb).
+        tempHpAbsorb: secondaryApplyResultData?.tempHpAbsorb || null,
     };
 }
 
@@ -294,26 +297,29 @@ function logEvasionIfNeeded({ detail, targetName, normalizedSaveType, hasEvasion
     });
 }
 
-function computeSaveDamageOutcome({ applyResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp }) {
+function computeSaveDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp }) {
     const totalDamageDealt = appliedDamage + secondaryFinalDamage;
     const newHp = applyResult?.newHp ?? findCreatureCurrentHp(combatSummary, pendingTargetName);
     const maxHp = targetMaxHp;
     const hpAfterDamage = isIntercepted ? 0 : newHp;
-    const oldHp = isIntercepted ? applyResult.oldHp : (newHp + totalDamageDealt);
+    // The primary applies BEFORE the secondary in this lane — merge order matches.
+    const tempHpAbsorb = isIntercepted ? null : mergeTempHpAbsorb([applyResult?.tempHpAbsorb, secondaryResult?.tempHpAbsorb]);
+    const hpLost = totalDamageDealt - (tempHpAbsorb ? tempHpAbsorb.absorbed : 0);
+    const oldHp = isIntercepted ? applyResult.oldHp : (newHp + hpLost);
     const isUnconscious = hpAfterDamage <= 0;
     const threshold = getHpThreshold({ oldHp, newHp, maxHp, deadHp: hpAfterDamage });
     // Canonical player stamp source (mirrors logDamageApplication): the board row's
     // type byte drives the log lane's player-vs-monster downed copy.
     const isPlayer = (combatSummary?.creatures || []).some(c => c.name === pendingTargetName && c.type === 'player');
-    return { totalDamageDealt, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer };
+    return { totalDamageDealt, hpLost, tempHpAbsorb, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer };
 }
 
-function postSaveHpChange({ pendingTargetName, campaignName, totalDamageDealt, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer }) {
-    if (totalDamageDealt <= 0) return;
+function postSaveHpChange({ pendingTargetName, campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb }) {
+    if (hpLost <= 0 && !tempHpAbsorb) return;
     const hpEntry = {
         type: 'hp_change',
         targetName: pendingTargetName,
-        delta: -(totalDamageDealt),
+        delta: hpLost ? -(hpLost) : 0,
         currentHp: hpAfterDamage,
         maxHp,
         isHealing: false,
@@ -321,6 +327,13 @@ function postSaveHpChange({ pendingTargetName, campaignName, totalDamageDealt, h
         damageBreakdown,
     };
     if (threshold) hpEntry.threshold = threshold;
+    // Temp-HP absorb disclosure (2026-11-30 backlog): a fully THP-eaten save
+    // hit keeps delta 0 (HP untouched) and discloses the absorb instead.
+    if (tempHpAbsorb) {
+        hpEntry.tempHpAbsorbed = tempHpAbsorb.absorbed;
+        hpEntry.tempHpBefore = tempHpAbsorb.before;
+        hpEntry.tempHpAfter = tempHpAbsorb.after;
+    }
     // Players at 0 HP are DYING, not dead (5e) — see logDamageApplication:
     // the audio lane voices 'player-down' vs 'monster-death' off this stamp.
     if (isPlayer) hpEntry.isPlayer = true;
@@ -539,11 +552,11 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
         : null;
     const secondaryFinalDamage = secondaryResult ? secondaryResult.finalDamage : 0;
 
-    const { totalDamageDealt, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer } = computeSaveDamageOutcome({ applyResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp });
+    const { hpLost, tempHpAbsorb, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer } = computeSaveDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp });
 
     const damageBreakdown = buildSaveDamageBreakdown(applyResult, pending, appliedDamage, finalDamage, secondaryResult);
 
-    postSaveHpChange({ pendingTargetName, campaignName: pending.campaignName, totalDamageDealt, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer });
+    postSaveHpChange({ pendingTargetName, campaignName: pending.campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb });
 
     syncPlayerHpRuntime({ pendingTargetName, campaignName: pending.campaignName, newHp, oldHp, isUnconscious });
 

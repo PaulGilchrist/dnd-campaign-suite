@@ -452,16 +452,22 @@ function absorbIntoArcaneWard(creature, wardDamage, campaignName) {
   return wardDamage - wardAbsorbed;
 }
 
-// Temp HP absorbs damage first for all creatures
+// Temp HP absorbs damage first for all creatures. Alongside the surviving
+// damage, reports the absorb leg { absorbed, before, after } (null when
+// nothing was absorbed) so the hp_change producers can disclose the absorb
+// in the chronicle instead of logging damage against untouched real HP
+// (2026-11-30 temp-HP-absorb-copy backlog).
 function absorbWithTempHp(creature, damage, campaignName) {
   let damageAfterTempHp = damage;
+  let tempHpAbsorb = null;
   const currentTempHp = Number(getRuntimeValue(creature.name, 'tempHp', campaignName) || 0);
   if (currentTempHp > 0) {
     const absorbed = Math.min(damageAfterTempHp, currentTempHp);
     damageAfterTempHp -= absorbed;
     setRuntimeValue(creature.name, 'tempHp', currentTempHp - absorbed, campaignName);
+    if (absorbed > 0) tempHpAbsorb = { absorbed, before: currentTempHp, after: currentTempHp - absorbed };
   }
-  return damageAfterTempHp;
+  return { damageAfterTempHp, tempHpAbsorb };
 }
 
 // Polymorph: when the beast form's temp-HP buffer is depleted, the transformation ends
@@ -934,8 +940,8 @@ function absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, pla
     wardDamage = absorbIntoArcaneWard(creature, wardDamage, campaignName);
   }
   // Temp HP absorbs damage first for all creatures
-  const damageAfterTempHp = absorbWithTempHp(creature, wardDamage, campaignName);
-  return { finalDamage, damageReducedByFeature, featureReduction, wardDamage, damageAfterTempHp };
+  const { damageAfterTempHp, tempHpAbsorb } = absorbWithTempHp(creature, wardDamage, campaignName);
+  return { finalDamage, damageReducedByFeature, featureReduction, wardDamage, damageAfterTempHp, tempHpAbsorb };
 }
 
 // Post-HP events for damage that landed on the ward: projected-ward record,
@@ -985,13 +991,13 @@ function resolveTargetDamageOutcome({ creature, combatSummary, characters, isPla
 }
 
 // Persist the (possibly mutated) combat summary, broadcast, and log the HP change.
-function persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, finalDamage, oldHp, newHp, suppressHpLog, campaignName }) {
+function persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, oldHp, newHp, suppressHpLog, tempHpAbsorb, campaignName }) {
   if (combatSummaryChanged || existingAttack) {
     storage.set('combatSummary', combatSummary, campaignName);
   }
   window.dispatchEvent(new CustomEvent('combat-summary-updated'));
   if (!suppressHpLog) {
-    logDamageApplication(creature, finalDamage, oldHp, newHp, campaignName);
+    logDamageApplication(creature, oldHp, newHp, campaignName, tempHpAbsorb);
   }
 }
 
@@ -1108,7 +1114,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   await consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDamage: resResult.finalDamage, damageTypes, resistanceDetails: resResult.typeDetails, campaignName });
 
   const absorbed = absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, playerStats, damageTypes, finalDamage: resResult.finalDamage, campaignName });
-  const { finalDamage, damageReducedByFeature, featureReduction, wardDamage, damageAfterTempHp } = absorbed;
+  const { finalDamage, damageReducedByFeature, featureReduction, wardDamage, damageAfterTempHp, tempHpAbsorb } = absorbed;
 
   await revertPolymorphIfBufferDepleted(creature, campaignName);
 
@@ -1139,7 +1145,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
     combatSummaryChanged = true;
   }
 
-  persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, finalDamage, oldHp, newHp, suppressHpLog, campaignName });
+  persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, oldHp, newHp, suppressHpLog, tempHpAbsorb, campaignName });
 
   // LANE GZ: Armor of Agathys reactive Cold rider (melee attack hit against
   // the holder — fires even when this instance's damage was fully absorbed,
@@ -1149,7 +1155,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   // satisfy the holder's hit gate — see the handler doc).
   await armorOfAgathysOnDamageApplied({ creature, attackerName, existingAttack, combatSummary, characters, applyDamage: applyDamageToTarget, campaignName });
 
-  return { finalDamage, oldHp, newHp, damageReduced: finalDamage < rawDamage, damageReducedByFeature: damageReducedByFeature, featureReduction: featureReduction || null, resistanceDetails: resResult.typeDetails, holyAuraSaveResult: wardEvents.holyAuraSaveResult };
+  return { finalDamage, oldHp, newHp, damageReduced: finalDamage < rawDamage, damageReducedByFeature: damageReducedByFeature, featureReduction: featureReduction || null, resistanceDetails: resResult.typeDetails, holyAuraSaveResult: wardEvents.holyAuraSaveResult, tempHpAbsorb };
 }
 
 // Identifies a Dominate (Person/Monster/Beast) target: Charmed condition + a caster
@@ -1299,14 +1305,19 @@ function resolveHpThreshold(oldHp, newHp, maxHp) {
   return null;
 }
 
-function logDamageApplication(creature, damage, oldHp, newHp, campaignName) {
+// Temp-HP absorb disclosure (2026-11-30 backlog): `delta` stays the honest real-HP
+// movement; when temporary HP ate part of the hit the row carries
+// tempHpAbsorbed/tempHpBefore/tempHpAfter so every reader (describeHpChange audit
+// text, HpChangeEntry face, chronicle) discloses the absorb instead of either
+// silence (full absorb) or damage copy against untouched HP.
+function logDamageApplication(creature, oldHp, newHp, campaignName, tempHpAbsorb) {
   const maxHp = creature.type === 'player'
     ? (getRuntimeValue(creature.name, 'hitPoints') ?? newHp)
     : creature.maxHp;
   const delta = newHp - oldHp;
   const isDead = newHp <= 0;
 
-  if (delta === 0) return;
+  if (delta === 0 && !tempHpAbsorb) return;
 
   const threshold = resolveHpThreshold(oldHp, newHp, maxHp);
 
@@ -1320,6 +1331,11 @@ function logDamageApplication(creature, damage, oldHp, newHp, campaignName) {
     isUnconscious: isDead,
    };
   if (threshold) entry.threshold = threshold;
+  if (tempHpAbsorb) {
+    entry.tempHpAbsorbed = tempHpAbsorb.absorbed;
+    entry.tempHpBefore = tempHpAbsorb.before;
+    entry.tempHpAfter = tempHpAbsorb.after;
+  }
   // Players at 0 HP are DYING, not dead (5e) — the audio lane needs the
   // player/monster distinction to voice 'player-down' vs 'monster-death'.
   if (creature.type === 'player') entry.isPlayer = true;

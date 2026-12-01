@@ -22,7 +22,7 @@ import { normalizeSchool } from '../../../services/automation/common/damageRollb
 import { triggerViciousMockeryForGeneric } from '../../../services/rules/features/viciousMockeryService.js';
 import { grantInfernalWound } from '../../../services/rules/features/infernalWoundService.js';
 import { stagePetrifyingBiteTargets } from '../../../services/rules/features/cockatricePetrifyService.js';
-import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp } from './damageHandlerUtils.js';
+import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp, mergeTempHpAbsorb } from './damageHandlerUtils.js';
 import { abilitySaveDisadvantageActive } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 
 const SECONDARY_LOG_SUFFIXES = ['Name', 'Formula', 'Rolls', 'Total', 'Modifier', 'DamageType', 'FinalDamage', 'SaveResult', 'SaveRoll', 'SaveBonus', 'SaveRawRolls', 'DcSuccess'];
@@ -211,6 +211,9 @@ function buildSecondaryResult({ secondaryName, secondaryFormula, secondaryRollRe
         saveBonus: secondarySaveResult.bonus,
         saveRawRolls: secondarySaveResult.rawRolls,
         dcSuccess,
+        // Temp-HP absorb frame rides the combined-row merge (see
+        // damageHandlerUtils.mergeTempHpAbsorb).
+        tempHpAbsorb: secondaryApplyResult?.tempHpAbsorb || null,
     };
 }
 
@@ -489,12 +492,12 @@ function buildSaveLogData({ characterName, name, modifier, formula, target, save
     };
 }
 
-function writeDamageResults({ campaignName, target, totalDamageDealt, newHp, oldHp, isDead, maxHp, threshold, damageBreakdown }) {
+function writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, newHp, oldHp, isDead, maxHp, threshold, damageBreakdown, tempHpAbsorb }) {
     if (totalDamageDealt > 0) {
         const hpEntry = {
             type: 'hp_change',
             targetName: target.name,
-            delta: -(totalDamageDealt),
+            delta: hpLost ? -(hpLost) : 0,
             currentHp: newHp,
             maxHp,
             isHealing: false,
@@ -502,6 +505,13 @@ function writeDamageResults({ campaignName, target, totalDamageDealt, newHp, old
             damageBreakdown,
         };
         if (threshold) hpEntry.threshold = threshold;
+        // Temp-HP absorb disclosure (2026-11-30 backlog): delta is the honest
+        // real-HP movement, the eaten leg rides the stamp.
+        if (tempHpAbsorb) {
+            hpEntry.tempHpAbsorbed = tempHpAbsorb.absorbed;
+            hpEntry.tempHpBefore = tempHpAbsorb.before;
+            hpEntry.tempHpAfter = tempHpAbsorb.after;
+        }
         // Players at 0 HP are DYING, not dead (5e) — see logDamageApplication:
         // the audio lane voices 'player-down' vs 'monster-death' off this stamp.
         if (target.type === 'player') hpEntry.isPlayer = true;
@@ -614,7 +624,10 @@ function logEvasionRoll({ target, hasOwnEvasion, saveResult, saveType, saveDc, d
 function writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, secondaryFinalDamage, damageType, primaryFinalDamage, campaignName }) {
     const totalDamageDealt = (primaryApplyResult?.finalDamage ?? 0) + secondaryFinalDamage;
     const newHp = primaryApplyResult?.newHp ?? target.currentHp;
-    const oldHp = newHp + totalDamageDealt;
+    // The secondary applies BEFORE the primary here — merge frames in apply order.
+    const tempHpAbsorb = mergeTempHpAbsorb([secondaryResult?.tempHpAbsorb, primaryApplyResult?.tempHpAbsorb]);
+    const hpLost = totalDamageDealt - (tempHpAbsorb ? tempHpAbsorb.absorbed : 0);
+    const oldHp = newHp + hpLost;
     const isDead = newHp <= 0;
     const maxHp = target.type === 'player'
         ? (getRuntimeValue(target.name, 'hitPoints') ?? newHp)
@@ -626,7 +639,7 @@ function writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, se
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
 
-    writeDamageResults({ campaignName, target, totalDamageDealt, newHp, oldHp, isDead, maxHp, threshold, damageBreakdown });
+    writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, oldHp, newHp, isDead, maxHp, threshold, damageBreakdown, tempHpAbsorb });
     return { newHp };
 }
 

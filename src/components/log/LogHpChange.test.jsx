@@ -107,6 +107,27 @@ describe('Log > HpChangeEntry (damage lane)', () => {
     expect(screen.queryByText(/5\/25/)).not.toBeInTheDocument();
   });
 
+  // Temp-HP absorb disclosure (2026-11-30 temp-HP-absorb-copy backlog): a fully
+  // absorbed hit (delta 0 + stamp) rides the shield face with the temp-HP
+  // transition — never the zero-CHP 'No HP Change' label; a partially absorbed
+  // hit keeps the damage face and appends the absorbed leg. Rows without the
+  // stamp render the legacy bytes (pinned by every case above).
+  it('renders a fully THP-absorbed hit with the shield face and temp transition', () => {
+    setup(Log, [hp({ delta: 0, tempHpAbsorbed: 8, tempHpBefore: 25, tempHpAfter: 17, timestamp: FIXED_TS })]);
+    expect(q('.log-entry')).toHaveClass('log-hp-change', 'log-temp-hp');
+    expect(q('.log-icon i')).toHaveClass('fa-shield');
+    expect(q('.log-name').textContent).toBe('Damage Absorbed by Temp HP');
+    expect(q('.log-hp-details').textContent).toBe('8 damage absorbed by temp HP (25→17)');
+  });
+
+  it('renders a partially absorbed damage row with both legs truthful', () => {
+    setup(Log, [hp({ delta: -3, currentHp: 22, tempHpAbsorbed: 5, tempHpBefore: 5, tempHpAfter: 0, timestamp: FIXED_TS })]);
+    expect(q('.log-entry')).toHaveClass('log-hp-change', 'log-hp-damage');
+    expect(q('.log-icon i')).toHaveClass('fa-heart-crack');
+    expect(q('.log-name').textContent).toBe('Takes Damage');
+    expect(q('.log-hp-details').textContent).toBe('-3 HP 5 absorbed by temp HP (5→0) 22/25 remaining');
+  });
+
   // NPC lane (threshold set): name byte with signed-delta parentheses, NPC details are
   // delta-only (no current/max), and the delta!==0 guard leaves 'Defeated' bare with
   // zero delta while the entry survives (falsy-leg sibling bytes — #842 class).

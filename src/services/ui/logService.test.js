@@ -247,6 +247,24 @@ describe('logService', () => {
                 .toBe('Thorin takes 4 damage (0/120 HP) — Knocked Unconscious');
         });
 
+        // Temp-HP absorb disclosure (2026-11-30 temp-HP-absorb-copy backlog):
+        // producers stamp tempHpAbsorbed/tempHpBefore/tempHpAfter and delta
+        // carries only the real-HP movement. A fully absorbed hit (delta 0)
+        // must NOT render the misleading '(103/103 HP)' damage face; a partial
+        // absorb discloses both legs with every figure truthful.
+        it('discloses temp-HP absorbs instead of damage-against-untouched-HP copy', () => {
+            expect(stampAuditText({ type: 'hp_change', targetName: 'HexWarlock', delta: 0, currentHp: 103, maxHp: 103, tempHpAbsorbed: 8, tempHpBefore: 25, tempHpAfter: 17 }).message)
+                .toBe('HexWarlock takes 8 damage — all absorbed by temp HP (25→17)');
+            expect(stampAuditText({ type: 'hp_change', targetName: 'Thorin', delta: -3, currentHp: 100, maxHp: 120, tempHpAbsorbed: 5, tempHpBefore: 5, tempHpAfter: 0 }).message)
+                .toBe('Thorin takes 8 damage — 5 absorbed by temp HP (5→0), 3 HP lost (100/120 HP)');
+            // Partial absorb crossing the bloodied threshold keeps the clause.
+            expect(stampAuditText({ type: 'hp_change', targetName: 'Thorin', delta: -40, currentHp: 40, maxHp: 120, threshold: 'bloodied', tempHpAbsorbed: 20, tempHpBefore: 20, tempHpAfter: 0 }).message)
+                .toBe('Thorin takes 60 damage — 20 absorbed by temp HP (20→0), 40 HP lost (40/120 HP) — Bloodied');
+            // sourceName rides the disclosure face like the legacy damage face.
+            expect(stampAuditText({ type: 'hp_change', targetName: 'HexWarlock', delta: 0, currentHp: 103, maxHp: 103, sourceName: 'Goblin', tempHpAbsorbed: 8, tempHpBefore: 25, tempHpAfter: 17 }).message)
+                .toBe('HexWarlock takes 8 damage from Goblin — all absorbed by temp HP (25→17)');
+        });
+
         it('describes saves, healing and initiative in the badges family voice', () => {
             expect(stampAuditText({ type: 'roll', characterName: 'Thorin', rollType: 'save', saveType: 'dex', name: 'Fireball', total: 15, bonus: 3, saveDc: 13, saveResult: 'success' }).message)
                 .toBe('Thorin makes the DEX saving throw against Fireball: 15 +3 vs DC 13 — SUCCESS');

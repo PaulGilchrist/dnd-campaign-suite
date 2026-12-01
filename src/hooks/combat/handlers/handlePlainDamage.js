@@ -17,7 +17,7 @@ import { sweepClassForRounds } from '../../../services/rules/effects/durationLad
 import { handleOverchannelSelfDamage } from './handleOverchannelSelfDamage.js';
 import { consumePendingRedirectOnResolve } from '../../../services/encounters/monsterRedirectAttack.js';
 import { consumePendingJinxOnResolve } from '../../../services/encounters/monsterJinx.js';
-import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp, resolveAppliedDamage } from './damageHandlerUtils.js';
+import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp, resolveAppliedDamage, mergeTempHpAbsorb } from './damageHandlerUtils.js';
 import { applyHpMaxReduce } from '../../../services/rules/features/hpMaxReduceService.js';
 import { applyHealingToTarget } from '../../../services/rules/combat/applyHealing.js';
 import { getMonsterData } from '../../../services/npcs/monsterUtils.js';
@@ -149,6 +149,10 @@ async function rollAndApplySecondaryDamage({ combatSummary, target, context, sec
         damageType: secondaryDamageType,
         finalDamage: secondaryFinalDamage,
         resistanceDetails: secondaryApplyResultData?.resistanceDetails || [],
+        // Temp-HP absorb frame rides the combined-row merge (damageHandlerUtils
+        // .mergeTempHpAbsorb) so a THP-eaten leg is disclosed on the ONE
+        // hp_change row instead of inflating the damage delta.
+        tempHpAbsorb: secondaryApplyResultData?.tempHpAbsorb || null,
     };
     return { secondaryResult, secondaryFinalDamage, applyResult: secondaryApplyResultData };
 }
@@ -1192,11 +1196,11 @@ function attachPopupHpFallbacks(popupData, target, targetMaxHp) {
     popupData.targetMaxHp = popupData.targetMaxHp || targetMaxHp;
 }
 
-function writePlainHpResults({ campaignName, target, totalDamageDealt, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, newHp, oldHp }) {
+function writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp }) {
     const hpEntry = {
         type: 'hp_change',
         targetName: target?.name,
-        delta: -(totalDamageDealt),
+        delta: hpLost ? -(hpLost) : 0,
         currentHp: hpAfterDamage,
         maxHp,
         isHealing: false,
@@ -1204,6 +1208,14 @@ function writePlainHpResults({ campaignName, target, totalDamageDealt, hpAfterDa
         damageBreakdown,
     };
     if (threshold) hpEntry.threshold = threshold;
+    // Temp-HP absorb disclosure (2026-11-30 backlog): delta is the honest
+    // real-HP movement; the eaten leg rides the stamp so the row reads
+    // '8 damage — absorbed by temp HP (25→17)', never '(103/103 HP)' damage.
+    if (tempHpAbsorb) {
+        hpEntry.tempHpAbsorbed = tempHpAbsorb.absorbed;
+        hpEntry.tempHpBefore = tempHpAbsorb.before;
+        hpEntry.tempHpAfter = tempHpAbsorb.after;
+    }
     // Players at 0 HP are DYING, not dead (5e) — see logDamageApplication:
     // the audio lane voices 'player-down' vs 'monster-death' off this stamp.
     if (target?.type === 'player') hpEntry.isPlayer = true;
@@ -1236,17 +1248,20 @@ async function runFollowupTargets({ context, combatSummary, target, campaignName
     }
 }
 
-function computeDamageOutcome({ applyResult, isIntercepted, appliedDamage, secondaryFinalDamage, target }) {
+function computeDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, target }) {
     const totalDamageDealt = appliedDamage + secondaryFinalDamage;
     const newHp = applyResult?.newHp ?? resolveCurrentHp(target);
     const hpAfterDamage = isIntercepted ? 0 : newHp;
-    const oldHp = isIntercepted ? applyResult.oldHp : (newHp + totalDamageDealt);
+    // Secondary applies BEFORE the primary in this lane — merge order matches.
+    const tempHpAbsorb = isIntercepted ? null : mergeTempHpAbsorb([secondaryResult?.tempHpAbsorb, applyResult?.tempHpAbsorb]);
+    const hpLost = totalDamageDealt - (tempHpAbsorb ? tempHpAbsorb.absorbed : 0);
+    const oldHp = isIntercepted ? applyResult.oldHp : (newHp + hpLost);
     const isUnconscious = hpAfterDamage <= 0;
     const maxHp = target?.type === 'player'
         ? (getRuntimeValue(target.name, 'hitPoints') ?? newHp)
         : target?.maxHp;
     const threshold = getHpThreshold({ oldHp, newHp, maxHp, deadHp: hpAfterDamage });
-    return { totalDamageDealt, newHp, hpAfterDamage, oldHp, isUnconscious, maxHp, threshold };
+    return { totalDamageDealt, hpLost, tempHpAbsorb, newHp, hpAfterDamage, oldHp, isUnconscious, maxHp, threshold };
 }
 
 export function createPlainDamageHandler(deps) {
@@ -1301,7 +1316,7 @@ export function createPlainDamageHandler(deps) {
             endInvisibilityOnHostileAction(characterName, campaignName);
         }
 
-        const { totalDamageDealt, newHp, hpAfterDamage, oldHp, isUnconscious, maxHp, threshold } = computeDamageOutcome({ applyResult, isIntercepted, appliedDamage, secondaryFinalDamage, target });
+        const { hpLost, tempHpAbsorb, newHp, hpAfterDamage, oldHp, isUnconscious, maxHp, threshold } = computeDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, target });
 
         const isCrit = context?.isAutoCrit || false;
 
@@ -1311,7 +1326,7 @@ export function createPlainDamageHandler(deps) {
 
         const damageBreakdown = buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage, reducedTotal);
 
-        writePlainHpResults({ campaignName, target, totalDamageDealt, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, newHp, oldHp });
+        writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp });
 
         applyResult = await resolveDeathStrike({ applyResult, context, combatSummary, target, characters, campaignName, characterName, adjustedTotal, formula, rolls, modifier, damageType, setPopupHtml, logEntry });
 

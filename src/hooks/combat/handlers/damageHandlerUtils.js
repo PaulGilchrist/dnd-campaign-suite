@@ -16,6 +16,23 @@ export function resolveAppliedDamage(applyResult, isIntercepted) {
     return applyResult?.finalDamage ?? 0;
 }
 
+// Temp-HP absorb disclosure (2026-11-30 temp-HP-absorb-copy backlog): every
+// applyDamageToTarget frame carries tempHpAbsorb { absorbed, before, after }
+// when temporary HP ate part of that leg (null otherwise). Combined-row lanes
+// (primary + secondary legs sharing ONE hp_change row) merge their frames in
+// APPLICATION ORDER: absorbed sums, before comes from the first absorbing
+// frame, after from the last. Returns null when nothing was absorbed — the
+// legacy row bytes stay untouched.
+export function mergeTempHpAbsorb(framesInApplyOrder) {
+    const parts = framesInApplyOrder.filter(f => f && f.absorbed > 0);
+    if (parts.length === 0) return null;
+    return {
+        absorbed: parts.reduce((sum, f) => sum + f.absorbed, 0),
+        before: parts[0].before,
+        after: parts[parts.length - 1].after,
+    };
+}
+
 export function getHpThreshold({ oldHp, newHp, maxHp, deadHp = newHp }) {
     const wasAlive = oldHp > 0;
     const isDead = deadHp <= 0;

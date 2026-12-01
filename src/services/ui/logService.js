@@ -158,10 +158,30 @@ function hpThresholdClause(entry) {
   return '';
 }
 
+// Temp-HP absorb disclosure (2026-11-30 temp-HP-absorb-copy backlog): producers
+// stamp tempHpAbsorbed/tempHpBefore/tempHpAfter when temporary HP ate part of
+// the hit, and `delta` carries only the real-HP movement. A fully absorbed hit
+// must NOT render the misleading "takes 8 damage (103/103 HP)" face against
+// untouched HP — the temp-HP transition replaces it. A partially absorbed hit
+// discloses BOTH legs (absorbed + actually lost) with every figure truthful.
+// Rows without a stamp (no temp HP present) keep the legacy bytes verbatim.
+function describeTempHpAbsorbed(entry, who, hp) {
+  const { tempHpAbsorbed: absorbed, tempHpBefore: before, tempHpAfter: after } = entry;
+  const lost = typeof entry.delta === 'number' && entry.delta < 0 ? -entry.delta : 0;
+  const total = absorbed + lost;
+  let line = `${who} takes ${total} damage`;
+  if (entry.sourceName) line += ` from ${entry.sourceName}`;
+  if (lost === 0) return `${line} — all absorbed by temp HP (${before}→${after})`;
+  return `${line} — ${absorbed} absorbed by temp HP (${before}→${after}), ${lost} HP lost${hp}${hpThresholdClause(entry)}`;
+}
+
 function describeHpChange(entry) {
   const who = entry.targetName || 'A creature';
   const hp = (typeof entry.currentHp === 'number' && typeof entry.maxHp === 'number')
     ? ` (${entry.currentHp}/${entry.maxHp} HP)` : '';
+  if (typeof entry.tempHpAbsorbed === 'number' && entry.tempHpAbsorbed > 0) {
+    return describeTempHpAbsorbed(entry, who, hp);
+  }
   if (typeof entry.delta === 'number' && entry.delta < 0) {
     let line = `${who} takes ${-entry.delta} damage`;
     if (entry.sourceName) line += ` from ${entry.sourceName}`;
