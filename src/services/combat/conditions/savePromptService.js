@@ -175,15 +175,27 @@ export function clearDeathSaveResult(campaignName, targetName) {
 // before the value echo and weaken the re-roll guard. A failed POST never
 // DELETEs (nothing was written). Trailing null echoes are inert in the
 // modal's result branch (it requires event.data?.promptId).
+// Returns a Promise<boolean> adjudication receipt (race close, bug-two-tab-
+// simultaneous-roll-race): the server's first-write-wins claim 409s the
+// second result POST for one promptId — false tells the roller to void its
+// local roll (no log row, no counter/HP writes, no result face). A refused
+// write is NOT self-swept: there is nothing stored under this receipt's
+// claim to DELETE, and sweeping would erase the WINNER's broadcast. Any
+// other outcome (2xx, validator 4xx, transport failure) resolves true — the
+// transport-failure leg keeps the pre-race local-adjudication behavior.
 export function sendDeathSaveResult(campaignName, targetName, resultData) {
   const key = `deathSaveResult-${targetName}`;
-  fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${key}`, {
+  return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ value: resultData }),
   })
-    .then(() => { clearDeathSaveResult(campaignName, targetName); })
-    .catch((e) => { console.error("[savePromptService] Error:", e); });
+    .then((res) => {
+      if (res.status === 409) return false;
+      if (res.ok) clearDeathSaveResult(campaignName, targetName);
+      return true;
+    })
+    .catch((e) => { console.error("[savePromptService] Error:", e); return true; });
 }
 
 // Concentration prompts are keyed per promptId so back-to-back damage on one
@@ -237,16 +249,27 @@ export function clearConcentrationResult(campaignName, targetName, promptId) {
 // the DELETE is chained AFTER the POST resolves on purpose — issuing it in
 // parallel could let the null echo reach a client before the value echo and
 // weaken the re-roll guard. A failed POST never DELETEs (nothing was written).
+// Returns a Promise<boolean> adjudication receipt (race close, bug-two-tab-
+// simultaneous-roll-race): the server's first-write-wins claim 409s the
+// second result POST for one promptId — false tells the roller to void its
+// local roll (no log row, no result face, no break-side effects). A refused
+// write is NOT self-swept — sweeping would erase the WINNER's broadcast. Any
+// other outcome (2xx, validator 4xx, transport failure) resolves true, the
+// transport-failure leg keeping the pre-race local-adjudication behavior.
 export function sendConcentrationResult(campaignName, targetName, resultData) {
   const promptId = resultData?.promptId;
   const key = concentrationResultKey(targetName, promptId);
-  fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${key}`, {
+  return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ value: resultData }),
   })
-    .then(() => { clearConcentrationResult(campaignName, targetName, promptId); })
-    .catch((e) => { console.error("[savePromptService] Error:", e); });
+    .then((res) => {
+      if (res.status === 409) return false;
+      if (res.ok) clearConcentrationResult(campaignName, targetName, promptId);
+      return true;
+    })
+    .catch((e) => { console.error("[savePromptService] Error:", e); return true; });
 }
 
 export function clearConcentrationPrompt(campaignName, targetName, promptId) {

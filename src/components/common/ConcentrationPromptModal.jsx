@@ -196,7 +196,14 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
       resolveConcentrationRoll({ current, characters, campaignName, auraBonus: aura.bonus, auraSourceName: aura.sourceName });
     const totalSaveBonus = saveBonus + aura.bonus;
 
-    sendConcentrationResult(campaignName, current.targetName, {
+    // Await the server's first-write-wins receipt BEFORE the local event lane
+    // (race close, bug-two-tab-simultaneous-roll-race): the 'concentration-
+    // result' listener logs the roll row and runs the break-side effects, so
+    // a roll the server already refused (a sibling tab's result POST claimed
+    // this promptId inside the SSE-echo window, 409) must void HERE — no log
+    // row, no break effects, no result face, no prompt-key DELETE (the
+    // winner's clear retires the prompt everywhere via its null echo).
+    const adjudicated = await sendConcentrationResult(campaignName, current.targetName, {
       promptId: current.promptId,
       success,
       roll,
@@ -209,6 +216,15 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
       advantageSources,
       disadvantageSource,
     });
+    rollingPromptIdsRef.current.delete(promptId);
+
+    if (!adjudicated) {
+      // CAS loser: drop the local queue entry exactly like the stale-result-
+      // echo branch — silently, never re-POSTing.
+      resolvedPromptIdsRef.current.add(promptId);
+      setPrompts(prev => prev.filter(p => p.promptId !== promptId));
+      return;
+    }
 
     window.dispatchEvent(new CustomEvent('concentration-result', {
       detail: {
@@ -234,7 +250,6 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
         : p
     ));
 
-    rollingPromptIdsRef.current.delete(promptId);
     resolvedPromptIdsRef.current.add(promptId);
     // promptId-scoped: only this damage event's key leaves the store — a
     // sibling multi-hit prompt keeps its own key and advances on every client.

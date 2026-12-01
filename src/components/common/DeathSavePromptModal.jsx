@@ -131,6 +131,10 @@ function DeathSavePromptModal({ campaignName, characters }) {
   // a stale queue entry on a passive tab can never re-roll (double-save bug).
   // Mirrors ConcentrationPromptModal (6b1800fa2).
   const resolvedPromptIdsRef = useRef(new Set());
+  // Rolls awaiting their async server receipt on this client — with the local
+  // effects gated behind the receipt (race close below) a same-tick second
+  // click must stay inert, exactly ConcentrationPromptModal's guard (6b1800fa2).
+  const rollingPromptIdsRef = useRef(new Set());
 
   const current = prompts.length > 0 ? prompts[0] : null;
 
@@ -254,7 +258,7 @@ function DeathSavePromptModal({ campaignName, characters }) {
     }
   }, [campaignName]);
 
-  const handleRoll = useCallback(() => {
+  const handleRoll = useCallback(async () => {
     if (!current) return;
 
     if (resolvedPromptIdsRef.current.has(current.promptId)) {
@@ -264,6 +268,8 @@ function DeathSavePromptModal({ campaignName, characters }) {
       setPrompts(prev => prev.filter(p => p.promptId !== current.promptId));
       return;
     }
+    if (rollingPromptIdsRef.current.has(current.promptId)) return; // in-flight double-click
+    rollingPromptIdsRef.current.add(current.promptId);
 
     // #1400/#1403 voided-prompt guard (single-producer law): relentless rage
     // (or any heal) can lift this target off 0 HP while their death-save
@@ -278,6 +284,7 @@ function DeathSavePromptModal({ campaignName, characters }) {
     // only its one-shot coherent reset at rage activation.
     const liveHp = Number(getRuntimeValue(current.targetName, 'currentHitPoints', campaignName)) || 0;
     if (liveHp > 0) {
+      rollingPromptIdsRef.current.delete(current.promptId);
       clearDeathSavePrompt(campaignName, current.targetName);
       advance();
       window.dispatchEvent(new CustomEvent('open-death-saving-throw', { detail: {} }));
@@ -288,7 +295,23 @@ function DeathSavePromptModal({ campaignName, characters }) {
     const result = deathSaveRules.rollDeathSave(currentSaves, currentFailures);
     const { targetName, ...sendPayload } = buildDeathSaveOutcome(current, result);
 
-    sendDeathSaveResult(campaignName, current.targetName, sendPayload);
+    // Await the server's first-write-wins receipt BEFORE any local commit
+    // (race close, bug-two-tab-simultaneous-roll-race): the 'death-save-
+    // result' page-singleton listener logs the roll row, the merged batch
+    // consumes a ladder slot and the finality row summarizes it — a roll the
+    // server already refused (a sibling tab claimed this promptId inside the
+    // SSE-echo window, 409) must void HERE, silently, exactly like the stale-
+    // result-echo drop: no log row, no counter/HP/isDead write, no result
+    // face, no prompt-key DELETE (the winner's clear retires the prompt
+    // everywhere via its null echo).
+    const adjudicated = await sendDeathSaveResult(campaignName, current.targetName, sendPayload);
+    rollingPromptIdsRef.current.delete(current.promptId);
+
+    if (!adjudicated) {
+      resolvedPromptIdsRef.current.add(current.promptId);
+      setPrompts(prev => prev.filter(p => p.promptId !== current.promptId));
+      return;
+    }
 
     // hpWritten (fix bug-death-save-prompt-modal-roll-lane-sequential-bucket-
     // posts 2026-11-19): the restore below rides THIS roll's merged batch, so

@@ -35,7 +35,7 @@ vi.mock('../../services/dice/diceRoller.js', () => ({
 }));
 
 vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
-  sendConcentrationResult: vi.fn(),
+  sendConcentrationResult: vi.fn().mockResolvedValue(true),
   clearConcentrationPrompt: vi.fn(),
 }));
 

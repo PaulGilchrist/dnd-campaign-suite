@@ -17,7 +17,7 @@ import * as deathSaveRules from '../../services/combat/conditions/deathSaveRules
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
-  sendDeathSaveResult: vi.fn(),
+  sendDeathSaveResult: vi.fn().mockResolvedValue(true),
   clearDeathSavePrompt: vi.fn(),
 }));
 

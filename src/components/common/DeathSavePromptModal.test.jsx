@@ -26,7 +26,7 @@ import { getRuntimeValue, setRuntimeBatch } from '../../hooks/runtime/useRuntime
 // ── Mock dependencies (service/network + rules boundaries only) ──
 
 vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
-  sendDeathSaveResult: vi.fn(),
+  sendDeathSaveResult: vi.fn().mockResolvedValue(true),
   clearDeathSavePrompt: vi.fn(),
 }));
 

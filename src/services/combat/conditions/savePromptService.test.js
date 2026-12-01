@@ -93,7 +93,10 @@ const RESULT_EVENTS = [
   { fn: sendPrismaticSprayVioletResult, key: 'prismaticSprayVioletResult-Goblin', event: 'prismatic-spray-violet-result', result: { transported: true } },
 ];
 
-/** Every exported entry point (17), for the fire-and-forget sweep. */
+/** Every exported entry point (17), for the never-throws sweep. Callers may
+ * ignore the return value everywhere: classic senders stay undefined, the
+ * two receipt-returning result lanes (concentration/death-save) resolve a
+ * boolean adjudication ticket instead of rejecting — pinned per-lane below. */
 const ALL_SENDERS = [
   () => sendSavePrompt(CAMPAIGN, { targetName: 'Goblin', promptId: 'prompt-abc' }),
   () => sendSaveResult(CAMPAIGN, 'Goblin', { promptId: 'prompt-abc', success: true }),
@@ -284,8 +287,51 @@ describe('savePromptService', () => {
   it('never throws to the caller when the network fails (every entry point, fire-and-forget; rejected POSTs skip their chained DELETE)', async () => {
     globalThis.fetch.mockRejectedValue(new Error('network fail'));
 
-    ALL_SENDERS.forEach((call) => expect(call()).toBeUndefined());
+    // Receipt-returning senders resolve true on transport failure (the modal
+    // keeps its pre-race local-adjudication behavior); classic senders stay
+    // undefined. Nothing rejects, nothing throws synchronously.
+    const settled = await Promise.all(ALL_SENDERS.map((call) => Promise.resolve(call())));
+    expect(settled.filter((v) => v !== undefined)).toEqual([true, true]);
 
     await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(ALL_SENDERS.length));
+  });
+
+  describe('first-write-wins adjudication receipts (bug-two-tab-simultaneous-roll-race)', () => {
+    // The server claims the first result POST per promptId in-process and 409s
+    // every later one; false tells the roller to void its roll locally — no
+    // log row, no counter write, no result face (pinned in the modal tests).
+    it('sendConcentrationResult resolves false on the server 409 and sweeps NOTHING (the winning broadcast must survive)', async () => {
+      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 409, json: () => Promise.resolve({ staleAdjudication: true }) });
+
+      await expect(
+        sendConcentrationResult(CAMPAIGN, 'Wizard', { promptId: 'prompt-abc', success: true })
+      ).resolves.toBe(false);
+      // One request only: no chained hygiene DELETE (the loser never sweeps
+      // the WINNER's result key).
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('sendConcentrationResult resolves true and self-sweeps on the accepted write', async () => {
+      await expect(
+        sendConcentrationResult(CAMPAIGN, 'Wizard', { promptId: 'prompt-abc', success: true })
+      ).resolves.toBe(true);
+      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+    });
+
+    it('sendDeathSaveResult resolves false on the server 409 and sweeps NOTHING', async () => {
+      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 409, json: () => Promise.resolve({ staleAdjudication: true }) });
+
+      await expect(
+        sendDeathSaveResult(CAMPAIGN, 'Fighter', { promptId: 'stage-1', success: false })
+      ).resolves.toBe(false);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('sendDeathSaveResult resolves true and self-sweeps on the accepted write', async () => {
+      await expect(
+        sendDeathSaveResult(CAMPAIGN, 'Fighter', { promptId: 'stage-1', success: false })
+      ).resolves.toBe(true);
+      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+    });
   });
 });

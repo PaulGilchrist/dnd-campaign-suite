@@ -37,7 +37,7 @@ vi.mock('../../services/dice/diceRoller.js', () => ({
 
 // Network boundary — assertions here are the client↔server contract.
 vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
-  sendConcentrationResult: vi.fn(),
+  sendConcentrationResult: vi.fn().mockResolvedValue(true),
   clearConcentrationPrompt: vi.fn(),
 }));
 

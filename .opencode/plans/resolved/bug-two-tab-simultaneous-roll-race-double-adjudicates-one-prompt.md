@@ -41,3 +41,81 @@ Make adjudication first-write-wins at the server: the result POST lane should at
 
 ## Severity
 Data integrity risk — the campaign log (the shared chronicle) records contradictory adjudications for a single game event, per-seat faces permanently diverge under an ambiguous DC, and effect-side lanes (concentration break) can run once per racing client.
+
+## Resolution (FIXED 2026-12-01)
+
+**What was actually wrong** — as diagnosed: the one-roll-per-prompt dedupe
+(`resolvedPromptIdsRef` + a new `rollingPromptIdsRef` mirror) is page-local, and
+the result-POST lane (`concentrationResult-<T>-<id>` / `deathSaveResult-<T>` on
+the change-data wildcard) was plain last-write-wins. Reproduced live first:
+`Promise.all(pages.evaluate(click))` at 2–3 ms gaps double-adjudicated BOTH
+families — cnp pair logged Totals 13 and 23 for `qaK-race3` (2 rows, divergent
+faces); DSP pair logged FAILURE(8) vs SUCCESS(19) for `qaK-dsp-race2` with the
+counter bucket consuming only one slot. One nuance found during repro: a tab
+that has never mounted a dice host (`useLoggedDiceRoll` — sheet/monster-modal)
+has NO `concentration-result`/`death-save-result` page-singleton listener, so its
+loser leg voids SILENTLY with zero log rows (race `qaK-race1` logged only the
+winner's row) — the divergence was listener-install-dependent pre-fix, now not.
+
+**Fix (server first-write-wins claim, as suggested):**
+- `server/routes/campaigns-changedata.js` — new `adjudicatedSaveClaims`
+  in-memory Set (FIFO-capped 200, `warnUnresolvedTeRow` precedent): the POST
+  wildcard claims `campaign|key|promptId` synchronously BEFORE the debounced
+  disk write (both racing POSTs hit the same process, handler is sync ⇒ atomic
+  CAS). A second result POST for the same claim 409s
+  `{ error, staleAdjudication: true }` — nothing stored, nothing published
+  (combatSummary baseVersion / jsonEntityCrud conflict doctrine). Result POSTs
+  WITHOUT a promptId (legacy/staged target-wide lane) stay ungated; re-ARMING
+  the paired prompt key with the same promptId releases the tombstone so a
+  replay/QA re-run stays answerable; the winner's hygiene DELETE deliberately
+  does NOT release it (loser's late POST must still lose).
+- `src/services/combat/conditions/savePromptService.js` —
+  `sendConcentrationResult`/`sendDeathSaveResult` now return a
+  `Promise<boolean>` receipt (false ONLY on the 409; 2xx/validator-4xx/transport
+  failure resolve true keeping the pre-race local-adjudication behavior) and
+  self-sweep the result key ONLY on an accepted write (the loser never sweeps
+  the winner's broadcast).
+- `ConcentrationPromptModal.jsx` / `DeathSavePromptModal.jsx` `handleRoll` —
+  await the receipt BEFORE any local commit; on refusal drop the queue entry
+  exactly like the stale-result-echo drop (silent, no re-POST, no prompt-key
+  DELETE — the winner's clear retires the prompt everywhere via its null echo).
+  Death-save handleRoll gained the cnp-pattern `rollingPromptIdsRef` in-flight
+  guard (its local effects now trail an await, so a same-tick second click must
+  stay inert). Accepted rolls commit the unchanged trio (event dispatch,
+  merged batch, prompt clear) one round-trip later — no timers, everything
+  event-driven.
+- The generic `savePrompt-*`/`saveResult-*` family is NOT gated (different
+  producer-chain architecture, no race confirmed there); its behavior is
+  byte-unchanged.
+
+**Verification:**
+- New server test `campaigns-changedata.save-result-claim.test.js` (8): second
+  result POST 409s with `staleAdjudication`, winner stored/published exactly
+  once, promptId-less + non-result lanes pass through, re-arm releases,
+  cross-campaign claims independent.
+- New modal tests `ConcentrationPromptModal.cas-loss.test.jsx` /
+  `DeathSavePromptModal.cas-loss.test.jsx` (6): refused receipt voids silently —
+  no `concentration-result`/`death-save-result` dispatch (the logger lane), no
+  ladder write, no finality row, no prompt DELETE, no result face; accepted
+  receipts control-leg normal; same-tick double click spends one save.
+- Service pin rows added in `savePromptService.test.js` (409 ⇒ resolves false +
+  zero chained DELETE; 2xx ⇒ true + self-sweep); the never-throws sweep updated
+  for the two receipt-returning senders.
+- `npx vitest run src/components/common` 87 files/718 pass; initiative +
+  hooks/combat + services/combat/conditions 420 files/3824 pass; full
+  `npm run test:run` 37422/37423 green — the single red
+  (`createUndeadHandler.confirm` stale `toBe(liveEffects)` identity pin vs the
+  2026-12-01 write-seam normalization) is byte-identical to HEAD, unrelated.
+- `npm run lint` zero warnings.
+- LIVE re-verification on the restarted dev pair (new server code confirmed
+  serving: `ps lstart` 17:05:28 post-edit; server log carries the named
+  `Refused duplicate adjudication` lines): true two-tab races (2 ms dispatch
+  gap) on BOTH families → exactly ONE log row each, winner shows the face, the
+  loser tab retires SILENTLY (overlay gone, no face, no row, zero app
+  console.errors — only the browser's own network line for the 409, the same
+  by-design class as the previously accepted 404 lines); sequential controls
+  (both families, single-tab roll + cross-tab echo retire + ladder continue)
+  unchanged. Exit: closed-tab Admin clears (in-app DeleteConfirmModal) GET-
+  verified change-data `{}` + log `[]`, store files disk-absent, `git status
+  public/` 0 lines.
+

@@ -354,6 +354,66 @@ function staleCombatSummaryBase(campaign, req) {
     return (Number(req.body.baseVersion) || 0) !== currentVersion ? currentVersion : null;
 }
 
+/**
+ * First-write-wins adjudication gate for the save-result lanes
+ * (bug-two-tab-simultaneous-roll-race-double-adjudicates-one-prompt): the prompt
+ * modals' double-roll guards (resolvedPromptIdsRef / rollingPromptIdsRef) are
+ * page-local — two mounted tabs clicking Roll inside the SSE-echo window
+ * (~3 ms dispatch gap vs the ~50–200 ms round trip) both pass them and each
+ * client independently computes, commits and logs its own save for ONE
+ * promptId: contradictory rows in the shared chronicle and permanently
+ * divergent per-seat faces under an ambiguous DC. The close lives at the one
+ * shared chokepoint: the POST handler claims each adjudication in this
+ * process's in-memory Set BEFORE the debounced disk write — both racing POSTs
+ * hit the same Express process and this handler runs synchronously, so the
+ * check-and-set is atomic. A second POST for the same
+ * campaign+key+promptId 409s with a distinguishable body (the combatSummary
+ * baseVersion / jsonEntityCrud conflict doctrine): nothing stored, nothing
+ * published — the losing client uses exactly that signal to drop its local
+ * prompt entry silently, mirroring the stale-echo drop. The result key's
+ * hygiene DELETE must NOT release the claim (the tombstone outlives the echo
+ * cleanup), but re-ARMING the prompt (a POST to the matching
+ * concentrationPrompt- / deathSavePrompt- key with the same promptId) does,
+ * so a replay/QA re-arm stays
+ * answerable. FIFO cap mirrors the warnUnresolvedTeRow precedent; a server
+ * restart clears claims while every racing client is long gone anyway.
+ */
+const MAX_ADJUDICATED_SAVE_CLAIMS = 200;
+const adjudicatedSaveClaims = new Set();
+
+// The result payload's promptId is the discriminator: the concentration lanes
+// embed it in the key (concentrationResult-<Target>-<promptId>) and the
+// target-wide death-save key carries it in the body. A result POST with no
+// promptId is the legacy/staged target-wide lane — sequential by construction,
+// never gated.
+const SAVE_RESULT_KEY_PREFIXES = ['concentrationResult-', 'deathSaveResult-'];
+// Re-arm release pairs: prompt-key prefix -> the result-key prefix of its claim
+// (result keys mirror prompt keys byte-for-byte, savePromptService.js doctrine).
+const SAVE_PROMPT_RESULT_PAIRS = [
+    ['concentrationPrompt-', 'concentrationResult-'],
+    ['deathSavePrompt-', 'deathSaveResult-'],
+];
+
+function payloadPromptId(propertyValue) {
+    const promptId = propertyValue && typeof propertyValue === 'object' ? propertyValue.promptId : null;
+    return typeof promptId === 'string' && promptId !== '' ? promptId : null;
+}
+
+function saveResultAdjudicationClaim(campaign, key, propertyValue) {
+    if (!SAVE_RESULT_KEY_PREFIXES.some(prefix => key.startsWith(prefix))) return null;
+    const promptId = payloadPromptId(propertyValue);
+    return promptId ? `${campaign}|${key}|${promptId}` : null;
+}
+
+function releaseSaveAdjudicationClaim(campaign, key, propertyValue) {
+    const pair = SAVE_PROMPT_RESULT_PAIRS.find(([promptPrefix]) => key.startsWith(promptPrefix));
+    if (!pair) return;
+    const promptId = payloadPromptId(propertyValue);
+    if (promptId) {
+        adjudicatedSaveClaims.delete(`${campaign}|${pair[1]}${key.slice(pair[0].length)}|${promptId}`);
+    }
+}
+
 // POST /api/campaigns/:campaign/:key - Generic POST to in-memory change data store
 router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     const { campaign, key } = req.params;
@@ -415,6 +475,22 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
 
     const propertyValue = extractPropertyValue(key, value);
 
+    // First-write-wins adjudication claim (see the adjudicatedSaveClaims
+    // doctrine above): refuse a save-result POST for a promptId another client
+    // already adjudicated BEFORE storing, validating or broadcasting anything.
+    const adjudicationClaim = saveResultAdjudicationClaim(campaign, key, propertyValue);
+    if (adjudicationClaim && adjudicatedSaveClaims.has(adjudicationClaim)) {
+        console.warn(
+            `[campaigns-changedata] Refused duplicate adjudication on ${key} (${campaign}) ` +
+            `promptId ${propertyValue.promptId} — the first result POST already adjudicated ` +
+            `this save (409; the losing client drops its local prompt entry silently).`
+        );
+        return res.status(409).json({
+            error: 'This save was already adjudicated in another tab.',
+            staleAdjudication: true,
+        });
+    }
+
     // L5-001 (D2): per-key validators guard enforcement truth. No validator
     // registered for this key ⇒ the write passes through exactly as today.
     const validation = validateRuntimeWrite(key, propertyValue, { req, campaign, current: characterChangeData.get(campaign) });
@@ -452,6 +528,16 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
 
     // Broadcast change
     publish(`change-${campaign}-${key}`, storedValue, campaign);
+
+    if (adjudicationClaim) {
+        adjudicatedSaveClaims.add(adjudicationClaim);
+        if (adjudicatedSaveClaims.size > MAX_ADJUDICATED_SAVE_CLAIMS) {
+            // Set iterates in insertion order — drop the oldest tombstone.
+            adjudicatedSaveClaims.delete(adjudicatedSaveClaims.values().next().value);
+        }
+    } else {
+        releaseSaveAdjudicationClaim(campaign, key, propertyValue);
+    }
 
     res.json({ message: 'Data saved successfully' });
 }));

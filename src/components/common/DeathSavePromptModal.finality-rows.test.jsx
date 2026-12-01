@@ -22,7 +22,7 @@ import { getRuntimeValue, setRuntimeBatch } from '../../hooks/runtime/useRuntime
 import { addEntry } from '../../services/ui/logService.js';
 
 vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
-  sendDeathSaveResult: vi.fn(),
+  sendDeathSaveResult: vi.fn().mockResolvedValue(true),
   clearDeathSavePrompt: vi.fn(),
 }));
 
