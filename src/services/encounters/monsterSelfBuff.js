@@ -19,6 +19,7 @@ import { registerTargetEffect, getActiveTargetEffect } from '../combat/condition
 import { addExpiration, KEY as EXPIRATION_KEY } from '../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../rules/effects/durationLadder.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { writeTargetEffectsBucket } from '../combat/conditions/targetEffectsBucket.js';
 import { monsterAbilitySaveUsesGate, spendMonsterAbilityUse, buildAbilitySaveRefusalLog, buildAbilitySaveRefusalPopup } from './monsterAbilityUses.js';
 import { setTempHp } from '../automation/handlers/buffs/tempHpService.js';
 import { getCombatContext } from '../rules/combat/damageUtils.js';
@@ -192,12 +193,13 @@ export function buildSelfBuffEndLog({ monsterName, effectKey, trigger, actionNam
 export async function endSelfBuffOnTrigger({ campaignName, monsterName, effectKey, trigger, actionName, deps = {} }) {
   const getVal = deps.getRuntimeValue || getRuntimeValue;
   const setVal = deps.setRuntimeValue || setRuntimeValue;
+  const writeTeBucket = deps.writeTargetEffectsBucket || writeTargetEffectsBucket;
   const log = deps.addEntry || addEntry;
   const stored = getVal('campaign', 'targetEffects', campaignName);
   if (!Array.isArray(stored)) return false;
   const te = stored.find(e => e.target === monsterName && e.effect === effectKey && e.source === monsterName);
   if (!te) return false;
-  setVal('campaign', 'targetEffects', stored.filter(e => e !== te), campaignName);
+  writeTeBucket(stored.filter(e => e !== te), campaignName);
   const list = getVal(monsterName, EXPIRATION_KEY, campaignName);
   if (Array.isArray(list)) {
     const remaining = list.filter(entry => !(entry.target === monsterName && Array.isArray(entry.effects)

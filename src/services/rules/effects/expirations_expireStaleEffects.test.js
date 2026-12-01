@@ -23,6 +23,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
@@ -94,7 +95,7 @@ import { applyTurnStartEffects, KEY } from './turnStartEffects.js';
 import { clearExpirationEffects } from './clearExpirationEffects.js';
 import { processSleetStormAreaSave } from '../../automation/handlers/spells/sleetStormHandler.js';
 import { addEntry } from '../../ui/logService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound, getActiveCreatureName, getCombatSummary } from '../../encounters/combatData.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -396,7 +397,7 @@ describe('applyTurnStartEffects — topple prone boundary', () => {
 
     if (expires) {
       expect(setRuntimeValue).toHaveBeenCalledWith('Orc', 'activeConditions', ['poisoned'], CAMPAIGN);
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], CAMPAIGN);
+      expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
     } else {
       expect(setRuntimeValue).not.toHaveBeenCalled();
     }

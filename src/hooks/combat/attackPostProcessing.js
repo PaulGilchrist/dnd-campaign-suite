@@ -7,6 +7,7 @@ import { hasPotentCantrip, applyMinDamageAdjustment } from './loggedDiceRollUtil
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../services/rules/spells/postCastRiderService.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { getKnownManeuvers } from './battleMaster.js';
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 export async function processAttackAfterResult({ hit, isAutoMiss: _isAutoMiss, targetName, characterName, campaignName, context, combatSummary, characters, logEntry, setPopupHtml, state }) {
     if (context?.rollType !== 'attack') return;
@@ -303,7 +304,7 @@ function consumeOneShotAdvantage({ characterName, campaignName, finalAutoMiss })
     const clearedEffects = attackerEffects.filter(
         te => !(te.effect === 'next_attack_advantage' && te.target === characterName && !te.vexTarget)
     );
-    setRuntimeValue('campaign', 'targetEffects', clearedEffects, campaignName);
+    writeTargetEffectsBucket(clearedEffects, campaignName);
 }
 
 function grantMissAdvantageEffects({ finalHit, finalAutoMiss, targetName, context, characterName, campaignName }) {
@@ -325,7 +326,7 @@ function grantMissAdvantageEffects({ finalHit, finalAutoMiss, targetName, contex
         };
         storedEffects.push(newEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', storedEffects, campaignName);
+    writeTargetEffectsBucket(storedEffects, campaignName);
     for (const effect of missEffects) {
         addEntry(campaignName, {
             type: 'ability_use',
@@ -346,13 +347,13 @@ function clearHitConsumedEffects({ targetName, characterName, finalHit, campaign
     const vexEffects = allEffects.filter(te => te.effect === 'next_attack_advantage' && te.target === characterName && te.vexTarget === targetName);
     if (vexEffects.length > 0) {
         const clearedEffects = allEffects.filter(te => !(te.effect === 'next_attack_advantage' && te.target === characterName && te.vexTarget === targetName));
-        setRuntimeValue('campaign', 'targetEffects', clearedEffects, campaignName);
+        writeTargetEffectsBucket(clearedEffects, campaignName);
     }
     // Distracting strike clearing
     const distractingEffects = allEffects.filter(te => te.effect === 'distracting_strike_advantage' && te.target === targetName && te.source !== characterName);
     if (distractingEffects.length > 0) {
         const clearedEffects = allEffects.filter(te => !(te.effect === 'distracting_strike_advantage' && te.target === targetName && te.source !== characterName));
-        setRuntimeValue('campaign', 'targetEffects', clearedEffects, campaignName);
+        writeTargetEffectsBucket(clearedEffects, campaignName);
     }
 }
 
@@ -362,7 +363,7 @@ function clearSapDisadvantage({ targetName, characterName, campaignName }) {
     const sapEffects = freshestEffects.filter(te => te.effect === 'disadvantage_next_attack' && te.target === characterName);
     if (sapEffects.length === 0) return;
     const clearedEffects = freshestEffects.filter(te => !(te.effect === 'disadvantage_next_attack' && te.target === characterName));
-    setRuntimeValue('campaign', 'targetEffects', clearedEffects, campaignName);
+    writeTargetEffectsBucket(clearedEffects, campaignName);
 }
 
 function resolveGrazeTargetMaxHp(context, targetName) {

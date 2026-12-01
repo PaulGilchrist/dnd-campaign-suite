@@ -8,6 +8,7 @@ import ChooserModalFooter from './ChooserModalFooter.jsx';
 import { CHOOSER_FOOTER_LABELS } from './chooserFooterLabels.js';
 import '../../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
+import { writeTargetEffectsBucket } from '../../../../services/combat/conditions/targetEffectsBucket.js'
 
 const RIDER_EFFECT_LABELS = [
     [opt => opt.effect === 'disadvantage_on_next_save', () => 'Disadvantage on next save'],
@@ -144,7 +145,7 @@ function StalkersFlurryFlow({ targets, sfApplied, sfResult, targetName, playerSt
         if (massFearIndex === -1) return;
         const updatedEffects = [...targetEffects];
         updatedEffects[massFearIndex] = { ...updatedEffects[massFearIndex], target: selectedTargetName };
-        setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+        writeTargetEffectsBucket(updatedEffects, campaignName);
     };
 
     const handleSfTargetSelected = async (selectedTargetName) => {

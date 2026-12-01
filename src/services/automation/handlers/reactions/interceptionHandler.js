@@ -8,6 +8,7 @@ import { findLastAttack } from '../../common/damageRollback.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const USED_ROUND_KEY = 'interceptionUsedRound';
 
@@ -156,7 +157,7 @@ async function upsertProtectionEffect(defenderName, playerName, campaignName) {
     } else {
         storedEffects[existingIndex] = protectionEffect;
     }
-    await setRuntimeValue('campaign', 'targetEffects', storedEffects, campaignName);
+    await writeTargetEffectsBucket(storedEffects, campaignName);
 }
 
 function isReactionSpent(usedMark, attackEvent, currentRound) {

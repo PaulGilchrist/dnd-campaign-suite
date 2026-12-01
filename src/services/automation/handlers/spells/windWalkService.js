@@ -51,6 +51,7 @@ import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export const WIND_WALK_BUFF_NAME = 'Wind Walk';
 export const WIND_WALK_EFFECT = 'wind_walk';
@@ -174,7 +175,7 @@ function removeTargetEffects(campaignName, predicate) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const cleaned = storedEffects.filter(predicate);
     if (cleaned.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName);
+        writeTargetEffectsBucket(cleaned, campaignName);
     }
     return cleaned;
 }
@@ -277,7 +278,7 @@ export function pressWindWalkRevert(presserStats, campaignName) {
     }, campaignName);
 
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    setRuntimeValue('campaign', 'targetEffects', [
+    writeTargetEffectsBucket([
         ...storedEffects.filter(te => !(te.effect === WIND_WALK_REVERT_EFFECT && te.target === targetName && te.source === state.source)),
         { target: targetName, source: state.source, effect: WIND_WALK_REVERT_EFFECT, direction, duration: '1_minute' },
     ], campaignName);
@@ -329,7 +330,7 @@ export function completeWindWalkRevert(effect, targetName, _ownerName, campaignN
             activeBuffs: buffs.some(b => b.name === WIND_WALK_BUFF_NAME) ? buffs : [...buffs, cloudBuffRow({ ...state, target: targetName })],
         }, campaignName);
         const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-        setRuntimeValue('campaign', 'targetEffects', [
+        writeTargetEffectsBucket([
             ...storedEffects.filter(te => !(te.effect === WIND_WALK_EFFECT && te.target === targetName && te.source === state.source)),
             cloudTeRow({ ...state, target: targetName }),
         ], campaignName);
@@ -399,7 +400,7 @@ export function endWindWalkCloud(_effect, targetName, casterName, campaignName, 
     }, campaignName);
     setRuntimeObject(targetName, { [WIND_WALK_FORM_KEY]: null, [CLOCK_KEY]: armed }, campaignName);
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    setRuntimeValue('campaign', 'targetEffects', [
+    writeTargetEffectsBucket([
         ...storedEffects.filter(te => !(te.effect === WIND_WALK_DESCENT_EFFECT && te.target === targetName && te.source === casterName)),
         { target: targetName, source: casterName, effect: WIND_WALK_DESCENT_EFFECT, rounds, rate: '60_ft_per_round' },
     ], campaignName);

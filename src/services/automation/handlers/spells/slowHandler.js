@@ -10,6 +10,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import storage from '../../../ui/storage.js';
 import { SLOW_TE_EFFECTS } from '../../../combat/conditions/slowEffects.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Slow
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -107,7 +108,7 @@ async function applySlowToTarget({ campaignName, action, casterName, targetName,
         slowEffect('single_attack_limit'),
         slowEffect('somatic_failure_chance', { chance: 25 }),
     ];
-    setRuntimeValue('campaign', 'targetEffects', allEffects, campaignName);
+    writeTargetEffectsBucket(allEffects, campaignName);
 
     // Persist the caster's concentration with the real save DC (SP-107 pattern)
     const summary = getCombatSummary(campaignName);

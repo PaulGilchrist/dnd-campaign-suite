@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import races2024 from '../../../../public/data/2024/races.json' with { type: 'json' };
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
   setRuntimeBatch: vi.fn(),
   setRuntimeValue: vi.fn(),

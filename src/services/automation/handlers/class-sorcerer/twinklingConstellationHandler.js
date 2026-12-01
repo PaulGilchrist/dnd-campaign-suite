@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getActiveCreatureName, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 import { cancelStarryFormClock } from './starryFormHandler.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const CONSTELLATION_OPTIONS = ['Archer', 'Chalice', 'Dragon'];
 
@@ -170,7 +171,7 @@ export async function applyConstellationOption(action, playerStats, campaignName
         duration: '10_minutes', // L5-3 CLOSED (Q8): cite the migrated disk row (see buffEntry above)
     };
     const newTargetEffects = [...allTargetEffects.filter(te => te.effect !== 'starry_form' || te.source !== playerName), starryTargetEffect];
-    setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName, true);
+    writeTargetEffectsBucket(newTargetEffects, campaignName, true);
 
     // CLA-368 (clock converted 2026-11-29 OWNER-LAW reversion; the fix#28-era
     // Infinity sentinel is RETIRED): disk RAW BY-name (2024 classes.json

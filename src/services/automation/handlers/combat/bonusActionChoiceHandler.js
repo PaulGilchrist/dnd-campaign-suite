@@ -2,6 +2,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const INTERNAL_SKILL_CHECK_EVENT = 'internal-skill-check';
 // House adjudication DC mirroring the verified base Hide lane (useCharActionsBaseActions.js).
@@ -44,7 +45,7 @@ async function grantDashSpeed(action, playerStats, campaignName) {
 async function grantDisengage(action, playerStats, campaignName) {
     const name = playerStats.name;
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    await setRuntimeValue('campaign', 'targetEffects', [
+    await writeTargetEffectsBucket([
         ...storedEffects,
         { target: name, source: action.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
     ], campaignName);

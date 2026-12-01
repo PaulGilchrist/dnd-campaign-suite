@@ -6,6 +6,7 @@ import { registerTargetEffect } from '../../../combat/conditions/targetEffectDef
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { GIANT_ANCESTRY_KEY, GIANT_OPTIONS, getOptionByName } from './giantAncestryOptions.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export async function confirmGiantAncestry(playerStats, chosenOption, campaignName) {
     await setRuntimeValue(playerStats.name, GIANT_ANCESTRY_KEY, chosenOption, campaignName);
@@ -125,7 +126,7 @@ export async function applySpeedReductionEffect(targetName, sourceName, speedRed
         value: speedReduction,
         duration: 'until_start_of_next_turn',
     };
-    await setRuntimeValue('campaign', 'targetEffects', [...filteredEffects, speedEffect], campaignName);
+    await writeTargetEffectsBucket([...filteredEffects, speedEffect], campaignName);
     addExpiration({
         attackerName,
         targetName,

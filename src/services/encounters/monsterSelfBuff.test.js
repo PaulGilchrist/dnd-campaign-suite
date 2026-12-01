@@ -63,6 +63,7 @@ const expKey = (name) => `${name}|pendingExpirations|test-campaign`;
 // top, so the already-active latch and the spend economy are store-backed,
 // not injected fixtures (#949).
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: (scope, key, campaign) => store[`${scope}|${key}|${campaign}`],
   setRuntimeValue: (scope, key, value, campaign) => {
     store[`${scope}|${key}|${campaign}`] = value;

@@ -3,6 +3,7 @@ import { applyHealingToTarget } from '../../rules/combat/applyHealing.js';
 import { addEntry } from '../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { removeCondition } from '../../combat/conditions/conditionSaveService.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 /**
  * Get the last attack from the root-level lastAttack key.
@@ -281,7 +282,7 @@ export async function rollbackSpellEffects(lastAttack, campaignName, featureName
     const filtered = storedEffects.filter(te => !(te.target && targets.includes(te.target) && te.source === attackerName));
     if (filtered.length < storedEffects.length) {
         rolledBack.effectsRemoved = storedEffects.length - filtered.length;
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+        writeTargetEffectsBucket(filtered, campaignName);
     }
 
     rolledBack.logDescription = buildRollbackLogDescription(attackerName, spellName, targets, rolledBack);

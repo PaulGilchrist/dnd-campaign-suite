@@ -93,6 +93,11 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
         if (key === '') h.stores.set(storeKey, { ...value })
         else h.doc(storeKey)[key] = value
     }),
+    deleteRuntimeKey: vi.fn((storeKey, key) => {
+        const d = h.doc(storeKey)
+        if (!(key in d)) return
+        delete d[key]
+    }),
     getAllStoreKeys: vi.fn(() => Object.keys(h.doc('campaign'))),
 }))
 
@@ -149,7 +154,7 @@ vi.mock('../conditions/savePromptService.js', () => ({
 }))
 
 import storage from '../../ui/storage.js'
-import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
+import { setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js'
 import { logConditionEvent } from '../../encounters/combatLoggingService.js'
 import { addEntry } from '../../ui/logService.js'
 import { clearExpirationEffects } from '../../rules/effects/expirations.js'
@@ -183,6 +188,10 @@ function te() {
 
 function teWrites() {
     return vi.mocked(setRuntimeValue).mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'targetEffects')
+}
+
+function teDeletes() {
+    return vi.mocked(deleteRuntimeKey).mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'targetEffects')
 }
 
 function callsFor(storeKey, key) {
@@ -529,8 +538,12 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
 
         await cleanupConcentrationEffects('Alice', 'Flesh to Stone', CAMPAIGN)
 
-        // Exactly ONE te write — the generic sweep (5-arg skipSync store shape); flesh lane contributes zero.
-        expect(teWrites()).toEqual([['campaign', 'targetEffects', [], CAMPAIGN, true]])
+        // Exactly ONE te eviction — the generic sweep drains the last row and
+        // the shared writer evicts the key (drain-to-evict — never a `[]`
+        // POST); flesh lane contributes zero.
+        expect(teWrites()).toHaveLength(0)
+        expect(teDeletes()).toEqual([['campaign', 'targetEffects', CAMPAIGN]])
+        expect(h.doc('campaign').targetEffects).toBeUndefined()
         expect(h.doc('Bob').activeConditions).toEqual(['poisoned'])
         expect(h.doc('campaign')._fleshToStone_Bob).toBe(null)
         expect(clearFleshToStonePrompt).toHaveBeenCalledWith(CAMPAIGN, 'Bob')

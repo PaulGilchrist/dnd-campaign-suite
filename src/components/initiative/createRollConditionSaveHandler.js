@@ -13,6 +13,7 @@ import { getAbilityLabel } from '../../services/combat/conditions/conditionUtils
 import { logConditionSave } from '../../services/encounters/combatLoggingService.js'
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
 import * as logService from '../../services/ui/logService.js'
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 function logEntry(campaignName, entry) {
     return logService.addEntry(campaignName, entry).catch((e) => { console.error("[initiativeConditionSave:log-error]", e); })
@@ -28,7 +29,7 @@ function removeTargetEffect(creatureName, effect, campaignName) {
     const remainingEffects = (getRuntimeValue('campaign', 'targetEffects') || []).filter(
         te => !(te.target === creatureName && te.effect === effect)
     )
-    setRuntimeValue('campaign', 'targetEffects', remainingEffects, campaignName)
+    writeTargetEffectsBucket(remainingEffects, campaignName)
 }
 
 async function handleSlowSuccess({ creatureName, campaignName }) {

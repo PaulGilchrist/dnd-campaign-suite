@@ -23,6 +23,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // template). Only applyTurnStartEffects dispatch + the incapacitated
 // end-clauses run for real; every collaborator is inert.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(() => Promise.resolve()),
 }));
@@ -85,7 +86,7 @@ vi.mock('../../ui/storage.js', () => ({
 }));
 
 import { applyTurnStartEffects } from './turnStartEffects.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 
 const campaignName = 'test-campaign';
@@ -129,6 +130,12 @@ function stubStore({ buffs = [], conditions = [], targetEffects = [], queue = nu
     if (name === 'campaign' && prop === 'targetEffects') store.targetEffects = value;
     else if (prop === 'pendingExpirations') store.queue = value;
     else store[prop] = value;
+    return Promise.resolve();
+  });
+  // Drain-to-evict mirror: deleting the te key reads back as an empty bucket
+  // (every consumer guards with `|| []`).
+  deleteRuntimeKey.mockImplementation((name, prop) => {
+    if (name === 'campaign' && prop === 'targetEffects') store.targetEffects = [];
     return Promise.resolve();
   });
   return store;
@@ -194,7 +201,9 @@ describe('SF2 endStarryFormIfIncapacitated turn-start lane', () => {
     expect(store.activeBuffs).toEqual([]);
     expect(store.targetEffects).toEqual([]);
     // Queue empty at the seam: nothing to trim, so no queue write fabricated.
-    expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+    // setRuntimeValue sees only the activeBuffs write — the te drain evicts:
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     expect(setRuntimeValue).not.toHaveBeenCalledWith(holder, 'pendingExpirations', expect.anything(), campaignName);
   });
 

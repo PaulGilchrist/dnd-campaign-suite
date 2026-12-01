@@ -26,6 +26,7 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.

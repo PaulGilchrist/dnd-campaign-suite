@@ -25,6 +25,7 @@ import { rollExpression, rollAdvantage, rollDisadvantage } from '../dice/diceRol
 import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js'
 import { serverRoll } from './aiClient.js'
 import { applyFailureDetail } from './applyFailureCopy.js'
+import { writeTargetEffectsBucket } from '../combat/conditions/targetEffectsBucket.js'
 
 const D20_RE = /^1?d20([+-]\d+)?$/i
 
@@ -66,7 +67,7 @@ async function applyTargetEffect({ campaignName, ruling }) {
     const existing = getRuntimeValue('campaign', 'targetEffects') || []
     const filtered = existing.filter(te => !(te.target === ruling.targetName && te.effect === ruling.effect))
     const entry = { target: ruling.targetName, effect: ruling.effect, source: 'AI referee' }
-    setRuntimeValue('campaign', 'targetEffects', [...filtered, entry], campaignName)
+    writeTargetEffectsBucket([...filtered, entry], campaignName)
     return { applied: true, detail: `${ruling.effect} applied to ${ruling.targetName} (GM-managed duration — remove via the badge)` }
 }
 

@@ -35,6 +35,7 @@ const logs = [];
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
   setRuntimeValue: (name, key, value) => { runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
+  deleteRuntimeKey: vi.fn((name, key) => { delete runtimeStore[`${name}.${key}`]; }),
 }));
 
 vi.mock('../../services/ui/utils.js', () => ({

@@ -48,6 +48,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../services/automation/common/choiceStorage.js', () => ({
@@ -64,7 +65,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 import { rollExpression, rollExpressionDoubled } from '../../services/dice/diceRoller.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../hooks/runtime/useRuntimeState.js';
 import { hasTwoWeaponFighting } from '../../services/combat/automation/automationService.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -252,7 +253,7 @@ describe('useAttackDamageResolution — base hook seam', () => {
             expect(deps.rollDamage).not.toHaveBeenCalled();
         });
 
-        it('appends the runtime damage_bonus targetEffect once and writes the remaining list back empty', async () => {
+        it('appends the runtime damage_bonus targetEffect once and evicts the emptied targetEffects bucket', async () => {
             getRuntimeValue.mockImplementation((_name, key) =>
                 key === 'targetEffects' ? [{ effect: 'damage_bonus', damageExpression: '1d4', damageType: 'fire' }] : null
             );
@@ -265,7 +266,10 @@ describe('useAttackDamageResolution — base hook seam', () => {
                 total: 10,
                 rolls: [5, 5],
             }));
-            expect(latchWrites('targetEffects')).toEqual([['campaign', 'targetEffects', [], CAMPAIGN]]);
+            // Drain-to-evict: consuming the last row DELETEs the key — the
+            // shared writer never POSTs the emptied bucket as [].
+            expect(latchWrites('targetEffects')).toEqual([]);
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
         });
     });
 

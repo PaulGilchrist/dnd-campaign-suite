@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 function collectExpiredToppleTargets(targetEffects, currentRound) {
     const toppleTargets = new Set();
@@ -45,6 +46,6 @@ export function cleanUpToppleConditions(activeName, campaignName) {
         return true;
     });
     if (cleanedTopple.length !== allTargetEffectsTopple.length) {
-        setRuntimeValue('campaign', 'targetEffects', cleanedTopple, campaignName);
+        writeTargetEffectsBucket(cleanedTopple, campaignName);
     }
 }

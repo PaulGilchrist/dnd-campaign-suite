@@ -17,6 +17,7 @@ import classes2024 from '../../../../public/data/2024/classes.json' with { type:
 import { getLongRestResources } from './restRules-constants.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
   setRuntimeBatch: vi.fn(),
   setRuntimeValue: vi.fn(),

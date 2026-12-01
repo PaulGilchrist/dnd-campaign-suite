@@ -1,8 +1,9 @@
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 FACET 3 (owner ruling D3=B-then-A 2026-11-29 — the handlers' concentration
 // stamps were the defect; the DISK rows are textbook-true):
@@ -78,7 +79,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         } else {
             effects.push(bladeWardEffect);
         }
-        setRuntimeValue('campaign', 'targetEffects', effects, campaignName, true);
+        writeTargetEffectsBucket(effects, campaignName, true);
 
         addEntry(campaignName, {
             type: 'automation',
@@ -91,7 +92,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
         const filtered = storedEffects.filter(te => !(te.target === playerName && te.effect === 'bane_penalty' && te.source === playerName));
         if (filtered.length !== storedEffects.length) {
-            setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+            writeTargetEffectsBucket(filtered, campaignName, true);
         }
     }
 

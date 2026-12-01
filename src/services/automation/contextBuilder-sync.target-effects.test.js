@@ -5,7 +5,7 @@
 // Fully mocked, deterministic — no churn needed when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('./common/damageRoll.js', () => ({
   buildBaseAttackContext: vi.fn(),
@@ -42,6 +42,7 @@ vi.mock('../npcs/npcsService.js', () => ({
 }));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getStore: vi.fn(() => new Map()),
   useSyncedState: vi.fn(() => [null, vi.fn()]),
   listeners: new Map(),
@@ -174,10 +175,9 @@ describe('contextBuilder-sync: target effects that grant advantage (consumed)', 
     const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
 
     expect(result.forcedMode).toBe('advantage');
-    expect(setRuntimeValue).toHaveBeenCalledWith(
+    expect(deleteRuntimeKey).toHaveBeenCalledWith(
       'campaign',
       'targetEffects',
-      [],
       'camp',
     );
   });

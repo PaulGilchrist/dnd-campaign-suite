@@ -134,8 +134,9 @@ function isDodgeDexAdvantage(current, characters, campaignName) {
 }
 
 // SP-014: beacon te lives at campaign ROOT targetEffects (producers write
-// setRuntimeValue('campaign','targetEffects',…)); the per-characters probe never
-// populated. Mirrors the root-read lane (useLoggedDiceRollSaves.js:315/:76) plus
+// via writeTargetEffectsBucket — services/combat/conditions/targetEffectsBucket.js)); the
+// per-characters probe never populated. Mirrors the root-read lane
+// (useLoggedDiceRollSaves.js:315/:76) plus
 // te.target matching so another creature's beacon never grants cross-target.
 function isBeaconOfHopeAdvantage(current, campaignName) {
   const rootTargetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];

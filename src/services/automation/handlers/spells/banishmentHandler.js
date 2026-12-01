@@ -10,6 +10,7 @@ import { rollD20 } from '../../../dice/diceRoller.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Banishment
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -116,7 +117,7 @@ async function banishFailingTarget({ campaignName, casterName, action, targetNam
     // Add banishment target effect
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const existingBanishment = targetEffects.filter(te => te.effect !== 'banishment' || te.target !== targetName || te.source !== casterName);
-    setRuntimeValue('campaign', 'targetEffects', [
+    writeTargetEffectsBucket([
         ...existingBanishment,
         {
             effect: 'banishment',

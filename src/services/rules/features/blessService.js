@@ -1,6 +1,7 @@
 import { executeHandler } from '../../automation/index.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export async function triggerBlessSpell(spell, metaCtx, playerStats, campaignName, mapName) {
     const isBless = (spell.name || '').toLowerCase() === 'bless';
@@ -59,7 +60,7 @@ export async function applyBlessEffect(spell, playerStats, campaignName, mapName
         }
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, true);
+    writeTargetEffectsBucket(effects, campaignName, true);
 
     addEntry(campaignName, {
         type: 'spell',

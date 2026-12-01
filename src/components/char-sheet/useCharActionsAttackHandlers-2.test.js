@@ -92,6 +92,7 @@ function createDeps(overrides = {}) {
         playerStats: playerStats(),
         getRuntimeValue: makeRuntimeStore(),
         setRuntimeValue: vi.fn(),
+        writeTargetEffectsBucket: vi.fn(),
         setPopupHtml: vi.fn(),
         ...overrides,
     };
@@ -141,8 +142,9 @@ describe('useCharActionsAttackHandlers — chooser terminal handlers', () => {
                 rounds: undefined,
                 expireOnCreatureName: playerName,
             });
-            // Empty store ⇒ exactly one appended entry, byte-exact payload.
-            expect(deps.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+            // Empty store ⇒ exactly one appended entry routed through the
+            // shared drain-to-evict writer, byte-exact payload.
+            expect(deps.writeTargetEffectsBucket).toHaveBeenCalledWith([
                 { target: playerName, source: playerName, effect: 'reckless_attack', duration: 'until_start_of_next_turn' },
             ], campaignName);
             expect(deps.setRuntimeValue).toHaveBeenCalledWith(

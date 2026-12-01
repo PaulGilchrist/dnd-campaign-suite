@@ -4,6 +4,7 @@ import { addEntry } from '../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 const HEROISM_BUFF_NAME = 'Heroism';
 
@@ -53,7 +54,7 @@ function syncHeroismTargetEffects(targetName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = Array.isArray(storedEffects) ? storedEffects : [];
     const filteredEffects = effects.filter(te => !(isHeroismCompanionTe(te) && te.target === targetName));
-    setRuntimeValue('campaign', 'targetEffects', [
+    writeTargetEffectsBucket([
         ...filteredEffects,
         {
             target: targetName,
@@ -178,7 +179,7 @@ export function removeHeroismBuff(targetName, campaignName) {
     // passes the CASTER's name — one break ends Heroism on every sustained target.
     const filteredEffects = effects.filter(te => !isHeroismCompanionTe(te));
     if (filteredEffects.length !== effects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filteredEffects, campaignName);
+        writeTargetEffectsBucket(filteredEffects, campaignName);
     }
 }
 

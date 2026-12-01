@@ -9,6 +9,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Confusion
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -113,7 +114,7 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
     } else {
         effects.push(confusionEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 }
 
 function resolveConfusionConcentrationDc(playerStats) {

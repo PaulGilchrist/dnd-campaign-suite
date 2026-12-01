@@ -54,6 +54,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -63,7 +64,7 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 }));
 
 import { handleConfusionTurnStart, applyEndOfTurnConfusionSave, removeConfusionEffect } from './confusionTurnStartHandler.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -329,6 +330,7 @@ describe('removeConfusionEffect [DEAD API — removal is createRollConditionSave
         removeConfusionEffect(TARGET, campaignName);
 
         expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', [], campaignName);
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName);
+        // te drain-to-evict: the emptied bucket is DELETEd, never POSTed [].
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     });
 });

@@ -14,6 +14,7 @@ import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // CLA-361: Thought Shield ("Whenever a creature deals Psychic damage to you, that
 // creature takes the same amount of damage that you take") — once-per-round reaction
@@ -357,7 +358,7 @@ async function applyFailInfliction({ auto, action, campaignName, targetName, pla
         effect: auto.alsoInflicts,
         duration: 'until_used',
     }];
-    await setRuntimeValue('campaign', 'targetEffects', newEffects, campaignName);
+    await writeTargetEffectsBucket(newEffects, campaignName);
 
     addEntry(campaignName, {
         type: 'condition',

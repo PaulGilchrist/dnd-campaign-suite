@@ -1,6 +1,7 @@
 import { executeHandler } from '../../automation/index.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export async function triggerPassWithoutTraceSpell(spell, metaCtx, playerStats, campaignName, mapName) {
     const isPassWithoutTrace = (spell.name || '').toLowerCase() === 'pass without trace';
@@ -59,7 +60,7 @@ export async function applyPassWithoutTraceEffect(spell, playerStats, campaignNa
         }
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     addEntry(campaignName, {
         type: 'spell',

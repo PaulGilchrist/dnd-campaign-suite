@@ -8,6 +8,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Fear
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -83,7 +84,7 @@ async function applyFearSaveFail(campaignName, casterName, targetName, dc, saveR
     } else {
         effects.push(fearEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {

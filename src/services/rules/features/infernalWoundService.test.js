@@ -20,6 +20,7 @@ const CAMPAIGN = 'test-campaign';
 const DEVIL = 'Bearded Devil 1';
 const DEVIL2 = 'Erinyes 2';
 const writes = [];       // setRuntimeValue tuples [name, key, value, campaign, ...rest]
+const deletes = [];      // deleteRuntimeKey tuples [name, key, campaign] (drain-to-evict census)
 const addEntryLogs = []; // logService.addEntry entries (campaign pre-validated)
 const storageWrites = []; // storage.set full tuples
 const cacheWrites = [];   // setCombatSummaryCache full tuples
@@ -53,6 +54,13 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
         knownStores.add(name);
         store.set(skey(name, k, campaign), value);
         return Promise.resolve();
+    },
+    // Drain-to-evict: the last-row drain DELETEs the key (recorded in its own
+    // `deletes` census, never as an `[]` write).
+    deleteRuntimeKey: (name, k, campaign) => {
+        skey(name, k, campaign);
+        deletes.push([name, k, campaign]);
+        store.delete(skey(name, k, campaign));
     },
     getAllStoreKeys: () => [...knownStores],
 }));
@@ -115,6 +123,7 @@ beforeEach(() => {
     logMode = 'ok';
     loadedCombatSummary = { creatures: [] };
     writes.length = 0;
+    deletes.length = 0;
     addEntryLogs.length = 0;
     storageWrites.length = 0;
     cacheWrites.length = 0;
@@ -328,19 +337,21 @@ describe('MA-0367 close seams', () => {
         loadedCombatSummary = { creatures: [{ name: 'Hero', type: 'player', currentHp: 30, maxHp: 30 }] };
 
         expect(await cancelInfernalWoundAfterSaveSuccess('Hero', CAMPAIGN)).toBe(true);
-        expect(teList()).toEqual([]);
+        expect(teList()).toEqual([]); // evicted key reads back empty via the `|| []` guard
         expect(pendingOf(DEVIL)).toEqual([]);
+        // Drain-to-evict: the te drain DELETEs the key (own census), only the
+        // clock-strip is a POST.
         expect(writes.slice(wBase)).toEqual([
-            ['campaign', 'targetEffects', [], CAMPAIGN, true],
             [DEVIL, 'pendingExpirations', [], CAMPAIGN, true],
         ]);
+        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
         expect(addEntryLogs.slice(1).map(stripTs)).toEqual([
             { type: 'automation', automationType: 'infernal_wound_closed', characterName: 'Hero', abilityName: 'Infernal Wound', description: "Hero's save reroll succeeded — the Infernal Wound is cancelled (this save determines only the wound; the attack damage stands in full)." },
         ]);
 
         await applyInfernalWoundBleedTurnStart('Hero', CAMPAIGN);
         expect(diceCalls).toEqual([]);
-        expect(writes).toHaveLength(wBase + 2);
+        expect(writes).toHaveLength(wBase + 1);
         expect(readStore('Hero', 'currentHitPoints')).toBe(30);
         expect(addEntryLogs).toHaveLength(2);
     });

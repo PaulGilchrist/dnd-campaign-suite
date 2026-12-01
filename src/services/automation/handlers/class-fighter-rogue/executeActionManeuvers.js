@@ -18,6 +18,7 @@ import {
     buildNoDiceRemainingPopup,
     filterMeleeAttacks,
 } from './combatSuperiorityUtils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // ── Bonus Action Maneuvers ──────────────────────────────────────────────
 
@@ -112,7 +113,7 @@ const BONUS_EFFECT_APPLIERS = {
             duration: 'until_end_of_turn',
             appliedRound: currentRound,
         };
-        await setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+        await writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
         addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
             { type: 'remove_target_effect', effectKey: 'next_attack_advantage', source: maneuver.name, target: playerStats.name }
         ], campaignName, rounds: 2 });
@@ -837,7 +838,7 @@ async function applyCommandingPresenceDisadvantage(reactionDuration, playerStats
     } else {
         storedEffects[teIndex] = te;
     }
-    await setRuntimeValue('campaign', 'targetEffects', storedEffects, campaignName);
+    await writeTargetEffectsBucket(storedEffects, campaignName);
 
     await addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: playerStats.name },

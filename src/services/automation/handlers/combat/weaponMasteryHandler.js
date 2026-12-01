@@ -6,6 +6,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 import { validateSizeLimit } from '../class-fighter-rogue/executeManeuver.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 const MASTERY_EFFECTS = {
     Topple: {
         label: 'Topple (Prone)',
@@ -207,7 +208,7 @@ export async function applyMasteryEffect(masteryName, playerStats, campaignName,
     if (slowRefusal) return slowRefusal;
 
     const updatedEffects = [...storedEffects, newEffect];
-    setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    writeTargetEffectsBucket(updatedEffects, campaignName);
 
     // Mark once-per-turn for Cleave
     if (mastery.oncePerTurn && masteryName === 'Cleave') {
@@ -302,7 +303,7 @@ async function applyPushMastery(mastery, playerStats, campaignName, targetName) 
         value: mastery.value,
         duration: 'instant',
     };
-    setRuntimeValue('campaign', 'targetEffects', [...storedPushEffects, pushEffect], campaignName);
+    writeTargetEffectsBucket([...storedPushEffects, pushEffect], campaignName);
 
     addEntry(campaignName, {
         type: 'ability_use',

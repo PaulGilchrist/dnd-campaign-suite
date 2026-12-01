@@ -2,7 +2,7 @@ import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 
-import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
@@ -14,6 +14,7 @@ import { getDistanceFeet } from '../../../rules/combat/rangeValidation.js';
 import { isDistanceInRange } from '../../../rules/combat/rangeCheck.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // Calm Emotions: Concentration, up to 1 minute = 10 rounds (CLA-033 clock
 // convention). Concentration break clears the clock via
@@ -219,7 +220,7 @@ export async function applyCalmEmotionsImmunity({
     } else {
         effects.push(calmEffect);
     }
-    await setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    await writeTargetEffectsBucket(effects, campaignName);
 
     // Log
     if (suppressedConditions.length > 0) {

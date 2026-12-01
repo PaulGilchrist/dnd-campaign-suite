@@ -4,8 +4,9 @@ import { addEntry } from '../../../services/ui/logService.js';
 import { KEY as EXPIRATION_KEY } from '../../../services/rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 import { getCurrentCombatRound } from '../../../services/encounters/combatData.js';
-import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeObject } from '../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
 function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetName, saveType, saveDc, currentUses, maxUses, pactSlotLevel, pactSlotsAvailable, pactMagicRecharge, onClose }) {
     const [step, setStep] = useState('info'); // 'info' | 'result'
@@ -62,7 +63,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
             defenderDisadvantage: true,
         };
         const updatedEffects = [...storedEffects, newEffect];
-        await setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+        await writeTargetEffectsBucket(updatedEffects, campaignName);
 
         // CLA-053: ONE merged 1-minute expiry clock (rounds = minutes×10 = 10,
         // playbook §5; anchor dropped — same-round anchor expiry never fires, §38)
@@ -132,7 +133,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
             const filteredEffects = (getRuntimeValue('campaign', 'targetEffects', campaignName) || []).filter(
                 e => !(e.target === targetName && e.source === featureName && e.effect === 'clairvoyant_combatant')
             );
-            await setRuntimeValue('campaign', 'targetEffects', filteredEffects, campaignName);
+            await writeTargetEffectsBucket(filteredEffects, campaignName);
 
             // Cancel the armed clock (endSelfBuffOnTrigger shape) — an un-cancelled
             // clock would strip a later pact-magic-refire grant's buff early.

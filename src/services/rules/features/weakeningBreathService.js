@@ -1,9 +1,10 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
 import { registerTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0102: Adult Gold Dragon Weakening Breath. Failed STR save (DC 21) →
 // Disadvantage on Strength-based D20 Tests + subtract 1d6 from damage rolls;
@@ -160,7 +161,7 @@ function removeWeakeningBreathTe(targetName, campaignName, source) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const filtered = effects.filter(te => !(te.effect === WEAKENING_BREATH_TE && te.target === targetName && te.source === source));
     if (filtered.length !== effects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+        writeTargetEffectsBucket(filtered, campaignName);
     }
 }
 

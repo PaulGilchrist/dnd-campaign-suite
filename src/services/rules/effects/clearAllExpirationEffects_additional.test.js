@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
@@ -70,7 +71,7 @@ vi.mock('../../combat/automation/automationExpressions.js', () => ({
 }));
 
 import { clearAllExpirationEffects } from './expirations.js';
-import { getRuntimeValue, setRuntimeValue, setRuntimeObject, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, setRuntimeObject, getAllStoreKeys, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import utils from '../../ui/utils.js';
 
 const KEY = 'pendingExpirations';
@@ -552,6 +553,9 @@ describe('clearAllExpirationEffects — per-creature sweep-class ladder (owner l
     setRuntimeValue.mockImplementation((name, key, value) => {
       if (name === 'campaign' && key === 'targetEffects') live.targetEffects = value;
     });
+    deleteRuntimeKey.mockImplementation((name, key) => {
+      if (name === 'campaign' && key === 'targetEffects') live.targetEffects = [];
+    });
     setRuntimeObject.mockImplementation((name, obj) => {
       if (name === 'Goblin' && obj && KEY in obj) live.own = obj[KEY];
     });
@@ -619,7 +623,11 @@ describe('clearAllExpirationEffects — per-creature sweep-class ladder (owner l
     clearAllExpirationEffects('Goblin', 'MyCampaign', 'newCombat');
     clearAllExpirationEffects('Goblin', 'MyCampaign', 'longRest');
 
-    expect(writesTo('campaign', 'targetEffects').length).toBe(1); // exactly once, never twice
+    // The te drain empties the bucket → the shared writer EVICTs the key once
+    // (drain-to-evict), never a `[]` POST, and never twice.
+    expect(writesTo('campaign', 'targetEffects').length).toBe(0);
+    expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'MyCampaign');
     expect(objectWritesTo('Goblin').at(-1)[1][KEY]).toEqual([]);
   });
 

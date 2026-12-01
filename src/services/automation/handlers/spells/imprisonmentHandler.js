@@ -1,12 +1,13 @@
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function getImprisonmentEffects() {
     return (getRuntimeValue('campaign', 'targetEffects') || []).filter(te => te.effect === 'imprisonment');
@@ -84,7 +85,7 @@ async function applyImprisonmentEffect({ action, auto, casterName, targetName, d
     const otherEffects = targetEffects.filter(
         te => !(te.target === targetName && te.effect === 'imprisonment' && te.source === casterName)
     );
-    setRuntimeValue('campaign', 'targetEffects', [...otherEffects, {
+    writeTargetEffectsBucket([...otherEffects, {
         effect: 'imprisonment',
         target: targetName,
         source: casterName,

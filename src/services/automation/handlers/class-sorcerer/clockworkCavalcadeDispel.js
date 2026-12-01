@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { loadSpells } from '../../../ui/dataLoader.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 async function getSpellLevelByName(spellName) {
     const name = String(spellName || '').trim().toLowerCase();
@@ -56,7 +57,7 @@ export async function dispelSpellsOnTarget(targetName, campaignName) {
     const teSplit = await dispelTargetEffects(allEffects, targetName);
     removed.effects = teSplit.removed;
     if (teSplit.kept.length !== allEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', teSplit.kept, campaignName);
+        writeTargetEffectsBucket(teSplit.kept, campaignName);
     }
 
     const buffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];

@@ -13,6 +13,7 @@ vi.mock('../../dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
 }));
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -26,7 +27,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 vi.mock('../../ui/storage.js', () => ({ default: { set: vi.fn(), get: vi.fn() } }));
 
 import { rollExpression } from '../../dice/diceRoller.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { loadCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js';
 import storage from '../../ui/storage.js';
@@ -183,7 +184,7 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
 
         await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN); // grappler dead → release
         expect(rollExpression).not.toHaveBeenCalled();
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], CAMPAIGN, true);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
         const relDescriptions = loggedEntries().filter(e => e.automationType === 'constrict_grapple_released').map(e => e.description);
         expect(relDescriptions).toHaveLength(1);
         expect(relDescriptions[0]).toContain(`${GRAPPLER} has died`);

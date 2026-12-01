@@ -20,6 +20,7 @@ import {
     buildManeuverSaveDescription,
     filterMeleeAttacks,
 } from './combatSuperiorityUtils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function resolveManeuverTargetName(targetInfo) {
     const target = (targetInfo || {}).target;
@@ -224,7 +225,7 @@ async function applyNextAttackAdvantage(maneuver, targetName, playerStats, campa
             value: null,
             duration: 'until_end_of_turn',
         };
-        await setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+        await writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
     }
     return description;
 }
@@ -242,7 +243,7 @@ async function applyAdvantageAndDamage(maneuver, targetName, dieValue, playerSta
         duration: 'until_end_of_turn',
         appliedRound: currentRound,
     };
-    await setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+    await writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
     addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
         { type: 'remove_target_effect', effectKey: 'next_attack_advantage', source: maneuver.name, target: playerStats.name }
     ], campaignName, rounds: 2 });

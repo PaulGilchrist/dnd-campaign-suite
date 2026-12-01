@@ -7,6 +7,7 @@ import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { getEffectDefinition, registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function isIllusionActive(playerName, campaignName) {
     const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
@@ -152,7 +153,7 @@ function registerNextAttackAdvantage(playerName, campaignName, targetName, sourc
     const replacedEffects = storedEffects.filter(
         te => !(te.effect === 'next_attack_advantage' && te.target === targetName && te.source === source)
     );
-    setRuntimeValue('campaign', 'targetEffects', [...replacedEffects, newEffect], campaignName);
+    writeTargetEffectsBucket([...replacedEffects, newEffect], campaignName);
     return newEffect;
 }
 
@@ -171,7 +172,7 @@ async function applyImprovedShadowStep(action, playerStats, playerName, campaign
         value: null,
         duration: 'until_start_of_next_turn',
     };
-    setRuntimeValue('campaign', 'targetEffects', [...currentEffects, perceptionEffect], campaignName);
+    writeTargetEffectsBucket([...currentEffects, perceptionEffect], campaignName);
     addExpiration({ attackerName: playerName, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'disadvantage_perception_checks', source: 'Improved Shadow Step', target: targetName },
         { type: 'condition', condition: 'blinded' }

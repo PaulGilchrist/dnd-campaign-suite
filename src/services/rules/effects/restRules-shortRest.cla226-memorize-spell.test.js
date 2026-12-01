@@ -20,6 +20,7 @@ import { applyShortRest } from './restRules.js'
 import { LONG_REST_RESOURCES } from './restRules-constants.js'
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
   setRuntimeBatch: vi.fn(),
   setRuntimeValue: vi.fn(),

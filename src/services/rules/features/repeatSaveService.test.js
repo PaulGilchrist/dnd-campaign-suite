@@ -24,6 +24,7 @@ const STAMP_MS = 1761000000000;
 const store = {};
 const reads = [];   // 'owner.key' census of getRuntimeValue
 const writes = []; // full argument tuples of setRuntimeValue (arity audited)
+const deletes = []; // deleteRuntimeKey tuples [owner, key, campaign] (drain-to-evict census)
 const logs = [];   // addEntry campaign + entry pairs
 const prompts = []; // createSaveListener configs
 const consoleErrors = [];
@@ -33,6 +34,15 @@ const pcQueue = [];
 const seed = (owner, key, value) => { store[`${owner}.${key}`] = value; };
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn((owner, key, campaignName) => {
+        if (campaignName !== CAMPAIGN) throw new Error(`repeatSave test: unexpected campaign evict '${campaignName}'`);
+        const k = `${owner}.${key}`;
+        if (!(k in store)) throw new Error(`repeatSave test: evict of unseeded key '${k}'`);
+        deletes.push([owner, key, campaignName]);
+        // Eviction reads back as null — the honest value the real store
+        // answers for an absent key (every consumer guards with `|| []`).
+        store[k] = null;
+    }),
     getRuntimeValue: vi.fn((owner, key, campaignName) => {
         reads.push(`${owner}.${key}`);
         if (campaignName !== CAMPAIGN) throw new Error(`repeatSave test: unexpected campaign read '${campaignName}'`);
@@ -100,6 +110,7 @@ beforeEach(() => {
     for (const k of Object.keys(store)) delete store[k];
     reads.length = 0;
     writes.length = 0;
+    deletes.length = 0;
     logs.length = 0;
     prompts.length = 0;
     consoleErrors.length = 0;
@@ -131,7 +142,7 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, BANDIT);
 
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: true, roll: 14, total: 17 }] });
-        expect(store['campaign.targetEffects']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${BANDIT}.activeConditions`]).toEqual([]);
         // read census: tes → gate → stripTe re-read → stripCondition re-read
         expect(reads).toEqual([
@@ -140,12 +151,12 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
             'campaign.targetEffects',
             `${BANDIT}.activeConditions`,
         ]);
-        // write budget: te strip carries the inert 5th arg true (setRuntimeValue is
-        // a 4-arity export — quirk pinned at the call site); condition strip arity 4.
+        // write budget: the te strip EVICTs the key (drain-to-evict — its own
+        // deletes census, never an `[]` POST); condition strip arity 4.
         expect(writes.map(w => w.args)).toEqual([
-            ['campaign', 'targetEffects', [], CAMPAIGN, true],
             [BANDIT, 'activeConditions', [], CAMPAIGN],
         ]);
+        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
         expect(logs.map(l => l.entry)).toEqual([
             {
                 type: 'save_result',
@@ -215,9 +226,10 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
 
         expect(out.results).toEqual([{ effect: 'whirlwind', success: true, roll: 15, total: 17 }]);
         expect(logs[0].entry.saveBonus).toBe(2);
-        expect(store['campaign.targetEffects']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${BANDIT}.activeConditions`]).toEqual([]); // lower() gate strips 'Restrained'
-        expect(writes.length).toBe(2);
+        expect(writes.length).toBe(1); // condition strip POST only
+        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
     });
 
     it('descriptor without condition: gate bypassed, success strips te but writes no condition/log', async () => {
@@ -230,9 +242,10 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, BANDIT);
 
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: true, roll: 17, total: 17 }] });
-        expect(store['campaign.targetEffects']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${BANDIT}.activeConditions`]).toEqual(['blinded']); // kept — not gated, not stripped
-        expect(writes.map(w => w.args.slice(0, 2))).toEqual([['campaign', 'targetEffects']]);
+        expect(writes).toHaveLength(0); // te strip EVICTs (never POSTs []); no condition write
+        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
         expect(logs.length).toBe(1); // zero condition-removed log on null condition
         expect(logs[0].entry.type).toBe('save_result');
         expect(logs[0].entry.saveType).toBe('Strength'); // descriptor default saveType
@@ -306,7 +319,7 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         }]);
         expect(dice).not.toHaveBeenCalled(); // PCs never auto-roll inline
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: true, roll: 12, total: 17 }] });
-        expect(store['campaign.targetEffects']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${PC}.activeConditions`]).toEqual([]);
         expect(logs[0].entry.total).toBe(17);
     });

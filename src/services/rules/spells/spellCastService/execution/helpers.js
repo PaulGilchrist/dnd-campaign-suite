@@ -12,6 +12,7 @@ import { getCombatSummary } from '../../../../../services/encounters/combatData.
 import { rollExpression, rollExpressionMaximized, applyHealingRerollOnes } from '../../../../dice/diceRoller.js';
 import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasRerollHealingOnes } from '../../../../combat/automation/automationService.js';
 import { endInvisibilityOnHostileAction } from '../../../features/invisibilityService.js';
+import { writeTargetEffectsBucket } from '../../../../combat/conditions/targetEffectsBucket.js'
 
 const DIVINATION_SCHOOL = 'divination';
 
@@ -61,7 +62,7 @@ function applyHexEffects(spell, playerStats, campaignName, targetName, ability) 
         }
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     // CLA-107 / #1497 (fix#108 mirror; 2026-11-29 OWNER-LAW reversion — the
     // fix#24-era Infinity sentinel is RETIRED): Hex is 'Concentration, up to

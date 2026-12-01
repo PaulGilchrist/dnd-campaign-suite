@@ -5,6 +5,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 /**
  * Prismatic Spray spell handler (2024 ruleset).
@@ -238,7 +239,7 @@ async function applyIndigoEffect(targetName, dc, casterName, campaignName) {
     } else {
         allTargetEffects.push(indigoEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     // Set up recurring save tracking
     const saveTrackingKey = `_prismaticSprayIndigo_${targetName.replace(/\s+/g, '_')}`;
@@ -297,7 +298,7 @@ async function applyVioletEffect(targetName, dc, casterName, campaignName) {
     } else {
         allTargetEffects.push(violetEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     // Track violet ray banishment timing
     const violetTrackingKey = `_prismaticSprayViolet_${targetName.replace(/\s+/g, '_')}`;

@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
@@ -37,7 +38,7 @@ vi.mock('../../ui/logService.js', () => ({
 
 import { clearExpirationEffects } from './clearExpirationEffects.js';
 import { processExpirationList } from './expirationQueue.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -129,6 +130,6 @@ describe('hurl_through_hell_return expiration (CLA-175)', () => {
     const atRound3 = processExpirationList(list, 3, CASTER, CAMPAIGN, CASTER);
     expect(atRound3).toEqual({ processed: [], expiredCount: 1, changed: true });
     expect(setRuntimeValue).toHaveBeenCalledWith(TARGET, 'activeConditions', ['prone'], CAMPAIGN);
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], CAMPAIGN);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
   });
 });

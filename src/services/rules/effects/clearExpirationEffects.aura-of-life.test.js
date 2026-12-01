@@ -20,9 +20,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const runtimeStore = {};
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
+    getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`] ?? null,
     setRuntimeValue: (name, key, value) => { runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
     setRuntimeObject: (name, obj) => { for (const [k, v] of Object.entries(obj)) runtimeStore[`${name}.${k}`] = v; return Promise.resolve(); },
+    deleteRuntimeKey: vi.fn((name, key) => { delete runtimeStore[`${name}.${key}`]; }),
 }));
 
 vi.mock('../../ui/logService.js', () => ({
@@ -116,7 +117,7 @@ describe('SP-008 Aura of Life expiry cleanup leg', () => {
             { name: 'Bless', effect: 'bless', sourceCharacter: CLERIC },
         ]);
         expect(runtimeStore[`${TARGET}.auraOfLifeHpMaxProtected`]).toBe(false);
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: the emptied key is gone
         expect(runtimeStore[`${TARGET}.turnStartEffects`]).toEqual([
             { type: 'heroism_temp_hp', name: 'Heroism' },
         ]);

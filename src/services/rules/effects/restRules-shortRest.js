@@ -14,6 +14,7 @@ import utils from '../../../services/ui/utils.js'
 import { sweepRestClocks } from './zoneDurationClock.js'
 import { getCelestialResilienceSelfTempHp } from './restRules-celestialResilience.js'
 import { computeSuperiorityDiceMax, computeSecondWindMax } from '../trackedResources.js'
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // Wizard school savants: reset per-spell free cast tracking on short rest,
 // in original evaluation order.
@@ -365,7 +366,7 @@ function clearShortRestSummonEffects(campaignName, name) {
   if (Array.isArray(storedEffects)) {
     // starry_form MOVED to SHORT_REST_TARGET_EFFECT_CLEAR_KEYS here (GX5, lane
     // G12a) — the loop applies the identical involvesResting filter.
-    setRuntimeValue('campaign', 'targetEffects', storedEffects.filter(te => !(involvesResting(te) && (te.effect === 'globe_barrier' || te.effect === 'antimagic_field' || te.effect === 'protection_from_evil_and_good' || te.effect === 'forcecage' || te.effect === 'polymorph' || te.effect === 'animal_shapes' || te.effect === 'true_polymorph' || te.effect === 'object_transform' || te.effect === 'shapechange'))), campaignName);
+    writeTargetEffectsBucket(storedEffects.filter(te => !(involvesResting(te) && (te.effect === 'globe_barrier' || te.effect === 'antimagic_field' || te.effect === 'protection_from_evil_and_good' || te.effect === 'forcecage' || te.effect === 'polymorph' || te.effect === 'animal_shapes' || te.effect === 'true_polymorph' || te.effect === 'object_transform' || te.effect === 'shapechange'))), campaignName);
   }
 
   // Remove True Polymorph summoned creatures cast by the resting creature
@@ -413,7 +414,7 @@ function clearShortRestCampaignTargetEffects(campaignName, name) {
     const effects = getRuntimeValue('campaign', 'targetEffects') || []
     const filtered = effects.filter(e => !effectKeys.includes(e.effect) || (e.target !== mine && e.source !== mine))
     if (filtered.length !== effects.length) {
-      setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true)
+      writeTargetEffectsBucket(filtered, campaignName, true)
     }
   }
 }

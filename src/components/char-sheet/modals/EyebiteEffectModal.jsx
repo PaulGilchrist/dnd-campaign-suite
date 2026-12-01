@@ -12,6 +12,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../../services/automat
 import utils from '../../../services/ui/utils.js';
 import './EyebiteEffectModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
 const EFFECT_OPTIONS = [
     { key: 'asleep', label: 'Asleep', condition: 'unconscious', description: 'The target has the Unconscious condition. It wakes up if it takes any damage or if another creature takes an action to shake it awake.' },
@@ -109,7 +110,7 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                     condition: effect.condition,
                     duration: 'concentration',
                 }];
-                setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName);
+                writeTargetEffectsBucket(newTargetEffects, campaignName);
 
                 addTargetResult(campaignName, {
                     targetName,
@@ -333,7 +334,7 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                     condition: effect.condition,
                     duration: 'concentration',
                 }];
-                setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName);
+                writeTargetEffectsBucket(newTargetEffects, campaignName);
             }
 
             addTargetResult(campaignName, {

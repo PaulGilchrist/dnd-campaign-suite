@@ -34,6 +34,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
     // Reached by the class-5 queue regression below (a real-queue drain pass
@@ -67,7 +68,7 @@ import {
     applyPetrifyingBiteTurnEnd,
     PETRIFYING_BITE_STAGED_TE,
 } from './cockatricePetrifyService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
@@ -228,7 +229,8 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
         const saveLog = logEntries().find(e => e.rollType === 'save-petrifying-repeat');
         expect(saveLog).toMatchObject({ saveType: 'CON', saveDc: 11, roll: 11, total: 11, success: true });
 
-        expect(teWrites()[0][2]).toEqual([]); // ladder fully retired
+        expect(teWrites()).toHaveLength(0); // ladder fully retired → drain-to-evict DELETEs the key
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
         expect(condWrites()[0][2]).toEqual([]); // Restrained shed
         expect(addExpiration).not.toHaveBeenCalled();
 
@@ -253,7 +255,8 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
         expect(condWrite[0][2]).toEqual(['petrified']);
         expect(condWrite[0][4]).toBe(false); // turn-END seam omits skipSync → broadcast
 
-        expect(teWrites()[0][2]).toEqual([]);
+        expect(teWrites()).toHaveLength(0); // drain-to-evict: last row retired → DELETE, never []
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
 
         // CLASS 5: no clock, no marker — see the escalation pin above.
         expect(addExpiration).not.toHaveBeenCalled();
@@ -372,6 +375,11 @@ describe('cockatrice class-5 petrification (2026-11-29 lane-B duration regressio
             if (name === 'campaign' && key === 'targetEffects') store.targetEffects = value;
             if (name === TARGET && key === 'activeConditions') store.activeConditions = value;
             if (name === caster && key === 'pendingExpirations') store.pendingExpirations = value;
+        });
+        // Drain-to-evict mirror: deleting the te key reads back as an empty
+        // bucket (every consumer guards with `|| []`).
+        deleteRuntimeKey.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'targetEffects') store.targetEffects = [];
         });
 
         const options = { indefinite: true, saveType: 'CON', label: 'Petrifying Bite' };

@@ -4,6 +4,7 @@ import { getAbilityModifier } from '../../shared/abilityLookup.js';
 import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { restoreBaseAttackAfterBash } from '../../combat/steps/features/shieldBashBaseAttack.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // Bucket write with drain-to-evict (backlog 2026-11-03 CJ: after a full sweep
 // the two aggregate save-prompt keys persisted in change-data as
@@ -451,7 +452,7 @@ function stampLapsedGateAdvisory(campaignName, prompt) {
         stamped = true;
         return { ...te, advisory: TE_ADVISORY_SAVE_LAPSED };
     });
-    if (stamped) setRuntimeValue('campaign', 'targetEffects', next, campaignName);
+    if (stamped) writeTargetEffectsBucket(next, campaignName);
 }
 
 // Lapsed-resolution audit row (save_dismissed idiom, b0f315161 family): the

@@ -20,6 +20,7 @@ vi.mock('../../services/ui/utils.js', () => ({
 }));
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(() => Promise.resolve()),
 }));
@@ -66,7 +67,7 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { sendSavePrompt } from '../../services/combat/conditions/savePromptService.js';
 import { applyDamageToTarget } from '../../services/rules/combat/applyDamage.js';
@@ -116,6 +117,11 @@ describe('Death Strike save face (plain damage lane)', () => {
     }
 
     function cleanedTargetEffects() {
+        // Drain-to-evict: consuming the LAST row DELETEs the campaign key
+        // (effective bucket empty); a survivor leg still POSTs the whole list.
+        if (deleteRuntimeKey.mock.calls.some((call) => call[0] === 'campaign' && call[1] === 'targetEffects')) {
+            return [];
+        }
         const cleanupCall = setRuntimeValue.mock.calls.find(
             (call) => call[0] === 'campaign' && call[1] === 'targetEffects'
         );

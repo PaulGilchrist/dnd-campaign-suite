@@ -32,6 +32,7 @@ import { revertShapechange } from '../../services/automation/handlers/spells/sha
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
 import { resolveSpeedFeet } from '../../services/combat/turnState.js'
 import TargetSelect from './TargetSelect.jsx'
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 const STARRY_CONSTELLATION_NOTES = {
     Archer: '; Bonus Action: Luminous Arrow attack',
@@ -509,7 +510,7 @@ function StarryFormBadge({ creature, isLocalhost, campaignName }) {
                 const campaignEffects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const filteredEffects = campaignEffects.filter(te => !(te.effect === 'starry_form' && te.source === creature.name));
                 if (filteredEffects.length !== campaignEffects.length) {
-                    setRuntimeValue('campaign', 'targetEffects', filteredEffects, campaignName, true);
+                    writeTargetEffectsBucket(filteredEffects, campaignName, true);
                 }
             }}
         />
@@ -560,7 +561,7 @@ function RecklessAttackBadge({ creature, isLocalhost, campaignName, active }) {
             onRemove={() => {
                 const existingEffects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const filtered = existingEffects.filter(te => !(te.target === creature.name && te.effect === 'reckless_attack'));
-                setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+                writeTargetEffectsBucket(filtered, campaignName);
             }}
         />
     )
@@ -578,7 +579,7 @@ function SummonedBadges({ creature, isLocalhost, campaignName, myTargetEffects }
             onRemove={() => {
                 const effects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const filtered = effects.filter(e => !(e.target === creature.name && e.effect === 'summoned' && e.source === te.source));
-                setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+                writeTargetEffectsBucket(filtered, campaignName);
             }}
         />
     ))
@@ -627,7 +628,7 @@ function ResilientSphereBadge({ creature, isLocalhost, campaignName }) {
                 const effects = getRuntimeValue('campaign', 'targetEffects') || [];
                 const filtered = effects.filter(e => !(e.target === creature.name && e.effect === 'resilient_sphere'));
                 if (filtered.length !== effects.length) {
-                    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+                    writeTargetEffectsBucket(filtered, campaignName);
                 }
             }}
         />

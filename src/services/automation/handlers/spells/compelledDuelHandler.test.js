@@ -18,6 +18,7 @@ vi.mock('../../common/damageRollback.js', () => ({
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(() => []),
     setRuntimeValue: vi.fn(),
 }));
@@ -42,7 +43,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
@@ -395,7 +396,7 @@ describe('compelledDuelHandler', () => {
 
             const result = checkCompelledDuelAttackExpiry('Paladin', 'Orc', 'test-campaign');
 
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign', true);
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Orc');
         });

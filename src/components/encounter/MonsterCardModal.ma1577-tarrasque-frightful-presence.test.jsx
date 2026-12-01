@@ -41,9 +41,11 @@ const runtime = vi.hoisted(() => {
     setRuntimeValue: vi.fn((k, p, v) => { store[`${k}.${p}`] = v; return Promise.resolve(); }),
     getRuntimeValue: vi.fn((k, p) => store[`${k}.${p}`] ?? null),
     useRuntimeValue: vi.fn((k, p) => store[`${k}.${p}`] ?? null),
+    deleteRuntimeKey: vi.fn((k, p) => { delete store[`${k}.${p}`]; }),
   };
 });
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
+  deleteRuntimeKey: runtime.deleteRuntimeKey,
   useRuntimeValue: runtime.useRuntimeValue,
   setRuntimeValue: runtime.setRuntimeValue,
   getRuntimeValue: runtime.getRuntimeValue,

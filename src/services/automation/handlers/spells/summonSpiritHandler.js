@@ -10,6 +10,7 @@ import { getMonsterSaveBonuses, getNextUniqueMonsterName } from '../../../encoun
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function getTargetEffects() {
     const stored = getRuntimeValue('campaign', 'targetEffects');
@@ -499,7 +500,7 @@ async function performSummon(action, playerStats, campaignName, variant) {
 
     applySummonDuration({ noConcentration, createThrall, casterName, action, auto, playerStats, combatSummary, campaignName });
     await storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
-    await setRuntimeValue('campaign', 'targetEffects', targetEffects, campaignName);
+    await writeTargetEffectsBucket(targetEffects, campaignName);
     // Mid-combat summon = PURE board refresh (owner decision 2026-11-10,
     // see monsterSummon.js): benign adoption event, never `initiative-rolled`.
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

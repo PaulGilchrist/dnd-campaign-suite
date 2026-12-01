@@ -19,6 +19,7 @@ import { applyRiderOption } from './attackRiderHandler.js';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(async () => {}),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -67,7 +68,7 @@ vi.mock('./massFearHandler.js', () => ({
 
 // ── Re-import after mocking ────────────────────────────────────
 
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { createSaveListener } from '../../../automation/common/savePrompt.js';
 
@@ -122,6 +123,12 @@ function installTargetEffectStore(initial = []) {
         if (scope === 'campaign' && key === 'targetEffects') store.targetEffects = value;
         if (key === 'activeConditions') store.activeConditions = value;
     });
+    // Drain-to-evict: the shared writer DELETEs the emptied bucket instead of
+    // POSTing []; the mirror reads the eviction as absence ([] for every
+    // `|| []` reader).
+    deleteRuntimeKey.mockImplementation((scope, key) => {
+        if (scope === 'campaign' && key === 'targetEffects') store.targetEffects = [];
+    });
     return store;
 }
 
@@ -152,11 +159,13 @@ describe('attackRiderHandler — Trip save-resolution row lifecycle', () => {
         // Save legs resolve through handleRiderSave (returns null).
         expect(result).toBeNull();
 
-        // Two writes: the pre-save append, then the save-success eviction.
+        // Pre-save append POST, then the save-success drain EVICTs the emptied
+        // bucket (deleteRuntimeKey — never an `[]` POST).
         const writes = teWrites();
-        expect(writes).toHaveLength(2);
+        expect(writes).toHaveLength(1);
         expect(writes[0][2]).toHaveLength(1);
-        expect(writes[1]).toEqual(['campaign', 'targetEffects', [], 'campaign']);
+        expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'campaign');
         expect(store.targetEffects).toEqual([]);
 
         // Nothing was granted: no activeConditions write on the success face.
@@ -193,6 +202,7 @@ describe('attackRiderHandler — Trip save-resolution row lifecycle', () => {
         // Exactly one write — the append; NO eviction on the fail face.
         const writes = teWrites();
         expect(writes).toHaveLength(1);
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
         expect(writes[0]).toEqual(['campaign', 'targetEffects', [expect.objectContaining({
             target: 'Goblin',
             source: 'TestHero',

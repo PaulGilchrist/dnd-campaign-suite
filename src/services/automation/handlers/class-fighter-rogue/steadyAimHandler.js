@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getTurnState } from '../../../combat/turnState.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const MOVED_THIS_TURN_KEY = 'steadyAimMovedThisTurn';
 const SPEED_ZERO_KEY = 'steadyAimSpeedZero';
@@ -86,7 +87,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         value: null,
         duration: auto.duration || 'until_end_of_turn',
     };
-    await setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+    await writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
 
     // Log the ability use
     await addEntry(campaignName, {

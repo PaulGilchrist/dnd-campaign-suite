@@ -6,6 +6,7 @@ import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from 
 import { executeAttackRiderManeuver as executeAttackRiderManeuverService, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import { buildPipelineForAction } from '../../services/combat/steps/index.js';
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 function pipelineCtxValue(pipelineCtx, pendingCtxOverrides, key) {
     return pipelineCtx?.[key] || pendingCtxOverrides?.[key] || null;
@@ -611,7 +612,7 @@ export default function useAttackDamageResolution({
                     value: pushFeet,
                     duration: 'instant',
                 };
-                setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+                writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
                 logDescription += ` ${targetName} pushed ${pushFeet} feet.`;
             } else if (option.effect === 'speed_reduction' && targetName) {
                 // '15_ft_until_start_of_next_turn' stays the rules-defined
@@ -627,7 +628,7 @@ export default function useAttackDamageResolution({
                     value: appliedValue,
                     duration: 'until_start_of_next_turn',
                 };
-                setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+                writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
                 if (Number.isFinite(appliedFeet)) {
                     logDescription += ` ${targetName}'s speed reduced by ${appliedFeet} feet.`;
                 } else {

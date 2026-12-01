@@ -29,6 +29,7 @@ vi.mock('../rules/combat/rangeCheck.js', () => ({
 vi.mock('../rules/combat/coverService.js', () => ({ computeCover: vi.fn() }));
 vi.mock('../npcs/npcsService.js', () => ({ loadNPCs: vi.fn() }));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getStore: vi.fn(() => new Map()),
   useSyncedState: vi.fn(() => [null, vi.fn()]),
   listeners: new Map(),

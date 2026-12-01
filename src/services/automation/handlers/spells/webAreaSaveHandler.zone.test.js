@@ -78,6 +78,7 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   // The seam-sweep regression test drives the REAL clearExpirationEffects,

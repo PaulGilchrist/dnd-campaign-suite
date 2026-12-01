@@ -27,6 +27,7 @@ import { applyLongRest, applyShortRest } from './restRules.js'
 const { mockStore } = vi.hoisted(() => ({ mockStore: new Map() }))
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn((name, key) => mockStore.get(`${name}::${key}`)),
   setRuntimeBatch: vi.fn((name, data) => {
     for (const [key, value] of Object.entries(data ?? {})) {

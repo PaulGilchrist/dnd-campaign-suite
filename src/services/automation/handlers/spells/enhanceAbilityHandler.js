@@ -1,9 +1,10 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export const ENHANCE_ABILITY_ABILITIES = [
     { value: 'STR', label: 'Strength' },
@@ -78,7 +79,7 @@ export async function applyEnhanceAbility({ action, playerStats, campaignName, t
     } else {
         effects.push(enhanceEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     // SP-039: register caster concentration and persist the summary
     // (protectionFromEnergyHandler SP-093/CLA-170 pattern) so the badge

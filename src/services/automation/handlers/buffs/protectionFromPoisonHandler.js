@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 function conditionMatches(c, targetCondition) {
     return (typeof c === 'string' ? c.toLowerCase() : '').trim() === (typeof targetCondition === 'string' ? targetCondition.toLowerCase() : '').trim();
 }
@@ -95,7 +96,7 @@ export async function applyProtectionFromPoison(action, playerStats, campaignNam
         source: casterName,
         duration,
     };
-    setRuntimeValue('campaign', 'targetEffects', [...existingFiltered, newEffect], campaignName);
+    writeTargetEffectsBucket([...existingFiltered, newEffect], campaignName);
 
     // SP-095: no concentration registered — spell data says concentration:false
     // (RAW 2024 Protection from Poison does not require concentration).

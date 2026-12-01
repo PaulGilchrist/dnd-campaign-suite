@@ -50,6 +50,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  */
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
@@ -81,7 +82,7 @@ vi.mock('./polymorphHandler.js', () => ({
 }));
 
 import { applyPolymorph, confirmPolymorphTransform, revertPolymorph, getActivePolymorphs, getPolymorphCaster } from './polymorphService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
@@ -551,7 +552,7 @@ describe('polymorphService.revertPolymorph', () => {
     const changed = revertPolymorph(targetName, campaignName);
 
     expect(changed).toBe(false);
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName, true);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     // Caster recovered from the effect, so its expiration is still cleaned.
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
   });

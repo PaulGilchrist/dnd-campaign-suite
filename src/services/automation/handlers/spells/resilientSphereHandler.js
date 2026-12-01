@@ -8,6 +8,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Resilient
 // Sphere authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
@@ -53,7 +54,7 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
             source: casterName,
             duration: 'concentration',
         }];
-    setRuntimeValue('campaign', 'targetEffects', newEffects, campaignName, true);
+    writeTargetEffectsBucket(newEffects, campaignName, true);
 
     if (!wasActive) {
         addExpiration({ attackerName: casterName, targetName, effects: [

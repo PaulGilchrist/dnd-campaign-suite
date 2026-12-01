@@ -1,11 +1,12 @@
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Compelled
 // Duel authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
@@ -103,7 +104,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         allTargetEffects.push(duelEffect);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     // Set concentration tracking on the caster
     const combatSummary = getCombatSummary(campaignName);
@@ -161,7 +162,7 @@ export function endCompelledDuel(casterName, targetName, campaignName, reason) {
     );
     if (filtered.length === allTargetEffects.length) return null;
 
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+    writeTargetEffectsBucket(filtered, campaignName, true);
 
     addEntry(campaignName, {
         type: 'condition',

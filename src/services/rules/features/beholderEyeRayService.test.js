@@ -25,12 +25,14 @@ const expirations = [];
 const writes = [];
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
+    getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`] ?? null,
     setRuntimeValue: (name, key, value, _campaign, skipSync) => {
         runtimeStore[`${name}.${key}`] = value;
         writes.push({ name, key, skipSync });
         return Promise.resolve();
     },
+    // Drain-to-evict: the last-row drain removes the key from the mirror.
+    deleteRuntimeKey: vi.fn((name, key) => { delete runtimeStore[`${name}.${key}`]; }),
 }));
 
 vi.mock('../../ui/logService.js', () => ({

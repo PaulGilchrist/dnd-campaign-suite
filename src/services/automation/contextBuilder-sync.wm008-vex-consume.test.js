@@ -10,7 +10,7 @@
 // mocked runtime store — mark stable against app churn.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('./common/damageRoll.js', () => ({
   buildBaseAttackContext: vi.fn(),
@@ -32,6 +32,7 @@ vi.mock('../rules/combat/rangeCheck.js', () => ({ isWithinRange: vi.fn().mockRes
 vi.mock('../rules/combat/coverService.js', () => ({ computeCover: vi.fn() }));
 vi.mock('../npcs/npcsService.js', () => ({ loadNPCs: vi.fn() }));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getStore: vi.fn(() => new Map()),
   useSyncedState: vi.fn(() => [null, vi.fn()]),
   listeners: new Map(),
@@ -99,8 +100,8 @@ describe('WM-008 contextBuilder-sync: vex te consumption', () => {
   it('attack-roll ctx consumes the vex te: advantage, te cleared, latch released', async () => {
     const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
     expect(result.forcedMode).toBe('advantage');
-    expect(teWrite()).toBeDefined();
-    expect(teWrite()[2]).toEqual([]);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'camp');
+    expect(teWrite()).toBeUndefined();
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_Vex_appliedTarget', null, 'camp');
   });
 

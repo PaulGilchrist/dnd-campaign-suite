@@ -5,6 +5,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { buildSaveDc, createSaveListener } from '../../../automation/common/savePrompt.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const QUIVERING_PALM_EFFECT = 'quivering_palm';
 
@@ -117,7 +118,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         condition: null,
     };
     const updatedEffects = [...storedEffects, newEffect];
-    await setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    await writeTargetEffectsBucket(updatedEffects, campaignName);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -300,5 +301,5 @@ export async function applyRelease(action, playerStats, campaignName, targetName
 async function cleanupQuiveringPalmEffect(campaignName, targetName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const updatedEffects = storedEffects.filter(e => !(e.effect === QUIVERING_PALM_EFFECT && e.target === targetName));
-    await setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    await writeTargetEffectsBucket(updatedEffects, campaignName);
 }

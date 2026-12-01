@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0501: Cockatrice Petrifying Bite. A composite attack+save row — the
 // 1d4+1 Piercing damage rides the ATTACK HIT (dc_success:"full" so a
@@ -97,7 +98,7 @@ function swapRestrainedForPetrified(targetName, campaignName, skipSync) {
 
 function escalateToPetrified({ effects, idx, targetName, casterName, campaignName, skipSync, label }) {
     if (idx >= 0) effects.splice(idx, 1);
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+    writeTargetEffectsBucket(effects, campaignName, skipSync);
     swapRestrainedForPetrified(targetName, campaignName, skipSync);
     addEntry(campaignName, {
         type: 'condition',
@@ -143,7 +144,7 @@ export async function stagePetrifyingBiteTargets({ campaignName, casterName, tar
         }).catch((e) => { console.error('[cockatricePetrifyService] Error logging restrained condition:', e); });
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+    writeTargetEffectsBucket(effects, campaignName, skipSync);
     return staged;
 }
 
@@ -222,7 +223,7 @@ export async function applyPetrifyingBiteTurnEnd(campaignName, targetName, optio
 
     if (success) {
         if (idx >= 0) effects.splice(idx, 1);
-        setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+        writeTargetEffectsBucket(effects, campaignName, skipSync);
         removeCondition(targetName, 'restrained', campaignName, skipSync);
         addEntry(campaignName, {
             type: 'condition',

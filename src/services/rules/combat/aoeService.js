@@ -2,10 +2,11 @@ import { hitTestOverlay } from '../../../models/SpellOverlay.js';
 import { rollSaveForCreature, applyDamageToTarget, computeDamageAfterEvasion, hasEvasionForSave, normalizeSaveType } from './applyDamage.js';
 import { sendSavePrompt } from '../../combat/conditions/savePromptService.js';
 import utils from '../../ui/utils.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCoronaSaveDisadvantageSync } from '../../combat/auras/coronaAuraUtils.js';
 import { isCircleOfPowerActive } from '../../automation/handlers/buffs/circleOfPowerHandler.js';
 import { abilitySaveDisadvantageActive } from '../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 function hasSoulstitchProtection(targetName, attackerName, campaignName) {
     if (!attackerName) return false;
@@ -54,7 +55,7 @@ function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, height
   const idx = targetEffects.findIndex(te => te.target === creature.name && te.effect === 'disadvantage_on_next_save');
   if (idx !== -1) {
     targetEffects.splice(idx, 1);
-    setRuntimeValue('campaign', 'targetEffects', [...targetEffects], campaignName);
+    writeTargetEffectsBucket([...targetEffects], campaignName);
     return true;
   }
   // MA-1352: ability-scoped ability_save_disadvantage te (Psychic Gray Ooze

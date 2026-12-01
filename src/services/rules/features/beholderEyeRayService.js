@@ -4,6 +4,7 @@ import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration, sweepClassForRounds } from '../effects/expirationQueue.js';
 import { registerTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0374: Beholder Eye Rays — per-ray failed-save grants + the two
 // repeat-save ladders (Paralyzing Ray end-of-turn repeat with the 1-minute
@@ -90,7 +91,7 @@ function removeStagedTe(campaignName, targetName, effectKey, attackerName) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const idx = effects.findIndex(te => te.effect === effectKey && targetOf(te) === targetName && te.source === attackerName);
     if (idx >= 0) effects.splice(idx, 1);
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, true);
+    writeTargetEffectsBucket(effects, campaignName, true);
 }
 
 // Failed-save grants for the picked ray (invoked from saveProcessing on a

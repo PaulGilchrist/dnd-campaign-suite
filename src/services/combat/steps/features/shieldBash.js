@@ -11,6 +11,7 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 // leaf (shared with the consumerless-save resolution seam); re-exported here
 // for the rider-step/feature-row lanes that already import it from this module.
 import { restoreBaseAttackAfterBash } from './shieldBashBaseAttack.js';
+import { writeTargetEffectsBucket } from '../../conditions/targetEffectsBucket.js'
 export { restoreBaseAttackAfterBash };
 
 function hasShieldEquipped(playerStats) {
@@ -229,7 +230,7 @@ export async function applyShieldBashEffect({ action, playerStats, campaignName,
       value: 5,
       duration: 'instant',
     };
-    setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+    writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
 
     addEntry(campaignName, {
       type: 'ability_use',
@@ -249,7 +250,7 @@ export async function applyShieldBashEffect({ action, playerStats, campaignName,
       saveDc,
       saveAbility: 'STR',
     };
-    setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+    writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
 
     const cs = await getCombatContext(campaignName);
     const conditionDef = { key: 'prone', label: 'Prone' };

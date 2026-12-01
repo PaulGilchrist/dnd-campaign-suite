@@ -8,6 +8,7 @@ import { addEntry } from '../../ui/logService.js';
 import { selectBrutalStrikeRiders } from '../brutalStrikeSelection.js';
 import { brutalStrikeTeForOption, buildBrutalStrikeGrantEntry } from '../brutalStrikeGrants.js';
 import { addExpiration } from '../../rules/effects/expirations.js';
+import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 
 // #1241-family silent-zero sweep (fix#241 census): generic dice-shape gate for
 // the passive rider lanes. Same byte-test as frenzyExprIsDice below (fix#241 —
@@ -247,7 +248,7 @@ function applyBrutalStrikeTargetEffects(ctx, rider) {
     addEntry(ctx.campaignName, buildBrutalStrikeGrantEntry(option, grant.te, ctx.playerStats.name, targetName))
       .catch((e) => { console.error('[brutalStrike:log-error]', e); });
   }
-  setRuntimeValue('campaign', 'targetEffects', storedEffects, ctx.campaignName);
+  writeTargetEffectsBucket(storedEffects, ctx.campaignName);
   if (clockEffects.length > 0) {
     addExpiration({ attackerName: ctx.playerStats.name, targetName, effects: clockEffects, campaignName: ctx.campaignName, rounds: undefined, expireOnCreatureName: ctx.playerStats.name });
   }

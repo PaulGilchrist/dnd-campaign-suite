@@ -7,6 +7,7 @@ import storage from '../../../ui/storage.js';
 import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { handle as runPolymorphHandler } from './polymorphHandler.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const POLYMORPH_EFFECT = 'polymorph';
 
@@ -115,7 +116,7 @@ export async function confirmPolymorphTransform({ targetName, beast, casterName,
         duration: 'concentration',
         beastName: beast.name,
     });
-    setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName, true);
+    writeTargetEffectsBucket(cleaned, campaignName, true);
 
     await addPolymorphConcentration(cs, casterName, playerStats, spellName, campaignName);
 
@@ -212,7 +213,7 @@ export function revertPolymorph(targetName, campaignName) {
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const kept = targetEffects.filter(te => !isPolymorphEffectOn(te, targetName));
     if (kept.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', kept, campaignName, true);
+        writeTargetEffectsBucket(kept, campaignName, true);
         if (!polymorphCaster) {
             polymorphCaster = findPolymorphEffect(targetEffects, targetName)?.source || null;
         }

@@ -1,9 +1,10 @@
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
@@ -111,7 +112,7 @@ export async function applyBeaconOfHopeEffect(action, playerStats, campaignName,
     }
 
     if (reasons.length > 0) {
-        setRuntimeValue('campaign', 'targetEffects', effects, campaignName, true);
+        writeTargetEffectsBucket(effects, campaignName, true);
         logBeaconOfHopeCast(campaignName, casterName, action, targetNames, now);
     }
 

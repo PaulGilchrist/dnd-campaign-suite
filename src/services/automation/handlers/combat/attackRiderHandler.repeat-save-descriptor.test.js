@@ -36,6 +36,9 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
         if (key === 'activeConditions') return [];
         return null;
     }),
+    deleteRuntimeKey: vi.fn((owner, key) => {
+        if (owner === 'campaign' && key === 'targetEffects') delete store[`${owner}.${key}`];
+    }),
     setRuntimeValue: vi.fn(async (owner, key, value) => {
         store[`${owner}.${key}`] = value;
     }),
@@ -237,7 +240,7 @@ describe('attackRiderHandler — repeatingSave options stamp the turn-END consum
         pcQueue[0] = SUCCEEDED;
         await applyRiderOption(makeAction(POISON_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Poison']);
 
-        expect(store['campaign.targetEffects']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeUndefined(); // drain-to-evict
         expect(store['Goblin.activeConditions']).toEqual([]);
     });
 });
@@ -255,7 +258,7 @@ describe('integration — rider-shaped te consumed by applyRepeatSaveTurnEnd at 
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, 'Goblin');
 
         expect(out).toEqual({ handled: true, results: [{ effect: 'poisoned', success: true, roll: 14, total: 17 }] });
-        expect(store['campaign.targetEffects']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeUndefined(); // drain-to-evict
         expect(store['Goblin.activeConditions']).toEqual([]);
         const saveRow = logs.find(l => l.rollType === 'save-repeat');
         expect(saveRow).toMatchObject({ type: 'save_result', targetName: 'Goblin', saveDc: SAVE_DC, success: true });

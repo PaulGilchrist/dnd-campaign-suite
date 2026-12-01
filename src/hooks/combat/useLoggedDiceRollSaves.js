@@ -14,6 +14,7 @@ import { hasIgnoreResistance, evaluateAutoExpression } from '../../services/comb
 import utils from '../../services/ui/utils.js';
 import { isCircleOfPowerActive } from '../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType) {
     let disadvantage = pending.metamagicHeighten || false;
@@ -21,7 +22,7 @@ function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType)
     if (idx !== -1) {
         disadvantage = true;
         targetEffects.splice(idx, 1);
-        setRuntimeValue('campaign', 'targetEffects', [...targetEffects], campaignName);
+        writeTargetEffectsBucket([...targetEffects], campaignName);
     }
     // MA-1352: ability-scoped ability_save_disadvantage te (Psychic Gray Ooze
     // Pseudopod) — scoped to the pending save type, NOT consumed (anchor clock).

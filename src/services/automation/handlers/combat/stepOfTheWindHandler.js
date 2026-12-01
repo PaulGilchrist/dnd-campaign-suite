@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { handle as handleDestructiveStride } from './destructiveStrideHandler.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function resolveMaxFocus(playerStats) {
     return playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.focus_points || 0;
@@ -67,7 +68,7 @@ export async function handle(action, playerStats, campaignName) {
         // computeConditionEffects via riderCannotOpportunityAttack badges). CLA-333 —
         // mirrors the patientDefense Dodge expiration and executeManeuver self-te patterns.
         const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-        await setRuntimeValue('campaign', 'targetEffects', [
+        await writeTargetEffectsBucket([
             ...storedEffects,
             { target: playerName, source: action.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
         ], campaignName);

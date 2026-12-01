@@ -9,6 +9,7 @@ import { handle as runTruePolymorphHandler } from './truePolymorphHandler.js';
 import { revertPolymorph } from './polymorphService.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const TRUE_POLYMORPH_EFFECT = 'true_polymorph';
 const OBJECT_TRANSFORM_EFFECT = 'object_transform';
@@ -135,7 +136,7 @@ function stampTruePolymorphEffect(targetName, casterName, creature, mode, campai
         beastName: creature.name,
         mode: mode || 'creature_to_creature',
     });
-    setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName, true);
+    writeTargetEffectsBucket(cleaned, campaignName, true);
 }
 
 export async function confirmTruePolymorphTransform({ targetName, creature, casterName, spell, playerStats, campaignName, mode }) {
@@ -265,7 +266,7 @@ export async function applyObjectTransform({ targetName, objectType, casterName,
         duration: 'concentration',
         objectType: objectType,
     });
-    setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName, true);
+    writeTargetEffectsBucket(cleaned, campaignName, true);
 
     const casterCreature = cs.creatures.find(c => c.name === casterName);
     if (casterCreature) {
@@ -339,7 +340,7 @@ export async function summonCreatureFromObject({ monsterIndex, casterName, initi
     );
     if (!existingSummoned) {
         targetEffects = [...targetEffects, { target: creature.name, source: casterName, effect: 'summoned', duration: 'concentration' }];
-        setRuntimeValue('campaign', 'targetEffects', targetEffects, campaignName, true);
+        writeTargetEffectsBucket(targetEffects, campaignName, true);
     }
 
     addEntry(campaignName, {
@@ -384,7 +385,7 @@ function revertSummonedTruePolymorph(cs, targetName, campaignName) {
         return !(teTarget === targetName && te.effect === 'summoned');
     });
     if (filtered.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 
     addEntry(campaignName, {
@@ -419,7 +420,7 @@ function revertObjectTruePolymorph(cs, creature, targetName, campaignName) {
         return !(teTarget === targetName && te.effect === OBJECT_TRANSFORM_EFFECT);
     });
     if (filtered.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 
     const updated = { ...cs, creatures: cs.creatures };

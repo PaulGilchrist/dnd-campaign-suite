@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -40,7 +41,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         duration: auto.duration || 'until_end_of_current_turn',
     };
     const updatedEffects = [...storedEffects, newEffect];
-    setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    writeTargetEffectsBucket(updatedEffects, campaignName);
 
     const conditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
     const speedZeroAlready = conditions.some(c => String(c).toLowerCase() === 'speed_zero');

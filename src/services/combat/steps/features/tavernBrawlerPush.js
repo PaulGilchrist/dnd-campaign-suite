@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../conditions/targetEffectsBucket.js'
 
 const LATCH_KEY = '_Tavern_Brawler_Push_UsedRound';
 
@@ -37,7 +38,7 @@ export const tavernBrawlerPush = {
     await setRuntimeValue(ctx.playerStats.name, LATCH_KEY, round, ctx.campaignName);
     const effs = getRuntimeValue('campaign', 'targetEffects', ctx.campaignName) || [];
     // MA-0079 push marker byte-shape: numeric value, instant.
-    await setRuntimeValue('campaign', 'targetEffects', [...effs, { target: targetName, source: ctx.playerStats.name, effect: 'push', value: 5, duration: 'instant' }], ctx.campaignName);
+    await writeTargetEffectsBucket([...effs, { target: targetName, source: ctx.playerStats.name, effect: 'push', value: 5, duration: 'instant' }], ctx.campaignName);
     addEntry(ctx.campaignName, {
       type: 'ability_use',
       characterName: ctx.playerStats.name,

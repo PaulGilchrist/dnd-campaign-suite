@@ -1,6 +1,7 @@
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const SPELL_NAME = 'Sanctuary';
 const EFFECT_KEY = 'sanctuary';
@@ -35,7 +36,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         allTargetEffects.push(sanctuaryEffect);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     // Expires on initiative roll (when warded target becomes active), short rest, long rest
     addExpiration({ attackerName: playerName, targetName, effects: [
@@ -77,7 +78,7 @@ export function endSanctuary(casterName, targetName, campaignName, reason) {
     );
     if (filtered.length === allTargetEffects.length) return null;
 
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+    writeTargetEffectsBucket(filtered, campaignName, true);
 
     addEntry(campaignName, {
         type: 'condition',

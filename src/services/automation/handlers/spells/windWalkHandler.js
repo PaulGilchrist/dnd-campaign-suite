@@ -38,6 +38,7 @@ import {
     windWalkBuffRowFor,
     windWalkTeRowFor,
 } from './windWalkService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const WIND_WALK_BUFF_NAME = 'Wind Walk';
 const WIND_WALK_EFFECT = 'wind_walk';
@@ -150,7 +151,7 @@ function applyWindWalkToSingleTarget({ playerStats, campaignName, targetName, du
     }
 
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    setRuntimeValue('campaign', 'targetEffects', [
+    writeTargetEffectsBucket([
         ...targetEffects.filter(te => !(te.effect === WIND_WALK_EFFECT && te.target === targetName && te.source === playerStats.name)),
         windWalkTeRowFor(state),
     ], campaignName);

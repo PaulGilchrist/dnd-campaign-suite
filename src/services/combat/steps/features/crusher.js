@@ -3,6 +3,7 @@ import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/d
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { writeTargetEffectsBucket } from '../../conditions/targetEffectsBucket.js'
 
 export const crusher = {
   name: 'crusher',
@@ -36,7 +37,7 @@ async function applyCrusherRiderMove(ctx, ps) {
   const t = cs ? getTargetFromAttacker(cs, ps.name) : null;
   if (!t?.name || !crusherFeat.options?.length) return;
   const effs = getRuntimeValue('campaign', 'targetEffects') || [];
-  setRuntimeValue('campaign', 'targetEffects', [...effs, crusherMoveEffect(t.name, crusherFeat)], ctx.campaignName);
+  writeTargetEffectsBucket([...effs, crusherMoveEffect(t.name, crusherFeat)], ctx.campaignName);
   setRuntimeValue(ps.name, key, round, ctx.campaignName);
 }
 
@@ -49,7 +50,7 @@ async function applyCrusherEnhancedCritical(ctx, ps) {
   const t = cs ? getTargetFromAttacker(cs, ps.name) : null;
   if (!t?.name) return;
   const effs = getRuntimeValue('campaign', 'targetEffects') || [];
-  setRuntimeValue('campaign', 'targetEffects', [...effs, { target: t.name, source: cc.name, effect: 'crusher_enhanced_critical', duration: 'until_start_of_next_turn' }], ctx.campaignName);
+  writeTargetEffectsBucket([...effs, { target: t.name, source: cc.name, effect: 'crusher_enhanced_critical', duration: 'until_start_of_next_turn' }], ctx.campaignName);
   addExpiration({ attackerName: ps.name, targetName: t.name, effects: [
     { type: 'remove_target_effect', effectKey: 'crusher_enhanced_critical', source: cc.name }
   ], campaignName: ctx.campaignName, rounds: undefined, expireOnCreatureName: ps.name });

@@ -5,6 +5,7 @@ import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
 import { registerExpiryLegHandler } from '../effects/clearExpirationEffects.js';
 import { registerTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0048: Adult Blue Dracolich Frightful Presence. Failed save → Frightened
 // (MA-0017 damageless-save seam). This service carries the RAW residuals:
@@ -185,7 +186,7 @@ function removeFrightfulPresenceTe(targetName, campaignName) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const filtered = effects.filter(te => !(te.effect === FP_TE_EFFECT && te.target === targetName));
     if (filtered.length !== effects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+        writeTargetEffectsBucket(filtered, campaignName);
     }
 }
 

@@ -7,6 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Maze
 // authored 'Up to 10 minutes' (disk 5e spells.json, concentration:true) / 2024
@@ -126,7 +127,7 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
         duration: 'Concentration, up to 10 minutes',
         concentration: true,
     };
-    setRuntimeValue('campaign', 'targetEffects', [...otherEffects, mazeEffect], campaignName);
+    writeTargetEffectsBucket([...otherEffects, mazeEffect], campaignName);
 
     // Store maze metadata for escape trigger tracking
     setRuntimeValue(targetName, 'mazeData', {
@@ -235,11 +236,6 @@ export function removeMazeEffect(targetName, sourceName, campaignName) {
     const existing = effects.find(te => te.effect === 'maze' && te.target === targetName && te.source === sourceName);
     if (!existing) return null;
 
-    setRuntimeValue(
-        'campaign',
-        'targetEffects',
-        effects.filter(te => !(te.effect === 'maze' && te.target === targetName && te.source === sourceName)),
-        campaignName
-    );
+    writeTargetEffectsBucket(effects.filter(te => !(te.effect === 'maze' && te.target === targetName && te.source === sourceName)), campaignName);
     return existing;
 }

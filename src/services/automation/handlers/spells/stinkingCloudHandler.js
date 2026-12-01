@@ -10,6 +10,7 @@ import { playerIsImmuneToCondition } from '../../../combat/automation/automation
 import { getEffectDefinition, registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
 // PER-TARGET Poisoned leg: Stinking Cloud authored 'Up to 1 minute' (disk 5e
@@ -58,7 +59,7 @@ export async function applyStinkingCloudTurnEnd(campaignName, targetName) {
 
     const remaining = tes.filter(te => !(te && te.effect === BLOCK_TE_EFFECT && te.target === targetName));
     if (remaining.length !== tes.length) {
-        await setRuntimeValue('campaign', 'targetEffects', remaining, campaignName);
+        await writeTargetEffectsBucket(remaining, campaignName);
     }
 
     const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
@@ -241,7 +242,7 @@ async function clearStinkingCloudPoison(campaignName, casterName, targetName, sa
     const tes = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const remaining = tes.filter(te => !(te.effect === BLOCK_TE_EFFECT && te.target === targetName && te.source === casterName));
     if (remaining.length !== tes.length) {
-        setRuntimeValue('campaign', 'targetEffects', remaining, campaignName);
+        writeTargetEffectsBucket(remaining, campaignName);
     }
 
     await addTargetResult(campaignName, {
@@ -552,7 +553,7 @@ async function applyCloudPoisonedTarget(campaignName, casterName, targetName, dc
     } else {
         effects.push(stinkingEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     // Poisoned-in-this-way rider: block Action + Bonus Action until the
     // end of the current turn (consumed by computeConditionEffects →

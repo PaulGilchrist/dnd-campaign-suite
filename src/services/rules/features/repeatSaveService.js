@@ -21,6 +21,7 @@ import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { registerTargetEffect, getEffectDefinition } from '../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 function lower(value) {
     return String(value ?? '').toLowerCase();
@@ -35,7 +36,7 @@ function stripTe(targetName, effectKey, source, campaignName) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const filtered = effects.filter(te => !(te.effect === effectKey && te.target === targetName && (source == null || te.source === source)));
     if (filtered.length !== effects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 }
 

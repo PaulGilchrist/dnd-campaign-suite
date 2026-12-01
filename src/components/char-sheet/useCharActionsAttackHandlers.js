@@ -13,6 +13,7 @@ import { endInvisibilityOnHostileAction } from '../../services/rules/features/in
 import { selectBrutalStrikeRiders } from '../../services/combat/brutalStrikeSelection.js'
 import { grantFleetStep } from '../../services/rules/features/fleetStepService.js'
 import { rollWeaponSwing } from './useExtraAttackChain.js'
+import { writeTargetEffectsBucket as defaultWriteTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 function readBrutalStrikeOffer(passives) {
     const brutalStrikePassives = selectBrutalStrikeRiders(passives);
@@ -38,6 +39,9 @@ export default function useCharActionsAttackHandlers({
     playerStats,
     getRuntimeValue,
     setRuntimeValue,
+    // Shared campaign-targetEffects writer (drain-to-evict). Injectable for
+    // the chooser-lane tests exactly like setRuntimeValue above.
+    writeTargetEffectsBucket = defaultWriteTargetEffectsBucket,
     setPopupHtml,
     beginExtraAttackChain,
 }) {
@@ -291,7 +295,7 @@ export default function useCharActionsAttackHandlers({
         const hasRecklessEffect = storedEffects.some(te => te.effect === 'reckless_attack' && te.target === playerName);
         if (!hasRecklessEffect) {
             const newEffects = [...storedEffects, { target: playerName, source: playerName, effect: 'reckless_attack', duration: 'until_start_of_next_turn' }];
-            setRuntimeValue('campaign', 'targetEffects', newEffects, campaignName);
+            writeTargetEffectsBucket(newEffects, campaignName);
         }
         // CLA-044: stamp the holder (top-level truth first) — the frozen cs
         // mirror stamp made the offered-latch unreadable next turn.

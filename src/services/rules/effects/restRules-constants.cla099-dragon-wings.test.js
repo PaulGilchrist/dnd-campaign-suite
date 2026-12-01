@@ -16,6 +16,7 @@ import classes2024 from '../../../../public/data/2024/classes.json' with { type:
 
 // Mock surface mirrors restRules-constants.cla130/cla140 sibling lanes.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
   setRuntimeBatch: vi.fn(),
   setRuntimeValue: vi.fn(),

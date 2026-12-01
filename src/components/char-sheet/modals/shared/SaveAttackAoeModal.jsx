@@ -31,6 +31,7 @@ import { handleOverchannelSelfDamage } from '../../../../hooks/combat/handlers/h
 import { hasSoulstitchProtection, clearSoulstitchStamp } from '../../../../hooks/combat/loggedDiceRollUtils.js';
 import { setTempHp } from '../../../../services/automation/handlers/buffs/tempHpService.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
+import { writeTargetEffectsBucket } from '../../../../services/combat/conditions/targetEffectsBucket.js'
 
 // CLA-037: spell-origin school stamp for the Bewitching Magic manual gate.
 function resolveActionSpellSchool(action) {
@@ -275,7 +276,7 @@ async function resolveNpcTarget(ctx) {
     }
     if (hasRiderDisadvantage) {
         const updatedEffects = targetEffects.filter(te => !(te.target === targetName && te.effect === 'disadvantage_on_next_save'));
-        setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+        writeTargetEffectsBucket(updatedEffects, campaignName);
     }
     const secondary = await applySecondaryNpcDamageLeg({ ctx, success, saveBonus, saveRoll, saveRollRaw1, saveRollRaw2, hasSaveDisadvantage, resistances, immunities, evasionActive, carefulSpellProtected });
     // MA-0068 staged sleep / MA-0063 one-shot grant dispatch (byte-inert

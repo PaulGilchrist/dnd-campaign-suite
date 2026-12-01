@@ -21,6 +21,7 @@ import { CONDITIONS_THAT_CANNOT_ACT } from '../combat/conditions/conditionEffect
 import { addEntry } from '../ui/logService.js';
 import { addExpiration } from '../rules/effects/expirationQueue.js';
 import { boonOfCombatProwessLocked } from '../rules/features/boonOfCombatProwess.js';
+import { writeTargetEffectsBucket } from '../combat/conditions/targetEffectsBucket.js'
 
 // Canonical sneak-attack ally clause: the ally must not have the Incapacitated condition.
 function allyIsIncapacitated(c) {
@@ -38,7 +39,7 @@ function consumeOneShotAdvantageTe(playerName, targetName, campaignName, matchFn
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     if (!storedEffects.some(te => matchFn(te, playerName, targetName))) return undefined;
     const cleanedEffects = storedEffects.filter(te => !matchFn(te, playerName, targetName));
-    setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+    writeTargetEffectsBucket(cleanedEffects, campaignName);
     if (clearVexLatch) {
         setRuntimeValue('campaign', '_Vex_appliedTarget', null, campaignName);
     }
@@ -283,7 +284,7 @@ function applyBrutalStrikeEffectChoices(brutalStrikeRider, playerName, targetNam
         addEntry(campaignName, buildBrutalStrikeGrantEntry(option, grant.te, playerName, targetName))
             .catch((e) => { console.error('[brutalStrike:log-error]', e); });
     }
-    setRuntimeValue('campaign', 'targetEffects', storedEffects, campaignName);
+    writeTargetEffectsBucket(storedEffects, campaignName);
     if (clockEffects.length > 0) {
         // ONE anchored clock (MA-0995/MA-1147/FT-082 pattern): fires at the
         // attacker's next turn-start, scoped by effect+source+option+target.
@@ -318,7 +319,7 @@ function applyBrutalStrikeEffects(playerName, targetName, playerStats, campaignN
             te => !(te.effect === 'next_attack_bonus' && te.target === targetName && preExistingBonusKeys.includes(JSON.stringify(te)))
         );
         if (cleanedEffects.length !== currentEffects.length) {
-            setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+            writeTargetEffectsBucket(cleanedEffects, campaignName);
         }
     }
     setRuntimeValue(playerName, '_brutalStrikeActive', null, campaignName);

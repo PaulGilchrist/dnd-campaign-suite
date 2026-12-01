@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function infoPopup(action, description) {
     return {
@@ -65,7 +66,7 @@ async function applyShareEffects(action, playerStats, campaignName) {
         }
     }
 
-    await setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    await writeTargetEffectsBucket(effects, campaignName);
     await setRuntimeValue(playerName, 'lastSpellShare', spell.name, campaignName);
 
     addEntry(campaignName, {

@@ -2,6 +2,7 @@ import { cloneDeep } from 'lodash'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { clearFleshToStonePrompt } from '../../services/combat/conditions/savePromptService.js'
 import * as logService from '../../services/ui/logService.js'
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 /**
  * Creates a handler for Flesh to Stone save results.
@@ -26,7 +27,7 @@ export function createFleshToStoneHandler(campaignName, combatSummary, setCombat
                 setRuntimeValue(targetName, 'activeConditions', filtered, campaignName)
                 const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || []
                 const cleanedEffects = allTargetEffects.filter(te => !(te.target === targetName && te.effect === 'flesh_to_stone' && te.source === saveData.casterName))
-                setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName)
+                writeTargetEffectsBucket(cleanedEffects, campaignName)
                 setRuntimeValue('campaign', saveTrackingKey, null, campaignName)
                 clearFleshToStonePrompt(campaignName, targetName)
                 await logService.addEntry(campaignName, {
@@ -72,7 +73,7 @@ export function createFleshToStoneHandler(campaignName, combatSummary, setCombat
                 setRuntimeValue(targetName, 'activeConditions', [...filtered, 'petrified'], campaignName)
                 const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || []
                 const cleanedEffects = allTargetEffects.filter(te => !(te.target === targetName && te.effect === 'flesh_to_stone' && te.source === saveData.casterName))
-                setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName)
+                writeTargetEffectsBucket(cleanedEffects, campaignName)
                 setRuntimeValue('campaign', saveTrackingKey, null, campaignName)
                 clearFleshToStonePrompt(campaignName, targetName)
                 await logService.addEntry(campaignName, {
@@ -148,7 +149,7 @@ export function createPrismaticSprayIndigoHandler(campaignName, combatSummary, s
                 setRuntimeValue(targetName, 'activeConditions', filtered, campaignName)
                 const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || []
                 const cleanedEffects = allTargetEffects.filter(te => !(te.target === targetName && te.effect === 'prismatic_spray_indigo' && te.source === saveData.casterName))
-                setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName)
+                writeTargetEffectsBucket(cleanedEffects, campaignName)
                 setRuntimeValue('campaign', saveTrackingKey, null, campaignName)
                 await logService.addEntry(campaignName, {
                     type: 'save_result',
@@ -193,7 +194,7 @@ export function createPrismaticSprayIndigoHandler(campaignName, combatSummary, s
                 setRuntimeValue(targetName, 'activeConditions', [...filtered, 'petrified'], campaignName)
                 const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || []
                 const cleanedEffects = allTargetEffects.filter(te => !(te.target === targetName && te.effect === 'prismatic_spray_indigo' && te.source === saveData.casterName))
-                setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName)
+                writeTargetEffectsBucket(cleanedEffects, campaignName)
                 setRuntimeValue('campaign', saveTrackingKey, null, campaignName)
                 await logService.addEntry(campaignName, {
                     type: 'save_result',
@@ -266,7 +267,7 @@ export function createPrismaticSprayVioletHandler(campaignName, combatSummary, s
             setRuntimeValue(targetName, 'activeConditions', filtered, campaignName)
             const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || []
             const cleanedEffects = allTargetEffects.filter(te => !(te.target === targetName && te.effect === 'prismatic_spray_violet' && te.source === saveData.casterName))
-            setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName)
+            writeTargetEffectsBucket(cleanedEffects, campaignName)
             setRuntimeValue('campaign', saveTrackingKey, null, campaignName)
             await logService.addEntry(campaignName, {
                 type: 'save_result',
@@ -296,7 +297,7 @@ export function createPrismaticSprayVioletHandler(campaignName, combatSummary, s
             const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || []
             const cleanedEffects = allTargetEffects.filter(te => !(te.target === targetName && te.effect === 'prismatic_spray_violet' && te.source === saveData.casterName))
             const existingBanishment = cleanedEffects.filter(te => !(te.effect === 'banishment' && te.target === targetName && te.source === saveData.casterName))
-            setRuntimeValue('campaign', 'targetEffects', [
+            writeTargetEffectsBucket([
                 ...existingBanishment,
                 {
                     effect: 'banishment',

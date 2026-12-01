@@ -6,6 +6,7 @@ import cloneDeep from 'lodash/cloneDeep.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative.js';
 import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export const BESTIAL_FURY_STRIKES_KEY = 'bestialFuryStrikes';
 export const BESTIAL_FURY_MARK_LATCH_KEY = '_BestialFury_markBonusRound';
@@ -302,7 +303,7 @@ export async function confirmPrimalCompanionSummon(action, playerStats, campaign
     });
 
     storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
-    setRuntimeValue('campaign', 'targetEffects', targetEffects, campaignName);
+    writeTargetEffectsBucket(targetEffects, campaignName);
     await setRuntimeValue(playerName, 'primalCompanionType', selectedType, campaignName);
     await setRuntimeValue(playerName, 'primalCompanionAlive', true, campaignName);
     // Mid-combat summon = PURE board refresh (owner decision 2026-11-10):

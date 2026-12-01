@@ -41,6 +41,8 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
     setRuntimeValue: (name, key, value) => { writes.push(`${name}.${key}`); runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
     setRuntimeObject: (name, obj) => { writes.push(`${name}.object`); Object.entries(obj).forEach(([k, v]) => { runtimeStore[`${name}.${k}`] = v; }); return Promise.resolve(); },
+    // Drain-to-evict mirror: the emptied key is removed (census'd once).
+    deleteRuntimeKey: (name, key) => { writes.push(`${name}.${key}`); delete runtimeStore[`${name}.${key}`]; return Promise.resolve(); },
     // Reached by the real expirationQueue module (sweep/scan helpers).
     getAllStoreKeys: () => Object.keys(runtimeStore),
 }));

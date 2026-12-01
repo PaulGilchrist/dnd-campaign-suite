@@ -18,6 +18,7 @@ vi.mock('../../../services/ui/utils.js', () => ({
 vi.mock('../../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(() => Promise.resolve()),
+    deleteRuntimeKey: vi.fn(() => Promise.resolve()),
 }));
 // automationService is consumed by the handler and by damageHandlerUtils (GWF helpers).
 vi.mock('../../../services/combat/automation/automationService.js', () => ({
@@ -65,7 +66,7 @@ vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
 }));
 
 import { rollExpression } from '../../../services/dice/diceRoller.js';
-import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
+import { getRuntimeValue, deleteRuntimeKey } from '../../runtime/useRuntimeState.js';
 import { hasIgnoreResistance } from '../../../services/combat/automation/automationService.js';
 import { hasPotentCantrip } from '../loggedDiceRollUtils.js';
 import { getCoronaSaveDisadvantage } from '../../../services/combat/auras/coronaAuraUtils.js';
@@ -190,7 +191,7 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             await callHandler(fn, { metamagicTwinTarget: 'Orc' });
 
             expect(rollSaveForCreature.mock.calls[1][3]).toBe(true); // twin disadvantage
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         });
 
         it('grants twin save advantage from against_spell saveModifiers', async () => {

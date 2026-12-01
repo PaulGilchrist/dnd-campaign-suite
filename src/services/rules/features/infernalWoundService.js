@@ -6,6 +6,7 @@ import { loadCombatSummary, setCombatSummaryCache } from '../../encounters/comba
 import { registerTargetEffect, getActiveTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
 import { addExpiration } from '../effects/expirationQueue.js';
 import storage from '../../ui/storage.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0367: Bearded Devil Infernal Glaive — failed DC 12 CON save (attack hit,
 // target without an existing wound) inflicts the INFERNAL WOUND: the target
@@ -40,7 +41,7 @@ function stripWoundTe(campaignName, targetName) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const filtered = effects.filter(te => !(te.effect === WOUND_TE && te.target === targetName));
     if (filtered.length === effects.length) return false;
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+    writeTargetEffectsBucket(filtered, campaignName, true);
     return true;
 }
 

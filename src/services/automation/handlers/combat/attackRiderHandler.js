@@ -12,6 +12,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { restoreBaseAttackAfterBash } from '../../../combat/steps/features/shieldBash.js';
 import { resolveMassFear } from './massFearHandler.js';
 import { validateCunningStrikeOption, getCombatContextSync, applyCunningStrikeCost, isCunningStrikeFeatureName } from './cunningStrikeUtils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // Slashing damage hit validation (used by Slasher feat Hamstring)
 async function validateSlashingHit(action, playerStats, campaignName) {
@@ -708,7 +709,7 @@ function evictSavedRiderEffect({ playerStats, campaignName, targetName, option }
         te.effect === option.effect
     ));
     if (keptEffects.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', keptEffects, campaignName);
+        writeTargetEffectsBucket(keptEffects, campaignName);
     }
 }
 
@@ -869,7 +870,7 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const newEffect = buildRiderEffect(action, targetName, playerStats, option, auto);
     const updatedEffects = [...storedEffects, newEffect];
-    setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    writeTargetEffectsBucket(updatedEffects, campaignName);
 
     if (option.effect === 'speed_reduction') {
         logSpeedReduction(action, playerStats, campaignName, targetName, option);

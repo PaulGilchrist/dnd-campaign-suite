@@ -1,7 +1,8 @@
 import { executeHandler } from '../../automation/index.js';
 import { createSaveListener, buildSaveDc } from '../../automation/common/savePrompt.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export async function triggerBaneSpell(spell, metaCtx, playerStats, campaignName, mapName) {
     const isBane = (spell.name || '').toLowerCase() === 'bane';
@@ -49,7 +50,7 @@ async function applyBanePenaltyEffect(campaignName, targetName, casterName, slot
     } else {
         effects.push(baneEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, true);
+    writeTargetEffectsBucket(effects, campaignName, true);
 
     addEntry(campaignName, {
         type: 'automation',

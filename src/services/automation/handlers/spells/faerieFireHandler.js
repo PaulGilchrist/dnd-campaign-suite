@@ -7,6 +7,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { spellNoticePopup, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Faerie
 // Fire authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
@@ -55,7 +56,7 @@ async function outlineTarget(campaignName, casterName, targetName, dc, saveResul
     } else {
         effects.push(faerieEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     // Add activeBuffs entry on the target for UI display
     const storedBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName);

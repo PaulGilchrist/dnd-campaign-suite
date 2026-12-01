@@ -24,6 +24,7 @@ vi.mock('../../../services/ui/utils.js', () => ({
 }));
 
 vi.mock('../../runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(() => Promise.resolve()),
 }));

@@ -11,6 +11,7 @@ import { applyTeleportTokenMove } from '../../../services/combat/teleportService
 import '../CharSheet.css';
 import './StepsOfTheFeyTauntModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
 function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, campaignName, saveDc, featureName, newCount, freeCastCountKey, unlimited, onClose }) {
     const [applied, setApplied] = useState(false);
@@ -359,7 +360,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 } else {
                     effects.push(tauntingEffect);
                 }
-                await setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+                await writeTargetEffectsBucket(effects, campaignName);
 
                 addExpiration({ attackerName: playerName, targetName, effects: [
                     { type: 'remove_target_effect', effectKey: 'taunting_step', source: playerName, target: targetName }

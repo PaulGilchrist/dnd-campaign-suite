@@ -20,6 +20,7 @@ vi.mock('../../../services/ui/utils.js', () => ({
 vi.mock('../../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(() => Promise.resolve()),
+    deleteRuntimeKey: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../../services/combat/automation/automationService.js', () => ({
@@ -73,7 +74,7 @@ vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
     normalizeSaveType: vi.fn((t) => t),
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
+import { getRuntimeValue, deleteRuntimeKey } from '../../runtime/useRuntimeState.js';
 import { hasSoulstitchProtection, clearSoulstitchStamp } from '../loggedDiceRollUtils.js';
 import { getCoronaSaveDisadvantage } from '../../../services/combat/auras/coronaAuraUtils.js';
 import { getElderChampionSaveDisadvantage } from '../../../services/combat/auras/elderChampionAuraUtils.js';
@@ -176,7 +177,7 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             expect(rollSaveForCreature).toHaveBeenCalledWith(
                 expect.objectContaining({ name: 'Goblin' }), 'dex', 12, true, false
             );
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         });
 
         it('corona aura grants disadvantage and takes priority over elder champion', async () => {

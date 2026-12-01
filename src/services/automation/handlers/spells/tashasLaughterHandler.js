@@ -7,6 +7,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { spellNoticePopup } from './areaSpellUtils.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): authored
 // 'Concentration, up to 1 minute' (disk 2024 spells.json; 5e 'Up to 1 minute',
@@ -113,7 +114,7 @@ async function tashaSaveFailure(campaignName, casterName, targetName, dc, saveRe
     } else {
         allTargetEffects.push(laughterEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     addEntry(campaignName, {
         type: 'condition',

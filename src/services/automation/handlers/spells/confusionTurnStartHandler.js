@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../services/ui/logService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 /**
  * Confusion turn-start effect handler.
@@ -115,7 +116,7 @@ export function removeConfusionEffect(targetName, campaignName) {
     const effects = Array.isArray(targetEffects) ? targetEffects.filter(
         te => !(te.target === targetName && te.effect === 'confusion')
     ) : [];
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     try {
         addEntry(campaignName, {

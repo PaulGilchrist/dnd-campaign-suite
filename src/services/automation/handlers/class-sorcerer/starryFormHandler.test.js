@@ -24,6 +24,7 @@ import { addExpiration, processExpirationList, sweepCombatScopedExpirations, ent
 import { clearExpirationEffects } from '../../../rules/effects/clearExpirationEffects.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),

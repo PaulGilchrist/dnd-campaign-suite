@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -39,7 +40,7 @@ vi.mock('../../../encounters/encounterToInitiative.js', () => ({
 }));
 
 import { activateWildShape, cleanupWildShape } from './wildShapeCreatureBuilder.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import storage from '../../../ui/storage.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -339,7 +340,7 @@ describe('wildShapeCreatureBuilder', () => {
             expect(cs.creatures[0].beastName).toBeUndefined();
             expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
             expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName, true);
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'activeBuffs', [], campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'tempHp', 0, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', null, campaignName);

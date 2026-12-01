@@ -3,6 +3,7 @@ import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0248: Ancient Silver Dragon Paralyzing Breath. A failed CON save (DC 24)
 // first FAILURE stages Incapacitated until the end of the target's next turn,
@@ -190,7 +191,7 @@ export async function stageParalysisTargets(campaignName, casterName, targetName
         staged.push(targetName);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
     return staged;
 }
 
@@ -231,7 +232,7 @@ function endStagedParalysis({ targetName, casterName, campaignName, skipSync, la
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const idx = stagedIndex(effects, targetName, casterName);
     if (idx >= 0) effects.splice(idx, 1);
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+    writeTargetEffectsBucket(effects, campaignName, skipSync);
     if (!siblingHoldsStage(effects, targetName, stage)) {
         removeCondition(targetName, stage, campaignName, skipSync);
     }
@@ -258,7 +259,7 @@ function escalateToParalyzed({ targetName, casterName, campaignName, skipSync, l
     if (idx >= 0) {
         effects[idx] = { ...effects[idx], stage: 'paralyzed', condition: 'paralyzed' };
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+    writeTargetEffectsBucket(effects, campaignName, skipSync);
     if (!siblingHoldsStage(effects, targetName, 'incapacitated')) {
         removeCondition(targetName, 'incapacitated', campaignName, skipSync);
     }

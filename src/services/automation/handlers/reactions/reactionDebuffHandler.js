@@ -17,6 +17,7 @@ import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
 import { rollD20, rollDie } from '../../../dice/diceRoller.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // Reverse the original damage when an attack that hit is turned into a miss.
 function reverseHitDamage(combatSummary, attackResult, defenderName, nowMisses, campaignName) {
@@ -216,7 +217,7 @@ async function applyBranchesFailedSave({ campaignName, playerName, activeCreatur
         source: featureName,
         value: 1000,
     });
-    await setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    await writeTargetEffectsBucket(effects, campaignName);
 
     addExpiration({ attackerName: playerName, targetName: activeCreatureName, effects: [
         { type: 'remove_target_effect', effectKey: 'speed_reduction', source: featureName, target: activeCreatureName }
@@ -480,7 +481,7 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
     } else {
         storedEffects[existingIndex] = protectionEffect;
     }
-    await setRuntimeValue('campaign', 'targetEffects', storedEffects, campaignName);
+    await writeTargetEffectsBucket(storedEffects, campaignName);
 
     const result = await handleDisadvantageDebuff({ action, campaignName, attackerName: lastAttackerName, combatSummary });
     return applied(result);
@@ -555,7 +556,7 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
     } else {
         flareEffects[flareIndex] = flareEffect;
     }
-    await setRuntimeValue('campaign', 'targetEffects', flareEffects, campaignName);
+    await writeTargetEffectsBucket(flareEffects, campaignName);
 
     await setRuntimeValue(playerName, latchKey, currentRound, campaignName);
 

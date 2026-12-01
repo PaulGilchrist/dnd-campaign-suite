@@ -22,6 +22,7 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
@@ -282,12 +283,11 @@ describe('bladeWardHandler.handle', () => {
         CAMPAIGN_NAME
       );
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+      // The ward te was the only row — drain-to-evict DELETEs the bucket.
+      expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
-        [],
-        CAMPAIGN_NAME,
-        true
+        CAMPAIGN_NAME
       );
       expect(result).toEqual({
         type: 'popup',

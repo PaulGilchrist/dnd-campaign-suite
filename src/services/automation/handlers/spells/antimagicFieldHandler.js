@@ -1,11 +1,12 @@
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Antimagic
 // Field authored 'Up to 1 hour' (disk 5e spells.json, concentration:true) / 2024
@@ -107,7 +108,7 @@ async function applyAntimagicField(creatures, casterName, campaignName) {
         affectedCount++;
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     await addEntry(campaignName, {
         type: 'ability_use',
@@ -126,7 +127,7 @@ async function removeAntimagicField(casterName, campaignName) {
     const filtered = storedEffects.filter(
         te => !(te.effect === AMF_EFFECT && te.source === casterName)
     );
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+    writeTargetEffectsBucket(filtered, campaignName);
 
     if (affectedCreatures.length > 0) {
         await addEntry(campaignName, {

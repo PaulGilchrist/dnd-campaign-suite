@@ -1,7 +1,8 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js';
 import { addEntry } from '../../ui/logService.js';
 import storage from '../../ui/storage.js';
+import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 
 const SUMMONED_EFFECT = 'summoned';
 
@@ -30,7 +31,7 @@ export function vanishSummonAtZeroHp(creature, combatSummary, campaignName) {
         te => !(te.effect === SUMMONED_EFFECT && te.target === name && te.source === summonedBy)
     );
     if (filtered.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+        writeTargetEffectsBucket(filtered, campaignName);
     }
 
     if (removed) {
@@ -83,6 +84,6 @@ export function removeSummonedCreatures(sourceName, campaignName) {
         te => !(te.effect === SUMMONED_EFFECT && te.source === sourceName && (te.summonSource === 'spell' || te.summonSource === 'true_polymorph'))
     );
     if (filtered.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 }

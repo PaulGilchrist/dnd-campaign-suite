@@ -18,6 +18,7 @@ import classes5e from '../../../../public/data/classes.json' with { type: 'json'
 import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' }
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
   setRuntimeBatch: vi.fn(),
   setRuntimeValue: vi.fn(),

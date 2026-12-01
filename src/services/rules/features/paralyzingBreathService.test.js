@@ -51,6 +51,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -76,7 +77,7 @@ import {
     applyParalyzingBreathTurnEnd,
     PARALYZING_STAGED_TE,
 } from './paralyzingBreathService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
@@ -156,6 +157,15 @@ beforeEach(() => {
         if (!store[owner]) store[owner] = {};
         store[owner][key] = jclone(value);
         writes.push({ owner, key, value: jclone(value), skipSync });
+        return Promise.resolve();
+    });
+    // Drain-to-evict: the last-row drain DELETEs the key — the store mirror
+    // faithfully loses the bucket (reads answer null; consumers guard with a
+    // falsy fallback); the mutation census records the evict as an empty entry.
+    deleteRuntimeKey.mockImplementation((owner, key, campaign) => {
+        assertScope(owner, key, campaign, 'delete');
+        if (store[owner]) delete store[owner][key];
+        writes.push({ owner, key, value: [], skipSync: false });
         return Promise.resolve();
     });
     addEntry.mockImplementation((campaign, entry) => {

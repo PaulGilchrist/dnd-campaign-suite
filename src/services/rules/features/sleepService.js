@@ -8,6 +8,7 @@ import { hasTranceTrait } from '../effects/tranceRules.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
 import { executeHandler } from '../../automation/index.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export const SLEEP_TE_EFFECT = 'sleep_staged';
 
@@ -205,7 +206,7 @@ export async function stageSleepTargets(campaignName, casterName, targetNames, s
         staged.push(targetName);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     if (!spec.concentrate) return staged;
 
@@ -255,7 +256,7 @@ function endSleepOnSaveSuccess({ targetName, casterName, campaignName, skipSync,
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const idx = sleepIndex(effects, targetName, casterName);
     if (idx >= 0) effects.splice(idx, 1);
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+    writeTargetEffectsBucket(effects, campaignName, skipSync);
     if (!siblingSleepHoldsStage(effects, targetName, 'incapacitated')) {
         removeCondition(targetName, 'incapacitated', campaignName, skipSync);
     }
@@ -278,7 +279,7 @@ function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec 
     if (idx >= 0) {
         effects[idx] = { ...effects[idx], stage: 'unconscious', condition: 'unconscious' };
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName, skipSync);
+    writeTargetEffectsBucket(effects, campaignName, skipSync);
     if (!siblingSleepHoldsStage(effects, targetName, 'incapacitated')) {
         removeCondition(targetName, 'incapacitated', campaignName, skipSync);
     }
@@ -393,7 +394,7 @@ export function wakeSleepTarget(campaignName, targetName, reason, options = {}) 
     // ladders' te behind cleared conditions. Per-instance consequence of
     // multi-source coexistence: each retired te logs its OWN source/stage.
     const filtered = effects.filter(te => !(te.effect === SLEEP_TE_EFFECT && targetOf(te) === targetName));
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, skipSync);
+    writeTargetEffectsBucket(filtered, campaignName, skipSync);
     removeCondition(targetName, 'incapacitated', campaignName, skipSync);
     removeCondition(targetName, 'unconscious', campaignName, skipSync);
 

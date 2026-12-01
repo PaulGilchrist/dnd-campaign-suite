@@ -49,6 +49,7 @@ const writes = [];
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
     setRuntimeValue: (name, key, value) => { writes.push(`${name}.${key}`); runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
+    deleteRuntimeKey: (name, key) => { writes.push(`${name}.${key}`); delete runtimeStore[`${name}.${key}`]; return Promise.resolve(); },
 }));
 
 vi.mock('../../ui/logService.js', () => ({
@@ -112,7 +113,7 @@ describe('MA-0102 weakening_breath_auto_success expiration type', () => {
 
         clearExpirationEffects(EXPIRATION, TARGET, GOLD, CAMPAIGN);
 
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
         expect(writes).toEqual(['campaign.targetEffects']);
         expect(logs).toEqual([AUTO_SUCCESS_LOG]);
     });
@@ -124,7 +125,7 @@ describe('MA-0102 weakening_breath_auto_success expiration type', () => {
         const nullTe = { target: TARGET, effect: 'weakening_breath' };
         runtimeStore['campaign.targetEffects'] = [nullTe];
         clearExpirationEffects(legacyClock, TARGET, GOLD, CAMPAIGN);
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
         expect(writes).toEqual(['campaign.targetEffects']);
 
         // te HAS source, clock does NOT → survives (no collateral on modern rows).

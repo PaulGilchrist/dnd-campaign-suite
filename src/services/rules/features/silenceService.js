@@ -1,7 +1,8 @@
 import { getDistanceFeet } from '../combat/rangeValidation.js';
 import { isDistanceInRange } from '../combat/rangeCheck.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 const SILENCE_EFFECT = 'silence';
 const SILENCE_TARGET_EFFECT = 'silenced';
@@ -126,7 +127,7 @@ export function addSilencedTarget(casterName, targetName, campaignName) {
             duration: 'concentration',
         });
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 }
 
 export function removeSilencedTargets(casterName, campaignName) {
@@ -136,7 +137,7 @@ export function removeSilencedTargets(casterName, campaignName) {
         te => !(te.effect === SILENCE_TARGET_EFFECT && te.source === casterName)
     );
     if (cleaned.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName);
+        writeTargetEffectsBucket(cleaned, campaignName);
     }
     return targetEffects
         .filter(te => te.effect === SILENCE_TARGET_EFFECT && te.source === casterName)

@@ -1,4 +1,4 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
@@ -8,6 +8,7 @@ import { getMonsterSaveBonuses, getNextUniqueMonsterName } from '../../../encoun
 import { infoPopup } from '../../common/infoPopup.js';
 import { resolveEnforcement } from '../../../combat/canTakeAction.js';
 import { registerCompanion } from '../../../combat/turnState.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const MAX_TARGETS_KEY = 'animateDeadMaxTargets';
 
@@ -156,7 +157,7 @@ export async function confirmAnimateDead(action, playerStats, campaignName, { zo
     const targetEffects = [...getTargetEffects(), ...summonedMarkers];
 
     await storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
-    await setRuntimeValue('campaign', 'targetEffects', targetEffects, campaignName);
+    await writeTargetEffectsBucket(targetEffects, campaignName);
     // §18 D2: with enforcement.turnLock engaged, the animated undead are
     // LINKED to the caster's turn — the turn-lock admits them while the
     // caster is active, and their economy charges their own entries.

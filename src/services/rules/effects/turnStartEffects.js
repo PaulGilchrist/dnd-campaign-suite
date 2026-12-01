@@ -17,6 +17,7 @@ import { applyWhirlwindTurnStart } from '../features/whirlwindService.js';
 import { applyGuardianOfFaithTurnStart } from '../../automation/handlers/spells/guardianOfFaithHandler.js';
 import utils from '../../ui/utils.js';
 import storage from '../../ui/storage.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 const KEY = 'pendingExpirations';
 
@@ -143,7 +144,7 @@ function endStarryFormIfIncapacitated(activeName, campaignName) {
     const tes = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const filteredTes = tes.filter(te => !(te.effect === 'starry_form' && te.source === activeName && te.target === activeName));
     if (filteredTes.length !== tes.length) {
-        setRuntimeValue('campaign', 'targetEffects', filteredTes, campaignName);
+        writeTargetEffectsBucket(filteredTes, campaignName);
     }
     const queue = getRuntimeValue(activeName, KEY, campaignName);
     if (Array.isArray(queue)) {

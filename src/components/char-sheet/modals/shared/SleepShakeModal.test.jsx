@@ -71,7 +71,15 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => {
     store[name] = { ...(store[name] || {}), [key]: value };
     return Promise.resolve();
   };
-  return { getRuntimeValue, setRuntimeValue, __store: store, __reads: reads, __writes: writes };
+  // Drain-to-evict: mirror the real deleteRuntimeKey so reads after the last
+  // row drains observe the eviction (absence), not a stale row.
+  const deleteRuntimeKey = vi.fn((name, key) => {
+    if (store[name]) {
+      delete store[name][key];
+    }
+    return Promise.resolve();
+  });
+  return { getRuntimeValue, setRuntimeValue, deleteRuntimeKey, __store: store, __reads: reads, __writes: writes };
 });
 vi.mock('../../../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
@@ -282,10 +290,11 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     selectAndShake();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 
-    // te shed: the campaign targetEffects write removed ONLY the sleep te.
-    const teWrites = runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'targetEffects');
-    expect(teWrites.length).toBeGreaterThanOrEqual(1);
-    expect(teWrites.at(-1)[2]).toEqual([]);
+    // te shed: the last sleep row drains the campaign targetEffects bucket —
+    // drain-to-evict DELETEs the key (deleteRuntimeKey), never a `[]` POST.
+    expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+    expect(runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'targetEffects' && w[2].length === 0)).toHaveLength(0);
+    expect(runtimeState.__store.campaign?.targetEffects).toBeUndefined();
     // condition wake: exactly ONE activeConditions write — the wake lane's —
     // poisoned survives, no double write from the (already-clean) confirm seam.
     const condWrites = runtimeState.__writes.filter(w => w[0] === 'Goblin A' && w[1] === 'activeConditions');
@@ -374,9 +383,11 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
 
     // Zero economy writes (the charge no-oped).
     expect(runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'turnState')).toHaveLength(0);
-    // Wake still happened: te shed + exactly one activeConditions write.
-    const teWrites = runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'targetEffects');
-    expect(teWrites.at(-1)[2]).toEqual([]);
+    // Wake still happened: te EVICTED (drain-to-evict DELETE) + exactly one
+    // activeConditions write.
+    expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+    expect(runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'targetEffects')).toHaveLength(0);
+    expect(runtimeState.__store.campaign?.targetEffects).toBeUndefined();
     const condWrites = runtimeState.__writes.filter(w => w[0] === 'Goblin A' && w[1] === 'activeConditions');
     expect(condWrites).toHaveLength(1);
     expect(condWrites[0][2]).toEqual(['poisoned']);

@@ -14,6 +14,7 @@ import { GATED_TRACKED_KEYS } from '../trackedResources.js'
 import utils from '../../../services/ui/utils.js'
 import { sweepRestClocks } from './zoneDurationClock.js'
 import { getCelestialResilienceSelfTempHp } from './restRules-celestialResilience.js'
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // Campaign targetEffect keys cleared on long rest, in original evaluation order.
 // Each entry is a list of effect keys removed by one read/filter/write cycle.
@@ -121,7 +122,7 @@ function clearLongRestSummonEffects(campaignName, name) {
   const involvesResting = te => te.target === mine || te.source === mine
   const storedEffects = getRuntimeValue('campaign', 'targetEffects') || []
   if (Array.isArray(storedEffects)) {
-    setRuntimeValue('campaign', 'targetEffects', storedEffects.filter(te => !(involvesResting(te) && (te.effect === 'globe_barrier' || te.effect === 'antimagic_field' || te.effect === 'protection_from_evil_and_good' || te.effect === 'forcecage' || te.effect === 'polymorph' || te.effect === 'animal_shapes' || te.effect === 'true_polymorph' || te.effect === 'object_transform' || te.effect === 'shapechange'))), campaignName)
+    writeTargetEffectsBucket(storedEffects.filter(te => !(involvesResting(te) && (te.effect === 'globe_barrier' || te.effect === 'antimagic_field' || te.effect === 'protection_from_evil_and_good' || te.effect === 'forcecage' || te.effect === 'polymorph' || te.effect === 'animal_shapes' || te.effect === 'true_polymorph' || te.effect === 'object_transform' || te.effect === 'shapechange'))), campaignName)
   }
 
   const longRestCs = getCombatSummary(campaignName)
@@ -272,7 +273,7 @@ function clearLongRestCampaignTargetEffects(campaignName, name) {
     const effects = getRuntimeValue('campaign', 'targetEffects') || []
     const filtered = effects.filter(e => !effectKeys.includes(e.effect) || (e.target !== mine && e.source !== mine))
     if (filtered.length !== effects.length) {
-      setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true)
+      writeTargetEffectsBucket(filtered, campaignName, true)
     }
   }
 }
@@ -310,7 +311,7 @@ function endWildShapesOnLongRest(campaignName, name) {
     const te = getRuntimeValue('campaign', 'targetEffects') || []
     const filtered = te.filter(e => !(e.effect === 'wild_shape' && e.source === wsSource))
     if (filtered.length !== te.length) {
-      setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true)
+      writeTargetEffectsBucket(filtered, campaignName, true)
     }
     const buffs = getRuntimeValue(wsSource, 'activeBuffs') || []
     setRuntimeValue(wsSource, 'activeBuffs', buffs.filter(b => b.effect !== 'shape_shift'), campaignName)

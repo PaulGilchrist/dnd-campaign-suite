@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -33,7 +34,7 @@ import {
     getSanctuaryTarget,
 } from './sanctuaryHandler.js';
 
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 
@@ -296,12 +297,10 @@ describe('endSanctuary', () => {
 
         endSanctuary(casterName, targetName, campaignName, 'Target attacked');
 
-        const call = effectWrite();
-        expect(call[2]).toEqual([]);
-        expect(call[3]).toBe(campaignName);
-        // NOTE: the handler passes a 5th arg (true) but the production
-        // setRuntimeValue signature takes 4 params — it is inert; do not
-        // grow a "sync flag" contract on it.
+        // drain-to-evict: the last sanctuary row DELETEs the campaign key —
+        // the emptied bucket is never POSTed as [].
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+        expect(effectWrite()).toBeUndefined();
     });
 });
 

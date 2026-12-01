@@ -1,5 +1,6 @@
 import { setRuntimeValue, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export async function triggerBlur(spell, metaCtx, playerStats, campaignName, _mapName) {
     const isBlur = (spell.name || '').toLowerCase() === 'blur';
@@ -44,7 +45,7 @@ export async function triggerBlur(spell, metaCtx, playerStats, campaignName, _ma
         duration: 'concentration',
     };
     filtered.push(blurEffect);
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+    writeTargetEffectsBucket(filtered, campaignName);
 
     // Log to campaign
     addEntry(campaignName, {

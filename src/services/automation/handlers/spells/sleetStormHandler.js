@@ -12,6 +12,7 @@ import { playerIsImmuneToCondition } from '../../../combat/automation/automation
 import { breakConcentration } from '../../../combat/concentration/concentrationService.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
 // PER-TARGET Prone leg: Sleet Storm authored 'Up to 1 minute' (disk 5e
@@ -285,7 +286,7 @@ async function applySleetStormProneTarget(campaignName, casterName, targetName, 
     } else {
         effects.push(sleetEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 }
 
 async function shouldSkipSleetAreaSave({ casterName, targetName, campaignName, mapName, tracking, targetStats }) {

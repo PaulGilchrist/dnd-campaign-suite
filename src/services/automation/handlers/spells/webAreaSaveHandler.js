@@ -10,6 +10,7 @@ import { playerIsImmuneToCondition } from '../../../combat/automation/automation
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 /**
  * Web spell handler for 2024 ruleset.
@@ -74,7 +75,7 @@ function stampWebZoneEffects(campaignName, casterName, targets, dc) {
             zoneEffects.push(webEffect);
         }
     }
-    setRuntimeValue('campaign', 'targetEffects', zoneEffects, campaignName);
+    writeTargetEffectsBucket(zoneEffects, campaignName);
 }
 
 // Duration → expiry-clock for the Web zone and its Restrained clocks.

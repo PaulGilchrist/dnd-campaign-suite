@@ -24,6 +24,7 @@ import { grantInfernalWound } from '../../../services/rules/features/infernalWou
 import { stagePetrifyingBiteTargets } from '../../../services/rules/features/cockatricePetrifyService.js';
 import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp, mergeTempHpAbsorb } from './damageHandlerUtils.js';
 import { abilitySaveDisadvantageActive } from '../../../services/combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
 const SECONDARY_LOG_SUFFIXES = ['Name', 'Formula', 'Rolls', 'Total', 'Modifier', 'DamageType', 'FinalDamage', 'SaveResult', 'SaveRoll', 'SaveBonus', 'SaveRawRolls', 'DcSuccess'];
 const SECONDARY_POPUP_SUFFIXES = ['Name', 'Formula', 'Rolls', 'Total', 'Modifier', 'DamageType', 'FinalDamage'];
@@ -81,7 +82,7 @@ function consumeDisadvantageStamp(targetName, campaignName) {
     const idx = targetEffects.findIndex(te => te.target === targetName && te.effect === 'disadvantage_on_next_save');
     if (idx === -1) return false;
     targetEffects.splice(idx, 1);
-    setRuntimeValue('campaign', 'targetEffects', [...targetEffects], campaignName);
+    writeTargetEffectsBucket([...targetEffects], campaignName);
     return true;
 }
 

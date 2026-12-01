@@ -1,6 +1,7 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -30,7 +31,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         allTargetEffects.push(mockeryEffect);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: playerStats.name },

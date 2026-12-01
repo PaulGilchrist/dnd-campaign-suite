@@ -7,7 +7,7 @@
  *  - resolver seam rollConditionSave called ONCE with exact args; dice come from that
  *    seam, never a clock (turn-based mandate — adjudication prompts wait indefinitely).
  *  - success: removeCondition with the original condition + per-spell cleanup exact payloads
- *    (cleared targetEffects written as literal bytes, exact log rollType/saveDc/saveType).
+ *    (the last-row drain evicts the campaign targetEffects key, exact log rollType/saveDc/saveType).
  *  - failure: nothing removed; ray-of-enfeeblement logs "kept"; caster Maze concentration held.
  *  - popup + combat-log exact bytes, incl. multi-roll advantage passthrough (CLA-209).
  *  - persistence identity (#825): storage.set writes the LIVE combatSummary reference;
@@ -71,6 +71,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 import storage from '../../services/ui/storage.js';
@@ -79,7 +80,7 @@ import { removeMazeEffect } from '../../services/automation/handlers/spells/maze
 import { removeSlowEffectsForTarget } from '../../services/combat/conditions/slowEffects.js';
 import { logConditionSave } from '../../services/encounters/combatLoggingService.js';
 import { addEntry } from '../../services/ui/logService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../hooks/runtime/useRuntimeState.js';
 
 function makeSuccessRoll(overrides = {}) {
     return {
@@ -99,7 +100,8 @@ function defaultTargetEffects(target, effect, source, dc) {
     return [{ target, effect, source, dc }];
 }
 
-// Single-target-effect fixture: removeTargetEffect's filter then writes exactly [].
+// Single-target-effect fixture: removeTargetEffect's filter drains the bucket
+// to zero → the shared writer evicts the key (deleteRuntimeKey).
 function teFor(effect, target = 'Alice', source = 'Goblin', dc = 15) {
     return defaultTargetEffects(target, effect, source, dc);
 }
@@ -241,7 +243,7 @@ describe('createRollConditionSaveHandler', () => {
     // ------------------------------------------------------------------
     // Spell cleanups on successful saves (this lane's inline handlers)
     // ------------------------------------------------------------------
-    it("Otto's Irresistible Dance success: removes speed_zero, clears targetEffects to [], logs both entries", async () => {
+    it("Otto's Irresistible Dance success: removes speed_zero, evicts the emptied targetEffects key, logs both entries", async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
         getRuntimeValue.mockImplementation((key, prop) =>
             key === 'campaign' && prop === 'targetEffects' ? teFor('ottos_irresistible_dance') : null);
@@ -253,7 +255,7 @@ describe('createRollConditionSaveHandler', () => {
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
         });
         // Fixture holds the matching te alone → cleared write is the literal empty array.
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(addEntry).toHaveBeenCalledWith(
             'test-campaign', expect.objectContaining({
                 type: 'save_result', characterName: 'Goblin', rollType: 'save-ottos-dance',
@@ -265,7 +267,7 @@ describe('createRollConditionSaveHandler', () => {
         );
     });
 
-    it("Tasha's Hideous Laughter success (saving prone): removes prone + incapacitated, clears targetEffects to [], logs both", async () => {
+    it("Tasha's Hideous Laughter success (saving prone): removes prone + incapacitated, evicts the emptied targetEffects key, logs both", async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
         getRuntimeValue.mockImplementation((key, prop) =>
             key === 'campaign' && prop === 'targetEffects' ? teFor('tashas_hideous_laughter', 'Alice', 'Goblin', 10) : null);
@@ -280,7 +282,7 @@ describe('createRollConditionSaveHandler', () => {
             combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'incapacitated' },
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
         });
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(addEntry).toHaveBeenCalledWith(
             'test-campaign', expect.objectContaining({
                 type: 'save_result', characterName: 'Goblin', rollType: 'save-tashas-laughter',
@@ -303,10 +305,10 @@ describe('createRollConditionSaveHandler', () => {
             combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'prone' },
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
         });
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
     });
 
-    it('Confusion success: removes charmed + speed_zero, clears targetEffects to [], logs both', async () => {
+    it('Confusion success: removes charmed + speed_zero, evicts the emptied targetEffects key, logs both', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
         getRuntimeValue.mockImplementation((key, prop) =>
             key === 'campaign' && prop === 'targetEffects' ? teFor('confusion') : null);
@@ -321,7 +323,7 @@ describe('createRollConditionSaveHandler', () => {
             combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'speed_zero' },
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
         });
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(addEntry).toHaveBeenCalledWith(
             'test-campaign', expect.objectContaining({
                 type: 'save_result', characterName: 'Goblin', rollType: 'save-confusion',
@@ -381,7 +383,7 @@ describe('createRollConditionSaveHandler', () => {
         expect(releaseLogs.length).toBe(1);
     });
 
-    it('Ray of Enfeeblement success: clears targetEffects to [], breaks caster concentration, logs save-ends; unrelated caster concentration survives rerun', async () => {
+    it('Ray of Enfeeblement success: evicts the emptied targetEffects key, breaks caster concentration, logs save-ends; unrelated caster concentration survives rerun', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
         getRuntimeValue.mockImplementation((key, prop) =>
             key === 'campaign' && prop === 'targetEffects' ? teFor('ray_of_enfeeble_debuff', 'Alice', 'Merlin', 17) : null);
@@ -389,7 +391,7 @@ describe('createRollConditionSaveHandler', () => {
 
         await createHandler()('Alice', { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: 17, ability: 'con' });
 
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         const merlin = mockCombatSummary.creatures.find(c => c.name === 'Merlin');
         expect(merlin.concentration).toBeNull();
         expect(addEntry).toHaveBeenCalledWith(
@@ -464,7 +466,7 @@ describe('createRollConditionSaveHandler', () => {
             combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'speed_zero' },
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
         });
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(addEntry).toHaveBeenCalledWith(
             'test-campaign', expect.objectContaining({ rollType: 'save-ottos-dance', success: true })
         );
@@ -495,7 +497,7 @@ describe('createRollConditionSaveHandler', () => {
                 condition: 'Ray of Enfeeblement debuff', note: expect.stringContaining('continues'),
             })
         );
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
 
         await handler('Alice', { key: 'incapacitated', label: 'Incapacitated', dc: 20, ability: 'int' });
         expect(removeMazeEffect).not.toHaveBeenCalled();
@@ -538,6 +540,7 @@ describe('createRollConditionSaveHandler', () => {
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
         });
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
+        expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(addEntry).not.toHaveBeenCalled();
     });
 
@@ -618,7 +621,7 @@ describe('createRollConditionSaveHandler', () => {
         await expect(createHandler()('Alice', { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' }))
             .resolves.toBeUndefined();
 
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(mockSetConditionPopup).toHaveBeenCalledWith({ success: true });
     });
 });

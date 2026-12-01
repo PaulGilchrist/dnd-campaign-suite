@@ -7,6 +7,7 @@ import { getCombatSummary, getCurrentCombatRound } from '../../../services/encou
 import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
 function HurlThroughHellModal({ action, playerStats, campaignName, targetName, saveType, saveDc, damageType, damageExpression, damageTotal, _dieRoll, currentUses, maxUses, pactSlotLevel, pactSlotsAvailable, pactMagicRecharge, onClose }) {
     const [step, setStep] = useState('info'); // 'info' | 'result'
@@ -157,7 +158,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                 teleport: true,
                 returnToSpace: true,
             }];
-            setRuntimeValue('campaign', 'targetEffects', newEffects, campaignName);
+            writeTargetEffectsBucket(newEffects, campaignName);
 
             // Incapacitated + the return-to-space teleport resolve at the
             // end of the caster's next turn (2 rounds, codebase convention)

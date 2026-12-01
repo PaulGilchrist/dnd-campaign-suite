@@ -7,6 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { sendFleshToStonePrompt } from '../../../combat/conditions/savePromptService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Flesh to
 // Stone authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
@@ -125,7 +126,7 @@ async function handleFleshToStoneRestrained({ campaignName, casterName, action, 
     } else {
         allTargetEffects.push(fleshEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     // Set up recurring save tracking for end-of-turn saves
     const saveTrackingKey = `_fleshToStone_${targetName.replace(/\s+/g, '_')}`;

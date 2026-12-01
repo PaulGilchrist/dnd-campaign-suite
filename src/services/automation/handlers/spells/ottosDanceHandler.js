@@ -6,6 +6,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Otto's
 // Irresistible Dance (2024-only spell; 5e disk carries no row) authored
@@ -186,7 +187,7 @@ async function processOttoDanceFailedSave({ casterName, targetName, action, dc, 
     } else {
         allTargetEffects.push(danceEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     addEntry(campaignName, {
         type: 'save_result',

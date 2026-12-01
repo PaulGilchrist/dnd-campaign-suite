@@ -9,6 +9,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
 import { loadSpells } from '../../../ui/dataLoader.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 /**
  * Forcecage spell handler (per-ruleset).
@@ -289,7 +290,7 @@ export async function gateForcecageTeleportAttempt(spell, playerStats, campaignN
             const effects = Array.isArray(stored) ? stored : [];
             const next = effects.filter(te => !(te.effect === 'forcecage' && te.target === casterName && exitedSources.has(te.source)));
             if (next.length !== effects.length) {
-                setRuntimeValue('campaign', 'targetEffects', next, campaignName);
+                writeTargetEffectsBucket(next, campaignName);
             }
             // GT-a=A: the escape also cancels every defeated cage's armed
             // clock on its caster's store (see cancelForcecageEscapeClocks).
@@ -353,7 +354,7 @@ function imprisonTarget(targetName, casterName, dc, campaignName, { isConcentrat
     } else {
         effects.push(forcecageEffect);
     }
-    setRuntimeValue('campaign', 'targetEffects', effects, campaignName);
+    writeTargetEffectsBucket(effects, campaignName);
 
     // FACET 3: the pre-fix unmarked hold becomes the authored-hour clock
     // {rounds:600, until:'rest'} (canonical parser off the disk duration). 5e:

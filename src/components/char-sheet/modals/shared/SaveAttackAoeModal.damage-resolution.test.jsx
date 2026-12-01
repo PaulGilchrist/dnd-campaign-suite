@@ -37,6 +37,7 @@ vi.mock('../../../../services/combat/automation/automationExpressions.js', () =>
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
@@ -251,8 +252,10 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
     });
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin A', 12, ['Fire'], expect.anything());
 
-    // One-shot effect: the te is stripped after the save.
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], 'test-campaign');
+    // One-shot effect: the te is stripped after the save — drain-to-evict
+    // DELETEs the emptied bucket (never a `[]` POST).
+    expect(useRuntimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
   });
 
   // ── MA-0563: dual-pool AoE save rows (Death Knight Hellfire Orb) ──

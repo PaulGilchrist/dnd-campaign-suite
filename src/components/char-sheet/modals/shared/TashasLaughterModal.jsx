@@ -17,6 +17,7 @@ import {
 } from './AreaEffectSaveFlow.utils.js';
 import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
 import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
+import { writeTargetEffectsBucket } from '../../../../services/combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Component
 // lane: PURE durationLadder leaf (never drags the queue engine graph into a
@@ -163,7 +164,7 @@ function TashasLaughterModal({
         } else {
             allTargetEffects.push(laughterEffect);
         }
-        setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+        writeTargetEffectsBucket(allTargetEffects, campaignName);
     }, []);
 
     const resolveAllSaves = useCallback(async (selectedNames) => {

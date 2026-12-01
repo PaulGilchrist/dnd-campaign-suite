@@ -13,6 +13,7 @@ import { clearFleshToStonePrompt } from '../conditions/savePromptService.js'
 import { removeHeroismBuff } from '../../rules/features/heroismService.js'
 import { removeSummonedCreatures } from '../summons/summonedCreatureService.js'
 import { revertTruePolymorph } from '../../automation/handlers/spells/truePolymorphService.js'
+import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 
 async function rollConcentrationSave({ creature, concentration, characters, campaignNpcs, campaignName, mapName, getName, disadvantage = false }) {
     const saveBonus = await getCreatureSaveBonus(creature, 'con', characters, campaignNpcs, getName)
@@ -55,7 +56,7 @@ function clearAllConcentrations(campaignName, restingCreatureName) {
     const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const filteredEffects = allTargetEffects.filter(te => !(te.source === restingCreatureName && te.duration === 'concentration'));
     if (filteredEffects.length !== allTargetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filteredEffects, campaignName, true);
+        writeTargetEffectsBucket(filteredEffects, campaignName, true);
     }
 }
 
@@ -65,7 +66,7 @@ function removeTargetEffectsByEffect(effectKey, source, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const filtered = storedEffects.filter(te => !(te.effect === effectKey && (te.source === source || te.caster === source)));
     if (filtered.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 }
 
@@ -97,7 +98,7 @@ function clearHexEffects(campaignName, casterName) {
     const cleared = storedEffects.filter(te =>
         ['hex_ability_check_disadvantage', 'hex_save_disadvantage'].includes(te.effect) && te.source === casterName)
     if (cleared.length === 0) return
-    setRuntimeValue('campaign', 'targetEffects', storedEffects.filter(te => !cleared.includes(te)), campaignName, true)
+    writeTargetEffectsBucket(storedEffects.filter(te => !cleared.includes(te)), campaignName, true)
     const targets = [...new Set(cleared.map(te => te.target))]
     addEntry(campaignName, {
         type: 'automation',
@@ -258,7 +259,7 @@ function clearCasterConcentrationTargetEffects(casterName, campaignName) {
     if (casterEffects.length === 0) return
 
     const remaining = targetEffects.filter(te => !(te.source === casterName && te.duration === 'concentration'))
-    setRuntimeValue('campaign', 'targetEffects', remaining, campaignName, true)
+    writeTargetEffectsBucket(remaining, campaignName, true)
 
     for (const effect of casterEffects) {
         if (effect.target) {
@@ -373,7 +374,7 @@ function clearTashasHideousLaughter(casterName, campaignName) {
             logConditionEvent({ campaignName, action: 'removed', creatureName: te.target, conditionLabel: 'Prone, Incapacitated', dc: 'Concentration lost by ' + casterName });
         }
     }
-    setRuntimeValue('campaign', 'targetEffects', filteredLaughterEffects, campaignName, true);
+    writeTargetEffectsBucket(filteredLaughterEffects, campaignName, true);
 }
 
 async function cleanupConcentrationEffects(casterName, spellName, campaignName) {
@@ -458,7 +459,7 @@ function cleanupHolyAuraEffects(casterName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const filteredEffects = storedEffects.filter(te => !(te.effect === 'holy_aura' && te.source === casterName));
     if (filteredEffects.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filteredEffects, campaignName);
+        writeTargetEffectsBucket(filteredEffects, campaignName);
     }
     // #990-fix(d): dirty-guarded — pre-fix these two caster keys were reset on EVERY concentration break
     // regardless of spell (T13 churn capture: two writes on a caster holding neither key). Dirty arm pinned T9.
@@ -491,7 +492,7 @@ function cleanupFleshToStoneEffects(casterName, campaignName) {
         // re-reads, so the pre-fix unconditional write re-broadcast an unchanged array (#934 write-once parity;
         // churn captured pre-fix T12, dirty leg still writes once).
         if (cleanedEffects.length !== allTargetEffects.length) {
-            setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+            writeTargetEffectsBucket(cleanedEffects, campaignName);
         }
         setRuntimeValue('campaign', key, null, campaignName);
         clearFleshToStonePrompt(campaignName, targetName);

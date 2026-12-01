@@ -5,6 +5,7 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationExp
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const REGEN_NAME = 'Regenerate';
 const REGEN_EFFECT_KEY = 'regenerate';
@@ -65,7 +66,7 @@ function stampRegenerateEffect(targetName, casterName, campaignName) {
         effect: REGEN_EFFECT_KEY,
         source: casterName,
     });
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+    writeTargetEffectsBucket(filtered, campaignName);
 }
 
 function resolveRegenerateHealAmount(initialRoll) {

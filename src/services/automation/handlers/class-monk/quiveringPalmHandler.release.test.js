@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // ── Mocks ──────────────────────────────────────────────────────
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
@@ -41,7 +42,7 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { applyRelease } from './quiveringPalmHandler.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -118,7 +119,7 @@ describe('quiveringPalmHandler.applyRelease — targetEffects cleanup', () => {
     ]);
   });
 
-  it('writes an empty targetEffects array when stored effects are undefined', async () => {
+  it('evicts the targetEffects bucket when stored effects are undefined', async () => {
     const ps = makePlayerStats();
     const action = makeAction();
 
@@ -126,7 +127,11 @@ describe('quiveringPalmHandler.applyRelease — targetEffects cleanup', () => {
 
     await applyRelease(action, ps, campaignName, 'Goblin');
 
-    // Pins the `|| []` guard in cleanupQuiveringPalmEffect — never persist undefined.
-    expect(targetEffectsWrite()[2]).toEqual([]);
+    // Pins the `|| []` guard in cleanupQuiveringPalmEffect — never persist
+    // undefined; the drained bucket EVICTs the key (drain-to-evict), never [].
+    expect(setRuntimeValue.mock.calls.some(
+      call => call[0] === 'campaign' && call[1] === 'targetEffects'
+    )).toBe(false);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
   });
 });

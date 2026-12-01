@@ -37,6 +37,7 @@ import spells5e from '../../../../../public/data/spells.json' with { type: 'json
 import spells2024 from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
@@ -85,7 +86,7 @@ vi.mock('./truePolymorphService.js', () => ({ revertTruePolymorph: vi.fn() }));
 vi.mock('./shapechangeService.js', () => ({ revertShapechange: vi.fn() }));
 vi.mock('../../../combat/summons/summonedCreatureService.js', () => ({ removeSummonedCreatures: vi.fn() }));
 
-import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, setRuntimeObject, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -698,7 +699,7 @@ describe('animalShapesService', () => {
       expect(creature.speed).toEqual({ walk: 30 });
       expect(creature.animalShapesSource).toBeUndefined();
       expect(creature.beastName).toBeUndefined();
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName, true);
+      expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
       expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
       expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 0, animalShapesTempHp: 0 }, campaignName);
       expect(revertPolymorph).not.toHaveBeenCalled();

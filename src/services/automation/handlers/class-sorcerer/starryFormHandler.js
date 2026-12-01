@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const CONSTELLATION_OPTIONS = ['Archer', 'Chalice', 'Dragon'];
 
@@ -207,7 +208,7 @@ export async function applyConstellationOption(action, playerStats, campaignName
         duration: auto.duration, // Q8: disk byte rides verbatim (see buffEntry above)
     };
     const newTargetEffects = [...allTargetEffects.filter(te => te.effect !== 'starry_form' || te.source !== playerName), starryTargetEffect];
-    setRuntimeValue('campaign', 'targetEffects', newTargetEffects, campaignName, true);
+    writeTargetEffectsBucket(newTargetEffects, campaignName, true);
 
     // Q8 + AGENTS.md Duration policy: arm the BASE-form ceiling clock — disk
     // '10_minutes' ⇒ FINITE 100 rounds (1 round = 6 seconds) + derived

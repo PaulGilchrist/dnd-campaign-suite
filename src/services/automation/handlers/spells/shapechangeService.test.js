@@ -84,6 +84,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // ── Mocks BEFORE imports ─────────────────────────────────────────
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
@@ -120,7 +121,7 @@ vi.mock('./shapechangeHandler.js', () => ({
 // ── Imports ────────────────────────────────────────────────────────
 
 import { confirmShapechangeTransform, revertShapechange } from './shapechangeService.js';
-import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, setRuntimeObject, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
@@ -562,7 +563,7 @@ describe('shapechangeService.revertShapechange', () => {
       return undefined;
     });
     revertShapechange(targetName, campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName, true);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
   });
 
   it('SP-103: clears the Shapechange concentration stamp it ends', () => {
@@ -645,7 +646,7 @@ describe('shapechangeService.revertShapechange', () => {
       return undefined;
     });
     expect(revertShapechange(targetName, campaignName)).toBe(false);
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], campaignName, true);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
     expect(storage.set).not.toHaveBeenCalled(); // changed=false → no cs persist
   });

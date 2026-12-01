@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
+import { writeTargetEffectsBucket } from '../../conditions/targetEffectsBucket.js'
 
 function findEldritchStrikeRiders(playerStats) {
   const riders = [...(playerStats.automation?.actions || []), ...(playerStats.automation?.passives || [])];
@@ -31,7 +32,7 @@ export const eldritchStrikes = {
       const t = cs ? getTargetFromAttacker(cs, ctx.playerStats.name) : null;
       if (t?.name && rider.options?.length > 0) {
         const effs = getRuntimeValue('campaign', 'targetEffects') || [];
-        setRuntimeValue('campaign', 'targetEffects', [...effs, buildStrikeTargetEffect(t.name, rider)], ctx.campaignName);
+        writeTargetEffectsBucket([...effs, buildStrikeTargetEffect(t.name, rider)], ctx.campaignName);
         if (rider.oncePerTurn) setRuntimeValue(ctx.playerStats.name, key, round, ctx.campaignName);
         addEntry(ctx.campaignName, { type: 'ability_use', characterName: ctx.playerStats.name, abilityName: rider.name, description: `${ctx.playerStats.name} used ${rider.name} on ${t.name}, imposing Disadvantage on the target's next saving throw.`, targetName: t.name }).catch((e) => { console.error("[eldritchStrikes:log-error]", e); });
       }

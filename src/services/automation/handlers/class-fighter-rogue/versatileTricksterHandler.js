@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../../automation/common/savePrompt.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function buildTricksterPopup(action, auto, description) {
     return {
@@ -30,7 +31,7 @@ async function evictSavedTripDescriptor(newEffect, secondaryTargetName, campaign
         te.effect === 'prone'
     ));
     if (keptEffects.length !== freshEffects.length) {
-        await setRuntimeValue('campaign', 'targetEffects', keptEffects, campaignName);
+        await writeTargetEffectsBucket(keptEffects, campaignName);
     }
 }
 
@@ -76,7 +77,7 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
         restoreCost: null,
     };
     const updatedEffects = [...storedEffects, newEffect];
-    await setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    await writeTargetEffectsBucket(updatedEffects, campaignName);
 
     // CLA-376: run a real DEX save for the secondary target, mirroring the
     // primary Trip leg in attackRiderHandler.applyRiderEffect (buildSaveDc +

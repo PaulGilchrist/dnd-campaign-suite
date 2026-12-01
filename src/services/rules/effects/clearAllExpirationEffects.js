@@ -7,6 +7,7 @@ import { addEntry } from '../../ui/logService.js';
 import { clearExpirationEffects } from './clearExpirationEffects.js';
 import { entryDrainsAtSweepSeam, mergeAfterDispatch } from './expirationQueue.js';
 import { KEY } from './turnStartEffects.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // Clear all active buffs (Innate Sorcery, Reckless Attack, etc.)
 // Preserve 8-hour duration buffs (Mage Armor, Death Ward) - only ends on long rest
@@ -106,7 +107,7 @@ function removeTargetEffectsIfChanged(campaignName, predicate) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const cleanedEffects = storedEffects.filter(predicate);
     if (cleanedEffects.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+        writeTargetEffectsBucket(cleanedEffects, campaignName);
     }
 }
 
@@ -141,7 +142,7 @@ function cleanFleshToStoneTracking(characterName, campaignName) {
         // fix#337S #1285: write only when the filter actually removed a row —
         // same length-diff guard shape as revertObjectTransforms below (:196).
         if (ftsCleanedEffects.length !== allTargetEffects.length) {
-            setRuntimeValue('campaign', 'targetEffects', ftsCleanedEffects, campaignName);
+            writeTargetEffectsBucket(ftsCleanedEffects, campaignName);
         }
         setRuntimeValue('campaign', ftsKey, null, campaignName);
         cleanedTracking = true;
@@ -165,7 +166,7 @@ function cleanPrismaticSprayTarget(psTargetName, isIndigo, characterName, campai
     const psTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const psEffectKey = isIndigo ? 'prismatic_spray_indigo' : 'prismatic_spray_violet';
     const psCleanedEffects = psTargetEffects.filter(te => !(te.target === psTargetName && te.effect === psEffectKey && te.source === characterName));
-    setRuntimeValue('campaign', 'targetEffects', psCleanedEffects, campaignName);
+    writeTargetEffectsBucket(psCleanedEffects, campaignName);
 }
 
 // Clean up Prismatic Spray recurring save tracking on rest.
@@ -226,7 +227,7 @@ function revertObjectTransforms(characterName, campaignName) {
     const allObjEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const filteredObjEffects = allObjEffects.filter(te => !(te.effect === 'object_transform' && te.source === characterName));
     if (filteredObjEffects.length !== allObjEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filteredObjEffects, campaignName);
+        writeTargetEffectsBucket(filteredObjEffects, campaignName);
     }
 }
 

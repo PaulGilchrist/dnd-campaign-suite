@@ -5,6 +5,7 @@ import { buildSaveDc, createSaveListener } from '../../../automation/common/save
 import { buildResultMessage } from '../../../automation/common/buildResultMessage.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import utils from '../../../../services/ui/utils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -182,7 +183,7 @@ async function applyOpenHandEffect({ action, playerStats, campaignName, targetNa
         condition: option.condition || null,
     };
     const updatedEffects = [...storedEffects, newEffect];
-    setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    writeTargetEffectsBucket(updatedEffects, campaignName);
 
     if (option.effect === 'prone') {
         const conditionDef = { key: 'prone', label: 'Prone' };

@@ -16,6 +16,7 @@ import { resolveDiceExpression, evaluateAutoExpression } from '../../../combat/a
 import { characterFileName } from '../../../campaign/characterFileName.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { resolveLiveTargetHp } from './liveTargetHp.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 async function fetchTargetCharacterData(targetName, campaignName) {
     try {
@@ -417,7 +418,7 @@ async function triggerTacticalShift(playerStats, campaignName) {
     // without provoking Opportunity Attacks until the start of their next turn.
     // Mirrors the verified CLA-333 stepOfTheWindHandler self-te + expiration shape.
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    await setRuntimeValue('campaign', 'targetEffects', [
+    await writeTargetEffectsBucket([
         ...storedEffects,
         { target: playerStats.name, source: 'Tactical Shift', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
     ], campaignName);

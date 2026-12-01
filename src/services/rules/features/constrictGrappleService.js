@@ -24,6 +24,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { addEntry } from '../../ui/logService.js';
 import { loadCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js';
 import storage from '../../ui/storage.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export const CONSTRICT_GRAPPLE_TE = 'constrict_grapple';
 
@@ -69,7 +70,7 @@ async function releaseConstrictMarker(activeName, campaignName, reason, source) 
     const stored = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const filtered = stored.filter(te => !(te && te.effect === CONSTRICT_GRAPPLE_TE && te.target === activeName));
     if (filtered.length === stored.length) return;
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+    writeTargetEffectsBucket(filtered, campaignName, true);
     await addEntry(campaignName, {
         type: 'automation',
         automationType: 'constrict_grapple_released',

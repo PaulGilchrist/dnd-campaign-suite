@@ -21,6 +21,7 @@ import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, com
 import { applyHpMaxReduce } from '../../../services/rules/features/hpMaxReduceService.js';
 import { applyHealingToTarget } from '../../../services/rules/combat/applyHealing.js';
 import { getMonsterData } from '../../../services/npcs/monsterUtils.js';
+import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
 const ABILITY_LABELS = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 
@@ -339,7 +340,7 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
         }
     }
     const cleanedEffects = storedEffects.filter(te => te.effect !== 'death_strike' || te.target !== target.name);
-    setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+    writeTargetEffectsBucket(cleanedEffects, campaignName);
     return applyResult;
 }
 

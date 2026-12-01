@@ -11,6 +11,7 @@ import { addTargetResult } from '../../common/damageRollback.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { resolveSelectedSpellTargets } from './areaSpellUtils.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function getAreaRadius(auto) {
     const size = auto.size || '10-foot';
@@ -78,7 +79,7 @@ function stampGreaseZoneEffects(campaignName, casterName, targets, dc, duration)
             zoneEffects.push(greaseEffect);
         }
     }
-    setRuntimeValue('campaign', 'targetEffects', zoneEffects, campaignName);
+    writeTargetEffectsBucket(zoneEffects, campaignName);
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {

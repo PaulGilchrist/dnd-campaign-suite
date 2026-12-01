@@ -11,6 +11,7 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { loadManeuvers } from '../../../ui/dataLoader.js';
 import { computeSuperiorityDiceMax } from '../../../rules/trackedResources.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export function applyConditionToTarget({ targetName, conditionKey, campaignName, combatSummary, saveDc, saveType, playerStats }) {
     if (!combatSummary) {
@@ -185,7 +186,7 @@ export async function processManeuverSaveResult({ maneuver, targetName, saveDc, 
                 duration: 'until_end_of_user_next_turn',
             };
             const updatedEffects = [...storedEffects, newEffect];
-            setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+            writeTargetEffectsBucket(updatedEffects, campaignName);
         } else if (maneuver.effect === 'prone') {
             description += ` ${targetName} fell Prone.`;
             const cs = await getCombatContext(campaignName);
@@ -458,7 +459,7 @@ async function sweepSecondTarget({ playerStats, campaignName, secondaryTargetNam
         saveDc: null,
         saveAbility: null,
     });
-    setRuntimeValue('campaign', 'targetEffects', storedEffects, campaignName);
+    writeTargetEffectsBucket(storedEffects, campaignName);
 
     const description = `Original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName}, which takes ${actualDamage} ${damageType} damage (same type as the original attack).`;
     await addEntry(campaignName, {

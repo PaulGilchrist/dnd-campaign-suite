@@ -77,6 +77,7 @@ function rtSet(owner, key, value, arity, skipSync) {
 // passes a 3rd campaign arg; censused inert. Production setRuntimeValue is
 // arity-4 (:78); registry mirrors arity-5 skipSync=true (:1510).
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: (owner, key, campaign) => {
         if (campaign !== undefined && campaign !== C) throw new Error(`campaign arg drift: ${campaign}`);
         return rtGet(owner, key, campaign === undefined ? 2 : 3);

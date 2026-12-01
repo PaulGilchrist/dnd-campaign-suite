@@ -3,6 +3,7 @@ import { hasTwoWeaponFighting } from '../../combat/automation/automationService.
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getChosenRuntimeValue } from '../../automation/common/choiceStorage.js';
+import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 
 // DH crit-ledger-shape (2026-11-06 improve): the monster lane pins its crit damage row as
 // `1d6*2+1 (N)` via formatDamageFormula (diceRoller.js), while the sheet lane rolled the
@@ -227,7 +228,7 @@ export function buildTargetEffectsStep() {
       }
 
       const remaining = stored.filter(te => te.effect !== 'damage_bonus');
-      setRuntimeValue('campaign', 'targetEffects', remaining, ctx.campaignName);
+      writeTargetEffectsBucket(remaining, ctx.campaignName);
 
       return { data: { formula, total, rolls } };
     },

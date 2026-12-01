@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock), SHARED
 // lane: the clock is DERIVED per cast off the caller-threaded authored duration
@@ -51,7 +52,7 @@ function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName
         condition: 'invisible',
         duration: 'concentration',
     };
-    setRuntimeValue('campaign', 'targetEffects', [...targetEffects, invisEffect], campaignName);
+    writeTargetEffectsBucket([...targetEffects, invisEffect], campaignName);
 
     const invisClock = invisibilityBackstopClock(duration, logPrefix);
     addExpiration({ attackerName: playerStats.name, targetName, effects: [

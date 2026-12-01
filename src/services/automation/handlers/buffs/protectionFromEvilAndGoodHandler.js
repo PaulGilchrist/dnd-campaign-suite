@@ -6,6 +6,7 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { rangeToFeet } from '../../../../services/rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const PROTECTION_FROM_EVIL_AND_GOOD_KEY = 'protectionFromEvilAndGoodWardedTypes';
 const WARDED_CREATURE_TYPES = ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'Undead'];
@@ -117,7 +118,7 @@ async function activateProtection(spell, casterName, targetName, combatSummary, 
         source: casterName,
         duration: 'concentration',
     };
-    setRuntimeValue('campaign', 'targetEffects', [...existingFiltered, newEffect], campaignName);
+    writeTargetEffectsBucket([...existingFiltered, newEffect], campaignName);
 
     // Register expiration — 2026-11-29 OWNER-LAW lane-5 conversion (the fix#6-era
     // Infinity+creature-anchor hold is RETIRED here): the spell HAS an authored
@@ -168,7 +169,7 @@ async function deactivateProtection(spell, casterName, targetName, combatSummary
         return !(teTarget === targetName && te.effect === 'protection_from_evil_and_good');
     });
     if (filtered.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 
     // Toggle-off must also retire this target's pending ward clock (owner-law

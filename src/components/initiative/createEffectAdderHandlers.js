@@ -9,6 +9,7 @@ import { isCreaturePresent } from '../../services/combat/creaturePresence.js'
 import { logConditionEvent } from '../../services/encounters/combatLoggingService.js'
 import { produceFallDamage } from '../../services/combat/fallDamage.js'
 import { cloneDeep } from 'lodash'
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 // CLA-019: aura-granted condition immunities (Aura of Courage) gate the GM add seam —
 // addCondition suppresses + logs when the target is covered by an in-range aura.
@@ -60,7 +61,7 @@ function applyEffectTabEntry(campaignName, data, ctx) {
     const effectEntry = buildEffectEntry(data)
     const existing = getRuntimeValue('campaign', 'targetEffects') || []
     const filtered = existing.filter(te => !(te.target === data.target && te.effect === data.effectKey))
-    setRuntimeValue('campaign', 'targetEffects', [...filtered, effectEntry], campaignName)
+    writeTargetEffectsBucket([...filtered, effectEntry], campaignName)
     // FT 2026-11-09: audit rows name the REGISTRY LABEL (matching the badge-×
     // 'target-effect-removed' lane), falling back to the raw key for
     // unregistered effects — apply and removal rows byte-agree with the badge.

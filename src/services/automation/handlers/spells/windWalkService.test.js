@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
@@ -80,6 +81,10 @@ function useFunctionalStore(initial = {}) {
   });
   runtimeState.setRuntimeObject.mockImplementation((name, updates) => {
     for (const [key, value] of Object.entries(updates)) stores[`${name}.${key}`] = value;
+  });
+  // Drain-to-evict: DELETE reads back as absence, like the real store.
+  runtimeState.deleteRuntimeKey.mockImplementation((name, key) => {
+    delete stores[`${name}.${key}`];
   });
   return stores;
 }
@@ -300,7 +305,8 @@ describe('windWalkService (lane WW2)', () => {
       completeWindWalkRevert({ type: 'wind_walk_revert_end', source: CASTER, condition: 'incapacitated' }, TARGET, TARGET, CAMPAIGN);
 
       expect(written(TARGET, 'activeConditions')).toEqual([]);
-      expect(written('campaign', 'targetEffects')).toEqual([]);
+      // The revert te was the last row — drain-to-evict DELETEs the bucket.
+      expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
       expect(written(TARGET, 'activeBuffs')).toBeUndefined();
       expect(written(TARGET, WIND_WALK_FORM_KEY)).toBeUndefined();
     });
@@ -412,7 +418,8 @@ describe('windWalkService (lane WW2)', () => {
 
       finishWindWalkDescent({ type: 'wind_walk_descent_end', source: CASTER }, TARGET, TARGET, CAMPAIGN);
 
-      expect(written('campaign', 'targetEffects')).toEqual([]);
+      // Last descent row drained → drain-to-evict DELETEs the bucket.
+      expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
         description: expect.stringContaining('lands safely (no falling damage)'),
       }));

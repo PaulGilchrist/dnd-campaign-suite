@@ -67,6 +67,15 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
         runtimeStore[`${owner}.${key}`] = value;
         return Promise.resolve();
     },
+    // Drain-to-evict: the last-row drain DELETEs the key (census'd as an
+    // evicted write) instead of POSTing the emptied bucket as [].
+    deleteRuntimeKey: (owner, key, campaignName) => {
+        if (campaignName !== CAMPAIGN) throw new Error(`unowned campaign ${campaignName}`);
+        if (owner !== 'campaign' || key !== 'targetEffects') throw new Error(`unowned key ${owner}.${key}`);
+        writes.push({ path: `${owner}.${key}`, evicted: true });
+        delete runtimeStore[`${owner}.${key}`];
+        return Promise.resolve();
+    },
 }));
 
 vi.mock('../../ui/logService.js', () => ({
@@ -364,7 +373,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         stubDice([20, 20]); // min = 20; +1 = 21 === fallback DC 21 → >= tie SUCCEEDS
         const r = await applyWeakeningBreathTurnEnd(CAMPAIGN, TARGET);
         expect(r).toEqual({ handled: true, results: [{ source: ATTACKER, success: true, roll: 20, total: 21 }] });
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
         expect(logs[0].description).toBe(`${TARGET} succeeded its repeat Strength save (DC 21, rolled 20 + 1 = 21, disadvantage) — Weakening Breath ends.`);
     });
 
@@ -455,8 +464,8 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         ] });
         expect(writes).toHaveLength(2); // adult strip leaves [ancient]; ancient strip empties
         expect(writes[0].value).toEqual([{ target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' }]);
-        expect(writes[1].value).toEqual([]);
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(writes[1]).toEqual({ path: 'campaign.targetEffects', evicted: true });
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
         expect(logs.filter(l => l.type === 'condition' && l.action === 'removed').map(l => l.sourceName)).toEqual([ATTACKER, ANCIENT]);
         expect(errSpy).not.toHaveBeenCalled();
     });
@@ -478,7 +487,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
             { source: ATTACKER, success: true, roll: 20, total: 24 },
             { source: ANCIENT, success: true, roll: 20, total: 24 },
         ] });
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
     });
 
     it('legacy null-source twins (#1517 canon inherited from fix#93): strict === means both-null rows strip together; one-sided-null survivor stands', async () => {
@@ -495,7 +504,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         ] });
         // ATTACKER strip cannot match the null row (strict ===); null strip
         // matches ONLY its own null row — no cross-source collateral.
-        expect(runtimeStore['campaign.targetEffects']).toEqual([]);
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
         expect(writes).toHaveLength(2);
     });
 });

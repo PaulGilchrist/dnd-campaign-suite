@@ -8,6 +8,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { DEBUG_FORCE_CRIT } from '../../../ui/utils.js';
 import { applyHealingDirectly } from '../../common/healingRoll.js';
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // CLA-144: resolve EVERY token in the heal formula to a number before
 // rollExpression — the unresolved literal 'WIS modifier' made parseExpression
@@ -324,7 +325,7 @@ async function applyHandOfHarmDamage({ cs, targetName, damageExpression, handOfH
             effect: handOfHarmAuto.alsoInflicts,
             duration: 'until_used',
         }];
-        await setRuntimeValue('campaign', 'targetEffects', newEffects, campaignName);
+        await writeTargetEffectsBucket(newEffects, campaignName);
 
         addEntry(campaignName, {
             type: 'condition',

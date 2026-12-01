@@ -15,6 +15,7 @@ import { revertShapechange } from '../../automation/handlers/spells/shapechangeS
 import { completeWindWalkRevert, endWindWalkCloud, finishWindWalkDescent } from '../../automation/handlers/spells/windWalkService.js';
 import { addEntry } from '../../ui/logService.js';
 import { removeSummonedCreatures } from '../../combat/summons/summonedCreatureService.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 function removeNpcCondition(targetName, conditionName, campaignName) {
     try {
@@ -161,7 +162,7 @@ function removeTargetEffectsIfChanged(campaignName, predicate) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const cleanedEffects = storedEffects.filter(predicate);
     if (cleanedEffects.length !== storedEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+        writeTargetEffectsBucket(cleanedEffects, campaignName);
     }
 }
 
@@ -346,15 +347,7 @@ function revertHpMaxIncrease(targetName, hpKey, campaignName) {
 function handleRemoveHeroismBuff(effect, targetName, _attackerName, campaignName) {
     removeBuffByName(targetName, effect.buffName, campaignName);
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    setRuntimeValue(
-        'campaign',
-        'targetEffects',
-        // fix#337S #1373-consumer: Heroism arms BOTH tes (heroismService.js:29
-        // producer law) — the old heroism-only filter leaked wisdom_save_advantage
-        // for the whole campaign. Source-scoped, so foreign wis-save riders survive.
-        storedEffects.filter(te => !((te.effect === 'heroism' || te.effect === 'wisdom_save_advantage') && te.source === effect.buffName)),
-        campaignName
-    );
+    writeTargetEffectsBucket(storedEffects.filter(te => !((te.effect === 'heroism' || te.effect === 'wisdom_save_advantage') && te.source === effect.buffName)), campaignName);
 }
 
 // FT-082: optional option scoping so multi-rider sources
@@ -362,18 +355,13 @@ function handleRemoveHeroismBuff(effect, targetName, _attackerName, campaignName
 // holder) are not collateral-removed.
 function handleRemoveTargetEffect(effect, _targetName, _attackerName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    setRuntimeValue(
-        'campaign',
-        'targetEffects',
-        storedEffects.filter(te => {
+    writeTargetEffectsBucket(storedEffects.filter(te => {
             if (te.effect !== effect.effectKey) return true;
             if (te.source !== effect.source) return true;
             if (effect.target && te.target !== effect.target) return true;
             if (effect.option && te.option !== effect.option) return true;
             return false;
-        }),
-        campaignName
-    );
+        }), campaignName);
 }
 
 function handleHurlThroughHellReturn(effect, targetName, _attackerName, campaignName) {
@@ -439,7 +427,7 @@ function handleCalmEmotionsEnd(effect, targetName, attackerName, campaignName) {
             setRuntimeValue(te.target, 'activeBuffs', filtered, campaignName);
         }
     }
-    setRuntimeValue('campaign', 'targetEffects', storedEffects.filter(te => !owned.includes(te)), campaignName);
+    writeTargetEffectsBucket(storedEffects.filter(te => !owned.includes(te)), campaignName);
     addEntry(campaignName, {
         type: 'automation',
         automationType: 'calm_emotions_ended',
@@ -523,7 +511,7 @@ function handleClearSilenceZone(effect, targetName, _attackerName, campaignName)
         te => !(te.effect === 'silenced' && te.source === casterName)
     );
     if (cleaned.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName);
+        writeTargetEffectsBucket(cleaned, campaignName);
     }
 }
 
@@ -638,7 +626,7 @@ const EXPIRATION_HANDLERS = {
         if (!Array.isArray(zoneEffects)) return;
         const cleaned = zoneEffects.filter(te => !(te.effect === 'grease' && te.source === targetName));
         if (cleaned.length !== zoneEffects.length) {
-            setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName);
+            writeTargetEffectsBucket(cleaned, campaignName);
         }
     },
     'remove_sleet_storm_area': (effect, targetName, _attackerName, campaignName) => {
@@ -663,7 +651,7 @@ const EXPIRATION_HANDLERS = {
         const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
         const filtered = effects.filter(te => !(te.effect === (effect.effectKey || 'weakening_breath') && te.target === targetName && te.source === effect.source));
         if (filtered.length !== effects.length) {
-            setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+            writeTargetEffectsBucket(filtered, campaignName);
         }
         addEntry(campaignName, {
             type: 'automation',

@@ -5,6 +5,7 @@ import { is2024 } from '../../../rules/rules-helpers.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const ANIMAL_SHAPES_EFFECT = 'animal_shapes';
 const ANIMAL_SHAPES_SPELL_NAME = 'Animal Shapes';
@@ -153,7 +154,7 @@ export async function confirmAnimalShapesTransform({ targetName, beast, casterNa
         duration: '24hours',
         beastName: beast.name,
     });
-    setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName, true);
+    writeTargetEffectsBucket(cleaned, campaignName, true);
 
     const expirations = getRuntimeValue(casterName, 'pendingExpirations', campaignName);
     const expList = Array.isArray(expirations) ? expirations : [];
@@ -259,7 +260,7 @@ export function revertAnimalShapes(targetName, campaignName) {
         return !(teTarget === targetName && te.effect === ANIMAL_SHAPES_EFFECT);
     });
     if (filtered.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
         if (!animalShapesCaster) {
             const effect = targetEffects.find(te => {
                 const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;

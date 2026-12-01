@@ -23,6 +23,7 @@ import { GATED_TRACKED_KEYS, HANDLER_OWNED_LATCH_KEYS } from '../trackedResource
 
 // Mock dependencies
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
   setRuntimeBatch: vi.fn(),
   setRuntimeValue: vi.fn(),

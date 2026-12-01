@@ -1,6 +1,7 @@
 import { setRuntimeValue, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../effects/expirationQueue.js';
 import { sweepClassForRounds } from '../effects/durationLadder.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 export async function triggerForesight(spell, metaCtx, playerStats, campaignName, _mapName) {
     const isForesight = (spell.name || '').toLowerCase() === 'foresight';
@@ -65,7 +66,7 @@ export async function triggerForesight(spell, metaCtx, playerStats, campaignName
         duration: '8_hours',
     };
     filtered.push(foresightEffect, attackAdvEffect, saveAdvEffect, checkAdvEffect);
-    setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+    writeTargetEffectsBucket(filtered, campaignName);
 
     // GX1=A (lane GY, owner ruling 2026-11-30) — the grant arms its clock.
     // Disk authors '8 hours' with concentration FALSE on BOTH rulesets

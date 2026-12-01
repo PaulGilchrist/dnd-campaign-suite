@@ -8,6 +8,7 @@ import { endInvisibility, endGreaterInvisibility } from '../../services/rules/fe
 import { revertPolymorph } from '../../services/automation/handlers/spells/polymorphService.js';
 import { revertShapechange } from '../../services/automation/handlers/spells/shapechangeService.js';
 import { BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY } from '../../services/rules/features/boonOfCombatProwess.js';
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 // INITIATIVE RESET: When adding a new once-per-turn tracker, reset it with
 // setRuntimeValue(playerStats.name, '_TrackerName_usedRound', null, campaignName)
@@ -134,7 +135,7 @@ function clearCampaignEffectsWith(predicate, campaignName) {
         // client at the owner's local initiative roll, so it MUST POST to persist
         // and broadcast. A 5th skipSync arg here was silently ignored (that flag
         // belongs to setRuntimeObject's 4th position only) — do not re-add.
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+        writeTargetEffectsBucket(filtered, campaignName);
     }
 }
 
@@ -215,7 +216,7 @@ function restoreCalmEmotions(playerName, campaignName) {
     const cleanedEffects = storedEffects.filter(te => !(te.effect === 'calm_emotions' && te.source === playerName));
     if (cleanedEffects.length !== storedEffects.length) {
         // 4-arg store call — local-origin clear, must POST (see clearCampaignEffectsWith).
-        setRuntimeValue('campaign', 'targetEffects', cleanedEffects, campaignName);
+        writeTargetEffectsBucket(cleanedEffects, campaignName);
     }
     // Remove "Calm Emotions" activeBuffs from all creatures
     clearBuffsFromAllCreatures('Calm Emotions', campaignName);

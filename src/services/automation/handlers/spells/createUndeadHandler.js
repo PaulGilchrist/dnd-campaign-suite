@@ -1,4 +1,4 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
@@ -6,6 +6,7 @@ import cloneDeep from 'lodash/cloneDeep.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative.js';
 import { getNextUniqueMonsterName } from '../../../encounters/encounterToInitiative.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const MAX_TARGETS_KEY = 'createUndeadMaxTargets';
 
@@ -175,7 +176,7 @@ export async function confirmCreateUndead(action, playerStats, campaignName, { g
     });
 
     storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
-    setRuntimeValue('campaign', 'targetEffects', targetEffects, campaignName);
+    writeTargetEffectsBucket(targetEffects, campaignName);
     // Mid-combat summon = PURE board refresh (owner decision 2026-11-10,
     // see monsterSummon.js): benign adoption event, never `initiative-rolled`.
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

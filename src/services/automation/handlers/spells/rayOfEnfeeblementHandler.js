@@ -7,6 +7,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Ray of
 // Enfeeblement authored 'Up to 1 minute' (disk 5e spells.json,
@@ -80,7 +81,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         allTargetEffects.push(rayEffect);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     // Store effect metadata with DC and ability for the end-of-turn repeat CON save (badge-click model)
     const existingMeta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
@@ -176,7 +177,7 @@ async function handleRaySaveSuccess({ playerStats, campaignName, targetName, dc,
         allTargetEffects.push(nextAttackEffect);
     }
 
-    setRuntimeValue('campaign', 'targetEffects', allTargetEffects, campaignName);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
 
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: playerStats.name },

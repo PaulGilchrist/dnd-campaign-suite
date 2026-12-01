@@ -67,6 +67,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     useRuntimeValue: vi.fn((_campaignName, key) => (key === 'targetEffects' ? [] : null)),
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
     listeners: new Map(),
 }));
 
@@ -252,8 +253,10 @@ describe('CreatureCard - badge removal dispatch', () => {
         // buff, Zara's from the te) — the last one is Zara's card.
         const zaraBadge = screen.getAllByText('Resilient Sphere', { selector: '.creature-badge' }).at(-1);
         fireEvent.click(within(zaraBadge.parentElement).getByTitle('Remove effect'));
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [], CAMPAIGN);
+        // Drain-to-evict: the last te row DELETEs the key — zero POSTs.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledTimes(1);
+        expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
     });
 
     it('routes per-owner store removals to the exact key with filtered value retained around it', () => {

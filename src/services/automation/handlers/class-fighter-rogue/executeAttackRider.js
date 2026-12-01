@@ -17,6 +17,7 @@ import {
     buildManeuverSaveDescription,
 } from './combatSuperiorityUtils.js';
 import { validateSizeLimit } from './executeManeuver.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export async function applyManeuveringAllyGrant(allyName, casterName, targetName, campaignName) {
     const cs = await getCombatContext(campaignName);
@@ -56,7 +57,7 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
         saveAbility: null,
     };
     const updatedEffects = [...storedEffects, newEffect];
-    setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    writeTargetEffectsBucket(updatedEffects, campaignName);
 
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
@@ -299,7 +300,7 @@ async function applyAdvantageRiderEffect(description, maneuver, targetName, play
             value: null,
             duration: 'until_end_of_turn',
         };
-        await setRuntimeValue('campaign', 'targetEffects', [...storedEffects, newEffect], campaignName);
+        await writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
     }
     return description;
 }

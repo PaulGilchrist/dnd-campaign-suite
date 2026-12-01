@@ -3,6 +3,7 @@ import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { registerTargetEffect, getActiveTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
+import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 // MA-0298: Arcanaloth Banishing Claw (Requires Soul Tome). Failed DC 17 CHA
 // save (attack hit only) → the target is TRAPPED in a demiplane inside the
@@ -49,7 +50,7 @@ function removeSoulTomeTe(targetName, campaignName) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const filtered = effects.filter(te => !(te.effect === SOUL_TOME_TE && te.target === targetName && te.soulTome === true));
     if (filtered.length !== effects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName);
+        writeTargetEffectsBucket(filtered, campaignName);
     }
 }
 

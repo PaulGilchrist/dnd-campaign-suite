@@ -6,6 +6,7 @@ import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
 import { handle as runShapechangeHandler } from './shapechangeHandler.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const SHAPECHANGE_EFFECT = 'shapechange';
 
@@ -115,7 +116,7 @@ export async function confirmShapechangeTransform({ targetName, form, casterName
         duration: 'concentration',
         formName: form.name,
     });
-    setRuntimeValue('campaign', 'targetEffects', cleaned, campaignName, true);
+    writeTargetEffectsBucket(cleaned, campaignName, true);
 
     if (!isFormChange) {
         await stampShapechangeConcentration({ cs, casterName, spell, playerStats, campaignName });
@@ -232,7 +233,7 @@ export function revertShapechange(targetName, campaignName) {
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const kept = targetEffects.filter(te => !isShapechangeEffectOn(te, targetName));
     if (kept.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', kept, campaignName, true);
+        writeTargetEffectsBucket(kept, campaignName, true);
         if (!shapechangeCaster) {
             shapechangeCaster = findShapechangeEffect(targetEffects, targetName)?.source || null;
         }

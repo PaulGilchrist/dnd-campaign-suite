@@ -10,6 +10,7 @@ import { checkBoonOfRecoveryLastStand } from '../features/boonOfRecoveryService.
 const { store } = vi.hoisted(() => ({ store: new Map() }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn((name, key) => store.get(`${name}.${key}`)),
   setRuntimeValue: vi.fn((name, key, value) => {
     store.set(`${name}.${key}`, value);

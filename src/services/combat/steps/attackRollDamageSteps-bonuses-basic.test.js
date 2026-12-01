@@ -65,6 +65,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   // Strict argument-keyed store installed in beforeEach (#2205 CANON); these
   // defaults only keep OTHER lane files' module graphs assembling inertly.
   getRuntimeValue: vi.fn(() => null),
@@ -129,7 +130,7 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
 const { rollExpression } = await import('../../dice/diceRoller.js');
 const { hasTwoWeaponFighting } = await import('../../combat/automation/automationService.js');
-const { getRuntimeValue, setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
+const { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } = await import('../../../hooks/runtime/useRuntimeState.js');
 
 // ── Helpers ───────────────────────────────────────────────────────
 
@@ -202,6 +203,16 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
         throw new Error(`setRuntimeValue campaign bytes ${campaignName} != 'test-campaign'`);
       }
       values.set(addr, value);
+      return Promise.resolve({});
+    });
+    // Drain-to-evict: the emptied key is DELETEd (address-keyed store law).
+    deleteRuntimeKey.mockImplementation((owner, key, campaignName) => {
+      const addr = `${owner}/${key}`;
+      if (!STORE_KEYS.has(addr)) throw new Error(`unexpected deleteRuntimeKey evict: ${addr}`);
+      if (campaignName !== 'test-campaign') {
+        throw new Error(`deleteRuntimeKey campaign bytes ${campaignName} != 'test-campaign'`);
+      }
+      values.delete(addr);
       return Promise.resolve({});
     });
     steps = buildAttackRollDamageSteps();
@@ -316,9 +327,11 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
     const result = await targetEffects.handler(ctx);
 
-    // 1d6 stubs to 4 (#1026): total 11+4 = 15.
+    // 1d6 stubs to 4 (#1026): total 11+4 = 15. The consumed bonus empties the
+    // bucket → drain-to-evict DELETEs the key (never a `[]` POST).
     expect(result.data).toEqual({ formula: '1d8+3 + 1d6 [same_as_weapon]', total: 15, rolls: [8, 3, 4] });
-    expect(setRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects', [], 'test-campaign']]);
+    expect(setRuntimeValue.mock.calls).toEqual([]);
+    expect(deleteRuntimeKey.mock.calls).toEqual([['campaign', 'targetEffects', 'test-campaign']]);
   });
 
   it('t7: targetEffects skips a bonus whose roll returns null but still clears damage_bonus entries', async () => {

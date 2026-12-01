@@ -9,6 +9,7 @@ import { logSaveDismissed } from '../../services/automation/common/savePrompt.js
 import { getCombatContext, getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js';
 import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js';
 import { computeTargetAc } from './targetAcComputation.js';
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 async function runUnbreakableMajesty({ target, attackerName, campaignName, logEntry, state }) {
     const majActive = isUnbreakableMajestyActive(target.name, campaignName);
@@ -304,7 +305,7 @@ async function maybeStoreDeathStrike(characterName, campaignName, context, targe
         damageDoubled: true,
     };
     const updatedEffects = [...storedEffects, deathStrikeEffect];
-    setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName);
+    writeTargetEffectsBucket(updatedEffects, campaignName);
 }
 
 // SP-109: Slow imposes a -2 AC penalty on the target while it is slowed.

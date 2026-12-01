@@ -7,6 +7,7 @@ import { setTempHp } from '../buffs/tempHpService.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative.js';
 import { hasUnlimitedWildShape } from '../../../rules/features/archdruidWildShapeService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const WILD_SHAPE_EFFECT = 'wild_shape';
 
@@ -50,7 +51,7 @@ export function cleanupWildShape(druidName, campaignName) {
     const targetEffects = getTargetEffects();
     const filtered = targetEffects.filter(te => !(te.effect === WILD_SHAPE_EFFECT && te.source === druidName));
     if (filtered.length !== targetEffects.length) {
-        setRuntimeValue('campaign', 'targetEffects', filtered, campaignName, true);
+        writeTargetEffectsBucket(filtered, campaignName, true);
     }
 
     const activeBuffs = getRuntimeValue(druidName, 'activeBuffs') || [];
@@ -145,7 +146,7 @@ export async function activateWildShape(druidName, baseMonster, druidStats, camp
         ...targetEffects.filter(te => !(te.effect === WILD_SHAPE_EFFECT && te.target === druidName)),
         wildShapeEffect,
     ];
-    setRuntimeValue('campaign', 'targetEffects', updatedTargetEffects, campaignName);
+    writeTargetEffectsBucket(updatedTargetEffects, campaignName);
 
     spendAndLogWildShapeUse(druidName, baseMonster, druidStats, campaignName);
 

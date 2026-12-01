@@ -28,6 +28,7 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
@@ -237,8 +238,9 @@ describe('gateForcecageTeleportAttempt — multi-cage', () => {
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
     expect(savePrompt.createSaveListener.mock.calls[0][1].saveDc).toBe(15);
     expect(savePrompt.createSaveListener.mock.calls[1][1].saveDc).toBe(18);
-    const [, , next] = runtimeState.setRuntimeValue.mock.calls[0];
-    expect(next).toEqual([]);
+    // Both cages beaten — the drain empties the te bucket → drain-to-evict
+    // DELETEs the campaign key (never a `[]` POST).
+    expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     expect(rowsByType('forcecage_teleport_escape')).toHaveLength(2);
   });
 
@@ -321,11 +323,12 @@ describe('gateForcecageTeleportAttempt — GT-a=A escape clock cancel', () => {
     const result = await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
     expect(result).toBeNull();
 
-    // Two writes total: the te removal, then the caster-store clock cancel
-    // (different stores — no merged write possible, SF3 per-store idiom).
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-    expect(runtimeState.setRuntimeValue.mock.calls[0]).toEqual(['campaign', 'targetEffects', [], campaignName]);
-    expect(runtimeState.setRuntimeValue.mock.calls[1]).toEqual([
+    // The te removal EVICTs the emptied bucket (drain-to-evict DELETE), then
+    // ONE POST for the caster-store clock cancel (different stores — no
+    // merged write possible, SF3 per-store idiom).
+    expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(runtimeState.setRuntimeValue.mock.calls[0]).toEqual([
       'Vex', 'pendingExpirations', [foreignTarget, foreignEffect], campaignName,
     ]);
   });
@@ -378,8 +381,9 @@ describe('gateForcecageTeleportAttempt — GT-a=A escape clock cancel', () => {
 
     await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
 
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(runtimeState.setRuntimeValue.mock.calls[0][1]).toBe('targetEffects');
+    // te drain-to-evict DELETEs; the absent caster store fabricates no clock write.
+    expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 });
 

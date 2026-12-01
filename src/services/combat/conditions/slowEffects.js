@@ -1,7 +1,8 @@
 // SP-109: Slow target-effect registry helpers. Kept dependency-light (runtime
 // store only) so initiative/sheet save-end cleanup can strip Slow's target
 // effects without pulling in the automation execution graph.
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { writeTargetEffectsBucket } from './targetEffectsBucket.js'
 
 export const SLOW_TE_EFFECTS = [
     'no_reactions',
@@ -19,7 +20,7 @@ export function removeSlowEffectsForTarget(targetName, campaignName) {
         te => !(te.target === targetName && SLOW_TE_EFFECTS.includes(te.effect))
     );
     if (remaining.length !== effects.length) {
-        setRuntimeValue('campaign', 'targetEffects', remaining, campaignName);
+        writeTargetEffectsBucket(remaining, campaignName);
         return true;
     }
     return false;

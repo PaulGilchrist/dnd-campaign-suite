@@ -44,6 +44,9 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
         return runtimeStore[k];
     },
     setRuntimeValue: (name, key, value) => { const k = `${name}.${key}`; writes.push(k); runtimeStore[k] = value; return Promise.resolve(); },
+    // Drain-to-evict: delete keeps the key SEEDED but null — the honest value
+    // the real store answers for an absent key — and counts as one write seam.
+    deleteRuntimeKey: (name, key) => { const k = `${name}.${key}`; writes.push(k); runtimeStore[k] = null; return Promise.resolve(); },
 }));
 vi.mock('../../ui/logService.js', () => ({ addEntry: (_campaign, entry) => { logs.push(entry); return logFailure ? Promise.reject(LOG_DOWN) : Promise.resolve(); } }));
 vi.mock('../../encounters/combatData.js', () => ({
@@ -76,7 +79,7 @@ const DRACOLICH = 'Adult Blue Dracolich 1';
 const TARGET = 'ElderPaladin';
 const ARMED_TE = { target: TARGET, effect: FP_TE_EFFECT, source: DRACOLICH, condition: 'frightened', saveType: 'Wisdom', dc: 18, duration: '1_minute', autoSuccessMinutes: 1, until: 'combat' };
 const seed = (entries) => Object.assign(runtimeStore, entries);
-const teFor = (t) => runtimeStore['campaign.targetEffects'].find(te => te.effect === FP_TE_EFFECT && te.target === t);
+const teFor = (t) => (runtimeStore['campaign.targetEffects'] || []).find(te => te.effect === FP_TE_EFFECT && te.target === t);
 const immunityFor = (t) => registered.find(r => r.effectKey === FP_IMMUNITY_TE_EFFECT && r.targetName === t);
 const logWith = (prop, value) => logs.find(l => l[prop] === value);
 

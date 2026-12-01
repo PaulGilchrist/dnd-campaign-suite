@@ -1,4 +1,5 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { writeTargetEffectsBucket } from './targetEffectsBucket.js'
 
 /**
  * @typedef {Object} TargetEffectDef
@@ -1630,7 +1631,7 @@ function registerTargetEffect(campaignName, targetName, effectKey, source, extra
   } else {
     updatedEffects = [...storedEffects, newEffect]
   }
-  setRuntimeValue('campaign', 'targetEffects', updatedEffects, campaignName, true)
+  writeTargetEffectsBucket(updatedEffects, campaignName, true)
 }
 
 /**
