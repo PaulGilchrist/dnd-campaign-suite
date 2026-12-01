@@ -309,7 +309,7 @@ function CharacterSummaryText({ playerStats, levelSuffix, handleXpModalOpen }) {
     );
 }
 
-function ContextFeatureBadges({ ctx, playerName, campaignName }) {
+function ContextFeatureBadges({ ctx, playerName, campaignName, setPopupHtml }) {
     const { flyBuffActive, flyBuffName, largeFormActive, huntersMarkActive, tremorsenseActive } = ctx;
     // CLA-096: the spectral wings are retractable "no action required" — the
     // badge carries the retract affordance (removable + onRemove, mirroring
@@ -352,7 +352,15 @@ function ContextFeatureBadges({ ctx, playerName, campaignName }) {
                     label={windWalkBadge.label}
                     cls='effect-buff'
                     tooltip={windWalkBadge.tooltip}
-                    onClick={() => pressWindWalkRevert({ name: playerName }, campaignName)}
+                    onClick={() => {
+                        // Wire the returned {type:'popup'} into the sheet popup
+                        // host (spell-lane setPopupHtml pattern, mirroring
+                        // CharSpecialActions.jsx:808): a mid-revert re-press now
+                        // renders the refusal payload ("Nothing spent.") the
+                        // producer already builds, alongside its log row.
+                        const result = pressWindWalkRevert({ name: playerName }, campaignName)
+                        if (result?.type === 'popup') setPopupHtml(result.payload)
+                    }}
                 />
             )}
         </>
@@ -521,7 +529,7 @@ function SummaryProficiencyColumn({ playerStats, ctx, exhaustionLevel, effective
                     <i className="fa-solid fa-horse"></i> Mount
                 </span>
             )}
-            <ContextFeatureBadges ctx={ctx} playerName={playerStats.name} campaignName={campaignName} />
+            <ContextFeatureBadges ctx={ctx} playerName={playerStats.name} campaignName={campaignName} setPopupHtml={setPopupHtml} />
         </div>
     );
 }
