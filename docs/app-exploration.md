@@ -61,7 +61,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-01 run H) Silent badge filter on te row shape:** hand/edge producers that write `targetName` instead of `target` (or omit both) render NO badge anywhere, with zero console noise — a dead-effect ghost row that only a change-data GET reveals (this run's seed with `targetName` only vanished from the board; adding `target` fixed display). Suggested: normalize `targetName`→`target` once at the write seam, or console.warn rows missing `target` in `ConditionEffectBadges` filtering.
 - **(2026-12-01 run H) Death-save modal result face hides the running counter:** `CONCENTRATION`-family modals disclose `Total: X vs DC Y`; the death-save result face discloses only `Roll: N` — after a replay where the ladder state is ambiguous, the GM sees no `0/1 failures so far` frame (the concentration modal's disclosure is the in-app precedent; `dsp-result-total` could carry the track tally).
 
 ## Blocked / not verified (replaced this run)

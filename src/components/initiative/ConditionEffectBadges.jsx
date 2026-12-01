@@ -1,6 +1,6 @@
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
-import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDescriptions.js'
 import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/conditions/targetEffectDefinitions.js'
 import { resolveEffectTone } from '../../services/combat/conditions/conditionDisplay.js'
@@ -25,21 +25,20 @@ function removeConditionByKey(creatureName, conditionKey, campaignName) {
 // (services/combat/conditions/targetEffectsBucket.js — backlog 2026-12-01 run H:
 // ONE canonical writer for the campaign targetEffects bucket).
 
+// Row→subject resolution is ONE shared helper (resolveTeTarget, conditions/
+// targetEffectsBucket.js): scalar target, array target (first entry), or a
+// targetName-only row — so a hand-seeded `targetName` row renders its badge
+// and its ×-removal matches the same row (backlog 2026-12-01 run H).
+
 function removeTargetEffect(targetName, effectType, campaignName) {
     const existingEffects = getRuntimeValue('campaign', 'targetEffects') || []
-    const filtered = existingEffects.filter(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
-        return !(teTarget === targetName && te.effect === effectType)
-    })
+    const filtered = existingEffects.filter(te => !(resolveTeTarget(te) === targetName && te.effect === effectType))
     writeTargetEffectsBucket(filtered, campaignName)
 }
 
 function removeTargetEffectsByTypes(targetName, effectTypes, campaignName) {
     const existingEffects = getRuntimeValue('campaign', 'targetEffects') || []
-    const filtered = existingEffects.filter(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
-        return !(teTarget === targetName && effectTypes.includes(te.effect))
-    })
+    const filtered = existingEffects.filter(te => !(resolveTeTarget(te) === targetName && effectTypes.includes(te.effect)))
     writeTargetEffectsBucket(filtered, campaignName)
 }
 
@@ -52,12 +51,9 @@ function removeBuffsByTypes(creatureName, buffEffects, campaignName) {
 // Semantic-tone fold lives in conditionDisplay.js (shared with the map
 // token indicators) — moved out verbatim so tracker and map agree.
 
-const findDirect = (ctx, effect) => (ctx.targetEffects || []).find(te => te.effect === effect && te.target === ctx.creatureName)
-
-const findResolved = (ctx, effect) => (ctx.targetEffects || []).find(te => {
-    const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
-    return te.effect === effect && teTarget === ctx.creatureName
-})
+// Single spec-finder for the whole table (the old findResolved twin is folded
+// in — both now ride the shared resolveTeTarget shape tolerance).
+const findDirect = (ctx, effect) => (ctx.targetEffects || []).find(te => te.effect === effect && resolveTeTarget(te) === ctx.creatureName)
 
 function buildAttackAdvantageBadge(ctx) {
     const reasons = ctx.effects.attackAdvantageReasons || []
@@ -254,7 +250,7 @@ const BADGE_SPECS = [
         // chip, badge face and the audit log rows all agree.
         guard: ctx => ctx.effects.targetAttackDisadvantageCount > 0,
         build: ctx => {
-            const te = findResolved(ctx, 'slasher_enhanced_critical')
+            const te = findDirect(ctx, 'slasher_enhanced_critical')
             return { label: getEffectDefinition('slasher_enhanced_critical').label, cls: 'effect-debuff', icon: 'fa-arrow-down', removable: true, removeAction: 'target_effect', effectType: 'slasher_enhanced_critical', tooltip: te ? `Disadvantage on this creature's own attack rolls (from ${te.source || 'unknown'}) until the start of the source's next turn` : 'Disadvantage on this creature\'s own attack rolls' }
         },
     },
@@ -338,11 +334,11 @@ const BADGE_SPECS = [
         build: () => ({ label: 'Disadv Fire/Radiant', cls: 'effect-debuff', icon: 'fa-sun', removable: true, removeAction: 'corona_disadvantage' }),
     },
     {
-        find: ctx => findResolved(ctx, 'disadvantage_next_attack'),
+        find: ctx => findDirect(ctx, 'disadvantage_next_attack'),
         build: buildDisadvNextAttackBadge,
     },
     {
-        find: ctx => findResolved(ctx, 'disadvantage_perception_checks'),
+        find: ctx => findDirect(ctx, 'disadvantage_perception_checks'),
         build: buildPerceptionDisadvBadge,
     },
     {
@@ -447,11 +443,11 @@ const BADGE_SPECS = [
         build: ctx => ({ label: 'Warding Bond', cls: 'effect-buff', icon: 'fa-ring', removable: ctx.isLocalhost, removeAction: 'remove_buff', tooltip: `Warding Bond from ${ctx.te.sourceCharacter || 'unknown'}: AC +1, saves +1, resistance to all damage. Caster takes same damage.` }),
     },
     {
-        find: ctx => findResolved(ctx, 'protection_from_evil_and_good'),
+        find: ctx => findDirect(ctx, 'protection_from_evil_and_good'),
         build: ctx => ({ label: 'Protection from Evil and Good', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'remove_pfeag', effectType: 'protection_from_evil_and_good', tooltip: `Protection from Evil and Good from ${ctx.te.source || 'unknown'}: Aberrations, Celestials, Elementals, Fey, Fiends, and Undead have Disadvantage on attack rolls against target. Target can't gain Charmed or Frightened conditions from those types.` }),
     },
     {
-        find: ctx => findResolved(ctx, 'protection_from_poison'),
+        find: ctx => findDirect(ctx, 'protection_from_poison'),
         build: buildProtectionFromPoisonBadge,
     },
     {
@@ -492,7 +488,7 @@ const BADGE_SPECS = [
         build: buildConfusionBadge,
     },
     {
-        find: ctx => findResolved(ctx, 'forcecage'),
+        find: ctx => findDirect(ctx, 'forcecage'),
         build: buildForcecageBadge,
     },
 ]
@@ -564,8 +560,7 @@ function buildGenericBadges(targetEffects, creatureName, represented) {
     if (!creatureName) return badges
     const seen = new Set(represented)
     for (const te of targetEffects || []) {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
-        if (teTarget !== creatureName) continue
+        if (resolveTeTarget(te) !== creatureName) continue
         if (seen.has(te.effect) || CARD_DEDICATED_TE_BADGES.has(te.effect)) continue
         const def = getEffectDefinition(te.effect)
         // Honesty (common-lane contract): unknown keys get no fabricated badge.
@@ -618,8 +613,7 @@ function applyEffectAdvisories(badges, ctx) {
     const advisoryByEffect = new Map()
     for (const te of ctx.targetEffects || []) {
         if (!te || !te.advisory) continue
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
-        if (teTarget !== ctx.creatureName) continue
+        if (resolveTeTarget(te) !== ctx.creatureName) continue
         const advisory = getEffectAdvisory(te.advisory)
         if (advisory) advisoryByEffect.set(te.effect, advisory)
     }
@@ -720,7 +714,17 @@ function resolveBadgeRuleset(playerStats, characters, creatureName) {
     return playerStats?.rules || (characters || []).find(c => c.name === creatureName)?.rules || '5e'
 }
 
+// Unrenderable ghost rows (backlog 2026-12-01 run H silent-badge-filter): a
+// row carrying NEITHER target nor targetName matches no creature, so it used
+// to vanish from every badge surface with zero console noise. Disclose it via
+// the shared deduped warn (targetEffectsBucket.js); the board must not crash
+// and valid siblings still render.
+function warnTargetlessRows(targetEffects) {
+    for (const te of targetEffects || []) warnUnresolvedTeRow(te)
+}
+
 function ConditionEffectBadges({ conditions, targetEffects = [], creatureName, campaignName, allCreatures, hasSpeedyOpportunityDisadvantage, hasSpeedyDifficultTerrainIgnore, isLocalhost, coronaDisadvantage, playerStats, characters, activeMapName: _activeMapName, onRollConditionSave }) {
+    warnTargetlessRows(targetEffects)
     const condKeys = (conditions || []).map(c => c.key)
     const effects = computeConditionEffects({ conditions: condKeys, saveModifiers: [], targetEffects })
     const activeBuffs = creatureName && campaignName ? (getRuntimeValue(creatureName, 'activeBuffs', campaignName) || []) : []

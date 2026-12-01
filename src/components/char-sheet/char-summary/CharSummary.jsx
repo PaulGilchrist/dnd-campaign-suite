@@ -39,6 +39,7 @@ import { endDraconicFlightBuff } from '../../../services/rules/features/draconic
 import { endDragonWingsBuff } from '../../../services/rules/features/dragonWingsService.js';
 import { readWindWalkForm, pressWindWalkRevert } from '../../../services/automation/handlers/spells/windWalkService.js';
 import { computeCharSummaryContext } from './charSummaryCalc.js';
+import { resolveTeTarget, warnUnresolvedTeRow } from '../../../services/combat/conditions/targetEffectsBucket.js';
 import utils from '../../../services/ui/utils.js';
 
 const signFormatter = new Intl.NumberFormat('en-US', { signDisplay: 'always' });
@@ -407,7 +408,8 @@ function computeLevelSuffix(isInXpMode, displayXp) {
 function filterMyTargetEffects(allTargetEffects, playerName) {
     const effects = allTargetEffects || [];
     return effects.filter(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
+        const teTarget = resolveTeTarget(te);
+        if (teTarget === undefined) warnUnresolvedTeRow(te);
         return teTarget === playerName;
     });
 }

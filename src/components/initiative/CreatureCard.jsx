@@ -32,7 +32,7 @@ import { revertShapechange } from '../../services/automation/handlers/spells/sha
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
 import { resolveSpeedFeet } from '../../services/combat/turnState.js'
 import TargetSelect from './TargetSelect.jsx'
-import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 const STARRY_CONSTELLATION_NOTES = {
     Archer: '; Bonus Action: Luminous Arrow attack',
@@ -816,7 +816,10 @@ function CreatureCard({
         ? creature.holderName
         : creature.name
     const myTargetEffects = allTargetEffects.filter(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
+        const teTarget = resolveTeTarget(te);
+        // Disclose unrenderable ghost rows here too — this filter, not the
+        // badge component, is what silently dropped them on the board.
+        if (teTarget === undefined) warnUnresolvedTeRow(te);
         return teTarget === effectSubjectName;
     });
     const saveTrackingKey = FLESH_TO_STONE_PREFIX + creature.name.replace(/\s+/g, '_');
