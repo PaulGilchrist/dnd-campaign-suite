@@ -1,7 +1,7 @@
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDescriptions.js'
-import { getEffectDefinition } from '../../services/combat/conditions/targetEffectDefinitions.js'
+import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/conditions/targetEffectDefinitions.js'
 import { resolveEffectTone } from '../../services/combat/conditions/conditionDisplay.js'
 import { logConditionEvent } from '../../services/encounters/combatLoggingService.js'
 import { manualEndHpMaxReduce } from '../../services/rules/features/hpMaxReduceManualEnd.js'
@@ -598,7 +598,34 @@ function buildSpecBadges(ctx) {
         if (badge.removeAction === 'remove_barkskin') represented.add('barkskin')
     }
     badges.push(...buildGenericBadges(ctx.targetEffects, ctx.creatureName, represented))
-    return badges
+    return applyEffectAdvisories(badges, ctx)
+}
+
+// te-row advisory render pass (backlog 2026-12-01 run F): a stored te row
+// carrying `advisory` (see targetEffectDefinitions.js ADVISORIES) marks its
+// badge as informational-divergent — e.g. a Forcecage badge whose escape
+// save SUCCEEDED but whose release continuation lapsed with a lost page, so
+// the standing badge would otherwise misread as "awaiting adjudication".
+// Purely a display fold of the server-first te byte: the badge's removal
+// lane, class and effect key are untouched, and unknown advisory keys render
+// no fabricated hint (common-lane honesty contract, as buildGenericBadges).
+function applyEffectAdvisories(badges, ctx) {
+    const advisoryByEffect = new Map()
+    for (const te of ctx.targetEffects || []) {
+        if (!te || !te.advisory) continue
+        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target
+        if (teTarget !== ctx.creatureName) continue
+        const advisory = getEffectAdvisory(te.advisory)
+        if (advisory) advisoryByEffect.set(te.effect, advisory)
+    }
+    if (advisoryByEffect.size === 0) return badges
+    return badges.map(badge => {
+        const advisory = (badge.effectType && advisoryByEffect.get(badge.effectType))
+            || (badge.effectTypes || []).map(t => advisoryByEffect.get(t)).find(Boolean)
+        if (!advisory) return badge
+        const baseTooltip = badge.tooltip || getEffectDescription(badge.label)
+        return { ...badge, label: `${badge.label}${advisory.labelSuffix}`, tooltip: `${baseTooltip} — ${advisory.hint}` }
+    })
 }
 
 const REMOVE_HANDLERS = {

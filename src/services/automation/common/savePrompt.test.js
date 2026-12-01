@@ -213,6 +213,7 @@ describe('createSaveListener', () => {
             isSpellDamage: false,
             saveConditions: null,
             suppressOutcomeLog: false,
+            gateEffect: null,
         });
     });
 
@@ -252,6 +253,7 @@ describe('createSaveListener', () => {
             isSpellDamage: false,
             saveConditions: ['frightened'],
             suppressOutcomeLog: false,
+            gateEffect: null,
         });
     });
 

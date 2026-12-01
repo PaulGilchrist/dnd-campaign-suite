@@ -55,8 +55,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-01 run F) A lapsed gate leaves the effect armed with zero on-stage signal: after the reload-replay escape-save SUCCEEDED but the Forcecage te row lapsed-stayed-trapped, the only evidence anywhere on the mounted sheet is two Log rows — the te badge/Effects lane shows nothing distinguishing "awaiting adjudication" from "adjudicated, continuation lost." A `save_lapsed` producer could stamp a small advisory on the owning te row or the caster's condition badge (e.g. tooltip "escape save succeeded but the effect lapsed — remove manually") so the GM never re-runs a cage nobody is actually in. Likely files: `src/services/automation/common/savePrompt.js` (rescue lane), `src/services/combat/conditions/targetEffectDefinitions.js` consumers. Non-blocking display affordance only — the log copy itself is honest.
-
 ## Blocked / not verified (replaced this run)
 
 - Globe/AMF BLOCKING ENFORCEMENT (does a ≤lv5 outside cast actually strip against `globe_of_invulnerability`; does AMF suppress an inside caster's spell) — only activation/payment lanes ridden; needs a 2-caster differential rig.

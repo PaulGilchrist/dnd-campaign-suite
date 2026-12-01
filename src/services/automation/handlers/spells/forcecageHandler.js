@@ -209,6 +209,11 @@ async function adjudicateForcecageCageSave(campaignName, spell, travelMode, cast
         dcSuccess: 'none',
         sourceName: `Forcecage (${cage.source})`,
         resolveOnDismiss: true,
+        // Escape-gate linkage (backlog 2026-12-01 run F): identifies THIS
+        // cage's te row so the consumerless rescue lane can stamp a lapsed
+        // advisory on it when a reloaded page answers the escape save and
+        // the te-removal continuation below is dead with the old page.
+        gateEffect: { effect: 'forcecage', target: casterName, source: cage.source },
     });
     logForcecageGateRow(campaignName, {
         automationType: 'forcecage_teleport_attempt',

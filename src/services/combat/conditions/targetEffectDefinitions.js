@@ -1572,6 +1572,32 @@ const TARGET_EFFECT_DEFINITIONS = [
   },
 ]
 
+// ── te-row advisories ────────────────────────────────────────
+// An ADVISORY is an informational stamp an adjudication lane writes ON an
+// existing te row (te.advisory) when the row's fate no longer matches what
+// its standing would imply — never a te.effect key, never a picker entry
+// (EffectAdder reads TARGET_EFFECT_DEFINITIONS only), never a sweep
+// participant: it carries no clock and no `until` marker and is cleared
+// only when the owning te row is removed or replaced (class-5 manual-GM
+// doctrine, AGENTS.md Duration policy). Producers stamp the KEY; every
+// renderer resolves the hint copy through getEffectAdvisory so the text
+// lives in exactly one place.
+const TARGET_EFFECT_ADVISORIES = {
+  save_lapsed: {
+    labelSuffix: ' (lapsed)',
+    hint: 'Escape save succeeded but the effect lapsed — the adjudication was resolved after its continuation was lost, so this effect is NOT actually holding the creature. Remove it manually (× on this badge).',
+  },
+}
+
+/**
+ * Look up an advisory definition stamped on a te row (te.advisory).
+ * @param {string} advisoryKey
+ * @returns {{labelSuffix: string, hint: string}|undefined}
+ */
+function getEffectAdvisory(advisoryKey) {
+  return TARGET_EFFECT_ADVISORIES[advisoryKey]
+}
+
 /**
  * Look up a targetEffect definition by its effect key.
  * Use this in handler code before creating a new targetEffect to ensure it exists in the registry.
@@ -1637,4 +1663,4 @@ function abilitySaveDisadvantageActive(targetEffects, targetName, saveType) {
     && String(te.ability || '').toLowerCase() === abbr)
 }
 
-export { TARGET_EFFECT_DEFINITIONS, getEffectDefinition, registerTargetEffect, getActiveTargetEffect, abilitySaveDisadvantageActive }
+export { TARGET_EFFECT_DEFINITIONS, getEffectDefinition, getEffectAdvisory, registerTargetEffect, getActiveTargetEffect, abilitySaveDisadvantageActive }

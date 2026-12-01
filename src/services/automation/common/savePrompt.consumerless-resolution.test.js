@@ -316,3 +316,148 @@ describe('resolveConsumerlessSavePrompt — producer parked on a LIVE peer page 
         expect(lapseRow.description).toBe(RELOAD_ROLLED_COPY);
     });
 });
+
+// Lapsed-gate advisory (backlog 2026-12-01 run F): when a replayed escape-gate
+// save is WON but the continuation that would have released the owning te row
+// died with the page, the rescue lane stamps an informational `advisory:
+// 'save_lapsed'` byte on that te row (server-first, survives reload) so the
+// badge stops misreading as "awaiting adjudication". Census laws here: the
+// rolled-SUCCESS branch stamps the row AND still writes exactly one
+// save_result + one save_lapsed log row (unchanged); the failed-save branch
+// (effect correctly continues), the un-rolled Dismiss, lanes without a
+// gateEffect linkage, and live same-page chains stamp NOTHING.
+describe('resolveConsumerlessSavePrompt — lapsed-gate advisory on the owning te row', () => {
+    const GATE_DETAIL = { promptId: 'unused', success: true, roll: 16, total: 20, saveBonus: 4 };
+    const GATE_PROMPT_EXTRA = {
+        targetName: 'DustWisp',
+        attackerName: null,
+        saveType: 'CHA',
+        saveDc: 19,
+        sourceName: 'Forcecage (ElderPaladin)',
+        gateEffect: { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' },
+    };
+
+    function gateCage(overrides = {}) {
+        return { target: 'DustWisp', effect: 'forcecage', source: 'ElderPaladin', dc: 19, saveAbility: 'CHA', duration: 'concentration', concentration: true, ...overrides };
+    }
+
+    function seedGate(ownTe) {
+        setRuntimeValue('campaign', 'targetEffects', ownTe ? [ownTe, { target: 'Goblin', effect: 'forcecage', source: 'ElderPaladin', dc: 19 }] : [], CAMPAIGN);
+        fetchSpy.mockClear();
+        addEntry.mockClear();
+    }
+
+    const tePosts = () => fetchSpy.mock.calls.filter(([u, opts]) => String(u).endsWith('/targetEffects') && opts?.method === 'POST');
+
+    it('rolled SUCCESS on a linked gate te row: stamps advisory save_lapsed on the owning row, foreign rows byte-untouched, log census unchanged (one save_result + one save_lapsed)', async () => {
+        const promptId = 'gate-1';
+        seedReplay(promptId);
+        const own = gateCage();
+        seedGate(own);
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, promptId });
+        await flush();
+
+        const stored = getRuntimeValue('campaign', 'targetEffects', CAMPAIGN);
+        expect(stored[0]).toEqual({ ...own, advisory: 'save_lapsed' });
+        expect(stored[1]).toEqual({ target: 'Goblin', effect: 'forcecage', source: 'ElderPaladin', dc: 19 });
+        expect(tePosts()).toHaveLength(1);
+        expect(JSON.parse(tePosts()[0][1].body).value[0].advisory).toBe('save_lapsed');
+
+        const rows = addEntry.mock.calls.map(([, entry]) => entry);
+        expect(rows.filter(e => e.type === 'save_result')).toHaveLength(1);
+        expect(rows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(1);
+    });
+
+    it('rolled FAIL on a linked gate (save lost, effect correctly continues): no advisory, no te write', async () => {
+        const promptId = 'gate-2';
+        seedReplay(promptId);
+        const own = gateCage();
+        seedGate(own);
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, success: false, roll: 3, total: 2, promptId });
+        await flush();
+
+        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
+        expect(tePosts()).toHaveLength(0);
+    });
+
+    it('un-rolled Dismiss (null detail): still awaiting adjudication — no advisory, no te write', async () => {
+        const promptId = 'gate-3';
+        seedReplay(promptId);
+        const own = gateCage();
+        seedGate(own);
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), null);
+        await flush();
+
+        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
+        expect(tePosts()).toHaveLength(0);
+    });
+
+    it('the owning te row is already gone (peer resuming its chain released it): no write, the advisory never resurrects a row', async () => {
+        const promptId = 'gate-4';
+        seedReplay(promptId);
+        seedGate(null);
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, promptId });
+        await flush();
+
+        expect(tePosts()).toHaveLength(0);
+        // the honest lapse pair still rides (log census unchanged)
+        const rows = addEntry.mock.calls.map(([, entry]) => entry);
+        expect(rows.filter(e => e.type === 'save_result')).toHaveLength(1);
+        expect(rows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(1);
+    });
+
+    it('a lane with no gateEffect linkage (Shield Bash family) stays byte-inert on targetEffects', async () => {
+        const promptId = 'gate-5';
+        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH } });
+        seedGate(gateCage());
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...GATE_DETAIL, promptId });
+        await flush();
+
+        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(gateCage());
+        expect(tePosts()).toHaveLength(0);
+    });
+
+    it('a LIVE same-page createSaveListener chain (gate-linked) suppresses the lane entirely — no advisory, no rows', async () => {
+        const { promptId } = createSaveListener(CAMPAIGN, {
+            targetName: 'DustWisp', saveType: 'CHA', saveDc: 19, sourceName: 'Forcecage (ElderPaladin)',
+            resolveOnDismiss: true, gateEffect: { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' },
+        });
+        seedReplay(promptId);
+        const own = gateCage();
+        seedGate(own);
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, promptId });
+        await flush();
+
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
+        expect(tePosts()).toHaveLength(0);
+    });
+
+    it('idempotent: an already-stamped row re-resolved writes nothing new', async () => {
+        const promptId = 'gate-6';
+        seedReplay(promptId);
+        seedGate(gateCage({ advisory: 'save_lapsed' }));
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, promptId });
+        await flush();
+
+        expect(tePosts()).toHaveLength(0);
+    });
+
+    it('createSaveListener persists the linkage: the armed pendingSavePrompts row and the broadcast payload both carry gateEffect (replay keeps the address)', () => {
+        const gateEffect = { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' };
+        const { promptId } = createSaveListener(CAMPAIGN, {
+            targetName: 'DustWisp', saveType: 'CHA', saveDc: 19, sourceName: 'Forcecage (ElderPaladin)', gateEffect,
+        });
+
+        const posts = fetchSpy.mock.calls.filter(([u, opts]) => String(u).includes('pendingSavePrompts') && opts?.method === 'POST');
+        const armedRow = JSON.parse(posts.at(-1)[1].body).value[promptId];
+        expect(armedRow.gateEffect).toEqual(gateEffect);
+    });
+});

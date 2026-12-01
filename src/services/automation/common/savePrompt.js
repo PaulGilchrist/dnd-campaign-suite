@@ -83,6 +83,15 @@ function buildPromptPayload(config) {
         // row; ride the flag into the stored prompt so the consumerless
         // resolution seam (post-reload, chain dead) can honor the opt-out too.
         suppressOutcomeLog: config.suppressOutcomeLog === true,
+        // Escape-gate linkage (backlog 2026-12-01 run F): gates whose
+        // adjudication RELEASES an owning targetEffect row (currently only
+        // the Forcecage teleport-attempt gate — forcecageHandler.js) stamp
+        // {effect, target, source} so the consumerless rescue lane can find
+        // the te row the dead continuation would have removed and mark it
+        // lapsed. Rides the stored prompt key so a REPLAYED prompt after a
+        // reload keeps the linkage; lanes without a gate te stay null and
+        // are byte-unchanged.
+        gateEffect: config.gateEffect || null,
     };
 }
 
@@ -402,10 +411,47 @@ export function resolveConsumerlessSavePrompt(campaignName, prompt, detail) {
         logSaveOutcome(campaignName, prompt, detail);
     }
     logSaveLapsed(campaignName, prompt, detail != null, livePeerProducer);
+    // Lapsed-gate advisory (backlog 2026-12-01 run F): when the resolved
+    // roll WON the escape but the continuation that would have released the
+    // owning te row died with the page, the badge must not keep reading as
+    // "awaiting adjudication" — stamp a purely informational advisory on the
+    // gate te row the linkage points at. Rolled-SUCCESS branch only: a lost
+    // save (or an un-rolled Dismiss) leaves the effect correctly armed, so
+    // nothing is stamped there. No log rows, no timers, no sweep marker —
+    // the advisory rides the te row and is cleared only when that row is
+    // removed or replaced (class-5 manual-GM doctrine). A live same-page
+    // chain never reaches here (registry early-return above), so the normal
+    // adjudication face stamps nothing.
+    if (detail && detail.success === true) {
+        stampLapsedGateAdvisory(campaignName, prompt);
+    }
     if (prompt.attackerName) {
         restoreBaseAttackAfterBash({ name: prompt.attackerName }, campaignName)
             .catch((e) => { console.error('[savePrompt] Error restoring lapsed-rider base attack:', e); });
     }
+}
+
+// Advisory flag value stamped onto an owning te row (canonical hint copy
+// lives with the te registry: targetEffectDefinitions.js
+// getEffectAdvisoryCopy). Absent/unknown te row (already released by a peer
+// resuming its chain, or GM-removed) ⇒ no write — the advisory never
+// resurrects a row.
+const TE_ADVISORY_SAVE_LAPSED = 'save_lapsed';
+
+function stampLapsedGateAdvisory(campaignName, prompt) {
+    const gate = prompt.gateEffect;
+    if (!gate || !gate.effect || !gate.target) return;
+    const stored = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    if (!Array.isArray(stored) || stored.length === 0) return;
+    let stamped = false;
+    const next = stored.map(te => {
+        if (!te || te.effect !== gate.effect || te.source !== gate.source) return te;
+        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
+        if (teTarget !== gate.target || te.advisory === TE_ADVISORY_SAVE_LAPSED) return te;
+        stamped = true;
+        return { ...te, advisory: TE_ADVISORY_SAVE_LAPSED };
+    });
+    if (stamped) setRuntimeValue('campaign', 'targetEffects', next, campaignName);
 }
 
 // Lapsed-resolution audit row (save_dismissed idiom, b0f315161 family): the

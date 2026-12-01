@@ -174,6 +174,10 @@ describe('gateForcecageTeleportAttempt — CHA-save lane', () => {
     expect(cn).toBe(campaignName);
     expect(config).toMatchObject({ targetName: 'Hero', saveType: 'CHA', saveDc: 17, dcSuccess: 'none' });
     expect(config.sourceName).toBe('Forcecage (Vex)');
+    // Escape-gate linkage (backlog 2026-12-01 run F): identifies THIS cage's
+    // te row so the consumerless rescue lane can stamp a lapsed advisory on
+    // it when a replayed page wins the escape with the chain dead.
+    expect(config.gateEffect).toEqual({ effect: 'forcecage', target: 'Hero', source: 'Vex' });
 
     // te write: own cage gone, foreign rows byte-untouched
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
