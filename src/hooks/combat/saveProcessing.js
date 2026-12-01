@@ -316,7 +316,19 @@ async function processNpcSave({ target, characterName, campaignName, context, bo
         stampNpcSaveLastAttack({ attackerName, target, context, campaignName, effectiveD20ForSave, r1, r2, bonus, saveTotal, saveSuccess, saveType, saveDc, actionName });
     }
 
-    logEntry(buildNpcSaveLogData({ targetName, characterName, actionName, effectiveD20ForSave, context, saveTotal, bonus: bonus + burstSave.bonus, baneSaveRoll, baneSaveDisplayLabel, baneAttackerRoll, baneAttackerDisplayLabel, blessSaveRoll, wardingBondSaveBonus, burstOfIngenuitySaveBonus: burstSave.bonus, saveType, saveDc, saveSuccess, attackerName }));
+    // The NPC row is this seam's DC-save ADJUDICATION record (the monster-card
+    // block-save/eye-ray consumers carry saveDc + explicit attacker context, and
+    // the saving creature IS the target, hence `targetName || characterName`).
+    // A plain manual save-chip press (sheet Abilities Save column, monster card's
+    // own save chip) has no saveDc — nothing is adjudicated, and logAndShow has
+    // ALREADY honestly logged the roll (raw d20 + signed bonus, attributed to the
+    // roller). Writing a second row there duplicated the press with a conflicting
+    // final total and credited the roller's own save to any armed board target
+    // (bug-manual-save-chip-writes-duplicate-misattributed-rows). Stamps and
+    // outcome processing above stay byte-identical.
+    if (saveDc != null) {
+        logEntry(buildNpcSaveLogData({ targetName, characterName, actionName, effectiveD20ForSave, context, saveTotal, bonus: bonus + burstSave.bonus, baneSaveRoll, baneSaveDisplayLabel, baneAttackerRoll, baneAttackerDisplayLabel, blessSaveRoll, wardingBondSaveBonus, burstOfIngenuitySaveBonus: burstSave.bonus, saveType, saveDc, saveSuccess, attackerName }));
+    }
 
     // Apply save-triggered damage and conditions
     await applySaveOutcome({ context, characterName, campaignName, attackerName, targetName, saveType, saveDc, saveSuccess, effectiveD20ForSave, saveTotal, logEntry, setPopupHtml });

@@ -31,3 +31,20 @@ Distinguish "GM adjudicating a monster's DC save" (the designed NPC-seam consume
 
 ## Severity
 Minor UX issue — no HP/condition/state corruption (stamps land on the roller correctly), but the append-only campaign chronicle is the GM's audit trail: duplicated, contradictory totals and a fabricated enemy-save row are exactly the log-integrity noise the project treats as a defect (close-but-not-exact = bug).
+
+## Resolution
+FIXED 2026-11-30 (fix run). The black-box diagnosis was confirmed byte-for-byte in code and reproduced live before the change.
+
+**What was actually wrong.** `useLoggedDiceRollAttack.logAndShow` honestly logs the generic roll row (raw d20 + signed bonus — the house convention), then `processRollTypeTail` → `processSaveRoll` routed EVERY save through the NPC path whenever `saveDc` was absent (`useNpcPath = !saveDc || !targetIsPlayer`). `processNpcSave` then wrote a SECOND `roll`/`save` row via `buildNpcSaveLogData` whose `total` is the final total (conflicting with the first row) and whose `characterName: targetName || characterName` — designed for the monster-card DC-save adjudication consumer, where the saving creature IS the explicit target — instead picked up the roller's fallback-resolved ARMED BOARD TARGET (`resolveTarget`'s `getTargetFromAttacker` fallback) and credited the enemy with the player's own save.
+
+**Fix.** `src/hooks/combat/saveProcessing.js` — the `processNpcSave` adjudication row is now written only when `saveDc != null` (the designed GM-adjudication consumers: monster-card block save / eye-ray / save-based attacks always carry `saveDc` via `buildAbilitySaveRollContext`). A plain save-chip press (sheet Abilities Save column, monster card's own Saving Throws chip — both no-DC self-saves) keeps stamps (`lastSaveRoll` / `_lastRollContext` on the roller) and outcome processing byte-identical, and logs exactly ONE row: the generic one, attributed to the roller, matching the popup. No dual-ruleset twin: `saveProcessing.js` is shared by both rulesets. No legacy branches.
+
+**Files changed.**
+- `src/hooks/combat/saveProcessing.js` — gate the NPC-path `logEntry(buildNpcSaveLogData(...))` on `saveDc != null`.
+- `src/hooks/combat/useLoggedDiceRollAttack.manual-save-single-row.test.js` — NEW regression pin (BASE-mock-stack): plain press → exactly one row; armed-monster press → one row, `characterName` is the roller (never the armed target); stamps still fire; the DC-save adjudication row (saveDc + attacker + target context) is preserved.
+
+**Verification.**
+- Live repro (pre-fix, this run): INT save press with NO armed target → TWO rows `Wild_Sage_Druid … 7 +5` + `Wild_Sage_Druid … 12 +5` for popup `d20 7 +5 (+5) → 12`; STR save press with Goblin armed → `Wild_Sage_Druid makes the saving throw against Strength: 3 -1` + `Goblin makes the saving throw against Strength: 2 -1` for popup `d20 3 -1 → 2` (matches run C's witnessed 17/22 and 11/16 shapes).
+- Live re-verify (post-fix, test-campaign): INT save press with Goblin armed → exactly ONE row `Wild_Sage_Druid makes the saving throw against Intelligence: 7 +5` (popup `d20 7 +5 (+5) → 12`); WIS press with target disarmed → one row. Adjacent lanes: monster-card check chip (Stealth) still logs one row; monster-card DC-save adjudication lane un-regressed — Aberrant Cultist Mind Rot (DC 15 WIS) vs Goblin still writes the adjudication row `Goblin makes the WISDOM saving throw against Mind Rot: 6 +0 vs DC 15 — FAILURE` + hp_change + save-damage + condition rows. Console: 0 errors.
+- Tests: new file 4/4; `saveProcessing.*` + `useLoggedDiceRoll*` 88 files / 506 tests green; FULL `src/hooks/combat` folder 255 files / 1922 tests green. `npm run lint` exit 0, zero warnings.
+- Cleanup: Admin clear-change-data + clear-campaign-log on test-campaign; exit GET `/log` = `[]`, `/change-data` = `{}`, data dir back to the 10-file baseline.
