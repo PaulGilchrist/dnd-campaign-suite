@@ -8,6 +8,7 @@ import { isFreeCastAuthorized, isWizardRitualAdeptSpell } from '../../../service
 import { getConsumedMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { hasMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { isSpellBreakerBonusActionSpell } from '../../../services/ui/spellSectionUtils.js';
+import { getPactMagicEffectiveCastCopy } from '../../../services/rules/spells/pactMagicCastCopy.js';
 
 function computeCanCast({ isRaging, isCantrip, quickRitualActive, ritualCastActive, isUpcastable, hasAnySlots, freeCastAuthorized, spell, playerStats, isWarlock, warlockSlotLevel, psionicSorceryAvailable }) {
   if (!isRaging) {
@@ -264,6 +265,28 @@ function spellDescriptionHtml(spell) {
   return sanitizeHtml(Array.isArray(spell.description) ? spell.description.join('') : spell.description || '');
 }
 
+// Improvement 2026-11-30 run C — Warlocks are NO-CHOICE casters: every slot
+// is the same level and a ladder spell always resolves there (gateSpellLevel,
+// the level handleCast will send). The base-level description block above
+// undersold that (Agathys prose "5 Temporary hit points" vs the honest
+// slot-level-5 cast of 25), so echo the effective-cast line beside it.
+// Rituals/free casts resolve at the base level — no line there.
+function computePactMagicCastCopy({ isWarlock, isCantrip, isUpcastable, freeCastAuthorized, quickRitualActive, ritualCastActive, gateSpellLevel, spell }) {
+  if (!isWarlock || isCantrip || !isUpcastable || freeCastAuthorized || quickRitualActive || ritualCastActive || gateSpellLevel <= spell.level) return null;
+  return getPactMagicEffectiveCastCopy(spell, gateSpellLevel);
+}
+
+function PactMagicNotice({ copy }) {
+  if (!copy) return null;
+  return (
+    <div className="spell-detail-upcast">
+      <p className="spell-detail-upcast-label">
+        <i className="fa-solid fa-arrow-up"></i> Pact Magic — {copy}
+      </p>
+    </div>
+  );
+}
+
 function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, upcastLevels = [], playerLevel = 1 }) {
   const isCantrip = spell.level === 0;
   const spellDamage = spell.damage || {};
@@ -392,11 +415,14 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
 
   const showUpcastSelector = isUpcastable && upcastLevels.length > 1;
 
+  const pactMagicCastCopy = computePactMagicCastCopy({ isWarlock, isCantrip, isUpcastable, freeCastAuthorized, quickRitualActive, ritualCastActive: ritualAdept.ritualCastActive, gateSpellLevel, spell });
+
   return (
     <div className="spell-detail-popup">
       <div className="spell-detail-content">
         <h3 dangerouslySetInnerHTML={{ __html: sanitizeHtml(spell.name) }} />
         <div dangerouslySetInnerHTML={{ __html: spellDescriptionHtml(spell) }} />
+        <PactMagicNotice copy={pactMagicCastCopy} />
         <SpellMeta isCantrip={isCantrip} spell={spell} isPhantasmalFreeCast={isPhantasmalFreeCast} isDispelMagicAsBonusAction={isDispelMagicAsBonusAction} isWarlock={isWarlock} warlockSlotLevel={warlockSlotLevel} playerStats={playerStats} showUpcastSelector={showUpcastSelector} psionicSorceryAvailable={_psionicSorceryAvailable} />
         {showUpcastSelector && (
           <div className="spell-detail-upcast">
