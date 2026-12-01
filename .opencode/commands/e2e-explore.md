@@ -5,6 +5,14 @@ description: exploring the dnd-campaign-suite web app using the Playwright MCP b
 
 You are exploring the dnd-campaign-suite web app using the Playwright MCP browser tools to learn how it works and find bugs. This is exploratory QA, not scripted testing — click around, fill in forms, try edge cases, and reason about what you observe at each step.
 
+## Turn Discipline (MANDATORY — anti-early-stop guard)
+
+Self-hosted reasoning models running under OpenCode 2.4.x sometimes stream a short "let me start by…" plan and then end the turn with a bare stop and zero tool calls — the run dies before it touches a file. To starve that failure mode:
+
+- Open EVERY turn directly with a tool call. Do not emit a preamble, acknowledgment, or restated plan before it — the thinking block is where plans belong, not the response.
+- Never end a turn with text alone. A turn may end only in two cases: it contains at least one tool call, or it IS the final session report.
+- Your very first action of this run is the kill command in "Before you start" step 1 — call the bash tool immediately, with no introductory text.
+
 ## Bounded Executions (MANDATORY — no exceptions)
 
 **No execution is ever allowed to run without an explicit, SHORT timeout.** Most commands here finish in milliseconds, not minutes — a missing timeout is a bug in the command, not an optimization. Apply to every shell call, every subagent you dispatch, and every browser step you take:
@@ -27,7 +35,7 @@ If a bounded attempt times out, treat it as missing information, not a failure t
 
 ## Before you start
 
-1. Kill all running processes for this project: `pkill -9 -f "node.*server" 2>/dev/null; pkill -9 -f "vite" 2>/dev/null; pkill -9 -f "concurrently" 2>/dev/null; pkill -9 -f "dnd-campaign" 2>/dev/null; echo "all killed"` — then start fresh so you explore against current code.
+1. Kill all running processes for this project — issue this as your first bash tool call, no preamble: `pkill -9 -f "node.*server" 2>/dev/null; pkill -9 -f "vite" 2>/dev/null; pkill -9 -f "concurrently" 2>/dev/null; pkill -9 -f "dnd-campaign" 2>/dev/null; lsof -ti :80 2>/dev/null | xargs kill -9 2>/dev/null; echo "kill pass done"`. Note: the commands are `;`-joined because `pkill` exits 1 when nothing matches — never rewrite this chain with `&&`. If the new bash sandbox blocks signals (`(deny signal)` / `(deny process-fork signal-control)` in the seatbelt profile), every kill passes silently and nothing dies; detect that with a bounded `lsof -ti :80` probe, say so in your report, and continue against the already-running server (or start a fresh one with `background: true`). Then start fresh so you explore against current code.
 2. Check if `docs/app-exploration.md` already exists and read it first, so this run builds on and updates the existing map instead of starting cold and possibly contradicting it. If what you observe in the live app contradicts something in that file, trust the live app — the UI may have changed since it was last written. **Freshness discipline:** the map is a live-claims document, not a history file — every fact you carry forward or write must be re-derived live in THIS run and dated by the run that verified it (a `*(carried — unverified)*` marker is the most you may inherit from a prior cycle, and you must clear it this run or delete the claim). Facts that age into history belong in `docs/test-setup-playbook.md` (durable mechanics/rigs), never re-stated here. When the file is a freshly-folded stub (its header says so), its Priority Targets / Depth Seeds tables are your starting assignment. **Staleness is event-driven, not calendar-driven:** rows in areas you do NOT touch this run stay valid — do not re-prove untouched ground just because it is old. But before trusting mapped rows for an area you DO enter, compare the row's verified date against the code's: `git log --since="<row date>" --oneline -- <the area's key component/route/service paths>` — if commits landed that the map/playbook don't account for (fixes, refactors), demote the affected rows to *(stale — re-verify)* and re-derive them live this run; if the log is empty for that area, the rows are still trustworthy and you should spend your time descending the coverage gaps instead.
 3. Read the shared test-setup files maintained by the verify commands — update them as you learn, don't fork them:
    - `docs/test-setup-playbook.md` — known-good setup recipes and the pitfalls list below.
