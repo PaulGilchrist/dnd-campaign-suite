@@ -48,8 +48,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-11-30 (run B): the Spawn-monsters dialog ignores Escape while `.sp-overlay` gated pickers likewise require explicit Skip/Cancel — consistent, but a keyboard-cancel affordance on modal cancel lanes would match the wizard's Escape law (check owner intent before implementing).
-
 ## Blocked / not verified (replaced this run)
 
 - Faithful Hound bite row — 5e-only spell; the ONLY 5e fixture is a lv6 non-caster Fighter; granting a real 5e caster needs class-level disk surgery beyond the sanctioned spell[]/subclass edits (wizard-swap precedent covers subclass/feats, not a full Fighter→Cleric class forge) or an owner-ratified 5e caster fixture. Not infrastructure-blocked — flagged for an owner ruling; next cycle.

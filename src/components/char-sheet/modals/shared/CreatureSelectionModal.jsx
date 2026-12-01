@@ -127,6 +127,22 @@ export default function CreatureSelectionModal({
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
+    // Escape rides the SAME lane as the explicit Skip button (owner-sanctioned
+    // modal-family law 2026-11-30, mirroring QuickMonsterSpawn/EffectAdder):
+    // nothing is written until Confirm, so Escape is a pure zero-write dismiss.
+    // Bound at WINDOW (not document): hosts that already own Escape on their
+    // document lane (ShortRestModal while this picker sub-mounts) fire FIRST —
+    // their lanes preventDefault the event and this one stands down, so the
+    // press stays single-fire with unchanged stage-specific semantics
+    // (useWizardEscape's suppression law restated for stacked pickers).
+    useEffect(() => {
+        const handleKey = (e) => {
+            if (e.key === 'Escape' && !e.defaultPrevented) onSkip();
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [onSkip]);
+
     useEffect(() => {
         if (!campaignName || !attackerName || targets.length === 0) return undefined;
         let cancelled = false;

@@ -41,7 +41,12 @@ function HandOfUltimateMercyModal({ featureName, creatureTargets, costAmount, co
 
     React.useEffect(() => {
         const handleKey = (e) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') {
+                // preventDefault marks this Escape handled so the stacked
+                // SecondaryTargetModal WINDOW lane stands down (single-fire).
+                e.preventDefault();
+                onClose();
+            }
         };
         document.addEventListener('keydown', handleKey);
         return () => document.removeEventListener('keydown', handleKey);

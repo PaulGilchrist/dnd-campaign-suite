@@ -769,6 +769,11 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
                 if (isDicePool && accumulatedTotal > 0) {
                     applyAccumulatedHealing();
                 }
+                // preventDefault marks this Escape handled so the stacked
+                // target-chooser's SecondaryTargetModal WINDOW lane stands
+                // down — here Skip is the self-heal face, NOT a cancel, so
+                // this host keeps sole ownership (single-fire, unchanged).
+                e.preventDefault();
                 onClose();
             }
         };

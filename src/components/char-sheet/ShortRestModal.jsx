@@ -869,7 +869,13 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
 
     React.useEffect(() => {
         const handleKey = (e) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') {
+                // preventDefault marks this Escape handled so a stacked
+                // CreatureSelectionModal (Celestial Resilience chooser) WINDOW
+                // lane stands down: Escape closes the whole rest modal.
+                e.preventDefault();
+                onClose();
+            }
         };
         document.addEventListener('keydown', handleKey);
         return () => document.removeEventListener('keydown', handleKey);

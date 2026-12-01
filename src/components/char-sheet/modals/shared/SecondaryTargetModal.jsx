@@ -147,6 +147,26 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
+    // Escape rides the designed cancel lane (owner-sanctioned modal-family law
+    // 2026-11-30, mirroring QuickMonsterSpawn/EffectAdder): the no-spend
+    // onDismiss tier when the consumer provides one, otherwise the unpaid
+    // Skip — never onTargetSelected. HoH's `Skip = Heal self` (a real Focus
+    // spend) is exactly why onDismiss wins: Escape must equal explicit
+    // Cancel, not commit. Bound at WINDOW so host lanes that already own
+    // Escape on document (HandOfHealingModal, HandOfUltimateMercyModal,
+    // HealingPoolModal) fire first and stand this one down via their
+    // preventDefault (useWizardEscape's suppression law restated for
+    // stacked pickers) — those lanes stay single-fire, byte-identical.
+    useEffect(() => {
+        const handleKey = (e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            if (onDismiss) onDismiss();
+            else onSkip();
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [onDismiss, onSkip]);
+
     useEffect(() => {
         if (!campaignName || !attackerName || targets.length === 0) return undefined;
         let cancelled = false;
