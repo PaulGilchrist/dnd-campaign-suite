@@ -50,8 +50,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-11-30 run C) Abilities-table Save/Bonus/Check chips are bare-text `.clickable` cells ("+5") indistinguishable from the Attacks-table hit chips by accessible name — every harness (and screen-reader user) must disambiguate by DOM scoping (this run's first mis-press landed an INT save because of it). Adding `aria-label="<Ability> saving throw"` / `"<Weapon> attack roll"` to the chips kills the whole pitfall class. Files: `src/components/char-sheet/CharAbilities.jsx` (:413/:423), `CharSummary`/attacks table renderers.
-
 ## Blocked / not verified (replaced this run)
 
 - Cadence summary row on matured clocks — NOT a blocker but an ambiguous-absence lead (see Priority Targets #1): the curl-driven rig cannot cleanly attribute which seam drained, so the missing `enforcement_clock_expired` row is recorded, not filed. Pure-client re-ride next cycle.

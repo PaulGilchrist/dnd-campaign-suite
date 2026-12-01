@@ -225,7 +225,7 @@ function renderBonusAttackHitCell({ attack, isHbRow, effectiveHit, exhaustionPen
     const bonusText = signFormatter.format(effectiveHit - (exhaustionPenalty ?? 0));
     if (isHbRow) {
         const title = `Attack a different creature within 5 feet of ${hordeBreakerReady?.targetName || 'the original target'} with your ${attack.weaponName || attack.name}`;
-        return <div className={className} title={title} onClick={hbClick}>{bonusText}</div>;
+        return <div className={className} title={title} aria-label={`${attack.name} bonus action attack roll`} onClick={hbClick}>{bonusText}</div>;
     }
     // Run2 #22 ruling (owner): the hit cell intentionally stays clickable when
     // cannotAct — the click delegates to the parent's self-guarded handleAttackClick
@@ -233,7 +233,7 @@ function renderBonusAttackHitCell({ attack, isHbRow, effectiveHit, exhaustionPen
     // + zero rolls; runAttackClick re-gates via assertCanAct with cannotAct fed in).
     // A :253-shape silent guard HERE would shadow the Stinking Cloud denial popup
     // (pinned at useCharActionsAttackHandlers.test.js:151) — do not add one.
-    return <div className={className} title={hitTitle} onClick={() => onAttackClick(attackItem)}>{bonusText}</div>;
+    return <div className={className} title={hitTitle} aria-label={`${attack.name} bonus action attack roll`} onClick={() => onAttackClick(attackItem)}>{bonusText}</div>;
 }
 
 function BonusAttackRow({ attack, playerStats, campaignName, exhaustionPenalty, conditionAttackMode, cannotAct, is2024Rules, hasWeaponMastery, displaySaveDcBonus, hordeBreakerReady, onAttackClick, onResolveSpellDamage, handleSimpleDamageRoll, handleHordeBreakerClick, getWeaponMastery, setPopupHtml }) {
@@ -264,7 +264,7 @@ function BonusAttackRow({ attack, playerStats, campaignName, exhaustionPenalty, 
             attackItem,
             onAttackClick,
         })}
-        <div className={attack.damage ? "clickable" : ""} onClick={() => {
+        <div className={attack.damage ? "clickable" : ""} aria-label={attack.damage ? `${attack.name} bonus action damage roll` : undefined} onClick={() => {
             // L5-001/RB-1115: enforcement gate fed the legacy cannotAct flag —
             // a blocked press pops the shared canTakeAction reason (UI-only).
             if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'bonusAction', cannotAct, setPopupHtml, source: 'bonus-attack-damage-cell' }).allowed) return;
@@ -292,7 +292,7 @@ function BonusSpellHitCell({ isUtilityConc, autoHit, isSpellAtk, hasAttackType, 
     if (isSpellAtk) {
         // ?? 0 on both addends: absent exhaustionPenalty/toHit collapse to the
         // zero render (same Run2 #27 NaN class).
-        return <div className={attackPenalizedClassName(exhaustionPenalty, conditionAttackMode, cannotAct)} onClick={() => onAttackClick(attackItem)}>{signFormatter.format((playerStats.spellAbilities?.toHit ?? 0) - (exhaustionPenalty ?? 0))}</div>;
+        return <div className={attackPenalizedClassName(exhaustionPenalty, conditionAttackMode, cannotAct)} aria-label={`${spell.name} bonus action attack roll`} onClick={() => onAttackClick(attackItem)}>{signFormatter.format((playerStats.spellAbilities?.toHit ?? 0) - (exhaustionPenalty ?? 0))}</div>;
     }
     // ?? 0 on both addends: absent saveDc/bonus collapse to the zero render
     // (same class as signFormatter.format NaN — Run2 #27).
@@ -353,7 +353,7 @@ function BonusSpellRow({ spell, playerStats, campaignName, exhaustionPenalty, co
             displaySaveDcBonus={displaySaveDcBonus}
             onAttackClick={onAttackClick}
         />
-        <div className={isUtilityConc ? "" : (resolvedDamage ? "clickable" : "")} onClick={handleDamageClick}>{isUtilityConc ? '' : getBonusSpellDamageDisplay(spell)}</div>
+        <div className={isUtilityConc ? "" : (resolvedDamage ? "clickable" : "")} aria-label={!isUtilityConc && resolvedDamage ? `${spell.name} bonus action damage roll` : undefined} onClick={handleDamageClick}>{isUtilityConc ? '' : getBonusSpellDamageDisplay(spell)}</div>
         <div className='left'>{bonusSpellTypeLabel(spell, isUtilityConc, damageType)}</div>
         {is2024Rules && hasWeaponMastery && <div></div>}
     </React.Fragment>;

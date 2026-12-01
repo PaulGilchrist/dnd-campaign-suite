@@ -392,4 +392,43 @@ describe('CharActions spell rendering', () => {
     expect(resolveSpellDamage).toHaveBeenCalledTimes(1);
     expect(resolveSpellDamage).toHaveBeenCalledWith(expect.objectContaining({ name: 'Witch Bolt', saveDc: 14 }));
   });
+
+  // Improvement backlog 2026-11-30 run C: bare-text `+N` hit/damage chips were
+  // indistinguishable by accessible name from Abilities modifier chips (live
+  // mis-press pitfall) — every roll chip in the attacks grid now carries a
+  // "<name> attack roll" / "<name> damage roll" aria-label. Pins here prove the
+  // label rides the SAME clickable cell (visual text unchanged) and that a
+  // name-scoped press dispatches the existing lane byte-unchanged.
+  describe('roll-chip accessible names', () => {
+    it('weapon row hit and damage chips are named "<Weapon> attack roll" / "<Weapon> damage roll"', async () => {
+      await renderActions({ ...basePlayerStats, attacks: [longsword] });
+
+      const hitChip = screen.getByLabelText('Longsword attack roll');
+      expect(hitChip).toHaveClass('clickable');
+      expect(hitChip).toHaveTextContent('+5');
+      expect(screen.getByLabelText('Longsword damage roll')).toHaveTextContent('1d8+3');
+    });
+
+    it('spell-attack hit chip is named "<Spell> attack roll" and a name-scoped press dispatches handleSpellAttackClick', async () => {
+      const handleSpellAttackClick = vi.fn();
+      useActionSpellMetamagic.mockReturnValue({ ...metamagicDefaults(), handleSpellAttackClick });
+
+      await renderActions(statsWithSpells([spell('Fire Bolt', { level: 0, attack_type: 'ranged', damage: '1d10' })]));
+
+      const hitChip = screen.getByLabelText('Fire Bolt attack roll');
+      expect(hitChip).toHaveClass('clickable');
+      expect(hitChip).toHaveTextContent('+5');
+      await act(async () => { fireEvent.click(hitChip); });
+      expect(handleSpellAttackClick).toHaveBeenCalledTimes(1);
+      expect(handleSpellAttackClick).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fire Bolt', type: 'Action' }));
+      expect(screen.getByLabelText('Fire Bolt damage roll')).toHaveTextContent('1d10');
+    });
+
+    it('save-DC spell row renders no attack-roll label (DC display stays a plain readout)', async () => {
+      await renderActions(statsWithSpells([spell('Ray of Sickness', { level: 1, damage: '2d8', dc: { dc_type: 'CON', dc_success: 'half' } })]));
+
+      expect(screen.queryByLabelText('Ray of Sickness attack roll')).toBeNull();
+      expect(screen.getByText('DC 13 CON')).toBeInTheDocument();
+    });
+  });
 });

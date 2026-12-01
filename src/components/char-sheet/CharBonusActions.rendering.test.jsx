@@ -403,4 +403,41 @@ describe('CharBonusActions - Rendering', () => {
       expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
   });
+
+  // Improvement backlog 2026-11-30 run C: the bonus grid mounts in the SAME view
+  // as the Abilities block and the Actions attacks grid, so its bare `+N` chips
+  // carried the same mis-press ambiguity. Bonus chips take the "<name> bonus
+  // action attack/damage roll" wording — the lane qualifier keeps the accessible
+  // name unique even when the same weapon appears in both grids.
+  describe('roll-chip accessible names', () => {
+    const bonusActionAttack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
+
+    it('bonus weapon row hit and damage chips carry the qualified labels with unchanged text', () => {
+      render(<CharBonusActions playerStats={createStats({ attacks: [bonusActionAttack] })} exhaustionPenalty={0} />);
+
+      const hitChip = screen.getByLabelText('Main Gauche bonus action attack roll');
+      expect(hitChip).toHaveClass('clickable');
+      expect(hitChip).toHaveTextContent('+5');
+      expect(screen.getByLabelText('Main Gauche bonus action damage roll')).toHaveTextContent('1d4+3');
+    });
+
+    it('bonus spell-attack hit chip is named "<Spell> bonus action attack roll"', () => {
+      const spell = { name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', attack_type: 'Melee Spell Attack', prepared: 'Prepared' };
+      vi.mocked(getBonusActionSpellNames).mockImplementation(() => new Set([spell.name]));
+      render(<CharBonusActions playerStats={createStats({ spellAbilities: { toHit: 7, spells: [spell] } })} />);
+
+      const hitChip = screen.getByLabelText('Shocking Grasp bonus action attack roll');
+      expect(hitChip).toHaveClass('clickable');
+      expect(hitChip).toHaveTextContent('+7');
+    });
+
+    it('save-DC bonus row keeps its DC readout and gains no attack-roll label', () => {
+      vi.mocked(getInnateSorceryBonus).mockReturnValue({ saveDcBonus: 0 });
+      const saveDcAttack = { name: 'Cone of Cold', range: 60, saveDc: 14, saveType: 'CON', damage: '8d8', damageType: 'Cold', type: 'Bonus Action' };
+      render(<CharBonusActions playerStats={createStats({ attacks: [saveDcAttack] })} exhaustionPenalty={0} />);
+
+      expect(screen.getByText('DC 14 CON')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Cone of Cold bonus action attack roll')).toBeNull();
+    });
+  });
 });

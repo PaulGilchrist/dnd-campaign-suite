@@ -325,7 +325,7 @@ function renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAc
     if (autoHit) return <div></div>;
     if (isSpellAtk) {
         if (!hasAttackType) return <div></div>;
-        return <div className={"clickable" + (cannotAct ? " disabled-attack" : "")} onClick={() => {
+        return <div className={"clickable" + (cannotAct ? " disabled-attack" : "")} aria-label={`${spell.name} reaction attack roll`} onClick={() => {
             if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'reaction', cannotAct, setPopupHtml, source: 'reaction-spell-hit-cell' }).allowed) return;
             if (isSlowed()) { refuseSlowedReaction(spell.name); return; }
             const attackItem = { ...spell, type: 'Reaction', hitBonus: playerStats.spellAbilities?.toHit, saveDc: null, saveType: null, saveSuccess: null, damage: resolvedDamage, damageType };
@@ -351,7 +351,7 @@ function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAtt
         <div>{spell.level === 0 ? 'Cantrip' : spell.level}</div>
         <div>{spell.range}</div>
         {renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAct, autoHit, isSpellAtk, hasAttackType, resolvedDamage, damageType, rollAttack, isSlowed, refuseSlowedReaction, setPopupHtml })}
-        <div className={resolvedDamage ? "clickable" : ""} onClick={() => {
+        <div className={resolvedDamage ? "clickable" : ""} aria-label={resolvedDamage ? `${spell.name} reaction damage roll` : undefined} onClick={() => {
             // RB-1115: cannotAct folds through the shared assertCanAct popup lane
             // (loud reason denial, zero cast).
             // fix#344(a): SP-109 gate parity with the name cell above — the damage chip

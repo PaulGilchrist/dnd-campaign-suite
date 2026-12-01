@@ -70,7 +70,7 @@ function renderActionSpellHitCell({ autoHit, isSpellAtk, hasAttackType, cannotAc
     if (isSpellAtk) {
         if (!hasAttackType) return <div></div>;
         const penalized = exhaustionPenalty > 0 || conditionAttackMode === 'disadvantage' || cannotAct ? ' stat--penalized' : '';
-        return <div className={"clickable" + penalized + (cannotAct ? ' disabled-attack' : '')} onClick={() => handleSpellAttackClick(attackItem)}>{signFormatter.format(toHit - exhaustionPenalty)}</div>;
+        return <div className={"clickable" + penalized + (cannotAct ? ' disabled-attack' : '')} aria-label={`${attackItem.name} attack roll`} onClick={() => handleSpellAttackClick(attackItem)}>{signFormatter.format(toHit - exhaustionPenalty)}</div>;
     }
     return <div className="save-dc-display">DC {saveDc + displaySaveDcBonus} {dcType}</div>;
 }
@@ -693,8 +693,8 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                             <div>{formatWeaponRange(attack)}</div>
                             {attack.saveDc
                                 ? <div className="save-dc-display">DC {attack.saveDc + displaySaveDcBonus} {attack.saveType}</div>
-                                : <div className={"clickable" + (exhaustionPenalty > 0 || conditionAttackMode === 'disadvantage' || cannotAct ? " stat--penalized" : "") + (cannotAct ? " disabled-attack" : "") + dwellCls} aria-disabled={dwellAria} title={hitTitle} onClick={() => handleAttackClick(attackItem)}>{signFormatter.format(effectiveHit - exhaustionPenalty)}</div>}
-                            <div className={(attack.damage ? "clickable" : "") + (attack.damage ? dwellCls : "")} aria-disabled={attack.damage ? dwellAria : undefined} onClick={() => {
+                                : <div className={"clickable" + (exhaustionPenalty > 0 || conditionAttackMode === 'disadvantage' || cannotAct ? " stat--penalized" : "") + (cannotAct ? " disabled-attack" : "") + dwellCls} aria-disabled={dwellAria} title={hitTitle} aria-label={`${attack.name} attack roll`} onClick={() => handleAttackClick(attackItem)}>{signFormatter.format(effectiveHit - exhaustionPenalty)}</div>}
+                            <div className={(attack.damage ? "clickable" : "") + (attack.damage ? dwellCls : "")} aria-disabled={attack.damage ? dwellAria : undefined} aria-label={attack.damage ? `${attack.name} damage roll` : undefined} onClick={() => {
                                 // L5-001/RB-1115: cannotAct fed into the gate —
                                 // blocked press pops the shared reason (UI-only).
                                 if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'action', cannotAct, cannotActReason, setPopupHtml, source: 'char-actions-attack-damage' }).allowed) return;
@@ -712,7 +712,7 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                             <div>{spell.level === 0 ? 'Cantrip' : spell.level}</div>
                             <div>{formatRange(spell.range)}</div>
                             {renderActionSpellHitCell({ autoHit, isSpellAtk, hasAttackType, cannotAct, conditionAttackMode, toHit: playerStats.spellAbilities?.toHit, exhaustionPenalty, saveDc: playerStats.spellAbilities?.saveDc, displaySaveDcBonus, dcType: spell.dc?.dc_type, attackItem, handleSpellAttackClick })}
-                            <div className={resolvedDamage ? "clickable" : ""} onClick={() => handleActionSpellDamageClick({ attackItem, spell, isSpellAtk, resolvedDamage, cannotAct, cannotActReason, resolveSpellDamage, actionGateMetamagic, campaignName, playerStats, setPopupHtml })}>{getSpellDamageDisplay(spell)}</div>
+                            <div className={resolvedDamage ? "clickable" : ""} aria-label={resolvedDamage ? `${spell.name} damage roll` : undefined} onClick={() => handleActionSpellDamageClick({ attackItem, spell, isSpellAtk, resolvedDamage, cannotAct, cannotActReason, resolveSpellDamage, actionGateMetamagic, campaignName, playerStats, setPopupHtml })}>{getSpellDamageDisplay(spell)}</div>
                             {renderActionSpellTypeCell(spell, damageType)}
                             {showMastery && <div></div>}
                         </React.Fragment>;

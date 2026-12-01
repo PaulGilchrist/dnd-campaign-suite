@@ -458,3 +458,43 @@ describe('CharReactions - reaction-spell hit-cell variants', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 });
+
+// Improvement backlog 2026-11-30 run C: every bare roll chip sharing the sheet DOM
+// with the Abilities modifiers now carries an accessible name; reaction chips take
+// the "<spell> reaction attack/damage roll" wording. Pins prove the label rides the
+// SAME clickable cell and the existing dispatch lanes are byte-unchanged.
+describe('CharReactions - reaction-spell chip accessible names', () => {
+    function renderThornWhip() {
+        getReactionSpellNames.mockReturnValue(new Set([THORN_WHIP.name]));
+        resolveSpellDamageAtLevel.mockReturnValue('1d8+3 thunder');
+        return render(<CharReactions {...createProps({
+            playerStats: {
+                ...basePlayerStats,
+                spellAbilities: { ...basePlayerStats.spellAbilities, toHit: 5, spells: [THORN_WHIP] },
+            },
+        })} />);
+    }
+
+    it('hit chip is named "<Spell> reaction attack roll" and a name-scoped press rolls the attack', () => {
+        renderThornWhip();
+
+        const hitChip = screen.getByLabelText('Thorn Whip reaction attack roll');
+        expect(hitChip).toHaveClass('clickable');
+        expect(hitChip).toHaveTextContent('+5');
+
+        fireEvent.click(hitChip);
+        expect(rollAttack).toHaveBeenCalledTimes(1);
+        expect(rollAttack).toHaveBeenCalledWith('Thorn Whip', 5, { forcedMode: undefined });
+    });
+
+    it('damage chip is named "<Spell> reaction damage roll" and dispatches the cast lane', () => {
+        renderThornWhip();
+
+        const damageChip = screen.getByLabelText('Thorn Whip reaction damage roll');
+        expect(damageChip).toHaveTextContent('1d8+3 thunder');
+
+        fireEvent.click(damageChip);
+        expect(gateMetamagic).toHaveBeenCalledTimes(1);
+        expect(gateMetamagic).toHaveBeenCalledWith(THORN_WHIP, {});
+    });
+});

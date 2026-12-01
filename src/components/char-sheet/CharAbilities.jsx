@@ -410,7 +410,7 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
                 return <div key={ability.name} className='abilities'>
                     <div className='clickable left' onClick={() => setPopupHtml(abilityDesc(ability.name))}>{ability.name}</div>
                     <div>{ability.totalScore}</div>
-                    <div className={'clickable' + checkPenalizedClass(conditionEffects, ability.name, exhaustionPenalty)} onClick={() => {
+                    <div className={'clickable' + checkPenalizedClass(conditionEffects, ability.name, exhaustionPenalty)} aria-label={`${ability.name} ability check`} onClick={() => {
                           const checkCtx = { ...makeCheckContext(ability.name) };
                           const biDie = getRuntimeValue(playerStats.name, 'bardicInspirationDie', campaignName);
                           if (biDie) {
@@ -420,7 +420,7 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
                           const checkBonus = getAbilityCheckBonus(ability, conditionEffects);
                           rollAbilityCheck(ability.name, checkBonus - exhaustionPenalty, checkCtx);
                         }}>{signFormatter.format(getAbilityCheckBonus(ability, conditionEffects) - exhaustionPenalty)}</div>
-                       <div className={'clickable' + (exhaustionPenalty > 0 || autoFailSave || conditionEffects?.saveDisadvantage?.length > 0 ? ' stat--penalized' : '') + (hasSaveAdvantage(conditionEffects, ability.name, conditionEffects?.restoreBalance) ? ' stat--buffed' : '')} onClick={() => {
+                       <div className={'clickable' + (exhaustionPenalty > 0 || autoFailSave || conditionEffects?.saveDisadvantage?.length > 0 ? ' stat--penalized' : '') + (hasSaveAdvantage(conditionEffects, ability.name, conditionEffects?.restoreBalance) ? ' stat--buffed' : '')} aria-label={`${ability.name} saving throw`} onClick={() => {
                            if (!autoFailSave) {
                              const saveCtx = { ...saveContext };
                              const biDie = getRuntimeValue(playerStats.name, 'bardicInspirationDie', campaignName);
