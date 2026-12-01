@@ -2,6 +2,31 @@ import React from 'react'
 import { addEntry } from '../../../services/ui/logService.js'
 import { executeHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
+import { isFreeCastAuthorized, prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
+
+// Bug (2026-12-01, forcecage/globe/antimagic free casts): these raw confirm
+// lanes bypassed payment entirely. Gates arm pendings UNPAID (spellGates.js
+// makePending never spends), so — like every paying sibling lane
+// (useConfirmableFlow.createConfirmHandler:132-154 and the
+// handleTruePolymorphPathSelect block in useComplexSpellHandlers.js) — the
+// confirm handler must consume the slot before executing. Respects the
+// cantrip short-circuit, the free-cast authorization gate, and the upcast
+// effective level.
+async function payConfirmSlot(pending, playerStats, campaignName) {
+  if (!pending.spell || pending.spell.level === 0) return
+  const upcastLevel = pending.spell.upcastLevel
+  const isUpcast = upcastLevel != null && upcastLevel !== pending.spell.level
+  const gateLevel = isUpcast ? upcastLevel : (pending.spell.level ?? pending.spellLevel ?? 0)
+  const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, gateLevel, playerStats, campaignName)
+  await prepareSpellCast(pending.spell, {}, {
+    playerName: playerStats.name,
+    playerStats,
+    campaignName,
+    isUpcast,
+    upcastLevel,
+    freeCastAuthorized,
+  })
+}
 
 export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaignName, cfClearPending, getPending, setPopupHtml }) {
   const handleGlobeConfirm = React.useCallback(async (result) => {
@@ -9,6 +34,7 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
     if (!pending) return
 
     cfClearPending('globe')
+    await payConfirmSlot(pending, playerStats, campaignName)
 
     addEntry(campaignName, {
       type: 'spell',
@@ -39,6 +65,7 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
     if (!pending) return
 
     cfClearPending('forcecage')
+    await payConfirmSlot(pending, playerStats, campaignName)
     await consumeMaterial(playerStats, 'Ruby Dust (1,500 gp)', campaignName)
 
     addEntry(campaignName, {
@@ -78,6 +105,7 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
     if (!pending) return
 
     cfClearPending('antimagicField')
+    await payConfirmSlot(pending, playerStats, campaignName)
 
     addEntry(campaignName, {
       type: 'spell',
