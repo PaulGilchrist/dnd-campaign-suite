@@ -13,22 +13,27 @@
 // greaterRestorationHandler consumes, byte-symmetric (hitPoints = baseMax,
 // hpMaxReduction = 0). Writes are SYNCED (plain 4-arg + combatSummary
 // persistence) so every seat sees the cure. Returns true when at least one
-// ledger was refunded+evicted, false when nothing stood.
+// ledger was refunded+evicted, false when nothing stood. Row→subject rides
+// the shared resolveTeTarget law (1acc4a2e2): a displayed badge must always
+// be removable by the same row, targetName-only shapes included.
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js';
+import { writeTargetEffectsBucket, resolveTeTarget } from '../../combat/conditions/targetEffectsBucket.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js';
 import storage from '../../ui/storage.js';
 
 export function manualEndHpMaxReduce(campaignName, targetName) {
     const drains = (getRuntimeValue('campaign', 'targetEffects') || [])
-        .filter(te => te.effect === 'hp_max_reduce' && te.target === targetName);
+        .filter(te => te.effect === 'hp_max_reduce' && resolveTeTarget(te) === targetName);
     if (drains.length === 0) return false;
     const cs = getCombatSummary(campaignName);
     let csChanged = false;
     for (const te of drains) {
         const baseMax = Number(te.baseMax);
         if (!Number.isInteger(baseMax) || baseMax <= 0) continue;
-        const creature = cs?.creatures?.find(c => c.name === te.target);
+        // Row→subject via the shared resolveTeTarget law: on a targetName-only
+        // row te.target is undefined, so raw te.target must never be read here.
+        const subject = resolveTeTarget(te);
+        const creature = cs?.creatures?.find(c => c.name === subject);
         if (!creature) continue;
         creature.maxHp = baseMax;
         if ('maxHitPoints' in creature) creature.maxHitPoints = baseMax;
@@ -38,8 +43,8 @@ export function manualEndHpMaxReduce(campaignName, targetName) {
         }
         csChanged = true;
         if (creature.type === 'player') {
-            setRuntimeValue(te.target, 'hitPoints', baseMax, campaignName);
-            setRuntimeValue(te.target, 'hpMaxReduction', 0, campaignName);
+            setRuntimeValue(subject, 'hitPoints', baseMax, campaignName);
+            setRuntimeValue(subject, 'hpMaxReduction', 0, campaignName);
         }
     }
     if (csChanged) {
@@ -48,7 +53,7 @@ export function manualEndHpMaxReduce(campaignName, targetName) {
     }
     const effects = getRuntimeValue('campaign', 'targetEffects') || [];
     writeTargetEffectsBucket(
-        effects.filter(te => !(te.effect === 'hp_max_reduce' && te.target === targetName)),
+        effects.filter(te => !(te.effect === 'hp_max_reduce' && resolveTeTarget(te) === targetName)),
         campaignName
     );
     return true;

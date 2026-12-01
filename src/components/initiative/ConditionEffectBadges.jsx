@@ -671,8 +671,16 @@ const REMOVE_HANDLERS = {
         // evict the ledger and STRAND the numeric reduction (the drain is
         // real cs maxHp / PC hitPoints state), so this lane runs the
         // hpMaxReduceManualEnd.js manualEndHpMaxReduce refund + eviction, then
-        // keeps the audit-symmetry log row of the generic arm.
-        manualEndHpMaxReduce(ctx.campaignName, ctx.creatureName)
+        // keeps the audit-symmetry log row of the generic arm. A false
+        // return means the refund-less eviction found NO standing ledger —
+        // impossible while the badge renders (both read the row through
+        // resolveTeTarget), so it is a defect face: disclose it loudly and
+        // NEVER log a removal that did not happen.
+        const ended = manualEndHpMaxReduce(ctx.campaignName, ctx.creatureName)
+        if (!ended) {
+            console.error(`hp_max_reduce manual end: no standing ledger found for ${ctx.creatureName} — badge ✕ removed nothing.`)
+            return
+        }
         const def = getEffectDefinition('hp_max_reduce')
         logConditionEvent({
             campaignName: ctx.campaignName,

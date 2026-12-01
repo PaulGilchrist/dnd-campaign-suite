@@ -156,4 +156,45 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
         expect(setCombatSummaryCache).not.toHaveBeenCalled();
         expect(getCombatSummary).not.toHaveBeenCalled();
     });
+
+    // Regression (bug-te-badge-removal-inert-on-target-name-only-rows): the
+    // read law (1acc4a2e2) resolves a row's subject via resolveTeTarget, so a
+    // targetName-only row (wildcard change-data writes skip the write-seam
+    // normalizer) that DISPLAYS a badge must be refundable+evictable by the
+    // same ✕ — previously both raw te.target filters treated it as invisible
+    // and the click was a silent zero-delta no-op.
+    it('targetName-only row (no target key) refunds the cs entry and evicts the ledger', () => {
+        const bandit = { name: 'Bandit 1', type: 'monster', maxHp: 4, currentHp: 3 };
+        cs.creatures = [bandit];
+        effects = [{ effect: 'hp_max_reduce', targetName: 'Bandit 1', source: 'QA', baseMax: 11 }];
+
+        expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
+        expect(bandit).toMatchObject({ maxHp: 11, currentHp: 3 });
+        expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
+        // Sole ledger evicted → drain-to-evict, never the `[]` ghost bucket.
+        expect(writes('campaign', 'targetEffects')).toEqual([]);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
+    });
+
+    it('targetName-only PC row writes the refund pair under the resolved subject, not undefined', () => {
+        const hero = { name: 'hero', type: 'player', maxHp: 20, currentHp: 8 };
+        cs.creatures = [hero];
+        effects = [{ effect: 'hp_max_reduce', targetName: 'hero', source: 'QA', baseMax: 30, reduced: 10, max: 20 }];
+
+        expect(manualEndHpMaxReduce(CAMPAIGN, 'hero')).toBe(true);
+        expect(hero).toMatchObject({ maxHp: 30, currentHp: 8 });
+        expect(writes('hero', 'hitPoints')).toEqual([['hero', 'hitPoints', 30, CAMPAIGN]]);
+        expect(writes('hero', 'hpMaxReduction')).toEqual([['hero', 'hpMaxReduction', 0, CAMPAIGN]]);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
+    });
+
+    it('array-target row (first entry is the subject) refunds and evicts like its scalar twin', () => {
+        const bandit = { name: 'Bandit 1', type: 'monster', maxHp: 4, currentHp: 4 };
+        cs.creatures = [bandit];
+        effects = [{ effect: 'hp_max_reduce', target: ['Bandit 1'], source: 'QA', baseMax: 11 }];
+
+        expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
+        expect(bandit).toMatchObject({ maxHp: 11 });
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
+    });
 });

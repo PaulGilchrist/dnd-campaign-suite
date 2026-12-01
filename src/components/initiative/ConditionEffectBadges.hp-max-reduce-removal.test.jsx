@@ -84,4 +84,23 @@ describe('ConditionEffectBadges — hp_max_reduce manual cure (W22=A)', () => {
         expect(badge.getAttribute('title')).toMatch(/persists until cured/i);
         expect(badge.getAttribute('title')).not.toMatch(/ends on a long rest/i);
     });
+
+    // Regression (bug-te-badge-removal-inert-on-target-name-only-rows): the
+    // refund-less false branch used to be fully silent — the displayed ✕ did
+    // nothing and the lane still logged a target-effect-removed row claiming
+    // a cure that never happened. A failed manual end must be loud (console.
+    // error) and must NEVER write the audit row.
+    it('manualEnd returning false logs NO removal row and console.errors loudly', () => {
+        manualEndHpMaxReduce.mockReturnValueOnce(false);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        renderLedger();
+        const wrapper = screen.getByText('Max HP −7', { selector: '.creature-badge' }).parentElement;
+        fireEvent.click(within(wrapper).getByTitle('Remove effect'));
+        expect(manualEndHpMaxReduce).toHaveBeenCalledTimes(1);
+        expect(logConditionEvent).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('no standing ledger found for Alice')
+        );
+        errorSpy.mockRestore();
+    });
 });

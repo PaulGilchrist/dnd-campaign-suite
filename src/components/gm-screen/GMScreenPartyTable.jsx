@@ -7,6 +7,7 @@ import { useMemo, useRef } from 'react';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import useRailClipped from '../../hooks/ui/useRailClipped.js';
 import { normalizeConditionKeys } from '../../services/combat/conditions/conditionDisplay.js';
+import { resolveTeTarget } from '../../services/combat/conditions/targetEffectsBucket.js';
 import StatusBadges from './StatusBadges.jsx';
 import { getBaseSpeed } from '../char-sheet/char-summary/charSummaryCalc.js';
 import {
@@ -91,7 +92,7 @@ function PartyRow({ character, campaignName, campaignEffects }) {
 
     const conditionKeys = useMemo(() => normalizeConditionKeys(rawConditions), [rawConditions]);
     const myEffects = useMemo(
-        () => (campaignEffects || []).filter(te => te.target === stats.name),
+        () => (campaignEffects || []).filter(te => resolveTeTarget(te) === stats.name),
         [campaignEffects, stats.name],
     );
 

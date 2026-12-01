@@ -7,6 +7,7 @@
 import { useMemo } from 'react';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { normalizeConditionKeys } from '../../services/combat/conditions/conditionDisplay.js';
+import { resolveTeTarget } from '../../services/combat/conditions/targetEffectsBucket.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { SHAPE_LABELS } from '../../models/SpellOverlay.js';
 import CreatureBadge from '../common/CreatureBadge.jsx';
@@ -19,7 +20,7 @@ function CharacterActivity({ character, campaignName, campaignEffects }) {
     const rawConditions = useRuntimeValue(name, 'activeConditions', campaignName);
     const conditionKeys = useMemo(() => normalizeConditionKeys(rawConditions), [rawConditions]);
     const myEffects = useMemo(
-        () => (campaignEffects || []).filter(te => te.target === name),
+        () => (campaignEffects || []).filter(te => resolveTeTarget(te) === name),
         [campaignEffects, name],
     );
     if (conditionKeys.length === 0 && myEffects.length === 0) return null;
@@ -74,7 +75,7 @@ function CombatRow({ creature, partyStats, campaignName, campaignEffects }) {
             </span>
             <StatusBadges
                 conditionKeys={conditionKeys}
-                targetEffects={(campaignEffects || []).filter(te => te.target === creature.name)}
+                targetEffects={(campaignEffects || []).filter(te => resolveTeTarget(te) === creature.name)}
             />
         </div>
     );
