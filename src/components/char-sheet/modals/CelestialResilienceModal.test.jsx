@@ -42,14 +42,15 @@ import CelestialResilienceModal from './CelestialResilienceModal.jsx';
 
 // Player rows resolve their HP affordance from character buckets (absent in this
 // lane → no chip), so their checkbox name is the bare name. The npc row keeps the
-// combatSummary pair it arrives with → a '(100% HP)' chip joins its accessible
-// name (shared-lane HP law; pinned here only so the exact-matchers can match).
+// combatSummary pair it arrives with → an HP segment rides its accessible name
+// comma-separated (c9b0720d7 rowAriaLabel law: 'Name, <pct>% HP'; pinned here only
+// so the exact-matchers can match).
 const TARGETS = [
     { name: 'Ally1', type: 'player', currentHp: 20, maxHp: 30 },
     { name: 'Ally2', type: 'player', currentHp: 15, maxHp: 25 },
     { name: 'Ally3', type: 'npc', currentHp: 50, maxHp: 50 },
 ];
-const ALLY3 = 'Ally3(100% HP)';
+const ALLY3 = 'Ally3, 100% HP';
 
 // Fresh callbacks per call — tests assert on the props object they pass in.
 function makeProps(overrides) {
