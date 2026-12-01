@@ -36,7 +36,18 @@ export function computePlayerAc(creature, stats, lookupName) {
     return circleFormsAC ?? (barkskinActive ? 17 : (stats?.armorClass ?? 10) + shieldOfFaithBonus + wardingBondBonus)
 }
 
-export function buildPlayerDisplayFields(creature, lookupName, characters) {
+/**
+ * Single source of truth for a player row's HP DISPLAY ladder: the runtime
+ * bucket's `currentHitPoints` mirror, falling back through the bucket's max
+ * (`hitPoints`) and the roster character's own `computedStats.hitPoints`.
+ * A fresh-entered bucket may legitimately carry only `{hitPoints:max}` (the
+ * mount seed writes no `currentHitPoints` until the first HP event) — that
+ * means AT MAX, never an invisible 0. The card commit handler reads its
+ * old-HP through this SAME ladder so the value the GM adjudicates against
+ * is the number the card displays (bug-initiative-player-hp-zero-commit-
+ * dead-noop-before-bucket-hydration).
+ */
+export function resolvePlayerHpTruth(lookupName, characters) {
     const character = characters.find(ch => utils.getName(ch.name) === lookupName)
     const stats = character?.computedStats || character
     const runtimeMaxHp = getRuntimeValue(lookupName, 'hitPoints')
@@ -53,7 +64,13 @@ export function buildPlayerDisplayFields(creature, lookupName, characters) {
     // enabled normally (pitfall 37 lane unchanged).
     const hpPending = runtimeMaxHp == null && stats?.hitPoints == null
     const maxHp = runtimeMaxHp ?? stats?.hitPoints ?? 0
-    const currentHp = runtimeCurrentHp ?? maxHp
+    return { maxHp, currentHp: runtimeCurrentHp ?? maxHp, hpPending }
+}
+
+export function buildPlayerDisplayFields(creature, lookupName, characters) {
+    const character = characters.find(ch => utils.getName(ch.name) === lookupName)
+    const stats = character?.computedStats || character
+    const { maxHp, currentHp, hpPending } = resolvePlayerHpTruth(lookupName, characters)
     return {
         imagePath: character?.imagePath || '',
         ac: computePlayerAc(creature, stats, lookupName),

@@ -20,6 +20,7 @@ import { clearCombatLatches } from '../../services/automation/common/oncePerTurn
 import { clearAllPendingOas, prunePendingOas } from '../../services/combat/pendingOpportunityAttacks.js'
 import { quickSpawnMonster } from '../../services/encounters/quickMonsterSpawn.js'
 import { getMonsterImageUrl } from '../../services/npcs/monsterUtils.js'
+import { resolvePlayerHpTruth } from './displayCreatureUtils.js'
 
 /**
  * Player HP edits live in the runtime store (server-first); a revival across 0
@@ -237,7 +238,15 @@ export function createCreatureHandlers({
         // #854: max-HP edits report (name, clampedCurrentHp, newBaseMax) from CreatureHp's
         // MaxHpInput — third arg present ⇒ base max is being re-stamped on the card.
         const isMaxEdit = typeof newMaxHp === 'number'
-        const oldHp = isPlayer ? (getRuntimeValue(creature.name, 'currentHitPoints') ?? 0) : creature.currentHp
+        // bug-initiative-player-hp-zero-commit-dead-noop-before-bucket-hydration:
+        // the player old-HP read walks the SAME ladder the card DISPLAY uses
+        // (bucket currentHitPoints → bucket hitPoints → roster stats). The
+        // former `getRuntimeValue(currentHitPoints) ?? 0` fabricated an
+        // invisible 0 floor on a freshly-entered bucket (the mount seed
+        // carries only {hitPoints:max}): committing 0 against a card showing
+        // 143 computed delta 0 and returned BEFORE any write/log/death-save
+        // arm — the GM zero-HP adjudication lane was silently absent.
+        const oldHp = isPlayer ? resolvePlayerHpTruth(creature.name, characters).currentHp : creature.currentHp
         // bug-initiative-hp-input-no-range-clamp: monsters clamp via clampMonsterCommit
         // (see helper); players keep the UNCLAMPED ceiling (temp-HP overshoot is
         // legitimate sheet state) but share the damage lane's death floor
