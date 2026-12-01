@@ -32,3 +32,28 @@ Mirror the `56d2db595` pattern into both siblings: on mount, `readCampaignChange
 
 ## Severity
 Data integrity risk — in real play, a caster's concentration save or a downed PC's death save parked when any tab reloads silently vanishes from every client while its server key lingers forever (concentration fate never adjudicated, death saves stall); the identical face was owner-ruled a bug for the sibling save-prompt lane.
+
+## Resolution
+FIXED 2026-12-01 (bug-fix run).
+
+**What was actually wrong:** exactly the "Likely location" guess — both sibling modals fed their prompt queue ONLY from the `Subscriber` SSE fan-out, `server/routes/sse.js` dispatches the connect snapshot before those Subscribers mount, and `sseClient` keeps no late-subscriber buffer. Neither file imported `readCampaignChangeData`, so the owner-ruled `56d2db595` adopt lane existed only in `SavePromptModal.jsx`. Live repro confirmed first: control leg mounted `.dsp-overlay`/`.cnp-overlay` instantly from decoy POSTs on a mounted tab; after reload + re-select (plus Initiative nav and same-tab re-select) both probes stayed `false` while `GET /change-data` still carried both armed payloads and the console stayed at zero errors.
+
+**What changed:**
+- `src/components/common/DeathSavePromptModal.jsx` — extracted the SSE branch's promptId-identity dedupe into a module-level `appendDeathSavePrompt(prev, event, prefix)` (shared by echo + adopt, mirroring `SavePromptModal`'s `appendSavePrompt`); added a mount-time `readCampaignChangeData(campaignName)` adopt that scans `deathSavePrompt-*` snapshot keys (non-null object values only), re-wraps them as `change-<campaign>-…` events, and seeds through the SAME gate. The adopt effect is DECLARED BEFORE the HP>0 stale re-verdict effect so replayed prompts still ride that lane (stale revived-target prompts auto-evict; genuine parked saves re-surface answerable). Both rulesets share this one common/ component (App.jsx mounts it once).
+- `src/components/common/ConcentrationPromptModal.jsx` — same mirror: `appendConcentrationPrompt(prev, event, prefix)` (keeps the per-promptId key-suffix target derivation + promptId dedupe) + identical mount-time adopt scanning `concentrationPrompt-*`. No evict lane here, so no ordering constraint.
+- Existing sibling tests `DeathSavePromptModal.stale-mount-recheck.test.jsx` and `DeathSavePromptModal.gm-cancel.test.jsx` — mock `changeDataSnapshot` to an empty snapshot so their exact fetch-count/once-mock censuses stay byte-exact (the adopt GET is not their seam).
+- New regression tests mirroring `SavePromptModal.reload-replay.test.jsx`'s conventions: `DeathSavePromptModal.reload-replay.test.jsx` (4 specs) + `ConcentrationPromptModal.reload-replay.test.jsx` (5 specs, incl. key-suffix target derivation): armed snapshot key mounts the overlay with ZERO SSE events and is answerable; null/non-prompt snapshot entries seed nothing; a live-mounted prompt is not doubled by the later adopt; rejected reads stay silent and the live lane remains.
+
+**Verification:**
+1. `npx vitest run` on both new files — 9/9 pass.
+2. `npx vitest run src/components/common/` — 84 files / 703 tests pass (incl. the untouched-by-behavior stale-recheck/gm-cancel/roll-single-write lanes); `npx vitest run src/App.` — 22 files / 153 tests pass.
+3. `npm run lint` — zero warnings; `node .opencode/plans/no-timers-guard.mjs` — OK (no timers added; the adopt is a promise effect).
+4. Live re-verify (dev pair, inline `CAMPAIGN_LOCK='test-campaign,qa-arena,qa-starter'`, Playwright on :5173):
+   - Post-fix reload + re-select with both decoy keys still server-armed: `.dsp-overlay` ("QAProbe must make a Death Saving Throw.") AND `.cnp-overlay` ("…CONSTITUTION saving throw to maintain concentration on QA Probe Concentration. DC 12") BOTH remount.
+   - Resolution from the re-adopted modals: Dismiss (concentration, promptId-scoped clear) then Cancel (death save) drain both overlays with no double-prompt; `GET /change-data` afterwards shows the whole prompt family ABSENT (the mirror-gated clear lanes fired honestly).
+   - Live (non-reload) path intact: fresh decoy POST onto the mounted tab mounts `.dsp-overlay` instantly via the SSE echo; Cancel drains it.
+   - Shared-adopt sanity: a three-family reload (death + concentration + generic `savePrompt-*`) replays all three overlays at the select seam with `spCount: 1` (no duplicates) — the generic SavePromptModal lane unchanged.
+   - Console `level:error` census across the session: 0 messages.
+5. Cleanup: Admin clears (headless twin `POST /admin/clear-change-data` + `/admin/clear-log`) after final browser close → change-data `{}`, log `[]`, store files ABSENT on disk (data dir back to the 10-file baseline); decoy keys all drained; dev pair killed by PID, ports 80/5173 dark.
+
+**Pitfall learned (durable):** the two sibling overlays are independent fixed-position overlays, so `.cnp-overlay` stacks over `.dsp-cancel-btn` and intercepts its clicks — answer the concentration modal FIRST, then the death-save one (same overlay-dwell drain discipline as the `.sp-overlay`-over-`.popup-modal` law).

@@ -50,6 +50,14 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// The mount-time reload-replay adopt lane (readCampaignChangeData) is not the
+// seam under test here — resolve it to an empty snapshot so the fetch census
+// stays byte-exact (no adopt GET pollutes "exactly one request" pins or the
+// once-mock queues on the 403/offline legs).
+vi.mock('../../services/campaign/changeDataSnapshot.js', () => ({
+  readCampaignChangeData: vi.fn(() => Promise.resolve({})),
+}));
+
 // Capture the modal's SSE handler so tests arm prompts exactly as the real
 // Subscriber delivers them (same seam as the sibling modal tests).
 let emitEvent = null;

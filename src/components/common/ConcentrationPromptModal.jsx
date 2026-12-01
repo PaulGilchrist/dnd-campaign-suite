@@ -1,11 +1,31 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { sendConcentrationResult, clearConcentrationPrompt } from '../../services/combat/conditions/savePromptService.js';
 import Subscriber from './Subscriber.jsx';
 import { promptQueueCounterText } from './savePromptUtils.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
+import { readCampaignChangeData } from '../../services/campaign/changeDataSnapshot.js';
 import { resolveConcentrationRoll } from './concentrationPromptRoll.js';
 import './ConcentrationPromptModal.css';
+
+// Queue-append gate shared by the SSE echo path and the mount-time adopt
+// below: promptId identity dedupe, exactly the check the old inline echo
+// branch ran (mirrors SavePromptModal's appendSavePrompt reload-replay fix
+// 56d2db595) — a prompt that already mounted live never gains a queue twin
+// from the later snapshot. Per-prompt keys carry the promptId; trust the
+// payload's targetName and fall back to the key suffix minus the trailing
+// promptId.
+function appendConcentrationPrompt(prev, event, prefix) {
+  const keySuffix = event.key.slice(prefix.length);
+  if (!keySuffix) return prev;
+  const { promptId, targetName: dataTargetName } = event.data;
+  const targetName = dataTargetName
+    || (promptId && keySuffix.endsWith(`-${promptId}`)
+      ? keySuffix.slice(0, -(promptId.length + 1))
+      : keySuffix);
+  if (prev.some(p => p.promptId === promptId)) return prev;
+  return [...prev, { targetName, ...event.data }];
+}
 
 function ConcentrationDiceRow({ result }) {
   if (result.rawRolls && result.rawRolls.length === 2) {
@@ -79,6 +99,37 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
     setPrompts(prev => prev.slice(1));
   }, []);
 
+  // Reload-replay hydration (bug-deathsave-concentration-prompts-never-remount-after-reload):
+  // the server dispatches the change-data connect snapshot the MOMENT the
+  // shared EventSource opens (server/routes/sse.js) — while the enter gate
+  // still parks the tab — and sseClient keeps no late-subscriber buffer, so a
+  // concentrationPrompt-* armed BEFORE a reload never reaches handleEvent: the
+  // key stays armed server-side with no UI anywhere to answer it. Same class
+  // the owner ruled for the generic save prompt (56d2db595, SavePromptModal
+  // only). Adopt the enter-seam snapshot on mount (readCampaignChangeData —
+  // the established adopt lane, zero extra fetch inside the seam) and seed
+  // the queue through the SAME appendConcentrationPrompt dedupe gate the SSE
+  // echo uses; the replayed prompt then answers through the normal Roll Con
+  // Save/Dismiss lanes (promptId-scoped clear included).
+  useEffect(() => {
+    if (!campaignName || typeof EventSource === 'undefined') return undefined;
+    let cancelled = false;
+    readCampaignChangeData(campaignName)
+      .then(snapshot => {
+        if (cancelled || !snapshot || typeof snapshot !== 'object') return;
+        const keyPrefix = 'concentrationPrompt-';
+        const prefix = `change-${campaignName}-${keyPrefix}`;
+        const armed = Object.entries(snapshot)
+          .filter(([key, value]) => key.startsWith(keyPrefix) && value && typeof value === 'object')
+          .map(([key, value]) => ({ key: prefix + key.slice(keyPrefix.length), data: value }));
+        if (armed.length === 0) return;
+        setPrompts(prev => armed.reduce((acc, event) => appendConcentrationPrompt(acc, event, prefix), prev));
+      })
+      .catch(() => { /* No snapshot (cold store / transport failure): the live
+                        SSE echo lane still delivers every future arm. */ });
+    return () => { cancelled = true; };
+  }, [campaignName]);
+
   const handleEvent = useCallback((event) => {
     if (!event.key) return;
     const prefix = `change-${campaignName}-concentrationPrompt-`;
@@ -102,17 +153,9 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
       return;
     }
 
-    // Per-prompt keys carry the promptId; trust the payload's targetName and
-    // fall back to the key suffix minus the trailing promptId.
-    const { promptId, targetName: dataTargetName } = event.data;
-    const targetName = dataTargetName
-      || (promptId && keySuffix.endsWith(`-${promptId}`)
-        ? keySuffix.slice(0, -(promptId.length + 1))
-        : keySuffix);
-    setPrompts(prev => {
-      if (prev.some(p => p.promptId === promptId)) return prev;
-      return [...prev, { targetName, ...event.data }];
-    });
+    // Per-prompt keys carry the promptId; the shared append gate derives the
+    // target and applies the promptId dedupe.
+    setPrompts(prev => appendConcentrationPrompt(prev, event, prefix));
   }, [campaignName]);
 
   const handleResultEvent = useCallback((event) => {

@@ -6,8 +6,21 @@ import { addEntry } from '../../services/ui/logService.js';
 import Subscriber from './Subscriber.jsx';
 import { promptQueueCounterText } from './savePromptUtils.js';
 import { getRuntimeValue, setRuntimeBatch, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { readCampaignChangeData } from '../../services/campaign/changeDataSnapshot.js';
 import { isGmHost } from '../../services/ui/gmHost.js';
 import './DeathSavePromptModal.css';
+
+// Queue-append gate shared by the SSE echo path and the mount-time adopt
+// below: promptId identity dedupe, exactly the check the old inline echo
+// branch ran (mirrors SavePromptModal's appendSavePrompt reload-replay fix
+// 56d2db595) — a prompt that already mounted live never gains a queue twin
+// from the later snapshot.
+function appendDeathSavePrompt(prev, event, prefix) {
+  const targetName = event.key.slice(prefix.length);
+  if (!targetName) return prev;
+  if (prev.some(p => p.promptId === event.data.promptId)) return prev;
+  return [...prev, { targetName, ...event.data }];
+}
 
 function isSuccessResult(result) {
   return result.result === 'success' || result.result === 'nat20' || result.result === 'stable';
@@ -109,6 +122,39 @@ function DeathSavePromptModal({ campaignName, characters }) {
     setPrompts(prev => prev.slice(1));
   }, []);
 
+  // Reload-replay hydration (bug-deathsave-concentration-prompts-never-remount-after-reload):
+  // the server dispatches the change-data connect snapshot the MOMENT the
+  // shared EventSource opens (server/routes/sse.js) — while the enter gate
+  // still parks the tab — and sseClient keeps no late-subscriber buffer, so a
+  // deathSavePrompt-* armed BEFORE a reload never reaches handleEvent: the
+  // key stays armed server-side with no UI anywhere to answer it. Same class
+  // the owner ruled for the generic save prompt (56d2db595, SavePromptModal
+  // only). Adopt the enter-seam snapshot on mount (readCampaignChangeData —
+  // the established adopt lane, zero extra fetch inside the seam) and seed
+  // the queue through the SAME appendDeathSavePrompt dedupe gate the SSE
+  // echo uses. Declaration ORDER is load-bearing: this effect must precede
+  // the mount-side HP>0 stale re-verdict below so a replayed prompt still
+  // rides that lane — a stale prompt whose bucket has revived auto-evicts, a
+  // genuine parked save re-surfaces answerable.
+  useEffect(() => {
+    if (!campaignName || typeof EventSource === 'undefined') return undefined;
+    let cancelled = false;
+    readCampaignChangeData(campaignName)
+      .then(snapshot => {
+        if (cancelled || !snapshot || typeof snapshot !== 'object') return;
+        const keyPrefix = 'deathSavePrompt-';
+        const prefix = `change-${campaignName}-${keyPrefix}`;
+        const armed = Object.entries(snapshot)
+          .filter(([key, value]) => key.startsWith(keyPrefix) && value && typeof value === 'object')
+          .map(([key, value]) => ({ key: prefix + key.slice(keyPrefix.length), data: value }));
+        if (armed.length === 0) return;
+        setPrompts(prev => armed.reduce((acc, event) => appendDeathSavePrompt(acc, event, prefix), prev));
+      })
+      .catch(() => { /* No snapshot (cold store / transport failure): the live
+                        SSE echo lane still delivers every future arm. */ });
+    return () => { cancelled = true; };
+  }, [campaignName]);
+
   // Mount-side stale re-verdict (backlog 2026-11-15 QY
   // death-save-prompt-stale-selfheal): an undrained deathSavePrompt-<Target>
   // key — e.g. a Cancel whose evaluate-dispatched click silently no-oped the
@@ -179,10 +225,7 @@ function DeathSavePromptModal({ campaignName, characters }) {
         return;
       }
 
-      setPrompts(prev => {
-        if (prev.some(p => p.promptId === event.data.promptId)) return prev;
-        return [...prev, { targetName, ...event.data }];
-      });
+      setPrompts(prev => appendDeathSavePrompt(prev, event, promptPrefix));
       return;
     }
 
