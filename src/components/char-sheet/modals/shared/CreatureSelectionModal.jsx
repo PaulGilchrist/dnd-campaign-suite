@@ -147,11 +147,13 @@ export default function CreatureSelectionModal({
 }) {
     const [selected, setSelected] = useState(defaultSelected || []);
     const [mapStatuses, setMapStatuses] = useState(null);
-    // Area-helper state: null doc = helper unavailable (no active indoor map
-    // or no candidate holds a token → today's free pick renders untouched);
-    // '' center = armed but no cube placed yet (free pick until one is);
-    // areaStatus = { name: 'inside' | 'outside' | 'unknown' } once centered.
-    const [areaMapData, setAreaMapData] = useState(null);
+    // Area-helper state: empty centers = helper unavailable (no active indoor
+    // map or no candidate holds a token → today's free pick renders
+    // untouched); '' center = armed but no cube placed yet (free pick until
+    // one is); areaStatus = { name: 'inside' | 'outside' | 'unknown' } once
+    // centered. No mount-time doc is kept — every center change re-fetches
+    // the active map (see handleAreaCenterSelect), so a second tab's token
+    // moves are visible mid-pick (backlog 2026-12-01 run E).
     const [areaCenters, setAreaCenters] = useState([]);
     const [areaCenter, setAreaCenter] = useState('');
     const [areaStatus, setAreaStatus] = useState(null);
@@ -198,10 +200,12 @@ export default function CreatureSelectionModal({
         return () => { cancelled = true; };
     }, [campaignName, attackerName, rangeFt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Area-helper arm: load the active indoor map once and list the
-    // token-holding candidates. No active map / outdoor map / zero candidate
-    // tokens leaves the helper un-armed — the picker renders and behaves
-    // exactly as the free roster pick it is today (criterion: fallback face).
+    // Area-helper arm: load the active indoor map once to arm the control and
+    // list the token-holding candidates. No active map / outdoor map / zero
+    // candidate tokens leaves the helper un-armed — the picker renders and
+    // behaves exactly as the free roster pick it is today (criterion:
+    // fallback face). This mount-time load is only the INITIAL value: every
+    // center change re-fetches fresh map data below.
     useEffect(() => {
         if (!areaCubeFt || !campaignName || targets.length === 0) return undefined;
         let cancelled = false;
@@ -210,28 +214,44 @@ export default function CreatureSelectionModal({
             if (!mapData || cancelled) return;
             const centers = listTokenCandidates(mapData, targets.map(t => t.name || t));
             if (!centers.length || cancelled) return;
-            setAreaMapData(mapData);
             setAreaCenters(centers);
         })();
         return () => { cancelled = true; };
     }, [campaignName, areaCubeFt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Choosing the cube's center re-derives membership from the map tokens:
-    // inside candidates are pre-checked, provably-outside ones are dropped
-    // from the selection, and manual picks among position-unknown candidates
-    // survive a center change (they were never measurable).
-    const handleAreaCenterSelect = (centerName) => {
+    // Fence for the center-change re-fetch: a slow earlier response must
+    // never overwrite the outcome of a newer center selection.
+    const areaFetchSeqRef = useRef(0);
+
+    // Choosing the cube's center re-derives membership from FRESH map tokens:
+    // it awaits loadActiveIndoorMap again (backlog 2026-12-01 run E — a
+    // second tab's mid-pick token moves must be visible in this same open
+    // picker, not a mount-time snapshot). Inside candidates are pre-checked,
+    // provably-outside ones are dropped from the selection, and manual picks
+    // among position-unknown candidates survive a center change (they were
+    // never measurable). A null fresh doc (active map deactivated or flipped
+    // to outdoor mid-pick, or map I/O failed) clears the badges and keeps the
+    // free pick — the helper never blocks or crashes a cast on map I/O.
+    const handleAreaCenterSelect = async (centerName) => {
         setAreaCenter(centerName);
-        if (!centerName || !areaMapData) {
+        if (!centerName) {
             setAreaStatus(null);
             return;
         }
-        const membership = computeCubeMembership(
-            areaMapData, targets.map(t => t.name || t), centerName, areaCubeFt);
+        const seq = ++areaFetchSeqRef.current;
+        const mapData = await loadActiveIndoorMap(campaignName);
+        if (seq !== areaFetchSeqRef.current) return;
+        const names = targets.map(t => t.name || t);
+        const membership = mapData
+            ? computeCubeMembership(mapData, names, centerName, areaCubeFt)
+            : null;
         if (!membership) {
             setAreaStatus(null);
             return;
         }
+        // Keep the center list current too: a token moved onto the grid since
+        // mount is now a valid cube center.
+        setAreaCenters(listTokenCandidates(mapData, names));
         const status = {};
         for (const name of membership.inside) status[name] = 'inside';
         for (const name of membership.outside) status[name] = 'outside';

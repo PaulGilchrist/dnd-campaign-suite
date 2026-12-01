@@ -54,7 +54,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run E — area helper is a MOUNT-DOC snapshot; a second tab's moves are invisible mid-pick and stale outside-rows stay DISABLED.** While the Forcecage picker is open: activating/deactivating maps never arms it, and a curl PUT moving a creature INSIDE the cube leaves its row marked "Outside area"/disabled (re-centering recomputes from the mount-time doc — witnessed with the EP 7,5→6,6 move). A GM wanting the moved creature trapped must close+reopen the picker. Fix sketch: `handleAreaCenterSelect` already runs on every center change — `await loadActiveIndoorMap(campaignName)` there (single cheap fetch) instead of reusing `areaMapData` state, keeping the mount-time load as the initial value. Cheap, contained to `CreatureSelectionModal.jsx` + `areaMembership.js`.
 - **2026-12-01 run E — helper badge/dist texts concatenate un-separated in the row's accessible name** (`"ElderPaladinIn range · 10 ftOutside area"`, `"AasimarTestOff mapNo map token"`, and `"Forcecage traps…"` popups glue similarly): screen readers get a word-salad label and Playwright a11y locators must substring-match glued text. Wrap the distance chip and the `AreaStatusBadge` in elements with a separating `aria-label` (e.g. `<input aria-label="<name>, <distance>, <area status>">`) or rely on the existing row `strong`/`span` structure with a label role. Scope: `CreatureSelectionModal.jsx` PickerTargetRow + `AreaStatusBadge`.
 
 
