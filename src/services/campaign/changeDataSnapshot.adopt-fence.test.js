@@ -12,7 +12,10 @@
  *  - clean snapshot (zero armed events) ⇒ ZERO fetches: the enter-seam
  *    single-GET law stays intact;
  *  - wiped key (200 `{ value: null }` wildcard envelope) ⇒ skipped;
- *  - present key (`{ [key]: value }`) ⇒ adopted untouched (replay face);
+ *  - present key (`{ [key]: value }`) ⇒ adopted with the LIVE stored value
+ *    (replay face); a same-key re-ARM under a different promptId mounts the
+ *    live value, never the stale snapshot payload — disclosed once via
+ *    console.warn (bug-adopt-fence-key-existence-admits-stale-replaced-prompt);
  *  - present key with null payload ⇒ skipped (cleared shape);
  *  - transport failure / non-ok response ⇒ skipped with a console.error trace
  *    (a key the fence cannot confirm never mounts a ghost);
@@ -69,6 +72,49 @@ describe('filterLiveAdoptedPrompts — adopt-lane clear fence', () => {
     vi.stubGlobal('fetch', vi.fn(async () => okResponse({ 'savePrompt-QAProbe-p-1': null })));
 
     await expect(filterLiveAdoptedPrompts(CAMPAIGN, events)).resolves.toEqual([]);
+  });
+
+  it('a same-key RE-ARM replaces the stale payload: the live value is adopted, never the stale promptId', async () => {
+    // bug-adopt-fence-key-existence-admits-stale-replaced-prompt: the target-
+    // wide deathSavePrompt-<Target> key is REPLACE-shaped — the store now
+    // holds d2 under the same key the stale snapshot claims with d1. Key
+    // EXISTENCE alone must not mount the dead payload.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stale = armedEvent('deathSavePrompt-QAProbe', { promptId: 'qa-fence-d1', targetName: 'QAProbe' });
+    const liveValue = { promptId: 'qa-fence-d2', targetName: 'QAProbe' };
+    vi.stubGlobal('fetch', vi.fn(async () => okResponse({ 'deathSavePrompt-QAProbe': liveValue })));
+
+    const kept = await filterLiveAdoptedPrompts(CAMPAIGN, [stale]);
+    // The surviving event carries the LIVE d2 value — a Roll from this tab
+    // can never adjudicate (or even name) the superseded d1 promptId.
+    expect(kept).toEqual([{ key: stale.key, data: liveValue }]);
+    expect(kept[0].data.promptId).toBe('qa-fence-d2');
+    expect(JSON.stringify(kept)).not.toContain('qa-fence-d1');
+    // The swap is disclosed once.
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0][0]).toContain('adopt fence');
+    expect(warnSpy.mock.calls[0][0]).toContain('qa-fence-d2');
+    warnSpy.mockRestore();
+  });
+
+  it('a legit replay (stored value byte-identical to the snapshot) adopts unchanged with no warning', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const event = armedEvent('deathSavePrompt-QAProbe', { promptId: 'qa-fence-d1', targetName: 'QAProbe' });
+    vi.stubGlobal('fetch', vi.fn(async () => okResponse({ 'deathSavePrompt-QAProbe': event.data })));
+
+    await expect(filterLiveAdoptedPrompts(CAMPAIGN, [event])).resolves.toEqual([event]);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('non-prompt promptId-less shapes keep working: the live value still replaces the snapshot data', async () => {
+    // Legacy bare-target echoes carry promptId undefined on both sides — the
+    // identity swap is value-replacement, never a hard promptId equality gate.
+    const event = armedEvent('deathSavePrompt-QAProbe', { targetName: 'QAProbe' });
+    const liveValue = { targetName: 'QAProbe', promptId: undefined };
+    vi.stubGlobal('fetch', vi.fn(async () => okResponse({ 'deathSavePrompt-QAProbe': liveValue })));
+
+    await expect(filterLiveAdoptedPrompts(CAMPAIGN, [event])).resolves.toEqual([{ key: event.key, data: liveValue }]);
   });
 
   it('the campaign name is URL-encoded on the existence GET', async () => {

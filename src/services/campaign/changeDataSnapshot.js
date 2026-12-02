@@ -165,14 +165,23 @@ export async function readCampaignChangeData(campaignName) {
  * lane still delivers every future arm, while adopting a key the server
  * cannot confirm is exactly the ghost this fence exists to stop.
  *
+ * VALUE identity (bug-adopt-fence-key-existence-admits-stale-replaced-prompt):
+ * key EXISTENCE alone is not enough — the target-wide `deathSavePrompt-<Target>`
+ * key is REPLACE-shaped, so a stale snapshot's d1 payload can sit under a key
+ * the store now holds a d2 arm under. A surviving event therefore has its
+ * `data` REPLACED by the verified live value: the overlay can only ever mount
+ * (and answer) the prompt the server actually holds. For legit pre-reload
+ * replays snapshot-value === stored-value, so the face is byte-identical.
+ *
  * `events` are the adopt lanes' SSE-shaped rows (`{ key: 'change-<campaign>-
- * <changeKey>', data }`); the returned array keeps only the rows whose key
- * still exists, in input order.
+ * <changeKey>', data }`); the returned array keeps the rows whose key still
+ * exists — each carrying the LIVE stored value — in input order.
  */
 export async function filterLiveAdoptedPrompts(campaignName, events) {
   if (events.length === 0) return events;
   const keyPrefix = `change-${campaignName}-`;
-  const live = await Promise.all(events.map(async (event) => {
+  // Resolves to the verified live value for surviving keys, null for skipped.
+  const liveValues = await Promise.all(events.map(async (event) => {
     const key = event.key.slice(keyPrefix.length);
     try {
       const response = await fetch(
@@ -180,16 +189,24 @@ export async function filterLiveAdoptedPrompts(campaignName, events) {
       );
       if (!response.ok) {
         console.error(`[changeDataSnapshot] adopt fence: ${key} check refused (${response.status}) — skipping adoption`);
-        return false;
+        return null;
       }
       const body = await response.json();
       // Wiped keys answer 200 `{ value: null }` — the absence of the key
       // property (or a null payload) is the honest GONE signal.
-      return !!body && Object.prototype.hasOwnProperty.call(body, key) && body[key] != null;
+      if (!body || !Object.prototype.hasOwnProperty.call(body, key) || body[key] == null) {
+        return null;
+      }
+      if (body[key].promptId != null && body[key].promptId !== event.data?.promptId) {
+        console.warn(`[changeDataSnapshot] adopt fence: ${key} was re-armed since the snapshot — adopting the live prompt (${body[key].promptId}) instead of the stale ${event.data?.promptId}`);
+      }
+      return body[key];
     } catch (err) {
       console.error(`[changeDataSnapshot] adopt fence: ${key} check failed — skipping adoption:`, err);
-      return false;
+      return null;
     }
   }));
-  return events.filter((_, i) => live[i]);
+  return events
+    .map((event, i) => (liveValues[i] == null ? null : { ...event, data: liveValues[i] }))
+    .filter(event => event !== null);
 }
