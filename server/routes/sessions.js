@@ -12,6 +12,55 @@ import {
 import { findDuplicateNameError } from '../utils/nameUniqueness.js';
 import { publish } from '../utils/changeData.js';
 
+// ---------------------------------------------------------------------------
+// Write-seam shape guard (bug-campaignbuilder-draft-links-chip-renders-object-
+// object): `links` is authored as ONE object of plain-string lists by every
+// producer — the planner pickers (link entries are names/ids, see
+// sessionPlannerUtils emptyLinks()), the AI authoring schema
+// (server/services/ai/authoring/entitySchemas.js sessionSchema — all six link
+// lists STRING_LIST) and the approve belt (src/services/campaign/
+// draftActions.js shapeLinks). The raw REST lane used to persist any other
+// item type 200-verbatim, so schema-violating rows could sit on disk (the
+// pre-belt class the Drafts panel rendered as `[object Object]`). Refuse them
+// here on BOTH write lanes with the belt's plain-English copy minus the
+// approve wording. `contingencies` is deliberately NOT policed: the planner
+// authors structured `{id, ifText, thenText, branch}` rows there — the one
+// shape its ContingencySection edits — so unlike `links` it has no single
+// item contract to hold on the REST lane.
+// ---------------------------------------------------------------------------
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Belt parity: an absent field (undefined/null/'') passes through untouched.
+const isPresent = (v) => v !== undefined && v !== null && v !== '';
+
+/** One link list → plain-English error naming path, entry and row. */
+function stringListError(list, path, root) {
+  if (!isPresent(list)) return null;
+  if (!Array.isArray(list)) {
+    return `${path} of ${root} is not a list — the session planner binds an array there`;
+  }
+  const index = list.findIndex(item => typeof item !== 'string');
+  if (index !== -1) {
+    return `${path} entry ${index + 1} of ${root} is not plain text — session link entries must be plain strings`;
+  }
+  return null;
+}
+
+function sessionShapeError(row) {
+  const root = `session "${row?.name || 'unnamed'}"`;
+  const { links } = row || {};
+  if (!isPresent(links)) return null;
+  if (!isPlainObject(links)) {
+    return `links of ${root} is not an object — the session planner binds one object of lists`;
+  }
+  for (const [key, list] of Object.entries(links)) {
+    const error = stringListError(list, `links.${key}`, root);
+    if (error) return error;
+  }
+  return null;
+}
+
 // Mirrors broadcastNPCsList (routes/npcs.js) / broadcastNotesList
 // (routes/notes.js): every list mutation publishes a `sessions-list-<campaign>`
 // SSE event so other GM tabs re-fetch live (improve settlements-sessions-no-list-sse).
@@ -28,7 +77,10 @@ const baseRouter = createJsonEntityRouter('sessions', {
   // Factory lanes: whole-array POST publishes 'replaced', DELETE publishes
   // 'deleted' — both AFTER the disk write lands (jsonEntityCrud sequencing).
   broadcast: broadcastSessionsList,
-  validateList: (sessions) => findDuplicateNameError(sessions, 'session'),
+  // Duplicate-name guard plus the links shape guard above: a whole-array
+  // write holding a malformed links item 400s BEFORE anything is saved.
+  validateList: (sessions) => findDuplicateNameError(sessions, 'session')
+    || sessions.map(sessionShapeError).find(Boolean),
 });
 
 // PUT /api/campaigns/:campaign/sessions/:sessionName — upsert by name.
@@ -52,6 +104,12 @@ baseRouter.put('/api/campaigns/:campaign/sessions/:sessionName', asyncHandler((r
     const newName = (updatedSession.name || '').trim();
     if (!newName) {
       return res.status(400).json({ error: 'Session name is required' });
+    }
+    // Links shape guard (see above): refuse malformed link items instead of
+    // persisting them verbatim — one canonical shape per field.
+    const shapeError = sessionShapeError(updatedSession);
+    if (shapeError) {
+      return res.status(400).json({ error: shapeError });
     }
     const nameCollision = sessions.find(s =>
       s.name !== sessionName && (s.name || '').toLowerCase() === newName.toLowerCase()

@@ -30,8 +30,15 @@ function rowTies(kind, row) {
     return (row.notableNPCs || []).map(notableNpcName).filter(Boolean);
   }
   if (kind === 'sessions') {
+    // Every link entry is a plain string by contract (planner pickers, AI
+    // schema STRING_LISTs, and the server sessions lane all keep it so). An
+    // entry with no legible label — the shape those seams refuse — gets NO
+    // chip rather than an `[object Object]` face: same drop rule as the
+    // settlements branch above.
     return Object.entries(row.links || {})
-      .flatMap(([key, values]) => (values || []).map(v => `${key.replace(/s$/, '')}: ${v}`));
+      .flatMap(([key, values]) => (values || [])
+        .filter(v => typeof v === 'string')
+        .map(v => `${key.replace(/s$/, '')}: ${v}`));
   }
   return [];
 }
