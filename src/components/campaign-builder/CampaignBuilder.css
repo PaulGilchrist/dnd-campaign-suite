@@ -151,14 +151,21 @@
    visible text marks the row with NO hover or focus. The full guidance
    notice stays hidden until the chip is focused (keyboard) or hovered —
    :focus-within reveals it for sighted keyboard users; screen readers get
-   the text from the chip's accessible name (role="note" + aria-label). */
+   the text from the chip's accessible name (role="note" + aria-label).
+   Hover self-dismiss fix (bug 2026-12-02): the notice used to reveal IN-flow
+   inside this wrapping flex wrapper, so the reveal re-wrapped the row and
+   slid the chip ~150px out from under the pointer — :hover dropped, the
+   notice collapsed, the chip snapped back (a flicker loop, unreadable by
+   mouse). The notice is now an out-of-flow tooltip anchored under the chip
+   (same pattern as .pi-suggestions / .monster-autocomplete-list): the row
+   layout is invariant to the reveal. */
 .campaign-builder-row-issue {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   margin-left: 0.4rem;
   vertical-align: middle;
+  position: relative;
 }
 
 .campaign-builder-row-issue-chip {
@@ -179,12 +186,26 @@
 }
 
 .campaign-builder-row-issue-notice {
+  /* Anchored under the chip, OUT of flow (see wrapper comment): the reveal
+     never moves the chip, so :hover holds while the pointer stays put.
+     No margin gap — the panel's top edge sits flush under the chip so a
+     pointer sliding down stays inside the wrapper (:hover survives). */
+  background: var(--background-color-card);
+  border: 1px solid var(--border-color-warning);
+  border-radius: 6px;
   color: var(--color-text);
   display: none;
   font-size: 0.75rem;
+  left: 0;
+  max-width: 22rem;
+  padding: 0.35rem 0.5rem;
+  position: absolute;
+  top: 100%;
+  width: max-content;
+  z-index: 30;
 }
 
 .campaign-builder-row-issue:focus-within .campaign-builder-row-issue-notice,
 .campaign-builder-row-issue:hover .campaign-builder-row-issue-notice {
-  display: inline;
+  display: block;
 }

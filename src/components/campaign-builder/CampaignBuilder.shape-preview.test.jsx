@@ -173,3 +173,51 @@ describe('CampaignBuilder approve pre-flight — converging, healthy and summary
             expect.objectContaining({ name: 'Grix the Cunning' }));
     });
 });
+
+describe('CampaignBuilder shape notice — hover reveal is layout-neutral (CSS structural pin)', () => {
+    // Bug 2026-12-02: the notice revealed IN-flow inside the wrapping flex
+    // wrapper, so hovering re-wrapped the row, slid the chip ~150px out from
+    // under the pointer, dropped :hover, and collapsed the notice — a flicker
+    // loop that made the notice unreadable by mouse (live-verified: page.hover
+    // never stabilized). jsdom cannot witness layout, so the contract is pinned
+    // on the CSS: the notice is an out-of-flow tooltip anchored to the wrapper,
+    // and the reveal rule toggles ONLY display.
+    const readRule = (css, selector) => {
+        const match = css.match(new RegExp(
+            selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}'
+        ));
+        expect(match, `rule for ${selector} must exist`).not.toBeNull();
+        return match[1];
+    };
+
+    const readCss = async () => {
+        const { readFileSync } = await import('node:fs');
+        const { join, dirname } = await import('node:path');
+        const { fileURLToPath } = await import('node:url');
+        return readFileSync(
+            join(dirname(fileURLToPath(import.meta.url)), 'CampaignBuilder.css'),
+            'utf-8'
+        ).replace(/\/\*[\s\S]*?\*\//g, '');
+    };
+
+    it('the notice is absolutely positioned (out of flow) under a relative wrapper', async () => {
+        const css = await readCss();
+        const notice = readRule(css, '.campaign-builder-row-issue-notice');
+        expect(/position:\s*absolute/.test(notice)).toBe(true);
+        const wrapper = readRule(css, '.campaign-builder-row-issue');
+        expect(/position:\s*relative/.test(wrapper)).toBe(true);
+        // The wrapper must no longer re-wrap: flex-wrap was what let the
+        // in-flow notice relocate the chip on reveal.
+        expect(wrapper).not.toMatch(/flex-wrap:\s*wrap/);
+    });
+
+    it('the focus-within/hover reveal rule toggles display only — nothing else can move the chip', async () => {
+        const css = await readCss();
+        const reveal = css.match(
+            /\.campaign-builder-row-issue:focus-within \.campaign-builder-row-issue-notice,\s*\.campaign-builder-row-issue:hover \.campaign-builder-row-issue-notice\s*\{([^}]*)\}/
+        );
+        expect(reveal, 'keyboard + mouse reveal legs must both survive').not.toBeNull();
+        const decls = reveal[1].split(';').map(d => d.trim()).filter(Boolean);
+        expect(decls).toEqual(['display: block']);
+    });
+});

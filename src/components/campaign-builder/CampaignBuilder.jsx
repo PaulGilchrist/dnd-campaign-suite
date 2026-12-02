@@ -72,7 +72,9 @@ function DraftRow({ kind, row, busy, onApprove, onReject }) {
              accessible name carries the full guidance, and its visible text
              ("Will not approve") marks the row WITHOUT hover or focus — touch
              and keyboard users get the signal too. The notice below is the
-             same text revealed visually on focus (:focus-within in the CSS). */
+             same text revealed visually on focus (:focus-within) or hover,
+             anchored under the chip OUT of flow so the reveal never moves
+             the chip (bug 2026-12-02 — see CampaignBuilder.css). */
           <span className="campaign-builder-row-issue">
             <span
               className="campaign-builder-row-issue-chip"

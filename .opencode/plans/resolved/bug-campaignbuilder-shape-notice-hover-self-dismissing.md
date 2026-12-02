@@ -32,3 +32,26 @@ Take the notice OUT of flow so the reveal never moves the chip, or drop the mous
 
 ## Severity
 Minor UX issue — advisory panel only, no data risk; but a shipped affordance is functionally broken for mouse users (unreadable notice, visible flicker) and automation-hostile (hover never stabilizes).
+
+## Resolution
+FIXED 2026-12-02 (fixer subagent). Root cause confirmed exactly as diagnosed: an in-flow `display:none→inline` reveal inside the `flex-wrap: wrap` wrapper. Pre-fix live repro was WORSE than the filed window: an rAF frame logger with the pointer frozen at the chip center showed the state machine oscillating `hover=true/notice=block/chip@549,269 ⇄ hover=false/none/chip@697,250` roughly every 8 ms — 100+ transitions in 1.2 s, still looping when the probe ended (a self-sustaining layout/hover limit cycle, visible as flicker on the human's monitor and re-asserted by Chromium purely on layout, no mouse motion needed). `page.hover` timed out (element not stable), matching the filed 30 s face.
+
+Fix = suggested option 1 (absolute tooltip), mirroring the established sibling pattern `.pi-name-input-wrap`/`.pi-suggestions` (`PartyInventory.css`) and `.monster-autocomplete-list` (`MonsterNameAutocomplete.css`): position-anchored wrapper + `position: absolute; top: 100%; left: 0; z-index: 30` panel on existing theme tokens.
+
+Files changed:
+- `src/components/campaign-builder/CampaignBuilder.css` — `.campaign-builder-row-issue` gains `position: relative` and DROPS `flex-wrap: wrap` (its only wrapping child was the notice); `.campaign-builder-row-issue-notice` becomes an out-of-flow panel (`position: absolute; top: 100%; left: 0; width: max-content; max-width: 22rem; padding; border: 1px solid var(--border-color-warning); background: var(--background-color-card); z-index: 30`); the `:focus-within`/`:hover` reveal rule now toggles `display: block` (was `inline`). No margin gap under the chip, so a pointer sliding down from chip onto panel stays inside the wrapper (`:hover` survives; panel is the wrapper's child so hovering it keeps the reveal).
+- `src/components/campaign-builder/CampaignBuilder.jsx` — comment-only (doc claim updated: revealed on focus OR hover, out-of-flow).
+- `src/components/campaign-builder/CampaignBuilder.shape-preview.test.jsx` — new CSS-structural describe block: (1) notice rule is `position: absolute` under a `position: relative` wrapper with no `flex-wrap: wrap`; (2) the reveal rule's declaration list is EXACTLY `['display: block']` — the reveal can only ever be layout-neutral.
+
+Sibling-defect census: `:focus-within` appears in NO other CSS file in `src/`; no other component shares this reveal pattern — nothing else to fix.
+
+Verification (live, test-campaign, fixture PUT-staged per Steps-to-reproduce):
+- Freeze-pointer sample at chip center: `+200 ms: hover=true notice=block chip@697,250` and `+800 ms: hover=true notice=block chip@697,250` — chip never moves, notice stable `display:block`; notice box `697,269 324×106`.
+- rAF frame logger (146 frames, 1.2 s, pointer frozen): exactly ONE transition (`none→block` at t=51 ms), stable through the window — the pre-fix face was 100+ transitions.
+- `page.hover('.campaign-builder-row-issue-chip')` stabilizes in 24 ms (previously never stabilized).
+- Keyboard lane re-checked post-fix: focus reveals (`display:block`, `activeElement===chip`), blur retires (`display:none`).
+- Pointer leaving drops the notice (`hover=false display=none`).
+- Tests: `npx vitest run CampaignBuilder.shape-preview.test.jsx` 11/11; whole folder 17 files / 101 tests green; `npm run lint` zero warnings.
+- Cleanup: fixture API-DELETEd, Admin clears landed (change-data `{}` + log `[]`, disk files absent, `git status public/` empty), dev pair killed, :80+:5173 dark.
+
+Incidental (same session, human-reported): a continuous on-screen "loop" during repro was witnessed and diagnosed — it is THIS bug's limit cycle persisting because Playwright's virtual cursor sat frozen on the chip between commands (Chromium re-asserts `:hover` on layout alone). Not SSE: zero writes to disk, log empty, single `/subscribe` stream in server log (`total: 1`, clean `destroyed:true` drains), 0 idle requests measured. No new bug warranted. Playbook-worthy: after a hover-reveal repro, PARK the virtual mouse off the element before ending the command.
