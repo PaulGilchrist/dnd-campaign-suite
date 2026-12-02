@@ -142,3 +142,54 @@ export async function readCampaignChangeData(campaignName) {
   const promise = entrySnapshots.get(campaignName) || fetchCampaignChangeData(campaignName);
   return cloneDeep(await promise);
 }
+
+/**
+ * Adopt-lane clear fence (backlog 2026-12-01 run N): a stale enter-seam
+ * snapshot delivered across an Admin clear window carries `*Prompt-*` keys the
+ * server already wiped — the clear's retire echoes fly while the tab is
+ * gate-parked with nothing mounted, then the zero-fetch mount-time adopt
+ * births a ghost prompt overlay from the in-memory seam snapshot ~1 s after
+ * its key died. The retire-echo lane structurally cannot sweep that ghost, so
+ * the ADOPT lane refuses it at the source: before mounting adopted prompt
+ * overlays, each discovered armed key is verified against the live store via
+ * the scoped `GET /api/campaigns/:campaign/:key` route (present →
+ * `{ [key]: value }`; wiped → 200 `{ value: null }` with no such property)
+ * and vanished keys are skipped. A genuinely armed pre-reload prompt still
+ * exists server-side and adopts untouched (the 56d2db595/37c12b1e4 replay
+ * face). The verification GET rides a DIFFERENT URL than the held seam read,
+ * so intercepted/replayed seam bytes can never vouch for their own keys.
+ *
+ * Budget: the extra GET is paid ONLY when a snapshot actually surfaces armed
+ * prompt keys — a clean snapshot keeps the enter-seam single-GET law intact.
+ * A failed verification counts as ABSENT (adopt skipped): the live SSE echo
+ * lane still delivers every future arm, while adopting a key the server
+ * cannot confirm is exactly the ghost this fence exists to stop.
+ *
+ * `events` are the adopt lanes' SSE-shaped rows (`{ key: 'change-<campaign>-
+ * <changeKey>', data }`); the returned array keeps only the rows whose key
+ * still exists, in input order.
+ */
+export async function filterLiveAdoptedPrompts(campaignName, events) {
+  if (events.length === 0) return events;
+  const keyPrefix = `change-${campaignName}-`;
+  const live = await Promise.all(events.map(async (event) => {
+    const key = event.key.slice(keyPrefix.length);
+    try {
+      const response = await fetch(
+        `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(key)}`
+      );
+      if (!response.ok) {
+        console.error(`[changeDataSnapshot] adopt fence: ${key} check refused (${response.status}) — skipping adoption`);
+        return false;
+      }
+      const body = await response.json();
+      // Wiped keys answer 200 `{ value: null }` — the absence of the key
+      // property (or a null payload) is the honest GONE signal.
+      return !!body && Object.prototype.hasOwnProperty.call(body, key) && body[key] != null;
+    } catch (err) {
+      console.error(`[changeDataSnapshot] adopt fence: ${key} check failed — skipping adoption:`, err);
+      return false;
+    }
+  }));
+  return events.filter((_, i) => live[i]);
+}

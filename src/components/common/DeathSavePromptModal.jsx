@@ -6,7 +6,7 @@ import { addEntry } from '../../services/ui/logService.js';
 import Subscriber from './Subscriber.jsx';
 import { promptQueueCounterText } from './savePromptUtils.js';
 import { getRuntimeValue, setRuntimeBatch, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { readCampaignChangeData } from '../../services/campaign/changeDataSnapshot.js';
+import { readCampaignChangeData, filterLiveAdoptedPrompts } from '../../services/campaign/changeDataSnapshot.js';
 import { isGmHost } from '../../services/ui/gmHost.js';
 import './DeathSavePromptModal.css';
 
@@ -161,14 +161,20 @@ function DeathSavePromptModal({ campaignName, characters }) {
     let cancelled = false;
     readCampaignChangeData(campaignName)
       .then(snapshot => {
-        if (cancelled || !snapshot || typeof snapshot !== 'object') return;
+        if (cancelled || !snapshot || typeof snapshot !== 'object') return undefined;
         const keyPrefix = 'deathSavePrompt-';
         const prefix = `change-${campaignName}-${keyPrefix}`;
         const armed = Object.entries(snapshot)
           .filter(([key, value]) => key.startsWith(keyPrefix) && value && typeof value === 'object')
           .map(([key, value]) => ({ key: prefix + key.slice(keyPrefix.length), data: value }));
-        if (armed.length === 0) return;
-        setPrompts(prev => armed.reduce((acc, event) => appendDeathSavePrompt(acc, event, prefix), prev));
+        if (armed.length === 0) return undefined;
+        // Clear fence (run N): a stale seam snapshot replayed across an Admin
+        // clear carries wiped keys — adopt ONLY keys the live store still
+        // reports (one scoped GET per armed key, never on a clean snapshot).
+        return filterLiveAdoptedPrompts(campaignName, armed).then(live => {
+          if (cancelled || live.length === 0) return;
+          setPrompts(prev => live.reduce((acc, event) => appendDeathSavePrompt(acc, event, prefix), prev));
+        });
       })
       .catch(() => { /* No snapshot (cold store / transport failure): the live
                         SSE echo lane still delivers every future arm. */ });

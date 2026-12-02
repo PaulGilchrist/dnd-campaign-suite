@@ -51,6 +51,9 @@ vi.mock('../../services/automation/common/savePrompt.js', () => ({
 
 vi.mock('../../services/campaign/changeDataSnapshot.js', () => ({
   readCampaignChangeData: vi.fn(),
+  // Adopt-lane clear fence (run N): pass-through — the replay keys here are
+  // genuinely armed; gone-key physics pinned in the adopt-fence suites.
+  filterLiveAdoptedPrompts: vi.fn(async (_campaign, events) => events),
 }));
 
 vi.mock('../../services/combat/auras/auraOfProtection.js', () => ({

@@ -56,6 +56,9 @@ vi.mock('../../services/ui/logService.js', () => ({
 // once-mock queues on the 403/offline legs).
 vi.mock('../../services/campaign/changeDataSnapshot.js', () => ({
   readCampaignChangeData: vi.fn(() => Promise.resolve({})),
+  // Empty snapshot ⇒ never reached; export present so the fenced adopt lane
+  // imports cleanly (gone-key physics pinned in the adopt-fence suites).
+  filterLiveAdoptedPrompts: vi.fn(async (_campaign, events) => events),
 }));
 
 // Capture the modal's SSE handler so tests arm prompts exactly as the real

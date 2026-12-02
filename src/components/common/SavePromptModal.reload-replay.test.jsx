@@ -56,6 +56,10 @@ vi.mock('../../services/automation/common/savePrompt.js', () => ({
 // The ONE lane under test: mount-time adoption of the enter-seam snapshot.
 vi.mock('../../services/campaign/changeDataSnapshot.js', () => ({
   readCampaignChangeData: vi.fn(),
+  // Adopt-lane clear fence (run N): pass-through — every snapshot key here is
+  // a genuinely-armed replay key; the fence's gone-key physics are pinned in
+  // changeDataSnapshot.adopt-fence.test.js / ConcentrationPromptModal.adopt-fence.test.jsx.
+  filterLiveAdoptedPrompts: vi.fn(async (_campaign, events) => events),
 }));
 
 vi.mock('../../services/combat/auras/auraOfProtection.js', () => ({

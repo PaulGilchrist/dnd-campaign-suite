@@ -78,8 +78,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-01 run N)** A stale enter-seam snapshot delivered across an admin-clear window births prompt overlays the `f1526a411` retire-echo lane structurally cannot sweep (echoes fly while the tab is gate-parked; the ZERO-FETCH mount-time adopt then mounts the ghost from the in-memory snapshot). The ghost rides the owner-ruled dangling-honest class (rolls → exactly 1 adjudication row, clean drain, store re-bakes only `__campaign__`; Done-DELETE of the vanished scoped key = benign 404), so NOT breakage — closing suggestion: a clear-generation fence on the adopt lane (stamp a monotonic clear-epoch on the change-data GET response; refuse adopting live `*Prompt-*` keys from a snapshot whose epoch predates the last clear the client's SSE saw — or one cheap key-existence GET before adopting). Paths: `src/services/campaign/changeDataSnapshot.js`, `src/components/common/ConcentrationPromptModal.jsx:114-131` (DSP + generic siblings), `server/routes/campaigns-admin.js` `publishPromptRetireEchoes`.
-
 ## Blocked / not verified (replaced this run)
 
 - Advisory round-wrap sweep survival — unchanged carry (needs an authored-marker row + real round seam).

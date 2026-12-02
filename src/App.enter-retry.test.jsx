@@ -78,6 +78,9 @@ vi.mock('./services/campaign/changeDataSnapshot.js', () => ({
   readCampaignChangeData: vi.fn(async () => ({})),
   fetchCampaignChangeData: vi.fn(async () => ({})),
   abandonCampaignChangeDataEntry: vi.fn(),
+  // Adopt-lane clear fence (run N): pass-through — the fence GET physics are
+  // pinned in changeDataSnapshot.adopt-fence.test.js, not the enter-retry lane.
+  filterLiveAdoptedPrompts: vi.fn(async (_campaign, events) => events),
 }));
 
 vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
