@@ -90,7 +90,7 @@ describe('approveDraft — unnormalizable shapes are refused with nothing writte
     it('settlement tie object missing its name: refusal names field + row, zero save, zero audit', async () => {
         await expectRefused(
             approveDraft('C', 'settlements', { name: 'Brindleton', draft: true, notableNPCs: [{ role: 'Guard' }] }),
-            /Not approved — notableNPCs entry 1 of settlement draft "Brindleton" is missing "name"/
+            /Not approved — notableNPCs entry 1 of settlement draft “Brindleton” is missing "name"/
         );
         expect(saveSettlement).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
@@ -99,11 +99,11 @@ describe('approveDraft — unnormalizable shapes are refused with nothing writte
     it('service object without a type and a wrong container type are refused too', async () => {
         await expectRefused(
             approveDraft('C', 'settlements', { name: 'Brindleton', draft: true, services: [{ name: 'Nameless' }] }),
-            /services entry 1 of settlement draft "Brindleton" is missing "type"/
+            /services entry 1 of settlement draft “Brindleton” is missing "type"/
         );
         await expectRefused(
             approveDraft('C', 'settlements', { name: 'Brindleton', draft: true, services: 'blacksmith' }),
-            /services of settlement draft "Brindleton" is not a list/
+            /services of settlement draft “Brindleton” is not a list/
         );
         expect(saveSettlement).not.toHaveBeenCalled();
     });
@@ -111,7 +111,7 @@ describe('approveDraft — unnormalizable shapes are refused with nothing writte
     it('npc actions and string-list fields refuse item shapes the stat-block editor cannot bind', async () => {
         await expectRefused(
             approveDraft('C', 'npcs', { name: 'Maren Tidal-Voss', draft: true, actions: ['Sneaks about'] }),
-            /actions entry 1 of npc draft "Maren Tidal-Voss" is not an object/
+            /actions entry 1 of npc draft “Maren Tidal-Voss” is not an object/
         );
         await expectRefused(
             approveDraft('C', 'npcs', { name: 'Maren Tidal-Voss', draft: true, actions: [{ name: 'Slam' }] }),
@@ -119,7 +119,7 @@ describe('approveDraft — unnormalizable shapes are refused with nothing writte
         );
         await expectRefused(
             approveDraft('C', 'npcs', { name: 'Maren Tidal-Voss', draft: true, conditionImmunities: [{ name: 'Frightened' }] }),
-            /conditionImmunities entry 1 of npc draft "Maren Tidal-Voss" is not plain text/
+            /conditionImmunities entry 1 of npc draft “Maren Tidal-Voss” is not plain text/
         );
         expect(saveNPC).not.toHaveBeenCalled();
     });
@@ -128,7 +128,7 @@ describe('approveDraft — unnormalizable shapes are refused with nothing writte
         loadEncounter.mockResolvedValue({ name: 'Goblin Ambush', draft: true, selectedMonsters: ['goblin'] });
         await expectRefused(
             approveDraft('C', 'encounters', { name: 'Goblin Ambush', draft: true }),
-            /selectedMonsters entry 1 of encounter draft "Goblin Ambush" is not an object/
+            /selectedMonsters entry 1 of encounter draft “Goblin Ambush” is not an object/
         );
         expect(updateEncounter).not.toHaveBeenCalled();
     });
@@ -136,11 +136,11 @@ describe('approveDraft — unnormalizable shapes are refused with nothing writte
     it('session links objects of lists and contingencies refuse non-string entries', async () => {
         await expectRefused(
             approveDraft('C', 'sessions', { name: 'The Salt Line', draft: true, links: { npcs: [{ name: 'Marta' }] } }),
-            /links\.npcs entry 1 of session draft "The Salt Line" is not plain text/
+            /links\.npcs entry 1 of session draft “The Salt Line” is not plain text/
         );
         await expectRefused(
             approveDraft('C', 'sessions', { name: 'The Salt Line', draft: true, contingencies: [42] }),
-            /contingencies entry 1 of session draft "The Salt Line" is not plain text/
+            /contingencies entry 1 of session draft “The Salt Line” is not plain text/
         );
         expect(saveSession).not.toHaveBeenCalled();
     });

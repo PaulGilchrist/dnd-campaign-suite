@@ -212,7 +212,11 @@ function shapeLinks(links, path, root) {
 function approveReadyRow(kind, row) {
   const specs = EDITOR_SHAPE_FIELDS[kind];
   if (!specs) return row; // unknown kinds fail loudly in the switch below
-  const whereRoot = `${AUDIT_KIND_OF[kind] || kind} draft "${auditLabel(row)}"`;
+  // Curly quotes around the row name (backlog 2026-12-02 run T consistency):
+  // this root lands verbatim in the CampaignBuilder banner next to the batch
+  // wrapper's “<name>”: segment — one quote convention per line. Field keys
+  // quoted by quotedKeys() stay straight (machine-facing identifiers).
+  const whereRoot = `${AUDIT_KIND_OF[kind] || kind} draft “${auditLabel(row)}”`;
   let out = row;
   for (const spec of specs) {
     const res = spec.linkLists

@@ -44,19 +44,19 @@ beforeEach(() => vi.clearAllMocks());
 describe('approveDraft — the name law is enforced at the live gate', () => {
     it('refuses a legacy kind-word draft and touches NO save lane', async () => {
         await expect(approveDraft('C', 'npcs', { name: 'npc', draft: true, personality: 'Suspicious' }))
-            .rejects.toThrow(/name "npc" is a kind word.*Reject this draft/s);
+            .rejects.toThrow(/name “npc” is a kind word.*Reject this draft/s);
         expect(saveNPC).not.toHaveBeenCalled();
     });
 
     it('refuses placeholders on every kind, quoting the offending name', async () => {
         loadQuests.mockResolvedValue([{ id: 'q1', name: 'TBD', draft: true }]);
         await expect(approveDraft('C', 'quests', { id: 'q1', name: 'TBD', draft: true }))
-            .rejects.toThrow(/"TBD" is a placeholder/);
+            .rejects.toThrow(/“TBD” is a placeholder/);
         expect(saveQuests).not.toHaveBeenCalled();
 
         loadEncounter.mockResolvedValue({ name: 'Untitled' });
         await expect(approveDraft('C', 'encounters', { name: 'Untitled', draft: true }))
-            .rejects.toThrow(/"Untitled" is a placeholder/);
+            .rejects.toThrow(/“Untitled” is a placeholder/);
         expect(updateEncounter).not.toHaveBeenCalled();
 
         loadMapData.mockResolvedValue({ name: 'map_plan', displayName: 'Map Plan' });

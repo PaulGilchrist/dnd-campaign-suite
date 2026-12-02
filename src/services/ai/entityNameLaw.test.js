@@ -51,6 +51,6 @@ describe('nameLawViolation — the prompt law, enforced', () => {
   });
 
   it('quotes the field it was asked about (mapPlan displayName lane)', () => {
-    expect(nameLawViolation('mapPlan', 'npc', 'displayName')).toMatch(/^displayName "npc"/);
+    expect(nameLawViolation('mapPlan', 'npc', 'displayName')).toMatch(/^displayName “npc”/);
   });
 });

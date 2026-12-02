@@ -66,7 +66,7 @@ describe('collectBlueprintErrors — the name law rides the batch repair turn', 
             scope,
             npcs: [{ name: 'npc', personality: 'Suspicious harbourmaster' }],
         }, fakeContext());
-        expect(errors.join('; ')).toMatch(/npcs\[0\] "npc": name "npc" is a kind word/);
+        expect(errors.join('; ')).toMatch(/npcs\[0\] "npc": name “npc” is a kind word/);
     });
 
     it('a properly-named batch stays clean (law never blocks compliant drafts)', () => {

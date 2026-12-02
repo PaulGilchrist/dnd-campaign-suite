@@ -134,11 +134,11 @@ describe('CampaignBuilder drafts-lane race-loser copy', () => {
     const alert = await raceLoserBanner(await renderBuilder(), {
       name: 'QA Race NPC',
       action: 'approve',
-      serverCopy: 'Not approved — name "npc" is a kind word — give the npc a proper, ' +
+      serverCopy: 'Not approved — name “npc” is a kind word — give the npc a proper, ' +
         'unique in-world name, never its kind word or a placeholder. Reject this draft ' +
         'and regenerate it with the AI designer instead.',
     });
-    expect(alert.textContent).toContain('Not approved — name "npc" is a kind word');
+    expect(alert.textContent).toContain('Not approved — name “npc” is a kind word');
   });
 
   it('a successful reject stays silent (no banner)', async () => {

@@ -54,11 +54,15 @@ export function nameLawViolation(kind, name, field = 'name') {
   const value = typeof name === 'string' ? name.trim() : '';
   if (!value) return null;
   const flat = flatten(value);
+  // Curly quotes around the offending NAME (backlog 2026-12-02 run T
+  // consistency): approveDraft embeds this phrase verbatim in its
+  // `Not approved — …` refusal, which lands beside the CampaignBuilder batch
+  // wrapper’s “<name>”: segment — one quote convention per banner line.
   if (KIND_FLATS.has(flat)) {
-    return `${field} "${value}" is a kind word — give the ${kind} a proper, unique in-world name, never its kind word or a placeholder`;
+    return `${field} “${value}” is a kind word — give the ${kind} a proper, unique in-world name, never its kind word or a placeholder`;
   }
   if (PLACEHOLDER_FLATS.has(flat)) {
-    return `${field} "${value}" is a placeholder — give the ${kind} a proper, unique in-world name, never its kind word or a placeholder`;
+    return `${field} “${value}” is a placeholder — give the ${kind} a proper, unique in-world name, never its kind word or a placeholder`;
   }
   return null;
 }

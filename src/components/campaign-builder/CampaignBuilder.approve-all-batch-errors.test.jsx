@@ -153,8 +153,7 @@ describe('CampaignBuilder approve-all batch error accumulation', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
-  it('an SSE row-sync reload never erases the accumulated batch banner', async () => {
-    const { findByText } = renderBuilder();
+  it('an SSE row-sync reload never erases the accumulated batch banner', async () => {    const { findByText } = renderBuilder();
     await findByText('QA AU Batch Bad');
 
     approveDraft.mockImplementation(async (_c, _kind, row) => {
@@ -172,5 +171,34 @@ describe('CampaignBuilder approve-all batch error accumulation', () => {
     });
     await waitFor(() => expect(loadCallCount).toBeGreaterThanOrEqual(4));
     expect(screen.getByRole('alert').textContent).toContain('was modified in another tab');
+  });
+
+  // Backlog 2026-12-02 run T (quote-convention law): the wrapper’s “name” and
+  // the belt's `npc draft “name”` root must land in the banner line with ONE
+  // quote convention — curly around ENTITY NAMES; field keys stay straight
+  // (machine-facing). Verbatim pin over the REAL belt: if either producer
+  // drifts back to straight quotes, this equality fails.
+  it('banner composes wrapper + real belt refusal in one curly-quote convention', async () => {
+    const actual = await vi.importActual('../../services/campaign/draftActions.js');
+    groupsFixture = {
+      ...emptyGroups(),
+      npcs: [{ name: 'QAT Broken Drummer', draft: true, actions: [{ name: 'Slam' }] }],
+    };
+    const { findByText } = renderBuilder();
+    await findByText('QAT Broken Drummer');
+
+    // The REAL approveDraft belt refuses the description-less action BEFORE
+    // any save/audit lane runs — mocked service modules keep it zero-write.
+    approveDraft.mockImplementation((c, kind, row) => actual.approveDraft(c, kind, row));
+    fireEvent.click(screen.getByRole('button', { name: /Approve all npcs/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(
+      '1 of 1 npcs rows failed — they were NOT saved: “QAT Broken Drummer”: Not approved — ' +
+      'actions entry 1 of npc draft “QAT Broken Drummer” is missing "description" — ' +
+      'NPC action rows must carry "name" and "description". Reject this draft and ' +
+      'regenerate it with the AI designer instead.'
+    );
+    expect(alert.textContent).not.toMatch(/"QAT Broken Drummer"/);
   });
 });

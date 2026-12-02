@@ -28,7 +28,7 @@ const errorsFor = (kind, row) => {
 describe('validateEntity — the kind-word half of the name law', () => {
     it('refuses the exact kind word for every authorable kind (the live repro)', () => {
         // The bug: resume drafted the harbourmaster NPC with name "npc".
-        expect(errorsFor('npc', { name: 'npc', personality: 'Suspicious' })).toMatch(/name "npc" is a kind word/);
+        expect(errorsFor('npc', { name: 'npc', personality: 'Suspicious' })).toMatch(/name “npc” is a kind word/);
         for (const kind of ENTITY_KINDS) {
             const res = validateEntity(kind, { name: kind });
             expect(res.ok, kind).toBe(false);
@@ -40,8 +40,8 @@ describe('validateEntity — the kind-word half of the name law', () => {
         expect(errorsFor('npc', { name: 'NPC' })).toMatch(/kind word/);
         expect(errorsFor('npc', { name: 'NPCs' })).toMatch(/kind word/);
         expect(errorsFor('quest', { name: 'quest' })).toMatch(/kind word/);
-        expect(errorsFor('mapPlan', { name: 'map-plan', displayName: 'Fungal Hollows', generator: 'dungeon' })).toMatch(/name "map-plan" is a kind word/);
-        expect(errorsFor('mapPlan', { name: 'map_plan', displayName: 'Fungal Hollows', generator: 'dungeon' })).toMatch(/name "map_plan" is a kind word/);
+        expect(errorsFor('mapPlan', { name: 'map-plan', displayName: 'Fungal Hollows', generator: 'dungeon' })).toMatch(/name “map-plan” is a kind word/);
+        expect(errorsFor('mapPlan', { name: 'map_plan', displayName: 'Fungal Hollows', generator: 'dungeon' })).toMatch(/name “map_plan” is a kind word/);
     });
 
     it('refuses every placeholder the prompt advertises, plus "New <kind>"', () => {
@@ -52,7 +52,7 @@ describe('validateEntity — the kind-word half of the name law', () => {
     });
 
     it('mapPlan is checked on displayName too', () => {
-        expect(errorsFor('mapPlan', { name: 'sunken-temple', displayName: 'Untitled', generator: 'dungeon' })).toMatch(/displayName "Untitled" is a placeholder/);
+        expect(errorsFor('mapPlan', { name: 'sunken-temple', displayName: 'Untitled', generator: 'dungeon' })).toMatch(/displayName “Untitled” is a placeholder/);
     });
 
     it('never double-reports: a missing/blank name stays the schema’s error alone', () => {
@@ -95,6 +95,6 @@ describe('nameLawViolation — the shared predicate', () => {
     });
 
     it('reports the field it was asked about', () => {
-        expect(nameLawViolation('mapPlan', 'npc', 'displayName')).toMatch(/^displayName "npc"/);
+        expect(nameLawViolation('mapPlan', 'npc', 'displayName')).toMatch(/^displayName “npc”/);
     });
 });

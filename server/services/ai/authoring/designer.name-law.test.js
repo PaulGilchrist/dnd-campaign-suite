@@ -64,7 +64,7 @@ describe('generateBlueprint resume — a kind-word name earns the repair turn', 
         expect(npcCalls).toHaveLength(2); // the kind-word row was never accepted
         const repairUser = npcCalls[1][0].messages.at(-1);
         expect(repairUser.role).toBe('user');
-        expect(repairUser.content).toMatch(/^Invalid: name "npc" is a kind word/);
+        expect(repairUser.content).toMatch(/^Invalid: name “npc” is a kind word/);
         expect(repairUser.content).toMatch(/proper, unique in-world name/);
         // Only the repaired row reaches the draft writer.
         const [, bp] = applyBlueprint.mock.calls[0];
