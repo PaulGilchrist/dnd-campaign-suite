@@ -199,6 +199,55 @@ function shapeLinks(links, path, root) {
 }
 
 /**
+ * ONE producer for every editor-shape problem string (backlog 2026-12-02 run V
+ * pre-flight): walks the SAME EDITOR_SHAPE_FIELDS table + shapeList/shapeLinks
+ * normalizers the approve belt uses, and returns BOTH the converged row and
+ * every field's first plain-English issue (field order; an issue in one field
+ * never hides a later field's — the tooltip names them all). `approveReadyRow`
+ * throws with problems[0], so the preview tooltip and the refusal copy can
+ * never drift — they read the same array.
+ */
+function shapeProblems(kind, row) {
+  const specs = EDITOR_SHAPE_FIELDS[kind];
+  if (!specs) return { row, problems: [] }; // unknown kinds fail loudly in the switch below
+  // Curly quotes around the row name (backlog 2026-12-02 run T consistency):
+  // this root lands verbatim in the CampaignBuilder banner next to the batch
+  // wrapper's “<name>”: segment — one quote convention per line. Field keys
+  // quoted by quotedKeys() stay straight (machine-facing identifiers).
+  const whereRoot = `${AUDIT_KIND_OF[kind] || kind} draft “${auditLabel(row)}”`;
+  const problems = [];
+  let out = row;
+  for (const spec of specs) {
+    const res = spec.linkLists
+      ? shapeLinks(row?.[spec.field], spec.field, whereRoot)
+      : shapeList(spec, row?.[spec.field], spec.field, whereRoot);
+    if (res.error) {
+      problems.push(res.error);
+      continue;
+    }
+    if (res.value !== row?.[spec.field]) {
+      if (out === row) out = { ...row };
+      out[spec.field] = res.value;
+    }
+  }
+  return { row: out, problems };
+}
+
+/**
+ * PURE approve-time pre-flight (advisory): the plain-English shape issues the
+ * approve belt would refuse this row for, before any write-attempt — empty
+ * array means approvable-by-shape. Converging shapes (bare-string ties/
+ * services, canonical objects) and kinds/rows that simply do not carry the
+ * policed field data (encounter/map list summaries re-read the full document
+ * at approve time) return [] — absence is never fabricated into a problem.
+ * The Drafts list dims flagged rows with this as the tooltip; the belt stays
+ * the enforcement authority.
+ */
+export function draftRowShapeIssues(kind, row) {
+  return shapeProblems(kind, row).problems;
+}
+
+/**
  * Approve-time belt-and-braces, twin of nameLawRefusal above: whatever shape
  * the AI authored must render honestly in the kind's editor before the save
  * lane writes it LIVE. String settlement ties/services converge through the
@@ -210,27 +259,11 @@ function shapeLinks(links, path, root) {
  * the SAME reference — byte-identical approvals are unchanged.
  */
 function approveReadyRow(kind, row) {
-  const specs = EDITOR_SHAPE_FIELDS[kind];
-  if (!specs) return row; // unknown kinds fail loudly in the switch below
-  // Curly quotes around the row name (backlog 2026-12-02 run T consistency):
-  // this root lands verbatim in the CampaignBuilder banner next to the batch
-  // wrapper's “<name>”: segment — one quote convention per line. Field keys
-  // quoted by quotedKeys() stay straight (machine-facing identifiers).
-  const whereRoot = `${AUDIT_KIND_OF[kind] || kind} draft “${auditLabel(row)}”`;
-  let out = row;
-  for (const spec of specs) {
-    const res = spec.linkLists
-      ? shapeLinks(row?.[spec.field], spec.field, whereRoot)
-      : shapeList(spec, row?.[spec.field], spec.field, whereRoot);
-    if (res.error) {
-      throw new Error(`Not approved — ${res.error}. Reject this draft and regenerate it with the AI designer instead.`);
-    }
-    if (res.value !== row?.[spec.field]) {
-      if (out === row) out = { ...row };
-      out[spec.field] = res.value;
-    }
+  const { row: ready, problems } = shapeProblems(kind, row);
+  if (problems.length > 0) {
+    throw new Error(`Not approved — ${problems[0]}. Reject this draft and regenerate it with the AI designer instead.`);
   }
-  return out;
+  return ready;
 }
 
 /**

@@ -46,7 +46,30 @@ import { saveSession } from './sessionsService.js';
 import { loadEncounter, updateEncounter } from '../encounters/encountersService.js';
 import { loadMapData, saveMapData } from '../maps/mapsService.js';
 import { addEntry } from '../ui/logService.js';
-import { approveDraft } from './draftActions.js';
+import { approveDraft, draftRowShapeIssues } from './draftActions.js';
+
+// Drift guard (backlog 2026-12-02 run V): the preview tooltip and the belt
+// refusal read ONE producer — for every refused face, the belt message must
+// be exactly `Not approved — <collector's first issue>. Reject…`. If either
+// copy ever forks, this fails. Names are the safe ones the lane tests use,
+// so the name-law belt never pre-empts the shape belt here.
+const DRIFT_FACES = [
+    ['settlements', { name: 'Brindleton', draft: true, notableNPCs: [{ role: 'Guard' }] }],
+    ['npcs', { name: 'Maren Tidal-Voss', draft: true, actions: [{ name: 'Slam' }] }],
+    ['sessions', { name: 'The Salt Line', draft: true, links: { npcs: [{ name: 'Marta' }] } }],
+];
+describe('preview collector vs approve belt — one message producer (drift guard)', () => {
+    it.each(DRIFT_FACES)(
+        'belt refusal message === "Not approved — " + draftRowShapeIssues[0] (one producer) (%s)',
+        async (kind, row) => {
+            const [firstIssue] = draftRowShapeIssues(kind, row);
+            expect(firstIssue).toBeTruthy();
+            await expect(approveDraft('C', kind, row)).rejects.toThrow(
+                `Not approved — ${firstIssue}. Reject this draft and regenerate it with the AI designer instead.`
+            );
+        }
+    );
+});
 
 beforeEach(() => vi.clearAllMocks());
 

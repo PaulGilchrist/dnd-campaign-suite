@@ -1,0 +1,137 @@
+// @maintained-by-ai 2026-12-02
+// Improvement (backlog 2026-12-02 run V): Approve-all fired blindly across
+// every kind — the belt's honest refusals only arrived AFTER the write-attempt
+// sweep. The Drafts list now pre-flights every row with the exported pure
+// collector draftRowShapeIssues (SAME EDITOR_SHAPE_FIELDS producer as the
+// belt): rows the client can PROVE will be refused render dimmed with a
+// tooltip naming the issue(s) BEFORE any click; converging shapes (bare-
+// string ties), healthy rows, and list-summary rows that do not carry the
+// policed field data (encounters) stay untouched. Pre-flight is advisory —
+// Approve stays enabled. The mock factory spreads importActual, so the REAL
+// collector drives the preview while approve/reject stay stubbed.
+import React from 'react';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../services/ui/sseClient.js', () => ({
+    subscribeToSSE: () => () => {},
+}));
+
+const emptyGroups = () => ({
+    factions: [], settlements: [], npcs: [], quests: [], encounters: [], sessions: [], maps: [],
+});
+
+vi.mock('../../services/campaign/draftActions.js', async () => {
+    const actual = await vi.importActual('../../services/campaign/draftActions.js');
+    return {
+        ...actual,
+        loadDrafts: vi.fn(async () => JSON.parse(JSON.stringify(emptyGroups()))),
+        approveDraft: vi.fn(async () => {}),
+        rejectDraft: vi.fn(async () => {}),
+    };
+});
+
+vi.mock('../../services/ai/aiClient.js', () => ({
+    getAiStatus: vi.fn(async () => ({ configured: false })),
+    loadDesignerConversation: vi.fn(async () => ({ messages: [] })),
+    saveDesignerPendingPlan: vi.fn(async () => ({ ok: true })),
+    designerChat: vi.fn(), designerPlan: vi.fn(), designerGenerate: vi.fn(),
+}));
+
+import { loadDrafts, approveDraft } from '../../services/campaign/draftActions.js';
+import CampaignBuilder from './CampaignBuilder.jsx';
+
+const withDraft = (partial) => ({ ...emptyGroups(), ...partial });
+
+const rowFor = async (name) => {
+    const label = await screen.findByText(name, { selector: '.campaign-builder-row-name' });
+    return label.closest('.campaign-builder-row');
+};
+
+const stage = (groups) => {
+    loadDrafts.mockResolvedValue(JSON.parse(JSON.stringify(groups)));
+    render(<CampaignBuilder campaignName="test-campaign" />);
+};
+
+beforeEach(() => {
+    loadDrafts.mockReset();
+    approveDraft.mockClear();
+});
+
+describe('CampaignBuilder approve pre-flight — provably-refused rows are flagged before any click', () => {
+    it('npc action missing description: dimmed + tooltip names the issue BEFORE Approve is clicked', async () => {
+        stage(withDraft({
+            npcs: [{ name: 'Grix the Cunning', draft: true, actions: [{ name: 'Slam' }] }],
+        }));
+        const row = await rowFor('Grix the Cunning');
+        expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(true);
+        expect(row.title).toContain('Will not approve');
+        expect(row.title).toContain('actions entry 1');
+        expect(row.title).toContain('missing "description"');
+        expect(row.querySelector('.campaign-builder-row-issue-icon')).toBeTruthy();
+        // Advisory only: the Approve button stays enabled for the belt to enforce.
+        expect(row.querySelector('button.ct-btn-primary').disabled).toBe(false);
+    });
+
+    it('session links object item is flagged with its key path named', async () => {
+        stage(withDraft({
+            sessions: [{ name: 'Session 7', draft: true, links: { npcs: [{ name: 'Marta' }] } }],
+        }));
+        const row = await rowFor('Session 7');
+        expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(true);
+        expect(row.title).toContain('links.npcs entry 1');
+    });
+
+    it('multi-field row names every issue in the tooltip', async () => {
+        stage(withDraft({
+            npcs: [{
+                name: 'Grix the Cunning', draft: true,
+                actions: [{ name: 'Slam' }],
+                conditionImmunities: [{ name: 'Frightened' }],
+            }],
+        }));
+        const row = await rowFor('Grix the Cunning');
+        expect(row.title).toContain('actions entry 1');
+        expect(row.title).toContain('conditionImmunities entry 1');
+    });
+});
+
+describe('CampaignBuilder approve pre-flight — converging, healthy and summary rows are NOT flagged', () => {
+    it('bare-string settlement tie converges: no dim, no tooltip', async () => {
+        stage(withDraft({
+            settlements: [{ name: 'Brindleton', draft: true, notableNPCs: ['Marta'], services: ['blacksmith'] }],
+        }));
+        const row = await rowFor('Brindleton');
+        expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(false);
+        expect(row.hasAttribute('title')).toBe(false);
+        expect(row.querySelector('.campaign-builder-row-issue-icon')).toBeNull();
+    });
+
+    it('healthy canonical row is untouched', async () => {
+        stage(withDraft({
+            npcs: [{ name: 'Maren Tidal-Voss', description: 'Harbor master', draft: true, actions: [{ name: 'Slam', description: 'Hits hard.' }] }],
+        }));
+        const row = await rowFor('Maren Tidal-Voss');
+        expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(false);
+        expect(row.hasAttribute('title')).toBe(false);
+    });
+
+    it('encounter list-summary row (no selectedMonsters data) is never dimmed — absence is not evidence', async () => {
+        stage(withDraft({
+            encounters: [{ name: 'Ferry Ambush', savedAt: '2026-12-02', draft: true }],
+        }));
+        const row = await rowFor('Ferry Ambush');
+        expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(false);
+        expect(row.hasAttribute('title')).toBe(false);
+    });
+
+    it('clicking Approve on a flagged row still flows through the unchanged lane', async () => {
+        stage(withDraft({
+            npcs: [{ name: 'Grix the Cunning', draft: true, actions: [{ name: 'Slam' }] }],
+        }));
+        const row = await rowFor('Grix the Cunning');
+        fireEvent.click(row.querySelector('button.ct-btn-primary'));
+        expect(approveDraft).toHaveBeenCalledWith('test-campaign', 'npcs',
+            expect.objectContaining({ name: 'Grix the Cunning' }));
+    });
+});

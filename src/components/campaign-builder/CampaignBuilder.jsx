@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { DRAFT_KINDS, loadDrafts, approveDraft, rejectDraft, draftRowIdentity } from '../../services/campaign/draftActions.js';
+import { DRAFT_KINDS, loadDrafts, approveDraft, rejectDraft, draftRowIdentity, draftRowShapeIssues } from '../../services/campaign/draftActions.js';
 import { notableNpcName } from '../../services/campaign/settlementsService.js';
 import DraftFlag from '../common/DraftFlag.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -46,10 +46,25 @@ function rowTies(kind, row) {
 function DraftRow({ kind, row, busy, onApprove, onReject }) {
   const ties = rowTies(kind, row);
   const detail = row.description || row.summary || row.goals || '';
+  // Approve pre-flight (backlog 2026-12-02 run V): pure client-side check with
+  // the SAME EDITOR_SHAPE_FIELDS producer the approve belt reads, so a row the
+  // client can PROVE will be refused is dimmed with a tooltip naming the
+  // issue(s) BEFORE the GM clicks — no surprise banner after the sweep.
+  // Advisory only: Approve stays enabled, the belt still enforces.
+  const shapeIssues = draftRowShapeIssues(kind, row);
+  const shapeWarning = shapeIssues.length > 0;
   return (
-    <div className="campaign-builder-row">
+    <div
+      className={`campaign-builder-row${shapeWarning ? ' campaign-builder-row-shape-issue' : ''}`}
+      title={shapeWarning
+        ? `Will not approve — ${shapeIssues.join('; ')}. Reject this draft and regenerate it with the AI designer instead.`
+        : undefined}
+    >
       <div className="campaign-builder-row-main">
         <span className="campaign-builder-row-name">{row.name || row.displayName || row.fileName}</span>
+        {shapeWarning && (
+          <i className="fa-solid fa-triangle-exclamation campaign-builder-row-issue-icon" aria-hidden="true" />
+        )}
         {/* Draft-review context: never surface lifecycle chips (an `active`
             quest status here is noise). Every row in this panel is a draft,
             so every kind gets the same shared draft badge in the status slot. */}

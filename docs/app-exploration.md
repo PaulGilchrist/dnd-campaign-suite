@@ -97,8 +97,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-02 run V) Approve-all offers no per-kind preview of refusals:** the header gesture fires blindly across every kind; the belt's plain-English refusals are honest but arrive only AFTER the write-attempt sweep. A client-side pre-flight using the exported `approveReadyRow` shape rules (or a server dry-run flag) to dim obviously-broken rows (missing `actions[].description`, non-string rumors) with a tooltip before the GM clicks would reduce surprise banners. Speculative — needs a read of `draftActions.js` export surface first.
-
 ## Blocked / not verified (replaced this run)
 
 - AI Refine SUCCESS legs (any kind) — no model rig; only the honest AI-off 403 face is reachable (unchanged carry).

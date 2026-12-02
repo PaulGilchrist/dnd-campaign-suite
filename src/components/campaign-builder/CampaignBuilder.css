@@ -131,3 +131,21 @@
   gap: 0.4rem;
   flex-shrink: 0;
 }
+
+/* Approve pre-flight (backlog 2026-12-02 run V): a draft row the client can
+   PROVE the approve belt will refuse rides an awaiting-attention treatment —
+   the same warning palette the shared .ct-draft-flag chip uses (index.css
+   tokens) plus a slight dim — with the issue names in the row's tooltip.
+   Advisory only: nothing here gates the Approve buttons. */
+.campaign-builder-row-shape-issue {
+  background: var(--background-color-warning);
+  border-radius: 6px;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  opacity: 0.8;
+}
+
+.campaign-builder-row-issue-icon {
+  color: var(--color-warning);
+  margin-left: 0.4rem;
+}
