@@ -82,6 +82,32 @@ function GenerateReplaceModal({ open, onCancel, onConfirm }) {
   );
 }
 
+// Duplicate-name guard (ported from the Factions.jsx/Quests.jsx live-typing
+// pattern, QA backlog 2026-12-02 run Q): derived state flags a collision WHILE
+// TYPING — inline banner live, Save disabled, zero wire — instead of only at
+// click time. Settlements are keyed by name, so the same-row exclusion compares
+// the edited row's original name (matching hasDuplicateName(factions,
+// editingId, name) semantics in the sibling planners).
+const hasDuplicateName = (settlements, editingName, name) => settlements.some(s =>
+  s.name !== editingName && (s.name || '').trim().toLowerCase() === name.trim().toLowerCase()
+);
+
+const DUPLICATE_NAME_ERROR = 'A settlement with that name already exists';
+
+function getDuplicateState({ modalOpen, formData, settlements, editingSettlement, saving, error, errorIsConflict }) {
+  if (!formData) return { visibleError: error, saveDisabled: true, showErrorReload: false };
+  const duplicateNameError = modalOpen && hasDuplicateName(settlements, editingSettlement?.name, formData.name)
+    ? DUPLICATE_NAME_ERROR
+    : null;
+  return {
+    visibleError: duplicateNameError || error,
+    saveDisabled: saving || !formData.name.trim() || !!duplicateNameError,
+    // Only a genuine conflict (never a live duplicate-name banner layered over
+    // a stale error) earns the one-click "Reload list" recovery action.
+    showErrorReload: !duplicateNameError && errorIsConflict,
+  };
+}
+
 const SERVICE_TYPE_LABELS = {
   inn: 'Inn',
   tavern: 'Tavern',
@@ -174,7 +200,8 @@ function SettlementListItem({ settlement, onEdit, onDelete }) {
 }
 
 function SettlementModal({
-  formData, setFormData, campaignName, editingSettlement, saving, deleting, error, errorConflict,
+  formData, setFormData, campaignName, editingSettlement, saving, deleting,
+  visibleError, showErrorReload, saveDisabled,
   onClose, onReloadList, onSave, onDelete, onFormChange,
   onAddService, onServiceChange, onRemoveService,
   onAddNPC, onNPCChange, onRemoveNPC,
@@ -195,13 +222,14 @@ function SettlementModal({
         </div>
 
         <div className="ct-modal-body">
-          {error && (
+          {visibleError && (
             <div className="settlements-form-error">
-              {error}
-              {/* 409 conflicts only: one-click sanctioned recovery (close +
-                  refetch) so the guided "reload the list" step needs no
+              {visibleError}
+              {/* 409 conflicts only (showErrorReload gates out any live
+                  duplicate-name banner): one-click sanctioned recovery (close
+                  + refetch) so the guided "reload the list" step needs no
                   trial-and-error. Mirrors NPCs.jsx's stale-close path. */}
-              {errorConflict && onReloadList && (
+              {showErrorReload && onReloadList && (
                 <button
                   className="ct-btn settlements-error-reload-btn"
                   onClick={onReloadList}
@@ -445,7 +473,7 @@ function SettlementModal({
             <button
               className="ct-btn ct-btn-primary"
               onClick={onSave}
-              disabled={saving || !formData.name.trim()}
+              disabled={saveDisabled}
             >
               <i className="fa-solid fa-floppy-disk" />{' '}
               {saving ? 'Saving…' : 'Save'}
@@ -658,7 +686,11 @@ function Settlements({ campaignName }) {
     handleCloseModal();
   };
 
+  // Handle form field changes. Name edits also clear a sticky duplicate-name
+  // error surfaced by a server 400 (the derived guard below only re-evaluates
+  // against the locally-loaded list); unrelated errors stay until Save/Close.
   const handleFormChange = (field, value) => {
+    if (field === 'name' && error === DUPLICATE_NAME_ERROR) showError(null);
     if (field === 'size') {
       const descs = descDataRef.current;
       const sizeDescs = (descs && descs[value]) || {};
@@ -747,15 +779,18 @@ function Settlements({ campaignName }) {
     }));
   };
 
-  // Duplicate-name guard (mirrors NPCs.jsx / MapsManager.handleCreate)
-  const hasDuplicateName = () => settlements.some(s =>
-    s.name !== editingSettlement?.name && (s.name || '').trim().toLowerCase() === formData.name.trim().toLowerCase()
-  );
+  // Derived duplicate-name error: shown while typing, cleared as soon as the
+  // name changes (mirrors Factions.jsx/Quests.jsx).
+  const { visibleError, saveDisabled, showErrorReload } = getDuplicateState({
+    modalOpen, formData, settlements, editingSettlement, saving, error, errorIsConflict,
+  });
 
+  // Save settlement (create or update); duplicate-name guard kept as the
+  // click-time backstop under the live-typing gate above.
   const handleSave = async () => {
     if (!formData || !formData.name.trim()) return;
-    if (hasDuplicateName()) {
-      showError('A settlement with that name already exists');
+    if (hasDuplicateName(settlements, editingSettlement?.name, formData.name)) {
+      showError(DUPLICATE_NAME_ERROR);
       return;
     }
     setSaving(true);
@@ -898,8 +933,9 @@ function Settlements({ campaignName }) {
           editingSettlement={editingSettlement}
           saving={saving}
           deleting={deleting}
-          error={error}
-          errorConflict={errorIsConflict}
+          visibleError={visibleError}
+          showErrorReload={showErrorReload}
+          saveDisabled={saveDisabled}
           onClose={handleRequestClose}
           onReloadList={handleReloadList}
           onSave={handleSave}

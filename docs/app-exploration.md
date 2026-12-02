@@ -72,7 +72,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-02 run Q) Duplicate-name gate is inconsistent between sibling planner screens:** Factions flags a case-insensitive dup WHILE TYPING (live `.factions-form-error` banner + Save stays disabled, zero wire) while Settlements lets you arm and press Save and only refuses at click time (honest banner, zero write — refusal works, the affordance differs). Port the Factions live-typing derived-guard (`getDuplicateState`) pattern into `Settlements.jsx`.
 - **(2026-12-02 run Q) Settlements editor ignores Escape entirely** (dirty or clean: no close, no toll), while other modal lanes answer Escape with the named discard toll or a silent close — decide and wire the house behavior. (`Settlements.jsx`, modal hook.)
 - **(2026-12-02 run Q) The Settlements "Generate will replace your entered details" dirty-form toll appears UNREACHABLE from the live UI:** `Generate Settlement` lives on the toolbar behind the editor overlay, so any form with visible content blocks the button; every editor close path clears `formData` (save clears, typed-draft close pays the discard toll which clears, a generated draft closes silently because seedDraft baselines it). The `handleGenerateSettlement` guard + its unit tests ride a state the toolbar can't present — either surface a Generate control INSIDE the editor or retire the guard. Non-blocking, no user-facing breakage observed.
 

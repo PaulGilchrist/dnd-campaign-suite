@@ -1,14 +1,22 @@
-// @maintained-by-ai 2026-11-26
-// Lane: duplicate-name guard only (Settlements.jsx hasDuplicateName + inline error).
-// Collisions block save with an inline error and keep the modal open; editing an
-// existing settlement under its own name must never trip the guard. Generic
-// server-rejected saves (message rendered inline, modal + draft survive) live in
-// the saveDelete lane; 409-conflict banner copy in conflict-reload. Happy-path
-// saves also live in the saveDelete lane.
+// @maintained-by-ai 2026-12-02
+// Live duplicate-name validation lane (ported from the Factions/Quests
+// affordance, QA backlog 2026-12-02 run Q): the `.settlements-form-error`
+// banner must appear WHILE TYPING (before any Save click), disable Save with
+// zero write attempts (no service call, no POST/PUT on the wire), clear the
+// moment the name is fixed, and exempt the settlement being edited
+// (case-insensitive, mirrors the server guard). The click-time guard in
+// handleSave remains only as a backstop. Server-400 lane: a duplicate error
+// surfaced by the server (stale-list race, same message bytes) also clears as
+// soon as the name input changes, while unrelated save failures persist — and
+// only a genuine 409 conflict earns the "Reload list" button (never a live
+// duplicate banner). Generic server-rejected save copy lives in the saveDelete
+// lane; the 409 conflict-reload mechanics in conflict-reload.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import Settlements from './Settlements.jsx';
 
+// Exact bytes must match Settlements.jsx DUPLICATE_NAME_ERROR; getByText
+// additionally enforces the message renders exactly once.
 const DUPLICATE_ERROR = 'A settlement with that name already exists';
 
 // Module-level mock store for useEntityManagement — vi.mock closure captures this object.
@@ -48,7 +56,7 @@ vi.mock('../../services/campaign/settlementsService.js', () => ({
   deleteSettlement: vi.fn(),
 }));
 
-describe('Settlements - duplicate-name guard', () => {
+describe('Settlements live duplicate-name validation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSaveSettlement.mockResolvedValue({ success: true });
@@ -73,34 +81,53 @@ describe('Settlements - duplicate-name guard', () => {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`edit settlement: ${name}`, 'i') }));
   };
 
+  const nameInput = () => screen.getByRole('textbox', { name: /name\s?\*/i });
+
   const typeSetName = (name) => {
-    fireEvent.change(screen.getByRole('textbox', { name: /name\s?\*/i }), {
-      target: { value: name },
-    });
+    fireEvent.change(nameInput(), { target: { value: name } });
   };
 
+  const saveButton = () => screen.getByRole('button', { name: /^save$/i });
+
   const clickSave = () => {
-    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    fireEvent.click(saveButton());
+  };
+
+  // Wire-frozen witness: any POST/PUT fetch the component makes (the mount-time
+  // descriptions GET is baseline noise and must not be counted).
+  const wireWrites = () =>
+    fetch.mock.calls.filter(([, opts]) => ['POST', 'PUT'].includes(opts?.method));
+
+  const expectZeroWire = () => {
+    expect(mockSaveSettlement).not.toHaveBeenCalled();
+    expect(wireWrites()).toHaveLength(0);
   };
 
   it.each([
     ['an exact collision', 'QA Riverside Hamlet'],
     ['a case-insensitive collision', 'qa riverside hamlet'],
     ['a whitespace-padded collision', '  QA Riverside Hamlet  '],
-  ])('blocks creating a new settlement with %s: inline error, modal stays open, never saves', (_case, name) => {
+  ])('flags %s WHILE TYPING before any Save click: live inline error, Save disabled, zero wire, and clears the moment the name is fixed', (_case, name) => {
     render(<Settlements campaignName="test" />);
 
     openNewSettlement();
-    typeSetName(name);
-    clickSave();
+    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
 
+    typeSetName(name);
+    // LIVE gate — no Save click needed for the banner + disabled affordance.
     expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
-    expect(mockSaveSettlement).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'New Settlement' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: /name\s?\*/i })).toHaveValue(name);
+    expect(saveButton()).toBeDisabled();
+    // A duplicate banner is never dressed up as a reloadable conflict.
+    expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
+    expectZeroWire();
+
+    typeSetName(`${name} 2`);
+    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
+    expect(saveButton()).not.toBeDisabled();
+    expectZeroWire();
   });
 
-  it('blocks renaming an edited settlement onto another settlement name', () => {
+  it('blocks renaming an edited settlement onto another settlement name — live, with the modal open and zero writes', () => {
     settlementMockStore.items = [
       { name: 'QA Riverside Hamlet' },
       { name: 'Ironhaven' },
@@ -108,12 +135,33 @@ describe('Settlements - duplicate-name guard', () => {
     render(<Settlements campaignName="test" />);
 
     openEditSettlement('Ironhaven');
+    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
+
     typeSetName('QA RIVERSIDE HAMLET');
+    expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
     clickSave();
 
     expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
-    expect(mockSaveSettlement).not.toHaveBeenCalled();
+    expectZeroWire();
     expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
+    expect(nameInput()).toHaveValue('QA RIVERSIDE HAMLET');
+  });
+
+  it('never flags the settlement being edited with its own name (case-insensitive self-exempt)', () => {
+    settlementMockStore.items = [
+      { name: 'QA Riverside Hamlet' },
+      { name: 'Ironhaven' },
+    ];
+    render(<Settlements campaignName="test" />);
+
+    openEditSettlement('Ironhaven');
+    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
+    expect(saveButton()).not.toBeDisabled();
+
+    typeSetName('Ironhaven');
+    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
+    expect(saveButton()).not.toBeDisabled();
   });
 
   it('allows saving an edit under its own name without tripping the guard', async () => {
@@ -140,12 +188,37 @@ describe('Settlements - duplicate-name guard', () => {
     expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
   });
 
-  it('clears the duplicate-name error when the modal is closed and reopened', () => {
+  it('clears a server-surfaced duplicate error as soon as the name changes, and unrelated failures persist', async () => {
+    // Stale-list race: local items carry no collision, so the duplicate comes
+    // back from the server with the exact same message bytes.
+    // NOTE: the service mock is re-exported through a stable closure, so
+    // per-test behavior is steered with mockRejectedValueOnce only.
+    mockSaveSettlement.mockRejectedValueOnce(new Error(DUPLICATE_ERROR));
+    render(<Settlements campaignName="test" />);
+
+    openNewSettlement();
+    typeSetName('Race Condition Hamlet');
+    clickSave();
+
+    await waitFor(() => expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument());
+
+    typeSetName('Race Condition Hamlet II');
+    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
+
+    // Unrelated failure must NOT be wiped by a name edit.
+    mockSaveSettlement.mockRejectedValueOnce(new Error('Network unavailable'));
+    clickSave();
+    await waitFor(() => expect(screen.getByText('Network unavailable')).toBeInTheDocument());
+
+    typeSetName('Still Broken Hamlet');
+    expect(screen.getByText('Network unavailable')).toBeInTheDocument();
+  });
+
+  it('clears the duplicate-name banner when the modal is closed and reopened', () => {
     render(<Settlements campaignName="test" />);
 
     openNewSettlement();
     typeSetName('QA Riverside Hamlet');
-    clickSave();
     expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
