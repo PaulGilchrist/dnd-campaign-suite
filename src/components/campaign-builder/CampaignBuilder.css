@@ -37,6 +37,18 @@
   margin-bottom: 1rem;
 }
 
+/* Approve-all success disclosure (backlog 2026-12-02 run V): the quiet
+   companion line for a mixed batch — same banner tier as the error above,
+   success palette via the .ai-designer-result vars (index.css). */
+.campaign-builder-success {
+  background: var(--background-color-success);
+  border: 1px solid var(--border-color-success);
+  border-radius: 6px;
+  color: var(--color-text);
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
 .campaign-builder-empty {
   /* F14 (Item 7): the face standardizes on the kit .ct-empty-state (icon +
      guidance, App.css); only the italic voice stays component-local. */

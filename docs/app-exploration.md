@@ -97,7 +97,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-02 run V) Mixed Approve-all batch has no success disclosure:** after `Approve all (2)` where one kind approves live and the other fails, the only banner is the failure sentence — nothing tells the GM the healthy row WAS approved (they must scan for the section disappearing or open the target editor). A quiet `N drafts approved.` companion line (distinct class from `.campaign-builder-error`, cleared with it at the next gesture boundary) would make mixed outcomes legible at a glance. Non-blocking UX.
 - **(2026-12-02 run V) Approve-all offers no per-kind preview of refusals:** the header gesture fires blindly across every kind; the belt's plain-English refusals are honest but arrive only AFTER the write-attempt sweep. A client-side pre-flight using the exported `approveReadyRow` shape rules (or a server dry-run flag) to dim obviously-broken rows (missing `actions[].description`, non-string rumors) with a tooltip before the GM clicks would reduce surprise banners. Speculative — needs a read of `draftActions.js` export surface first.
 
 ## Blocked / not verified (replaced this run)

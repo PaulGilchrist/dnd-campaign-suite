@@ -133,9 +133,22 @@ const draftActionErrorMessage = (err, row) => {
   return message;
 };
 
+/** Success-disclosure copy for an Approve-all batch (backlog 2026-12-02 run V:
+ * a mixed batch showed only the failure sentence — nothing said the healthy
+ * row WAS approved). Count is singular/plural-correct; total failures render
+ * NO line (the banner already says 0 survived). */
+const approvedCaption = count => `${count} draft${count === 1 ? '' : 's'} approved.`;
+
 function CampaignBuilder({ campaignName }) {
   const [groups, setGroups] = useState(null);
   const [error, setError] = useState(null);
+  // Drafts promoted by the CURRENT Approve-all gesture (2026-12-02 run V
+  // mixed-outcome disclosure). Shares the error banner's lifecycle exactly:
+  // cleared only at the same gesture boundaries (top of approveAll, user-
+  // initiated Reload, single-row runAction), preserved by the deferred
+  // keepError reloads so a mid-batch step never erases an earlier kind's
+  // tally. 0 renders NO element at all — never a rendered-empty line.
+  const [approvedCount, setApprovedCount] = useState(0);
   const [busy, setBusy] = useState(false);
   // Draft awaiting a Reject confirmation ({ kind, row }) — non-null arms the
   // shared DeleteConfirmModal gate; only the modal's confirm reaches
@@ -150,10 +163,15 @@ function CampaignBuilder({ campaignName }) {
   // message before the GM could read it. Row-sync reloads therefore leave the
   // banner untouched; it clears only on a user-initiated Refresh, the next
   // action, or a successful action (all of which reload without the flag).
+  // The run-V success line shares this lifecycle — keepError reloads never
+  // erase it mid-batch, plain reloads clear both together.
   const reload = useCallback(async (options) => {
     if (!campaignName) return;
     setBusy(true);
-    if (options?.keepError !== true) setError(null);
+    if (options?.keepError !== true) {
+      setError(null);
+      setApprovedCount(0);
+    }
     try {
       setGroups(await loadDrafts(campaignName));
     } catch (err) {
@@ -185,7 +203,10 @@ function CampaignBuilder({ campaignName }) {
     // Deferred (batch) steps sync rows without touching the shared banner.
     const reloadOptions = deferError ? { keepError: true } : undefined;
     setBusy(true);
-    if (!deferError) setError(null);
+    if (!deferError) {
+      setError(null);
+      setApprovedCount(0);
+    }
     try {
       await action(campaignName, kind, row);
       await reload(reloadOptions);
@@ -210,14 +231,26 @@ function CampaignBuilder({ campaignName }) {
 
   const approveAll = useCallback(async (kind, rows) => {
     // Gesture boundary: a fresh batch replaces any previous banner (the old
-    // per-row clear lived in runAction; deferred steps don't touch it).
+    // per-row clear lived in runAction; deferred steps don't touch it) — and
+    // the previous gesture's success line too. Every concurrent per-kind
+    // approveAll runs this reset synchronously before its first await, so
+    // one header gesture still clears exactly once.
     setError(null);
+    setApprovedCount(0);
     // Sequential: uuid-array kinds (quests/factions) overwrite the whole list
     // per save — parallel saves would trip their concurrent-edit guards.
     const failures = [];
     for (const row of rows) {
       const message = await runAction(approveDraft, kind, row, { deferError: true });
       if (message) failures.push(`“${rowDisplayName(row)}”: ${message}`);
+    }
+    const approved = rows.length - failures.length;
+    if (approved > 0) {
+      // Functional add across the header's CONCURRENT per-kind invocations:
+      // each kind deposits its own successes; the totals commute, so
+      // completion order cannot lose a sibling's count. Zero approvals
+      // (total failure) never deposits — no “0 drafts approved.” line.
+      setApprovedCount(prev => prev + approved);
     }
     if (failures.length > 0) {
       // Accumulate (functional set): the header "Approve all (n)" fires one
@@ -293,6 +326,14 @@ function CampaignBuilder({ campaignName }) {
       </div>
 
       {error && <div className="campaign-builder-error" role="alert">{error}</div>}
+      {/* Mixed-outcome companion (run V): a quiet success line beside the
+          failure banner, in its OWN element with a distinct class so the two
+          coexist — role=status announces it without stealing the alert. */}
+      {approvedCount > 0 && (
+        <div className="campaign-builder-success" role="status">
+          {approvedCaption(approvedCount)}
+        </div>
+      )}
 
       {total === 0 ? (
         // F14 (Item 7): icon+guidance standard (the .ct-empty-state tier).
