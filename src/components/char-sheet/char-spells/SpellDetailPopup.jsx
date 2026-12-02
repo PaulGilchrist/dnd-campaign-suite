@@ -287,6 +287,36 @@ function PactMagicNotice({ copy }) {
   );
 }
 
+// CLA-312: free-cast authorization is gated on the EFFECTIVE cast level —
+// selecting a higher upcast level must revoke the free-cast affordance
+// (Signature Spells / Spell Mastery / feat grants are fixed to the spell's
+// base level). When that base-level grant is live the selector DEFAULTS to
+// the base level — a NO-CHOICE warlock's popup must never pair the
+// "Free Cast" banner with its highest slot tier (that pairing let Shadow
+// Magic's False Life cast FREE at level 5 for 30 temp HP; the service
+// revokes the grant above spell.level, so the escalated row now pays).
+function computeDefaultUpcastLevel(spell, upcastLevels, baseFreeCastAuthorized) {
+  if (baseFreeCastAuthorized) return String(spell.level);
+  const firstAvailable = upcastLevels.find(l => l.availableSlots > 0);
+  return firstAvailable ? String(firstAvailable.level) : String(upcastLevels[0]?.level || spell.level);
+}
+
+// A row is payable via a slot or Sorcery Points — EXCEPT the base row while a
+// fixed-level free-cast grant is live: with zero slots at that tier (a warlock's
+// lv1 False Life row) the grant itself makes the row selectable, otherwise the
+// daily free cast would be unreachable once the player clicks a higher row.
+function isUpcastRowDisabled({ availableSlots, rowLevel, spellLevel, spCanCover, baseFreeCastAuthorized }) {
+  if (availableSlots > 0 || spCanCover) return false;
+  return !(baseFreeCastAuthorized && rowLevel === spellLevel);
+}
+
+// Base-level free-cast probe (CLA-312): can this caster cast THIS spell at the
+// spell's own base level for free? Only meaningful for upcastable spells — with
+// no selector there is nothing to default or keep selectable.
+function computeBaseFreeCastAuthorized(playerStats, spell, isUpcastable, campaignName) {
+  return isUpcastable && isFreeCastAuthorized(playerStats.name, spell.name, spell.level, playerStats, campaignName);
+}
+
 function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, upcastLevels = [], playerLevel = 1 }) {
   const isCantrip = spell.level === 0;
   const spellDamage = spell.damage || {};
@@ -294,13 +324,11 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
   const charDmg = spellDamage.damage_at_character_level;
   const isUpcastable = computeIsUpcastable(spell, isCantrip);
 
-  // CLA-312: free-cast authorization is gated on the EFFECTIVE cast level —
-  // selecting a higher upcast level here must revoke the free-cast affordance
-  // (Signature Spells / Spell Mastery free casts are fixed to their base level).
-  const [selectedUpcastLvl, setSelectedUpcastLvl] = useState(() => {
-    const firstAvailable = upcastLevels.find(l => l.availableSlots > 0);
-    return firstAvailable ? String(firstAvailable.level) : String(upcastLevels[0]?.level || spell.level);
-  });
+  // CLA-312: authorization re-queries on the EFFECTIVE level every render (below);
+  // this base-level probe owns only the selector's default + base-row enablement.
+  const baseFreeCastAuthorized = computeBaseFreeCastAuthorized(playerStats, spell, isUpcastable, campaignName);
+  const [selectedUpcastLvl, setSelectedUpcastLvl] = useState(() =>
+    computeDefaultUpcastLevel(spell, upcastLevels, baseFreeCastAuthorized));
   const gateSpellLevel = isUpcastable ? (Number(selectedUpcastLvl) || spell.level) : spell.level;
   const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, spell.name, gateSpellLevel, playerStats, campaignName);
 
@@ -442,7 +470,7 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
                     value={level}
                     checked={isSelected}
                     onChange={() => setSelectedUpcastLvl(String(level))}
-                    disabled={availableSlots <= 0 && !spCanCover}
+                    disabled={isUpcastRowDisabled({ availableSlots, rowLevel: Number(level), spellLevel: spell.level, spCanCover, baseFreeCastAuthorized })}
                   />
                   <span className="spell-detail-upcast-level-number">Level {level}</span>
                   <span className="spell-detail-upcast-formula">{resolvedFormula}</span>

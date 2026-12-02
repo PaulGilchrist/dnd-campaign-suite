@@ -70,6 +70,21 @@ function featureFreeCastCount(playerName, key, fallback, campaignName) {
   return Number(getRuntimeValue(playerName, key, campaignName) ?? fallback);
 }
 
+// CLA-312 feat-lane law: a feat/feature free cast is FIXED to the level its grant
+// names — the entry's declared "Level N Spell" annotation (parseFeatureSpellLevel)
+// or, when the entry names real spells, the spell's own base level on the caster's
+// list. Selecting a higher upcast level must NOT ride the free-cast authorization
+// (the caster pays a slot instead — the same shape as the featureLevel === spellLevel
+// gate in checkFreeCastEntry's uses_expression branch). An unresolvable base level
+// (spell row not in the DB) cannot prove escalation and stays unguarded.
+function freeCastGrantPastBaseLevel(entry, playerStats, spellName, spellLevel) {
+  const declared = entry ? parseFeatureSpellLevel(entry) : null;
+  const baseLevel = declared != null
+    ? declared
+    : (playerStats?.spellAbilities?.spells || []).find(s => s.name === spellName)?.level;
+  return baseLevel != null && Number(spellLevel) > Number(baseLevel);
+}
+
 // FT-070: per-spell-tracking free_spell entries (e.g. Shadow Touched's Shadow Magic:
 // chosen spell + Invisibility) keep one free cast PER SPELL per Long Rest, keyed
 // per spell (CLA-308 _Shadow_Arts_<Spell>_freeCastCount naming). Null = fresh.
@@ -89,29 +104,54 @@ function rechargeEntryGrantsCast(entry, playerName, spellName, campaignName) {
   return featureFreeCastCount(playerName, featureFreeCastKey(entry), entry.uses, campaignName) > 0;
 }
 
+// Pooled-uses free-cast branch (uses_expression + usesMax entries). Tri-state like
+// checkFreeCastEntry: true = free at this level, undefined = this entry decides
+// nothing (fall through / continue scanning). A declared "level N" name gates on the
+// exact level (its own CLA-312 revocation, pre-existing); an undeclared pooled grant
+// is fixed to the spell's base level (pastBaseLevel).
+function checkPooledUsesEntry(entry, ctx, pastBaseLevel) {
+  const { playerName, spellName, spellLevel, campaignName } = ctx;
+  const featureLevel = parseFeatureSpellLevel(entry);
+  if (featureLevel !== null) {
+    if (featureLevel === spellLevel && featureFreeCastCount(playerName, featureFreeCastKey(entry), entry.usesMax, campaignName) > 0) return true;
+    return undefined;
+  }
+  if (!pastBaseLevel && entrySpells(entry).includes(spellName) && featureFreeCastCount(playerName, featureFreeCastKey(entry), entry.usesMax, campaignName) > 0) return true;
+  return undefined;
+}
+
 // One free_spell/fey_reinforcements/misty_wanderer/dragon_companion automation entry.
 // Returns true (authorized), false (explicitly not authorized — the caller must stop
 // scanning and deny), or undefined (entry not applicable — continue scanning).
-function checkFreeCastEntry(entry, playerName, spellName, spellLevel, campaignName) {
+// `ctx` is the isFreeCastAuthorized context ({playerName, spellName, spellLevel,
+// playerStats, campaignName}) — threaded as one object because the level gate needs
+// both the effective spellLevel and the caster's spell rows.
+function checkFreeCastEntry(entry, ctx) {
+  const { playerName, spellName, spellLevel, campaignName, playerStats } = ctx;
   if (!isFreeCastEntryType(entry)) return undefined;
 
+  // CLA-312 feat-lane law: past the grant's fixed level this entry authorizes
+  // nothing — the branches below only ever fire at/below the base level, so an
+  // escalated upcast selection falls through to slot payment.
+  const pastBaseLevel = freeCastGrantPastBaseLevel(entry, playerStats, spellName, spellLevel);
+
   if (entry.uses_expression && entry.usesMax) {
-    const featureLevel = parseFeatureSpellLevel(entry);
-    if (featureLevel !== null) {
-      if (featureLevel === spellLevel && featureFreeCastCount(playerName, featureFreeCastKey(entry), entry.usesMax, campaignName) > 0) return true;
-      return undefined;
-    }
-    if (entrySpells(entry).includes(spellName) && featureFreeCastCount(playerName, featureFreeCastKey(entry), entry.usesMax, campaignName) > 0) return true;
+    const pooled = checkPooledUsesEntry(entry, ctx, pastBaseLevel);
+    if (pooled !== undefined) return pooled;
+    // A declared-level entry that declined is a hard continue (pre-existing
+    // scan-order byte: it never falls through to the per-spell branches).
+    if (parseFeatureSpellLevel(entry) !== null) return undefined;
   }
 
   // Checked BEFORE the generic uses/recharge branch so a multi-spell entry can never
   // share one feature-keyed counter between its spells. A non-matching spell on such
   // an entry continues scanning; a matching one decides the cast (spent or not).
   if (entry.perSpellTracking) {
+    if (pastBaseLevel) return undefined;
     return perSpellTrackingDecision(entry, playerName, spellName, campaignName);
   }
 
-  if (rechargeEntryGrantsCast(entry, playerName, spellName, campaignName)) return true;
+  if (!pastBaseLevel && rechargeEntryGrantsCast(entry, playerName, spellName, campaignName)) return true;
 
   const sharedKey = `_${entry.name.replace(/\s+/g, '_')}_freeCast`;
   const stored = getRuntimeValue(playerName, sharedKey, campaignName);
@@ -122,9 +162,9 @@ function checkFreeCastEntry(entry, playerName, spellName, spellLevel, campaignNa
 // Scans an automation action list (actions/bonusActions/specialActions share the exact
 // same free-cast authorization semantics). Returns true/false when an entry made a
 // final decision, undefined when the scan is inconclusive and the caller continues.
-function scanFreeCastEntries(entries, playerName, spellName, spellLevel, campaignName) {
+function scanFreeCastEntries(entries, ctx) {
   for (const entry of entries) {
-    const decision = checkFreeCastEntry(entry, playerName, spellName, spellLevel, campaignName);
+    const decision = checkFreeCastEntry(entry, ctx);
     if (decision !== undefined) return decision;
   }
   return undefined;
@@ -132,9 +172,12 @@ function scanFreeCastEntries(entries, playerName, spellName, spellLevel, campaig
 
 // Per-spell free-cast counters keyed by a feature prefix (CLA-252 Phantasmal Creatures,
 // CLA-308 Shadow Arts) — one free cast PER SPELL per Long Rest. Null counter means fresh
-// (usesMax available); Long Rest resets the keys to null to re-arm.
-function perSpellFreeCastAvailable(passive, playerName, spellName, keyPrefix, campaignName) {
+// (usesMax available); Long Rest resets the keys to null to re-arm. CLA-312 feat-lane law:
+// the grant is fixed to the spell's base level — an escalated upcast selection denies it.
+function perSpellFreeCastAvailable(passive, playerName, spellName, keyPrefix, ctx) {
+  const { campaignName, spellLevel, playerStats } = ctx;
   if (!passive || !(passive.freeCastSpells || []).includes(spellName)) return false;
+  if (freeCastGrantPastBaseLevel(null, playerStats, spellName, spellLevel)) return false;
   const freeCastCountKey = `_${keyPrefix}_${spellName.replace(/\s+/g, '_')}_freeCastCount`;
   const usesMax = passive.usesMax ?? 1;
   const stored = getRuntimeValue(playerName, freeCastCountKey, campaignName);
@@ -303,28 +346,28 @@ const FREE_CAST_CHECKS = [
   ({ spellName, spellLevel, playerStats }) => isRitualAdeptAutoCast(playerStats, spellName, spellLevel) || undefined,
 
   // CLA-252: Phantasmal Creatures — one free cast PER SPELL per Long Rest.
-  ({ playerName, spellName, playerStats, campaignName }) => perSpellFreeCastAvailable(
-    findAutomationPassive(playerStats, 'phantasmal_creatures'), playerName, spellName, 'Phantasmal_Creatures', campaignName) || undefined,
+  (ctx) => perSpellFreeCastAvailable(
+    findAutomationPassive(ctx.playerStats, 'phantasmal_creatures'), ctx.playerName, ctx.spellName, 'Phantasmal_Creatures', ctx) || undefined,
 
   // CLA-308: Shadow Arts (2024 Warrior of Shadow lv3) — slotless free casts of the
   // major's spell list (Darkness, Darkvision, Pass Without Trace, Silence), one free
   // cast PER SPELL per Long Rest. No spell slot is ever consulted for these — they are
   // always cast "without expending spell slots" and Wisdom (stamped by spellCalc2024)
   // is the ability.
-  ({ playerName, spellName, playerStats, campaignName }) => perSpellFreeCastAvailable(
-    findAutomationPassive(playerStats, 'shadow_arts'), playerName, spellName, 'Shadow_Arts', campaignName) || undefined,
+  (ctx) => perSpellFreeCastAvailable(
+    findAutomationPassive(ctx.playerStats, 'shadow_arts'), ctx.playerName, ctx.spellName, 'Shadow_Arts', ctx) || undefined,
 
-  ({ playerName, spellName, spellLevel, playerStats, campaignName }) => scanFreeCastEntries(playerStats?.automation?.actions || [], playerName, spellName, spellLevel, campaignName),
+  (ctx) => scanFreeCastEntries(ctx.playerStats?.automation?.actions || [], ctx),
 
   ({ playerName, spellName, campaignName }) => activeBuffFreeCast(playerName, spellName, '_War_Gods_Blessing_active',
     (active) => active && ['Shield of Faith', 'Spiritual Weapon'].includes(spellName), campaignName) || undefined,
 
-  ({ playerName, spellName, spellLevel, playerStats, campaignName }) => scanFreeCastEntries(playerStats?.automation?.bonusActions || [], playerName, spellName, spellLevel, campaignName),
+  (ctx) => scanFreeCastEntries(ctx.playerStats?.automation?.bonusActions || [], ctx),
 
   ({ playerName, spellName, campaignName }) => activeBuffFreeCast(playerName, spellName, 'activeBuffs',
     (active) => (Array.isArray(active) ? active : []).some(b => b.name === 'Mantle of Majesty') && spellName === 'Command', campaignName) || undefined,
 
-  ({ playerName, spellName, spellLevel, playerStats, campaignName }) => scanFreeCastEntries(playerStats?.automation?.specialActions || [], playerName, spellName, spellLevel, campaignName),
+  (ctx) => scanFreeCastEntries(ctx.playerStats?.automation?.specialActions || [], ctx),
 
   ({ playerName, spellName, campaignName }) => auraOfVitalityFreeCast(playerName, spellName, campaignName) || undefined,
 
