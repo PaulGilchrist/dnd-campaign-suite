@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cloneDeep } from 'lodash';
 import { isCampaignKey } from './services/automation/common/campaignKeys.js';
+import { isSecondTurnEntry } from './services/combat/thiefsReflexesService.js';
 import { peekPendingSavePrompt } from './services/combat/auras/pendingSaveRegistry.js';
 import { getRuntimeValue } from './hooks/runtime/useRuntimeState.js';
 import './App.css';
@@ -317,6 +318,30 @@ async function adoptCharBucketsFromEntry(campaignName, loaded) {
   if (!snapshot) return;
   for (const char of loaded) {
     seedCharServerKeys(char.name, snapshot[char.name]);
+  }
+  // Board-creature buckets (bug-visitor-delegated-runner-skips-friendly-fire-
+  // confirm): an EB-joined monster/NPC has no character file, so it is absent
+  // from `loaded` and its per-creature bucket (selectedAllies et al.) never
+  // entered the mirror here. The SSE CONNECT replay that does carry those
+  // buckets is dispatched while the enter gate still holds the root mirror
+  // Subscriber unmounted (the campaign EventSource opens earlier through
+  // App-level subscribers like useCampaignMeta, and sseClient keeps no late-
+  // subscriber buffer), so a fresh delegated-runner tab read
+  // getAllyList(monster) as self-only: arming a listed ally bypassed the
+  // Friendly Fire confirm fail-open and the stat modal showed "Allies (1)"
+  // while the GM tab (whose own editor write hydrated its mirror) showed the
+  // real list. Owner law D2 trusts the runner to arm/attack the delegated
+  // monster — the defect was only the cold mirror. Adopt every present board
+  // row's own bucket through this same lane: memory-only set-if-absent
+  // (skipSync law), zero extra fetches (single-GET law), and it lands BEFORE
+  // the gate opens (the ordering law above), so the FF gate, the Allies
+  // badge, and the allegiance-override lanes read server ally truth on
+  // EVERY tab. Second-Twin synthetic rows keep no bucket of their own (their
+  // state lives under the holder, seeded via the normal lanes) — the ST
+  // candidate-list law excludes them so no phantom store materializes.
+  for (const row of snapshot.combatSummary?.creatures || []) {
+    if (isSecondTurnEntry(row)) continue;
+    seedCharServerKeys(row.name, snapshot[row.name]);
   }
 }
 

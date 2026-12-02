@@ -36,9 +36,13 @@ import App from './App.jsx';
 import { mockState } from './test/appTestState.js';
 import {
   clearRuntimeState,
+  getAllStoreKeys,
+  getRuntimeValue,
   getStore,
+  hasRuntimeValue,
   setRuntimeValue,
 } from './hooks/runtime/useRuntimeState.js';
+import { getAllyList } from './hooks/useAllySelection.js';
 
 // --- Core mocks (harness parity with App.campaign-store-rescope.test.jsx) ---
 
@@ -349,5 +353,113 @@ describe('App — enter-seam character-bucket adoption (reload must never mutate
     // Store absent (never created) — the sheet's own seed still owns the key.
     expect(getStore('AasimarTest').has('currentHitPoints')).toBe(false);
     expect(getStore('AasimarTest').has('hitPoints')).toBe(false);
+  });
+});
+
+/**
+ * Regression: bug-visitor-delegated-runner-skips-friendly-fire-confirm.
+ *
+ * An EB-joined monster (no character file) was absent from runEnter's
+ * `loaded`, so its per-creature change-data bucket — the GM-authored
+ * `selectedAllies` list — never entered the runtime mirror at the enter
+ * seam. The SSE CONNECT replay that does carry it is dispatched while the
+ * enter gate still holds the root mirror Subscriber unmounted (sseClient
+ * keeps no late-subscriber buffer — the save-prompt replay-miss family,
+ * 56d2db595), so a fresh delegated-runner (LAN) tab read
+ * getAllyList(monster) as self-only: arming a LISTED ally bypassed the
+ * Friendly Fire confirm fail-open (witnessed live 2026-12-02 run P: the
+ * GM tab raises #friendly-fire-confirm-title, the runner tab writes
+ * combatSummary.targetName on the first shot), and the monster stat modal
+ * showed "Allies (1)" against the server's 16-name list. The GM tab only
+ * looked correct because its OWN editor write hydrated its mirror.
+ *
+ * The fix adopts every present board row's server bucket through the same
+ * enter-seam lane as the roster (memory-only set-if-absent, zero extra
+ * GETs) so the FF gate, the Allies badge, and the allegiance lanes read
+ * one truth on EVERY tab. Second-Twin synthetic rows are skipped (they
+ * keep no bucket of their own — the ST candidate-list law).
+ */
+describe('App — enter-seam board-creature bucket adoption (delegated runner sees the ally list)', () => {
+  const GOBLIN_ALLIES = ['Goblin', 'AasimarTest', 'FeyRanger', 'ElderPaladin'];
+
+  beforeEach(() => {
+    // Goblin + twin stores are outside the outer harness's clear list.
+    clearRuntimeState('Goblin');
+    clearRuntimeState('AasimarTest (Second Turn)');
+    SNAPSHOTS['test-campaign'] = {
+      combatSummary: {
+        round: 1,
+        creatures: [
+          { name: 'AasimarTest', type: 'player' },
+          { name: 'Goblin', type: 'npc', controller: 'AasimarTest' },
+        ],
+      },
+      AasimarTest: { hitPoints: 50 },
+      Goblin: { selectedAllies: [...GOBLIN_ALLIES] },
+    };
+  });
+
+  it('a fresh entering tab adopts the monster\u2019s selectedAllies bucket before the gate opens — the FF gate premise holds on the runner lane', async () => {
+    render(<App />);
+    await selectCampaign();
+
+    // getAllyList (src/hooks/useAllySelection.js, the isFriendlyFireTarget
+    // predicate's ONLY data source) now resolves the stored 16-style list
+    // instead of the [creatureName] self-only fallback: arming AasimarTest
+    // on any tab routes through the friendly-fire confirm gate.
+    expect(hasRuntimeValue('Goblin', 'selectedAllies')).toBe(true);
+    expect(getRuntimeValue('Goblin', 'selectedAllies')).toEqual(GOBLIN_ALLIES);
+    expect(getAllyList('Goblin')).toEqual(GOBLIN_ALLIES);
+    expect(getAllyList('Goblin')).toContain('AasimarTest');
+
+    // Adoption is memory-only (skipSync law): the runner tab never re-POSTs
+    // the bucket it merely read.
+    expect(posts.filter((p) => p.url.endsWith('/Goblin'))).toHaveLength(0);
+  });
+
+  it('a board row whose bucket the server does not hold materializes nothing — no phantom monster store', async () => {
+    delete SNAPSHOTS['test-campaign'].Goblin;
+    render(<App />);
+    await selectCampaign();
+
+    // The unconfigured monster keeps getAllyList's honest self-only default
+    // (no editor-confirmed list exists yet — arming any target is silent by
+    // design until the GM confirms allies).
+    expect(hasRuntimeValue('Goblin', 'selectedAllies')).toBe(false);
+    expect(getAllyList('Goblin')).toEqual(['Goblin']);
+  });
+
+  it('Second-Twin synthetic rows are skipped — the adoption never materializes a phantom (Second Turn) store', async () => {
+    SNAPSHOTS['test-campaign'].combatSummary.creatures.push({
+      name: 'AasimarTest (Second Turn)',
+      type: 'player',
+      secondTurn: true,
+      holderName: 'AasimarTest',
+    });
+    render(<App />);
+    await selectCampaign();
+
+    expect(getAllStoreKeys()).not.toContain('AasimarTest (Second Turn)');
+    // The holder's own bucket lane (roster + normal row) is untouched.
+    expect(getStore('AasimarTest').has('hitPoints')).toBe(true);
+  });
+
+  it('adoption is set-if-absent — a locally-authored ally list is never clobbered by a re-select', async () => {
+    render(<App />);
+    await selectCampaign();
+    expect(getRuntimeValue('Goblin', 'selectedAllies')).toEqual(GOBLIN_ALLIES);
+
+    // The GM edits allies on this very tab (the write that hydrates the
+    // author's mirror); a same-campaign re-select must keep the local bytes
+    // — the same mirror law the roster lane follows (re-select keeps live
+    // character bytes).
+    setRuntimeValue('Goblin', 'selectedAllies', ['Goblin'], 'test-campaign');
+    fireEvent.click(screen.getByTestId('back-to-campaigns-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
+    });
+    await selectCampaign();
+
+    expect(getRuntimeValue('Goblin', 'selectedAllies')).toEqual(['Goblin']);
   });
 });
