@@ -106,7 +106,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-02 run Y — Collapse the "Cast at Level" selector for NO-CHOICE casters.** Warlock popups render all 9 ladder rows (`upcastRows: 9` live) with rows at 0 slots for every tier except their Pact level — the `pactMagicCastCopy.js` header itself calls warlocks NO-CHOICE, yet the selector offers levels they cannot pay and (per the filed free-cast bug) lets a level-fixed free cast ride the escalated row. For warlocks the selector could render just the Pact tier row (or disable non-payable rows loudly). Files: `SpellDetailPopup.jsx` (`showUpcastSelector` branch), `useSpellUpcastFlow.js` — coordinate with the bug-feat-daily-free-cast fix so the two lanes agree on level choice semantics.
 - **2026-12-02 run Y — Data typo: "Temporay Hit Points" in `public/data/2024/spells.json`** (False Life higher-level sentence, single occurrence; the 5e file is clean). Echoed verbatim into the `spell` log row on cast. Text-only cold fix, but `public/data/**` edits need an owner ruling per the Data Authority law — flag, don't self-ride.
 
 ## Blocked / not verified (replaced this run)

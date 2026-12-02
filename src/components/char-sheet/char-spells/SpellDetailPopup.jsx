@@ -317,6 +317,24 @@ function computeBaseFreeCastAuthorized(playerStats, spell, isUpcastable, campaig
   return isUpcastable && isFreeCastAuthorized(playerStats.name, spell.name, spell.level, playerStats, campaignName);
 }
 
+// Improvement 2026-12-02 run Y — warlocks are NO-CHOICE casters (the Pact Magic
+// notice's own header says so): every slot sits at one Pact level, so the rest of
+// the ladder rows were never-payable dead weight riding beside the tier they must
+// pay (and, pre-CLA-312-fix, let a level-fixed free cast default onto the top
+// rung). The selector renders ONLY the Pact-slot-level row — plus the spell's
+// BASE row while a level-fixed free grant is live, keeping the resolved
+// bug-feat-daily-free-cast semantics intact (base row stays enabled at zero
+// slots and stays the default). Nothing payable at all (every pact slot spent,
+// no grant) falls back to the full disabled ladder — the selector never renders
+// empty and the hasAnySlots/canCast gates keep showing the no-slots face.
+// Non-warlock casters get the list byte-unchanged.
+function computeVisibleUpcastLevels({ isWarlock, warlockSlotLevel, baseFreeCastAuthorized, spellLevel, upcastLevels }) {
+  if (!isWarlock) return upcastLevels;
+  const payable = upcastLevels.filter(l =>
+    l.level === warlockSlotLevel || (baseFreeCastAuthorized && l.level === spellLevel));
+  return payable.length > 0 ? payable : upcastLevels;
+}
+
 function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, upcastLevels = [], playerLevel = 1 }) {
   const isCantrip = spell.level === 0;
   const spellDamage = spell.damage || {};
@@ -383,6 +401,7 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
   };
   const warlockSlotLevel = getWarlockSlotLevel(spell.level);
   const hasAnySlots = computeHasAnySlots({ isCantrip, freeCastAuthorized, upcastLevels, isWarlock, warlockSlotLevel, psionicSorceryAvailable: _psionicSorceryAvailable });
+  const visibleUpcastLevels = computeVisibleUpcastLevels({ isWarlock, warlockSlotLevel, baseFreeCastAuthorized, spellLevel: spell.level, upcastLevels });
 
   // CLA-322: Spell Breaker bonus-action conversion is registry-driven (bonusActionSpells)
   const isDispelMagicAsBonusAction = isSpellBreakerBonusActionSpell(playerStats, spell.name);
@@ -455,7 +474,7 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
         {showUpcastSelector && (
           <div className="spell-detail-upcast">
             <p className="spell-detail-upcast-label"><i className="fa-solid fa-arrow-up"></i> Cast at Level:</p>
-            {upcastLevels.map(({ level, formula, availableSlots }) => {
+            {visibleUpcastLevels.map(({ level, formula, availableSlots }) => {
               const isSelected = selectedUpcastLvl === String(level);
               const resolvedFormula = formula.replace(/\bMOD\b/g, String(playerStats.spellAbilities?.modifier || 0));
               const spCanCover = _psionicSorceryAvailable >= level;
