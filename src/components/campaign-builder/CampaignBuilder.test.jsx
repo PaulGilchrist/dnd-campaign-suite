@@ -83,6 +83,22 @@ describe('CampaignBuilder', () => {
         expect(chips.some(t => t.includes('Hot forge') || t.includes('Smith'))).toBe(false);
     });
 
+    it('drops a name-less malformed tie instead of rendering an undefined chip (no React key warning)', async () => {
+        // The shape the approve seam refuses (`{role}` with no name): the row
+        // itself stays reviewable (and rejectable), it just has no legible tie.
+        loadDrafts.mockResolvedValue({
+            ...GROUPS,
+            settlements: [{ name: 'Broken Draft', notableNPCs: [{ role: 'Hall of Gates' }], draft: true }],
+        });
+        render(<CampaignBuilder campaignName="test-campaign" />);
+        await screen.findByText('Broken Draft');
+        const chips = [...document.querySelectorAll('.campaign-builder-tie')].map(el => el.textContent);
+        // The other GROUPS kinds still chip honestly; the name-less tie adds
+        // NO empty/undefined chip of its own.
+        expect(chips.length).toBeGreaterThan(0);
+        expect(chips.every(t => t && t !== 'undefined')).toBe(true);
+    });
+
     it('approve and reject route through draftActions with kind+row, then refresh', async () => {
         render(<CampaignBuilder campaignName="test-campaign" />);
         await screen.findByText('Silence the Bell');

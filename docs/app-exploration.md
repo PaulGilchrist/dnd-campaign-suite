@@ -81,8 +81,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-02 run R: **Draft approve should normalize/refuse editor-incompatible row shapes.** `draftActions.approveDraft` strips only `draft` (`draftActions.js:29-31`), so whatever shape the AI authored goes LIVE into the kind's editor; the settlements string-`notableNPCs` case (filed bug) is one witness. Independent of the bug's own fix, a cheap belt at the approve seam (validate row against the kind's editor shape, or normalize strings→objects there) would stop the whole shape-split family for every kind — same spirit as the existing `nameLawRefusal` belt already in that file. Non-blocking; do not deep-investigate.
-
 ## Blocked / not verified (replaced this run)
 
 - AI Refine SUCCESS legs (any kind) — no model rig in this environment; only the honest AI-off 403 face is reachable. Unchanged owner/infra-gated carry (real-model autopilot/director/recap siblings too).

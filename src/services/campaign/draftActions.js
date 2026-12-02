@@ -18,7 +18,7 @@
 import { loadQuests, saveQuests, deleteQuest } from './questsService.js';
 import { loadFactions, saveFactions, deleteFaction } from './factionsService.js';
 import { loadNPCs, saveNPC, deleteNPC } from '../npcs/npcsService.js';
-import { loadSettlements, saveSettlement, deleteSettlement } from './settlementsService.js';
+import { loadSettlements, saveSettlement, deleteSettlement, normalizeNotableNpc, normalizeService } from './settlementsService.js';
 import { loadSessions, saveSession, deleteSession } from './sessionsService.js';
 import { loadEncounters, loadEncounter, updateEncounter, deleteEncounter } from '../encounters/encountersService.js';
 import { loadMaps, loadMapData, saveMapData, deleteMap } from '../maps/mapsService.js';
@@ -97,6 +97,138 @@ const AUDIT_KIND_OF = { ...KIND_WORD_OF, maps: 'map' };
 const auditLabel = row => row?.name ?? row?.displayName ?? row?.slug
   ?? row?.fileName?.replace(/\.json$/, '') ?? row?.id ?? 'unnamed';
 
+// -- approve-time editor-shape belt (backlog 2026-12-02 run R) ---------------
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const isBlank = (v) => v === undefined || v === null || v === '';
+
+const quotedKeys = (keys) => keys.map(k => `"${k}"`).join(' and ');
+
+/**
+ * Per-kind editor-incompatible LIST fields, derived from the AI authoring
+ * schemas (server/services/ai/authoring/entitySchemas.js) — each entry names
+ * the field, the plain-English noun the refusal uses, and either:
+ *  - `normalize` + `required`: bare strings converge through the SAME seam
+ *    functions the settlements read/write fixes use (2026-12-02 shape rulings,
+ *    bug-settlements-editor-corrupts-string-{notableNPC,services}-rows), and
+ *    object items must carry the subfields the editor binds inputs to;
+ *  - `stringsOnly`: the editor binds a plain-text input per entry (or renders
+ *    the value as a React child), so a non-string item corrupts on round trip;
+ *  - `linkLists`: the `links` object of string arrays (sessionPlannerUtils
+ *    emptyLinks()) — every entry under every key must be a string.
+ * Kinds with an explicit EMPTY list are honest no-ops, not skipped guesses:
+ * factions/quest schemas author only flat scalar fields, and draft maps are
+ * generator-produced live documents (applyMaps.js runs the real generators
+ * and executes the mapPlan dressing deterministically — the model never
+ * authors their nested rows), so none of them has an AI-authored list field
+ * an editor could mis-render.
+ */
+const EDITOR_SHAPE_FIELDS = {
+  factions: [],
+  quests: [],
+  maps: [],
+  settlements: [
+    { field: 'notableNPCs', noun: 'settlement tie', normalize: normalizeNotableNpc, required: ['name'] },
+    { field: 'services', noun: 'settlement service', normalize: normalizeService, required: ['type'] },
+    { field: 'rumors', noun: 'rumor', stringsOnly: true },
+  ],
+  npcs: [
+    { field: 'actions', noun: 'NPC action', required: ['name', 'description'] },
+    { field: 'damageResistances', noun: 'damage resistance', stringsOnly: true },
+    { field: 'damageImmunities', noun: 'damage immunity', stringsOnly: true },
+    { field: 'conditionImmunities', noun: 'condition immunity', stringsOnly: true },
+  ],
+  sessions: [
+    { field: 'contingencies', noun: 'contingency', stringsOnly: true },
+    { field: 'links', noun: 'session link', linkLists: true },
+  ],
+  encounters: [
+    { field: 'selectedMonsters', noun: 'selected monster', required: ['index', 'name', 'qty'] },
+  ],
+};
+
+/** One list item → canonical entry `{ value }` or a plain-English `{ error }`. */
+function shapeListItem(spec, item, where) {
+  if (spec.stringsOnly) {
+    return typeof item === 'string'
+      ? { value: item }
+      : { error: `${where} is not plain text — ${spec.noun} entries must be plain strings` };
+  }
+  const value = typeof item === 'string' && spec.normalize ? spec.normalize(item) : item;
+  if (!isPlainObject(value)) {
+    return { error: `${where} is not an object — ${spec.noun} rows must be objects with ${quotedKeys(spec.required)}` };
+  }
+  const missing = spec.required.filter(key => isBlank(value[key]));
+  if (missing.length) {
+    return { error: `${where} is missing ${quotedKeys(missing)} — ${spec.noun} rows must carry ${quotedKeys(spec.required)}` };
+  }
+  return { value };
+}
+
+/** One list field → canonical array `{ value }` (SAME reference when nothing
+ *  changed) or the first item's `{ error }`. Absent fields pass through. */
+function shapeList(spec, list, path, root) {
+  if (isBlank(list)) return { value: list };
+  if (!Array.isArray(list)) {
+    return { error: `${path} of ${root} is not a list — the editors bind an array there` };
+  }
+  const results = list.map((item, i) => shapeListItem(spec, item, `${path} entry ${i + 1} of ${root}`));
+  const bad = results.find(res => res.error);
+  if (bad) return bad;
+  const values = results.map(res => res.value);
+  return { value: values.every((v, i) => v === list[i]) ? list : values };
+}
+
+/** The session `links` object: every key's list must hold plain strings. */
+function shapeLinks(links, path, root) {
+  if (isBlank(links)) return { value: links };
+  if (!isPlainObject(links)) {
+    return { error: `${path} of ${root} is not an object — the session planner binds one object of lists` };
+  }
+  const spec = { noun: 'session link', stringsOnly: true };
+  let changed = false;
+  const out = {};
+  for (const [key, list] of Object.entries(links)) {
+    const res = shapeList(spec, list, `${path}.${key}`, root);
+    if (res.error) return res;
+    if (res.value !== list) changed = true;
+    out[key] = res.value;
+  }
+  return { value: changed ? out : links };
+}
+
+/**
+ * Approve-time belt-and-braces, twin of nameLawRefusal above: whatever shape
+ * the AI authored must render honestly in the kind's editor before the save
+ * lane writes it LIVE. String settlement ties/services converge through the
+ * very functions the editor-service seams use (never a divergent shape); a
+ * row nothing can normalize (object missing required subfields, wrong
+ * container/item type) is REFUSED with a plain-English message naming the
+ * field and row, so the split-shape family dies at the gate instead of
+ * corrupting the editor later. A row that is already canonical comes back as
+ * the SAME reference — byte-identical approvals are unchanged.
+ */
+function approveReadyRow(kind, row) {
+  const specs = EDITOR_SHAPE_FIELDS[kind];
+  if (!specs) return row; // unknown kinds fail loudly in the switch below
+  const whereRoot = `${AUDIT_KIND_OF[kind] || kind} draft "${auditLabel(row)}"`;
+  let out = row;
+  for (const spec of specs) {
+    const res = spec.linkLists
+      ? shapeLinks(row?.[spec.field], spec.field, whereRoot)
+      : shapeList(spec, row?.[spec.field], spec.field, whereRoot);
+    if (res.error) {
+      throw new Error(`Not approved — ${res.error}. Reject this draft and regenerate it with the AI designer instead.`);
+    }
+    if (res.value !== row?.[spec.field]) {
+      if (out === row) out = { ...row };
+      out[spec.field] = res.value;
+    }
+  }
+  return out;
+}
+
 /**
  * Thin campaign-log audit row for an approve/reject decision (backlog
  * 2026-11-13: approvals used to ride the plain CRUD save lane with zero
@@ -136,33 +268,33 @@ async function approveViaNormalLane(campaignName, kind, row) {
   switch (kind) {
     case 'quests': {
       const all = await loadQuests(c);
-      await saveQuests(c, all.map(q => (q.id === row.id ? approved(q) : q)));
+      await saveQuests(c, all.map(q => (q.id === row.id ? approveReadyRow(kind, approved(q)) : q)));
       return;
     }
     case 'factions': {
       const all = unwrap(await loadFactions(c), 'factions');
-      await saveFactions(c, all.map(f => (f.id === row.id ? approved(f) : f)));
+      await saveFactions(c, all.map(f => (f.id === row.id ? approveReadyRow(kind, approved(f)) : f)));
       return;
     }
     case 'npcs':
-      await saveNPC(c, approved(row), row.name);
+      await saveNPC(c, approveReadyRow(kind, approved(row)), row.name);
       return;
     case 'settlements':
-      await saveSettlement(c, approved(row), row.name);
+      await saveSettlement(c, approveReadyRow(kind, approved(row)), row.name);
       return;
     case 'sessions':
-      await saveSession(c, approved(row), row.name);
+      await saveSession(c, approveReadyRow(kind, approved(row)), row.name);
       return;
     case 'encounters': {
       // Re-read the full document (the list lane only carries a summary).
       const fresh = await loadEncounter(c, row.name);
-      await updateEncounter(c, row.name, approved(fresh));
+      await updateEncounter(c, row.name, approveReadyRow(kind, approved(fresh)));
       return;
     }
     case 'maps': {
       const slug = row.slug || row.fileName?.replace(/\.json$/, '') || row.name;
       const fresh = await loadMapData(c, slug);
-      await saveMapData(c, slug, approved(fresh));
+      await saveMapData(c, slug, approveReadyRow(kind, approved(fresh)));
       return;
     }
     default:

@@ -17,7 +17,8 @@ vi.mock('./factionsService.js', () => ({
 vi.mock('../npcs/npcsService.js', () => ({
     loadNPCs: vi.fn(), saveNPC: vi.fn(), deleteNPC: vi.fn(),
 }));
-vi.mock('./settlementsService.js', () => ({
+vi.mock('./settlementsService.js', async (importOriginal) => ({
+    ...(await importOriginal()), // keeps the real normalizeNotableNpc/normalizeService shape seams
     loadSettlements: vi.fn(), saveSettlement: vi.fn(), deleteSettlement: vi.fn(),
 }));
 vi.mock('./sessionsService.js', () => ({

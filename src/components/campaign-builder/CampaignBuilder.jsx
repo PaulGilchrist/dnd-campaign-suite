@@ -17,13 +17,18 @@ const draftListKeys = campaignName =>
  * Every entry here is a DISPLAY STRING — a raw row object is not a valid React
  * child. Settlement ties are the `{name, role, description}` objects the
  * editor, the generator and (since the 2026-12-02 shape ruling) the AI
- * authoring schema all produce; `notableNpcName` is the ONE label seam and it
- * keeps a pre-ruling plain-string tie legible in an old draft row too. */
+ * authoring schema all produce. */
 function rowTies(kind, row) {
   if (kind === 'encounters') {
     return (row.selectedMonsters || []).map(m => `${m.name} ×${m.qty}`);
   }
-  if (kind === 'settlements') return (row.notableNPCs || []).map(notableNpcName);
+  if (kind === 'settlements') {
+    // `notableNpcName` is the ONE label seam and it keeps a pre-ruling
+    // plain-string tie legible in an old draft row too. A malformed tie with
+    // no name at all (the shape the approve seam now refuses) has no label —
+    // drop it rather than render an undefined-key/undefined-text chip.
+    return (row.notableNPCs || []).map(notableNpcName).filter(Boolean);
+  }
   if (kind === 'sessions') {
     return Object.entries(row.links || {})
       .flatMap(([key, values]) => (values || []).map(v => `${key.replace(/s$/, '')}: ${v}`));
