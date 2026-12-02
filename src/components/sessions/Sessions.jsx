@@ -489,6 +489,28 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
     }));
   };
 
+  // Designer string rows (playbook §5) carry no `.id`, so the id-keyed
+  // handlers above cannot address them — matching `c.id === undefined`
+  // rewrote EVERY string row at once and removed them all. Owner ruling
+  // 2026-12-02: the planner edits/deletes them, addressed by INDEX. The edit
+  // writes the new text back as a plain string at the same index (never
+  // converted to a structured row); the remove splices out ONLY that row.
+  // Blank text passes through untouched, matching the structured rows (the
+  // server keeps absent/blank rows verbatim — silently dropping is a no).
+  const handleStringContingencyChange = (index, value) => {
+    setFormData(prev => ({
+      ...prev,
+      contingencies: (prev.contingencies || []).map((c, i) => (i === index ? value : c)),
+    }));
+  };
+
+  const handleStringContingencyRemove = (index) => {
+    setFormData(prev => ({
+      ...prev,
+      contingencies: (prev.contingencies || []).filter((_, i) => i !== index),
+    }));
+  };
+
   const handleToggleChecklist = (id) => {
     setFormData(prev => ({
       ...prev,
@@ -721,6 +743,8 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
           onAddContingency={handleAddContingency}
           onContingencyChange={handleContingencyChange}
           onRemoveContingency={handleRemoveContingency}
+          onStringContingencyChange={handleStringContingencyChange}
+          onStringContingencyRemove={handleStringContingencyRemove}
           onToggleChecklist={handleToggleChecklist}
           onAddChecklistItem={handleAddChecklistItem}
           onRemoveChecklistItem={handleRemoveChecklistItem}

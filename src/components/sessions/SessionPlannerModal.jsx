@@ -94,7 +94,7 @@ function LinkPicker({ linkType, options, linked, otherSessions, onAdd, onRemove,
   );
 }
 
-function ContingencySection({ contingencies, onAdd, onChange, onRemove }) {
+function ContingencySection({ contingencies, onAdd, onChange, onRemove, onTextChange, onTextRemove }) {
   return (
     <div className="sessions-contingency-section">
       <h4 className="sessions-section-title">
@@ -103,24 +103,34 @@ function ContingencySection({ contingencies, onAdd, onChange, onRemove }) {
       {contingencies.map((c, i) => {
         // Two canonical shapes coexist here (playbook §5): the structured
         // {id,ifText,thenText,branch} rows the planner itself authors and the
-        // plain strings the AI designer authors (STRING_LIST). A string carries
-        // no `.id`, so the id-keyed Sessions.jsx handlers cannot address it —
-        // onChange(undefined,…) would rewrite EVERY string row at once (and
-        // spread the string into character-index garbage), and
-        // onRemove(undefined) would drop them all. So strings render as an
-        // honest read-only row showing their full text, keyed index+string
-        // (never the undefined-key collision), with no change/remove affordance.
+        // plain strings the AI designer authors (STRING_LIST). Per the owner
+        // ruling 2026-12-02 the planner EDITES and DELETES both. A string
+        // carries no `.id`, so it can't ride the id-keyed change/remove
+        // handlers (onChange(undefined,…) would rewrite EVERY string row);
+        // instead a single controlled text input bound to the string itself
+        // calls onTextChange(i, value)/onTextRemove(i), which Sessions.jsx
+        // addresses by INDEX. The key is the index alone (`text-${i}`) so it
+        // stays stable while the user types — a key carrying the live value
+        // would remount the input on every keystroke and lose focus.
         if (typeof c === 'string') {
           return (
-            <div key={`text-${i}-${c}`} className="sessions-contingency-row">
+            <div key={`text-${i}`} className="sessions-contingency-row">
               <input
                 type="text"
                 className="ct-input sessions-contingency-if-input"
                 value={c}
-                readOnly
+                onChange={(e) => onTextChange(i, e.target.value)}
+                placeholder="If the players do X, then do Y…"
                 aria-label={`Contingency ${i + 1} text`}
-                title="A plain-text contingency authored outside the planner (e.g. by the AI designer) — the planner edits only the rows it adds"
+                title="A plain-text contingency authored outside the planner (e.g. by the AI designer) — edits save back as plain text"
               />
+              <button
+                className="ct-btn ct-btn-sm ct-btn-danger"
+                onClick={() => onTextRemove(i)}
+                title="Remove contingency"
+              >
+                <i className="fa-solid fa-trash-can" />
+              </button>
             </div>
           );
         }
@@ -419,6 +429,8 @@ function SessionPlannerModal({
   onAddContingency,
   onContingencyChange,
   onRemoveContingency,
+  onStringContingencyChange,
+  onStringContingencyRemove,
   onToggleChecklist,
   onAddChecklistItem,
   onRemoveChecklistItem,
@@ -532,6 +544,8 @@ function SessionPlannerModal({
             onAdd={onAddContingency}
             onChange={onContingencyChange}
             onRemove={onRemoveContingency}
+            onTextChange={onStringContingencyChange}
+            onTextRemove={onStringContingencyRemove}
           />
 
           <ChecklistSection
