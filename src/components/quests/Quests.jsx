@@ -29,11 +29,18 @@ const ROW_PREVIEW_CHARS = 100;
 // Breaks at the last word boundary before the limit (the bare
 // `substring(0,100)` split words mid-letter); a single unbreakable run
 // longer than the limit still hard-cuts so the preview never overruns.
+// Boundary strip is anchored to a GENUINELY straddling word (QA backlog
+// 2026-12-02 run U: `\s+\S*$` also dropped a word ending exactly ON the
+// cap, stopping the preview one word short): only when the cut falls
+// INSIDE a word — non-space on both sides of position `maxLength` — do we
+// fall back to the last boundary; a completed word at/before the cap stays.
 function truncateDescription(text, maxLength = ROW_PREVIEW_CHARS) {
   if (!text) return '';
   if (text.length <= maxLength) return text;
-  const head = text.substring(0, maxLength).replace(/\s+\S*$/, '');
-  return (head || text.substring(0, maxLength)) + '…';
+  const head = text.substring(0, maxLength);
+  const wordStraddlesCap = !/\s/.test(head[maxLength - 1]) && /\S/.test(text[maxLength]);
+  const cut = wordStraddlesCap ? head.replace(/\s+\S*$/, '') : head.trimEnd();
+  return (cut || head) + '…';
 }
 
 // Mirrors server/utils/nameUniqueness.js output for quests (byte-identical),

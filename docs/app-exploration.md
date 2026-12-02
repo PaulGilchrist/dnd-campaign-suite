@@ -104,7 +104,7 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-02 run U) Quests-planner row clamp drops a whole word that ends exactly at the limit.** `truncateDescription` (`src/components/quests/Quests.jsx`) strips the trailing partial word with `substring(0,100).replace(/\s+\S*$/,'')`; when a word finishes ON character 100 (followed by a space + a later word), that completed word is ALSO removed, so the preview stops one word short (proved live: `…ij ` word-ending@100 + `tailend` → preview ends at the prior word + `…`). Cosmetic only — the full text is one Show-more click away and nothing is lost. Fix if cheap: anchor the boundary strip to a genuinely-overflowing tail, e.g. `substring(0,100).replace(/(.{1,100})\s+\S+$/,'$1')`-style so a word ending at/before the cap is kept and only the run past 100 is dropped, or slice at the last space at-or-before `maxLength` only when a further non-space char exists after it. Low priority.
+- **(2026-12-02 improve run) Same clamp nit in the Notes planner:** `Notes.jsx` has its own `truncateDescription` (150-char preview) sharing the `\s+\S*$` boundary-strip defect the quests row fix just cured — a word finishing exactly ON the cap is swept away and the preview stops one word short. Apply the same "only strip when the cut falls INSIDE a word (non-space on both sides of the cap)" shape from `src/components/quests/Quests.jsx` (or hoist one shared helper if a third caller appears). Cosmetic, low priority.
 
 ## Blocked / not verified (replaced this run)
 

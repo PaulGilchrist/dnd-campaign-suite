@@ -128,6 +128,45 @@ describe('Quests planner row Show more / Show less toggle', () => {
     expect(previewIn(rowFor('Exact Hundred')).textContent.trim()).toBe(atThreshold);
   });
 
+  // QA backlog 2026-12-02 run U nit: a word that finishes EXACTLY on char 100
+  // (followed by space + another word) used to be swept away by the
+  // `\s+\S*$` boundary strip — the preview stopped one word short. The strip
+  // is now anchored to a genuinely straddling word.
+  it('a word ending EXACTLY at the 100-char cap is KEPT', () => {
+    // 'lorem ' × 15 = 90 chars; 'wordend100' is 10 chars, so it finishes on
+    // character 100 (index 99), then a space + the tail word live past it.
+    const exact = `${'lorem '.repeat(15)}wordend100 tailend and more words`;
+    expect(exact[99]).toBe('0');
+    expect(exact[100]).toBe(' ');
+    renderWithQuests([quest('Exact Cap Word', exact)]);
+
+    const text = previewIn(rowFor('Exact Cap Word')).textContent.trim();
+    expect(text.endsWith('wordend100…')).toBe(true);
+    expect(text).not.toContain('tailend');
+  });
+
+  it('a word straddling the cap is dropped whole; preview ends at the last complete word', () => {
+    // 'straddleword' begins at index 90 (before the cap) and ends at 101
+    // (past it) — it must vanish entirely from the preview.
+    const straddle = `${'lorem '.repeat(15)}straddleword and more words beyond`;
+    renderWithQuests([quest('Straddling', straddle)]);
+
+    const text = previewIn(rowFor('Straddling')).textContent.trim();
+    expect(text.endsWith('lorem…')).toBe(true);
+    expect(text).not.toContain('straddleword');
+    expect(text.replace(/…$/, '').split(/\s+/).every(w => VOCAB.has(w))).toBe(true);
+  });
+
+  it('a single unbreakable word over 100 chars hard-cuts at substring(0,100) + …', () => {
+    const unbreakable = 'x'.repeat(160);
+    renderWithQuests([quest('Unbreakable', unbreakable)]);
+
+    const text = previewIn(rowFor('Unbreakable')).textContent.trim();
+    expect(text).toBe(`${'x'.repeat(100)}…`);
+    expect(within(rowFor('Unbreakable')).getByRole('button', { name: 'Show more' }))
+      .toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('toggle clicks never open the editor; row clicks still do (actions unchanged)', () => {
     renderWithQuests([quest('Long One', longDescription('ONE'))]);
 
