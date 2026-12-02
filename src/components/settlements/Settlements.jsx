@@ -63,26 +63,6 @@ function DeleteSettlementModal({ pending, onCancel, onConfirm }) {
   );
 }
 
-// Dirty-form Generate guard over the same shared role="dialog" tier (QA
-// backlog 2026-11-24): retires the native `Generate will replace your entered
-// settlement details?` window.confirm, states the loss up front, and keeps
-// Cancel/Escape/backdrop fully inert (the entered draft survives untouched).
-function GenerateReplaceModal({ open, onCancel, onConfirm }) {
-  if (!open) return null;
-  return (
-    <DeleteConfirmModal
-      titleId="settlements-generate-replace-title"
-      title="Generate Settlement"
-      confirmLabel="Yes, Generate"
-      onCancel={onCancel}
-      onConfirm={onConfirm}
-    >
-      Generate will replace your entered settlement details? The typed draft
-      is <strong>discarded</strong> and a freshly generated settlement fills the form.
-    </DeleteConfirmModal>
-  );
-}
-
 // Duplicate-name guard (ported from the Factions.jsx/Quests.jsx live-typing
 // pattern, QA backlog 2026-12-02 run Q): derived state flags a collision WHILE
 // TYPING — inline banner live, Save disabled, zero wire — instead of only at
@@ -215,8 +195,8 @@ function SettlementModal({
   // keydown lanes are wired — unlike the quick-create family, this ct-modal
   // backdrop has never been a dismiss path, and it stays that way (no
   // handleOverlayMouseDown/handleOverlayClick). `stackedDialogOpen` rides the
-  // hook's disabled gate: while a role="dialog" tier (delete-confirm, the
-  // Generate-replace toll, or the discard toll itself) sits above the editor,
+  // hook's disabled gate: while a role="dialog" tier (delete-confirm or the
+  // discard toll itself) sits above the editor,
   // Escape answers ONLY that dialog — the editor's rescue lane goes inert.
   // Mid-save is NOT gated: Escape mirrors the live × button exactly, which
   // routes through the toll and lets clearDraft answer a still-armed ask KEEP.
@@ -527,10 +507,6 @@ function Settlements({ campaignName }) {
   // AND the form footer button arm the same dialog; cancel is fully inert).
   const { pendingDelete, requestDelete, cancelDelete, confirmDelete } = useDeleteRequest();
   const [generating, setGenerating] = useState(false);
-  // Dirty-form guard for the Generate lane riding the shared role="dialog"
-  // tier (QA backlog 2026-11-24: retires the native `Generate will replace
-  // your entered settlement details?` window.confirm).
-  const [pendingGenerate, setPendingGenerate] = useState(false);
   const [error, setError] = useState(null);
   // True when the visible banner error is a 409 concurrent-edit conflict
   // (server body { conflict: true }) — gates the "Reload list" action button.
@@ -613,34 +589,12 @@ function Settlements({ campaignName }) {
     openNew(seed);
   };
 
-  // Dirty-form guard: the generator replaces every form field, so warn before
-  // discarding user-entered content. size defaults to 'village' and is never
-  // itself a dirty marker; empty/default forms generate with zero friction.
-  const settlementFormHasUserInput = () => {
-    if (!formData) return false;
-    const textFields = ['name', 'description', 'atmosphere', 'government', 'population', 'tags', 'notes', 'threat'];
-    return textFields.some((field) => (formData[field] || '').trim() !== '') ||
-      (formData.services || []).length > 0 ||
-      (formData.notableNPCs || []).length > 0 ||
-      (formData.rumors || []).length > 0;
-  };
-
-  const handleGenerateSettlement = () => {
-    // Dirty-form guard (QA backlog 2026-11-24: retired the native
-    // `Generate will replace your entered settlement details?` window.confirm;
-    // the ask now rides the shared role="dialog" tier). The generator replaces
-    // every form field, so with typed content the loss is named up front and
-    // Cancel/Escape/backdrop keep the draft fully inert; a clean form
-    // generates with zero friction, exactly as before.
-    if (settlementFormHasUserInput()) {
-      setPendingGenerate(true);
-      return;
-    }
-    runGenerateSettlement();
-  };
-
-  const runGenerateSettlement = async () => {
-    setPendingGenerate(false);
+  // Generate fills a NEW draft (openNew), so the toolbar button can only be
+  // clicked while the editor is CLOSED — the ct-modal overlay intercepts every
+  // pointer press on it otherwise (live-proved 2026-12-02, QA backlog run Q:
+  // the old dirty-form replace toll + its confirm dialog could never fire
+  // from the live UI and were retired with it).
+  const handleGenerateSettlement = async () => {
     setGenerating(true);
     try {
       const generated = await generateSettlement(settlements);
@@ -797,9 +751,9 @@ function Settlements({ campaignName }) {
   };
 
   // Escape exclusivity for the editor's dismiss lane (QA backlog 2026-12-02
-  // run Q): any open role="dialog" tier above the editor — delete-confirm,
-  // the Generate-replace toll, or the discard toll itself — owns Escape.
-  const stackedDialogOpen = Boolean(pendingDelete) || pendingGenerate || Boolean(discardDialog);
+  // run Q): any open role="dialog" tier above the editor — delete-confirm or
+  // the discard toll itself — owns Escape.
+  const stackedDialogOpen = Boolean(pendingDelete) || Boolean(discardDialog);
 
   // Derived duplicate-name error: shown while typing, cleared as soon as the
   // name changes (mirrors Factions.jsx/Quests.jsx).
@@ -979,12 +933,6 @@ function Settlements({ campaignName }) {
       {/* Rendered after the editor so the dialog stacks over the ct-modal
           overlay (same z-index tier, later sibling wins). */}
       <DeleteSettlementModal pending={pendingDelete} onCancel={cancelDelete} onConfirm={confirmDelete} />
-
-      <GenerateReplaceModal
-        open={pendingGenerate}
-        onCancel={() => setPendingGenerate(false)}
-        onConfirm={runGenerateSettlement}
-      />
 
       {/* Dirty-draft toll (QA backlog 2026-11-24): SIBLING mount above the
           editor — its backdrop/Escape answer only the toll. */}

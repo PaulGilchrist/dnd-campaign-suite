@@ -7,14 +7,15 @@
 //   2. dirty draft — Escape arms the SAME named discard toll × arms
 //      (identical copy), toll Cancel keeps editor/banner/draft byte-identical
 //      with zero writes, toll Discard closes and discards with zero writes;
-//   3. stacked exclusivity — with the discard toll / delete-confirm /
-//      Generate-replace dialog above the editor, one Escape answers ONLY that
-//      dialog (its existing contract) and the editor behind stays open.
+//   3. stacked exclusivity — with the discard toll / delete-confirm above the
+//      editor, one Escape answers ONLY that dialog (its existing contract) and
+//      the editor behind stays open. (The replace-confirm dialog tier was
+//      retired with the unreachable dirty-form toll, QA backlog run Q
+//      2026-12-02, so it no longer participates in stackedDialogOpen.)
 // Harness mirrors Settlements.reload-discard-confirm.test.jsx.
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
-import { generateSettlement } from '../../services/campaign/settlementGenerator.js';
 
 let loadCallCount = 0;
 let saveCallCount = 0;
@@ -239,25 +240,6 @@ describe('Settlements Escape dismiss (pure alias of the × lane)', () => {
     );
     expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
     expect(deleteCallCount).toBe(0);
-  });
-
-  it('stacked Generate-replace dialog: Escape answers only it, typed draft survives', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-    await openNew();
-    fireEvent.change(nameInput(), { target: { value: 'Draftville' } });
-
-    fireEvent.click(screen.getByRole('button', { name: /generate settlement/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Generate Settlement' });
-
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Generate Settlement' })).toBeNull()
-    );
-    expect(screen.getByRole('heading', { name: 'New Settlement' })).toBeInTheDocument();
-    expect(nameInput()).toHaveValue('Draftville');
-    expect(generateSettlement).not.toHaveBeenCalled();
   });
 
   it('mid-save: Escape never closes or races the in-flight save (× parity)', async () => {
