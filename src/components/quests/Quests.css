@@ -16,6 +16,21 @@
   overflow: hidden;
 }
 
+/* Expanded row preview (QA backlog 2026-12-02 run T): Show more releases
+   the 2-line clamp so the FULL description renders in the row — the same
+   flip the player board's .quest-board-description--clamped idiom makes. */
+.quests-list-subtitle--expanded {
+  display: block;
+  -webkit-line-clamp: none;
+  overflow: visible;
+}
+
+/* Show more / Show less chip beside the preview — sits under the clamped
+   text like .quest-board-toggle does on the board. */
+.quests-row-toggle {
+  align-self: flex-start;
+}
+
 .quests-list-subtitle h1 {
   font-size: 1rem;
   margin: 0.3em 0 0.15em;

@@ -19,12 +19,21 @@ import QuestBoardHandout from '../handouts/QuestBoardHandout.jsx';
 
 const STATUS_OPTIONS = QUEST_STATUSES;
 
-// Truncate description for the row preview (mirrors Notes.jsx; markdown is
-// then rendered sanitized+clamped instead of printed raw).
-function truncateDescription(text, maxLength) {
+// Row-preview threshold (QA backlog 2026-12-02 run T): descriptions longer
+// than this earn a Show more / Show less toggle, mirroring the player
+// board's QuestBoardCard pattern. At/below it the row shows the full text.
+const ROW_PREVIEW_CHARS = 100;
+
+// Truncate description for the collapsed row preview (mirrors Notes.jsx;
+// markdown is then rendered sanitized+clamped instead of printed raw).
+// Breaks at the last word boundary before the limit (the bare
+// `substring(0,100)` split words mid-letter); a single unbreakable run
+// longer than the limit still hard-cuts so the preview never overruns.
+function truncateDescription(text, maxLength = ROW_PREVIEW_CHARS) {
   if (!text) return '';
   if (text.length <= maxLength) return text;
-  return text.substring(0, maxLength) + '...';
+  const head = text.substring(0, maxLength).replace(/\s+\S*$/, '');
+  return (head || text.substring(0, maxLength)) + '…';
 }
 
 // Mirrors server/utils/nameUniqueness.js output for quests (byte-identical),
@@ -213,6 +222,62 @@ function DeleteQuestModal({ pending, onCancel, onConfirm }) {
       This will permanently delete the quest &apos;<strong>{pending.label}</strong>&apos;
       from the campaign. This <strong>cannot be undone</strong>.
     </DeleteConfirmModal>
+  );
+}
+
+// One planner list row. Owns its per-row Show more / Show less expansion
+// (a per-client UI flag, mirroring QuestBoardCard's toggle); the row click
+// and Enter/Space still open the editor unchanged.
+function QuestListRow({ quest, onEdit }) {
+  const [expanded, setExpanded] = useState(false);
+  const description = quest.description || '';
+  const collapsible = description.length > ROW_PREVIEW_CHARS;
+
+  return (
+    <li
+      className="ct-list-item"
+      onClick={() => onEdit(quest)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          onEdit(quest);
+        }
+      }}
+      aria-label={`Edit quest: ${quest.name}`}
+    >
+      <div className="ct-list-item-header">
+        <span className="ct-list-name">{quest.name}</span>
+        <DraftFlag row={quest} />
+        <div className="ct-list-meta">
+          <QuestStatusPill status={quest.status} />
+        </div>
+      </div>
+      {description && (
+        <div className="ct-list-details">
+          <MarkdownPreview
+            className={`quests-list-subtitle${expanded ? ' quests-list-subtitle--expanded' : ''}`}
+            text={expanded ? description : truncateDescription(description)}
+          />
+          {collapsible && (
+            <button
+              type="button"
+              className="ct-btn ct-btn-sm quests-row-toggle"
+              aria-expanded={expanded}
+              // Nested in the clickable row (Settlements delete-chip law):
+              // stopPropagation keeps the toggle off the open-editor handler.
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpanded(prev => !prev);
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              {expanded ? 'Show less' : 'Show more'}
+            </button>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -461,36 +526,8 @@ function Quests({ campaignName, isLocalhost }) {
       {!loading && filteredQuests.length > 0 && (
         <ul className="ct-list">
           {filteredQuests.map(quest => (
-              <li
-                key={quest.id}
-                className="ct-list-item"
-                onClick={() => handleEditQuest(quest)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    handleEditQuest(quest);
-                  }
-                }}
-                aria-label={`Edit quest: ${quest.name}`}
-              >
-                <div className="ct-list-item-header">
-                  <span className="ct-list-name">{quest.name}</span>
-                  <DraftFlag row={quest} />
-                  <div className="ct-list-meta">
-                    <QuestStatusPill status={quest.status} />
-                  </div>
-                </div>
-                {quest.description && (
-                  <div className="ct-list-details">
-                    <MarkdownPreview
-                      className="quests-list-subtitle"
-                      text={truncateDescription(quest.description, 100)}
-                    />
-                  </div>
-                )}
-              </li>
-            ))}
+            <QuestListRow key={quest.id} quest={quest} onEdit={handleEditQuest} />
+          ))}
         </ul>
       )}
 

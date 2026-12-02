@@ -9,6 +9,7 @@
 //   409 conflict reload / reload-discard toll → Quests.conflict-reload.test.jsx, Quests.reload-discard-confirm.test.jsx
 //   SSE list sync → Quests.sse-sync.test.jsx
 //   markdown row preview + 100-char truncation → Quests.preview-markdown.test.jsx
+//   row Show more / Show less toggle → Quests.row-preview-toggle.test.jsx
 //   .ct-* kit classes + byte-pinned form ids → Quests.kit-classes.test.jsx
 //   Print Quest Board handout → Quests.print-board.test.jsx
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';

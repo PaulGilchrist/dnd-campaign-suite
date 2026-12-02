@@ -96,7 +96,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-02 run T, minor UX) GM Quests-planner row preview hard-truncates the description at 100 chars with a bare `…` (`truncateDescription`, `src/components/quests/Quests.jsx`) and offers **no Show-more affordance**, unlike the PLAYER Quest Board's `… Show more`/`Show less` toggle (`quest-board/QuestBoardCard.jsx`) — a GM scanning the list must open the Edit modal to read the rest. Consider re-using the board's toggle (or at least a `title` with the full text) on planner rows for consistency; the `substring(0,100)` also splits mid-word/mid-markdown. Non-blocking.
 - (2026-12-02 run T, minor consistency) The Drafts approve-all failure banner mixes quote styles inside one line: the batch wrapper names the row in curly quotes (`“QAT Broken Drummer”: …`) while the belt's own refusal message quotes the draft with straight quotes (`npc draft "QAT Broken Drummer"`). Cosmetic only — `CampaignBuilder.jsx:216` (`“…”`) vs `draftActions.js` `approveReadyRow` copy (`"`). Pick one convention.
 
 ## Blocked / not verified (replaced this run)

@@ -64,7 +64,7 @@ describe('Quests row preview markdown', () => {
     expect(anchor).toHaveAttribute('href', 'https://example.com');
   });
 
-  it('clamps long descriptions (100-char truncate preserved, preview keeps clamp class)', () => {
+  it('clamps long descriptions (100-char word-boundary truncate preserved, preview keeps clamp class)', () => {
     const long = `${'A'.repeat(120)} tail`;
     const { container } = renderWithQuests([
       { id: 'q-1', name: 'Long Quest', status: 'active', description: long, rewards: '', notes: '' },
@@ -73,7 +73,10 @@ describe('Quests row preview markdown', () => {
     const preview = container.querySelector('.quests-list-subtitle');
     expect(preview).toBeInTheDocument();
     // marked emits a trailing newline after the block — compare trimmed.
-    expect(preview.textContent.trim()).toBe(`${'A'.repeat(100)}...`);
+    // The word-boundary break cannot apply to a single 120-char run, so the
+    // collapse lands as a 100-char hard cut + the house ellipsis.
+    expect(preview.textContent.trim()).toBe(`${'A'.repeat(100)}…`);
+    expect(preview.textContent.trim()).not.toContain('tail');
   });
 
   it('detail/edit view still shows the RAW markdown source (unchanged)', () => {
