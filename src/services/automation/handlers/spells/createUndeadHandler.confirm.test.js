@@ -15,8 +15,8 @@
  *  - unique naming THROUGH the loop on the live summary (loop feeds its own growing
  *    creatures array; stored-side uniquification is the storage lane's), one shared
  *    initiative across the loop, and per-spawn saveBonuses wiring,
- *  - summoned-targetEffects dedupe via live-array seeding incl. in-place write identity
- *    (happy-path exact te content is the storage lane's),
+ *  - summoned-targetEffects dedupe via live-array seeding incl. exact written-bucket
+ *    content (post-99488b198: the write seam posts a normalized copy, not the live array),
  *  - initiative resolve (caster init beats bonus), random-fallback roll, descending sort.
  *
  * Mock strategy (run3 sweep 2026-11-27, mirroring animateDeadHandler.confirm.details):
@@ -326,9 +326,15 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
             { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
             { target: 'Ghoul 2', source: 'TestCaster', effect: 'summoned' },
         ]);
-        // handler mutates the runtime-read array in place and writes it back once
+        // Write-seam law (99488b198): writeTargetEffectsBucket maps rows through
+        // normalizeTeRow, so it POSTs a NEW array equal in content to the live
+        // rows — identity with the runtime-read array is NOT the contract (the
+        // row-level shallow-copy semantics are pinned in targetEffectsBucket.test.js).
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue.mock.calls[0][2]).toBe(liveEffects);
+        expect(setRuntimeValue.mock.calls[0][2]).toEqual([
+            { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
+            { target: 'Ghoul 2', source: 'TestCaster', effect: 'summoned' },
+        ]);
     });
 
     // ── initiative: resolve, fallback, sort ────────────────────────

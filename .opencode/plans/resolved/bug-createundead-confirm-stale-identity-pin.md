@@ -22,3 +22,20 @@ Confident (isolated repro + diff of `99488b198`): `src/services/automation/handl
 ## Provenance
 
 Caught live 2026-12-01 during the e2e-improve run for queue-counter-pending-only (full-suite exit census; isolated re-probe per the isolate-before-chase rule; import-chain census confirmed no relation to the touched `savePromptUtils`/prompt-modal files). Baseline red lane refreshed in `docs/test-setup-playbook.md` §2 at the same time.
+
+## Resolution
+
+FIXED 2026-12-01 (test-only, as diagnosed — the original guess held).
+
+**What was actually wrong:** exactly the stale pin, no product defect. Verified against the real code: the handler (`createUndeadHandler.js:159-179`) pushes summoned rows onto the runtime-read array and hands it to `writeTargetEffectsBucket`, whose write seam POSTs `rows.map(normalizeTeRow)` (`targetEffectsBucket.js:107`) — `.map` always produces a NEW array (target-bearing rows pass through as the same row references, never mutated), so identity with `liveEffects` is structurally impossible since `99488b198`. No consumer relies on the identity: the handler never reads back the written value, and the row-level shallow-copy semantics are already pinned at the writer itself (`targetEffectsBucket.test.js:75-82`).
+
+**Change (test file only, 10+/4−):** `src/services/automation/handlers/spells/createUndeadHandler.confirm.test.js`
+- Line ~331: replaced `toBe(liveEffects)` with an explicit **normalized-content pin** — `toEqual([{target:'Ghoul 1',…},{target:'Ghoul 2',…}])` — matching the sibling convention (`createUndeadHandler.confirm.storage.test.js:234-243`, `blessService.test.js:274`, `passWithoutTraceService.test.js:339` all pin exact written content). This is the regression lock: written bucket must equal the live rows in content, identity not required.
+- Corrected the stale in-place-mutation comment at the pin, and the header line that still claimed the lane owns "in-place write identity".
+
+**Verification:**
+- Before: `npx vitest run …confirm.test.js` → 1 failed | 11 passed (assertion at :331, "serializes to the same string") — exact census face reproduced isolated.
+- After: same command → 12/12 passed; folder run `npx vitest run src/services/automation/handlers/spells/` → 141 files / 2158 tests all passed (no unrelated reds); `npm run lint` → zero warnings, exit 0.
+- `git status --porcelain` shows only the test file modified — no product code touched. No browser ride (test-only, no app symptom); nothing written to test-campaign.
+
+**Playbook note for the orchestrator:** §2 baseline red lane (sole red `createUndeadHandler.confirm.test.js:331`) can be retired from `docs/test-setup-playbook.md` once this lands — full suite should now be 3681/3681 files.
