@@ -53,17 +53,38 @@ function DraftRow({ kind, row, busy, onApprove, onReject }) {
   // Advisory only: Approve stays enabled, the belt still enforces.
   const shapeIssues = draftRowShapeIssues(kind, row);
   const shapeWarning = shapeIssues.length > 0;
+  // ONE producer of the full guidance sentence: the row's native title (mouse
+  // hover), the focusable chip's accessible name (screen readers) and the
+  // inline notice revealed on keyboard focus all carry it verbatim.
+  const shapeNotice = shapeWarning
+    ? `Will not approve — ${shapeIssues.join('; ')}. Reject this draft and regenerate it with the AI designer instead.`
+    : null;
   return (
     <div
       className={`campaign-builder-row${shapeWarning ? ' campaign-builder-row-shape-issue' : ''}`}
-      title={shapeWarning
-        ? `Will not approve — ${shapeIssues.join('; ')}. Reject this draft and regenerate it with the AI designer instead.`
-        : undefined}
+      title={shapeNotice || undefined}
     >
       <div className="campaign-builder-row-main">
         <span className="campaign-builder-row-name">{row.name || row.displayName || row.fileName}</span>
         {shapeWarning && (
-          <i className="fa-solid fa-triangle-exclamation campaign-builder-row-issue-icon" aria-hidden="true" />
+          /* a11y (backlog 2026-12-02 run W): the title tooltip alone is
+             hover-only. The chip is a focusable role="note" affordance whose
+             accessible name carries the full guidance, and its visible text
+             ("Will not approve") marks the row WITHOUT hover or focus — touch
+             and keyboard users get the signal too. The notice below is the
+             same text revealed visually on focus (:focus-within in the CSS). */
+          <span className="campaign-builder-row-issue">
+            <span
+              className="campaign-builder-row-issue-chip"
+              role="note"
+              tabIndex={0}
+              aria-label={shapeNotice}
+            >
+              <i className="fa-solid fa-triangle-exclamation campaign-builder-row-issue-icon" aria-hidden="true" />
+              Will not approve
+            </span>
+            <span className="campaign-builder-row-issue-notice" role="tooltip">{shapeNotice}</span>
+          </span>
         )}
         {/* Draft-review context: never surface lifecycle chips (an `active`
             quest status here is noise). Every row in this panel is a draft,

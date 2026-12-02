@@ -98,8 +98,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-02 run W (Drafts pre-flight a11y): the new shape-issue warning is delivered ONLY via the row's native `title` tooltip — native tooltips never appear on keyboard focus or touch, and the row itself is not focusable, so the "Reject this draft and regenerate it with the AI designer instead" guidance is mouse-hover-only. Consider giving `.campaign-builder-row-issue-icon` a focusable `role=tooltip` affordance or an inline issue chip (the row already dims, so a short visible "won't approve" marker plus the icon would carry the signal without hover). Paths: `src/components/campaign-builder/CampaignBuilder.jsx` (`DraftRow`).
-
 ## Blocked / not verified (replaced this run)
 
 - AI Refine SUCCESS legs (any kind) — no model rig; only the honest AI-off 403 face is reachable (unchanged carry).

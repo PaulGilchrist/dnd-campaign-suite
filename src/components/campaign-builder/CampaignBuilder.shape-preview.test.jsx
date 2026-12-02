@@ -9,6 +9,10 @@
 // policed field data (encounters) stay untouched. Pre-flight is advisory —
 // Approve stays enabled. The mock factory spreads importActual, so the REAL
 // collector drives the preview while approve/reject stay stubbed.
+// a11y follow-up (backlog 2026-12-02 run W): the hover-only title is joined by
+// a focusable role="note" chip carrying the SAME sentence as its accessible
+// name, a visible short "Will not approve" marker, and an inline role="tooltip"
+// notice revealed on keyboard focus (:focus-within).
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -38,7 +42,7 @@ vi.mock('../../services/ai/aiClient.js', () => ({
     designerChat: vi.fn(), designerPlan: vi.fn(), designerGenerate: vi.fn(),
 }));
 
-import { loadDrafts, approveDraft } from '../../services/campaign/draftActions.js';
+import { loadDrafts, approveDraft, draftRowShapeIssues } from '../../services/campaign/draftActions.js';
 import CampaignBuilder from './CampaignBuilder.jsx';
 
 const withDraft = (partial) => ({ ...emptyGroups(), ...partial });
@@ -73,6 +77,37 @@ describe('CampaignBuilder approve pre-flight — provably-refused rows are flagg
         expect(row.querySelector('button.ct-btn-primary').disabled).toBe(false);
     });
 
+    it('flagged row carries a focusable note affordance with the full guidance as its accessible name (run W a11y)', async () => {
+        const draftRow = { name: 'Grix the Cunning', draft: true, actions: [{ name: 'Slam' }] };
+        stage(withDraft({ npcs: [draftRow] }));
+        // Same shared producer the belt reads: one sentence, three surfaces.
+        const expected = `Will not approve — ${draftRowShapeIssues('npcs', draftRow).join('; ')}. ` +
+            'Reject this draft and regenerate it with the AI designer instead.';
+        expect(draftRowShapeIssues('npcs', draftRow).length).toBeGreaterThan(0);
+        // Reachable by role + accessible name — the screen-reader / AX-tree lane.
+        const chip = await screen.findByRole('note', { name: expected });
+        expect(chip.getAttribute('tabindex')).toBe('0');
+        // A keyboard user tabbing in sees the same sentence rendered inline
+        // (revealed via :focus-within in the CSS) — no mouse hover involved.
+        const notice = chip.parentElement.querySelector('.campaign-builder-row-issue-notice');
+        expect(notice.getAttribute('role')).toBe('tooltip');
+        expect(notice.textContent).toBe(expected);
+        // The native row title stays for mouse hover, verbatim identical.
+        const row = await rowFor('Grix the Cunning');
+        expect(row.title).toBe(expected);
+    });
+
+    it('flagged row shows a visible "won\'t approve" marker with no hover or focus (touch/low-vision lane)', async () => {
+        stage(withDraft({
+            npcs: [{ name: 'Grix the Cunning', draft: true, actions: [{ name: 'Slam' }] }],
+        }));
+        // Rendered without any hover/focus event — the marker is in the DOM.
+        const chip = (await rowFor('Grix the Cunning'))
+            .querySelector('.campaign-builder-row-issue-chip');
+        expect(chip).toBeTruthy();
+        expect(chip.textContent).toContain('Will not approve');
+    });
+
     it('session links object item is flagged with its key path named', async () => {
         stage(withDraft({
             sessions: [{ name: 'Session 7', draft: true, links: { npcs: [{ name: 'Marta' }] } }],
@@ -105,6 +140,8 @@ describe('CampaignBuilder approve pre-flight — converging, healthy and summary
         expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(false);
         expect(row.hasAttribute('title')).toBe(false);
         expect(row.querySelector('.campaign-builder-row-issue-icon')).toBeNull();
+        expect(row.querySelector('.campaign-builder-row-issue-chip')).toBeNull();
+        expect(row.querySelector('.campaign-builder-row-issue-notice')).toBeNull();
     });
 
     it('healthy canonical row is untouched', async () => {
@@ -114,6 +151,7 @@ describe('CampaignBuilder approve pre-flight — converging, healthy and summary
         const row = await rowFor('Maren Tidal-Voss');
         expect(row.classList.contains('campaign-builder-row-shape-issue')).toBe(false);
         expect(row.hasAttribute('title')).toBe(false);
+        expect(row.querySelector('.campaign-builder-row-issue-chip')).toBeNull();
     });
 
     it('encounter list-summary row (no selectedMonsters data) is never dimmed — absence is not evidence', async () => {
