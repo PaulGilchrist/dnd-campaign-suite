@@ -40,6 +40,13 @@ function createMockRouter() {
         if (!Array.isArray(entities)) {
             return res.status(400).json({ error: 'Expected an array for factions' });
         }
+        // Influence scale guard (run Q backlog): the real factory POST runs the
+        // route's validateList hook (findInvalidInfluenceError) BEFORE storing —
+        // the simulation keeps the same seam so these edge shapes lock the law.
+        const validationError = findInvalidInfluenceError(entities);
+        if (validationError) {
+            return res.status(400).json({ error: validationError });
+        }
         setupMock(campaign, entities);
         res.json({ success: true });
     });
@@ -95,7 +102,7 @@ vi.mock('../utils/jsonEntityCrud.js', () => ({
     createJsonEntityRouter: () => createMockRouter(),
 }));
 
-import factions from './factions.js';
+import factions, { findInvalidInfluenceError } from './factions.js';
 
 function createTestApp() {
     const app = express();
@@ -277,7 +284,7 @@ describe('factions - POST edge cases', () => {
         expect(stored[0].id).toBe('');
     });
 
-    it('should save factions with large influence values', async () => {
+    it('refuses factions with influence above the authored 1–10 scale (400, nothing stored)', async () => {
         const factionsData = [
             { id: 'f1', name: 'High Influence', description: 'Test', goals: 'Test', influence: 999999, notes: '' },
         ];
@@ -287,14 +294,12 @@ describe('factions - POST edge cases', () => {
             .post('/api/campaigns/test-campaign/factions')
             .send({ factions: factionsData });
 
-        expect(res.status).toBe(200);
-        expect(res.body).toHaveProperty('success', true);
-
-        const stored = MOCK_STORE.get('test-campaign:factions');
-        expect(stored[0].influence).toBe(999999);
+        expect(res.status).toBe(400);
+        expect(res.body).toHaveProperty('error', 'Faction "High Influence" influence must be a whole number from 1 to 10');
+        expect(MOCK_STORE.has('test-campaign:factions')).toBe(false);
     });
 
-    it('should save factions with negative influence values', async () => {
+    it('refuses factions with negative influence (400, nothing stored)', async () => {
         const factionsData = [
             { id: 'f1', name: 'Negative Influence', description: 'Test', goals: 'Test', influence: -5, notes: '' },
         ];
@@ -304,14 +309,12 @@ describe('factions - POST edge cases', () => {
             .post('/api/campaigns/test-campaign/factions')
             .send({ factions: factionsData });
 
-        expect(res.status).toBe(200);
-        expect(res.body).toHaveProperty('success', true);
-
-        const stored = MOCK_STORE.get('test-campaign:factions');
-        expect(stored[0].influence).toBe(-5);
+        expect(res.status).toBe(400);
+        expect(res.body).toHaveProperty('error', 'Faction "Negative Influence" influence must be a whole number from 1 to 10');
+        expect(MOCK_STORE.has('test-campaign:factions')).toBe(false);
     });
 
-    it('should save factions with zero influence', async () => {
+    it('refuses factions with zero influence (400, nothing stored)', async () => {
         const factionsData = [
             { id: 'f1', name: 'Zero Influence', description: 'Test', goals: 'Test', influence: 0, notes: '' },
         ];
@@ -321,11 +324,9 @@ describe('factions - POST edge cases', () => {
             .post('/api/campaigns/test-campaign/factions')
             .send({ factions: factionsData });
 
-        expect(res.status).toBe(200);
-        expect(res.body).toHaveProperty('success', true);
-
-        const stored = MOCK_STORE.get('test-campaign:factions');
-        expect(stored[0].influence).toBe(0);
+        expect(res.status).toBe(400);
+        expect(res.body).toHaveProperty('error', 'Faction "Zero Influence" influence must be a whole number from 1 to 10');
+        expect(MOCK_STORE.has('test-campaign:factions')).toBe(false);
     });
 
     it('should save factions with unicode characters in all fields', async () => {
@@ -632,34 +633,34 @@ describe('factions - multiple operations in sequence', () => {
 // ─── Boundary Values ─────────────────────────────────────────────────────────
 
 describe('factions - boundary values', () => {
-    it('should save and retrieve factions with influence at maximum typical D&D range (20)', async () => {
+    it('refuses influence 20 — above the authored slider scale (400)', async () => {
         const factionsData = [
             { id: 'f1', name: 'Max Influence', description: 'Test', goals: 'Test', influence: 20, notes: '' },
         ];
 
         const app = createTestApp();
-        await request(app)
+        const res = await request(app)
             .post('/api/campaigns/test-campaign/factions')
             .send({ factions: factionsData });
 
-        const res = await request(app).get('/api/campaigns/test-campaign/factions/f1');
-        expect(res.status).toBe(200);
-        expect(res.body.faction.influence).toBe(20);
+        expect(res.status).toBe(400);
+        expect(res.body).toHaveProperty('error', 'Faction "Max Influence" influence must be a whole number from 1 to 10');
+        expect(MOCK_STORE.has('test-campaign:factions')).toBe(false);
     });
 
-    it('should save factions with influence as float', async () => {
+    it('refuses influence as float (400)', async () => {
         const factionsData = [
             { id: 'f1', name: 'Float Influence', description: 'Test', goals: 'Test', influence: 5.5, notes: '' },
         ];
 
         const app = createTestApp();
-        await request(app)
+        const res = await request(app)
             .post('/api/campaigns/test-campaign/factions')
             .send({ factions: factionsData });
 
-        const res = await request(app).get('/api/campaigns/test-campaign/factions/f1');
-        expect(res.status).toBe(200);
-        expect(res.body.faction.influence).toBe(5.5);
+        expect(res.status).toBe(400);
+        expect(res.body).toHaveProperty('error', 'Faction "Float Influence" influence must be a whole number from 1 to 10');
+        expect(MOCK_STORE.has('test-campaign:factions')).toBe(false);
     });
 
     it('should save factions with undefined influence (missing field)', async () => {
@@ -697,7 +698,7 @@ describe('factions - boundary values', () => {
 
     it('should handle factions with all fields as empty strings', async () => {
         const factionsData = [
-            { id: '', name: '', description: '', goals: '', influence: 0, notes: '' },
+            { id: '', name: '', description: '', goals: '', influence: 1, notes: '' },
         ];
 
         const app = createTestApp();
@@ -715,7 +716,7 @@ describe('factions - boundary values', () => {
             name: `Faction ${i}`,
             description: `Description ${i}`,
             goals: `Goal ${i}`,
-            influence: i % 20,
+            influence: 1 + (i % 10),
             notes: `Notes ${i}`,
         }));
 

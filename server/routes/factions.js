@@ -12,6 +12,36 @@ const broadcastFactionsList = (action, campaign, payload = {}) => {
   publish(`factions-list-${campaign}`, { action, ...payload }, campaign);
 };
 
+// ---------------------------------------------------------------------------
+// Influence scale guard (run Q backlog 2026-12-02): the authored editor is a
+// min=1 max=10 range slider (Factions.jsx `#faction-influence`), so an API
+// row carrying influence 99 is a shape no UI can produce — the list badge
+// renders "99" while the slider snaps to its DOM max 10 (split face), and a
+// save-as-is round-trips the impossible value. The map lane already refuses
+// impossible numerics server-side (maps.js clampGridSize law); an enum-scale
+// slider has no honest clamp (silently rewriting 99→10 hides the refused
+// write), so this lane refuses with a plain-English 400 naming the range,
+// matching the duplicate-name 400 copy style. A row WITHOUT the influence key
+// stays valid — never-invent, mirroring the gridSize omission asymmetry (the
+// list only renders the badge when influence != null).
+// ---------------------------------------------------------------------------
+export const INFLUENCE_MIN = 1;
+export const INFLUENCE_MAX = 10;
+
+export function findInvalidInfluenceError(factions) {
+  for (const faction of factions || []) {
+    const influence = faction?.influence;
+    if (influence === undefined) continue;
+    if (!Number.isInteger(influence) || influence < INFLUENCE_MIN || influence > INFLUENCE_MAX) {
+      const label = typeof faction?.name === 'string' && faction.name.trim()
+        ? ` "${faction.name.trim()}"`
+        : '';
+      return `Faction${label} influence must be a whole number from ${INFLUENCE_MIN} to ${INFLUENCE_MAX}`;
+    }
+  }
+  return null;
+}
+
 const baseRouter = createJsonEntityRouter('factions', {
   pluralDisplayName: 'Factions',
   singularDisplayName: 'Faction',
@@ -19,7 +49,8 @@ const baseRouter = createJsonEntityRouter('factions', {
   // row title (Factions.jsx row name); blank names fall back to the id.
   displayField: 'name',
   broadcast: broadcastFactionsList,
-  validateList: (factions) => findDuplicateNameError(factions, 'faction'),
+  validateList: (factions) => findDuplicateNameError(factions, 'faction')
+    || findInvalidInfluenceError(factions),
 });
 
 // ---------------------------------------------------------------------------

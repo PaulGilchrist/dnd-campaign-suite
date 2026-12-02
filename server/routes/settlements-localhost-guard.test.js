@@ -207,7 +207,7 @@ describe('settlements — localhost GM lane unchanged (read + write + broadcast)
         const updated = [
             { ...GM_SETTLEMENT },
             { ...GM_SETTLEMENT_TWO },
-            { name: 'Fresh GM Hold', size: 'camp', description: 'New plan row' },
+            { name: 'Fresh GM Hold', size: 'town', description: 'New plan row' },
         ];
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/settlements')
@@ -231,7 +231,7 @@ describe('settlements — localhost GM lane unchanged (read + write + broadcast)
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/settlements/New Probe Hold')
             .set('Host', 'localhost')
-            .send({ name: 'New Probe Hold', size: 'hamlet' });
+            .send({ name: 'New Probe Hold', size: 'town' });
 
         expect(res.status).toBe(200);
         expect(res.body.success).toBe(true);

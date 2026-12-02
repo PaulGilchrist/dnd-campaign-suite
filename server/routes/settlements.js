@@ -25,6 +25,34 @@ const broadcastSettlementsList = (action, campaign, payload = {}) => {
   publish(`settlements-list-${campaign}`, { action, ...payload }, campaign);
 };
 
+// ---------------------------------------------------------------------------
+// Size enum guard (run Q backlog 2026-12-02): the authored editor offers
+// exactly the four SIZE_* select values below (Settlements.jsx), and the row
+// badge icon/colors are looked up by these keys — an API-only value like
+// "citadel" renders the raw word with fallback styling (split face). There is
+// no sensible clamp for an enum, so the lane refuses with a plain-English 400
+// naming the allowed values (duplicate-name 400 copy style). ONE discriminator
+// serves BOTH write lanes — the whole-array POST via validateList and the
+// PUT-upsert guard below — so they can never drift apart. A row WITHOUT the
+// size key stays valid — never-invent (the list falls back to the village
+// styling for absent sizes).
+// ---------------------------------------------------------------------------
+export const SETTLEMENT_SIZES = ['village', 'town', 'city', 'metropolis'];
+
+export function findInvalidSizeError(settlements) {
+  for (const settlement of settlements || []) {
+    const size = settlement?.size;
+    if (size === undefined) continue;
+    if (!SETTLEMENT_SIZES.includes(size)) {
+      const label = typeof settlement?.name === 'string' && settlement.name.trim()
+        ? ` "${settlement.name.trim()}"`
+        : '';
+      return `Settlement${label} size must be one of: ${SETTLEMENT_SIZES.join(', ')}`;
+    }
+  }
+  return null;
+}
+
 const baseRouter = createJsonEntityRouter('settlements', {
   idField: 'name',
   pluralDisplayName: 'settlements',
@@ -32,7 +60,8 @@ const baseRouter = createJsonEntityRouter('settlements', {
   // Factory lanes: whole-array POST publishes 'replaced', DELETE publishes
   // 'deleted' — both AFTER the disk write lands (jsonEntityCrud sequencing).
   broadcast: broadcastSettlementsList,
-  validateList: (settlements) => findDuplicateNameError(settlements, 'settlement'),
+  validateList: (settlements) => findDuplicateNameError(settlements, 'settlement')
+    || findInvalidSizeError(settlements),
 });
 
 // Resolve the row a PUT/URL parameter targets (run-G backlog: PUT-by-id used
@@ -73,6 +102,13 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
     const newName = (updatedSettlement.name || '').trim();
     if (!newName) {
       return res.status(400).json({ error: 'Settlement name is required' });
+    }
+    // Size enum guard (shared discriminator with the POST validateList — see
+    // findInvalidSizeError above): the PUT-upsert lane must refuse impossible
+    // sizes the same way the array lane does.
+    const sizeError = findInvalidSizeError([updatedSettlement]);
+    if (sizeError) {
+      return res.status(400).json({ error: sizeError });
     }
     const nameCollision = settlements.find((s, i) =>
       i !== existingIndex && (s.name || '').toLowerCase() === newName.toLowerCase()
