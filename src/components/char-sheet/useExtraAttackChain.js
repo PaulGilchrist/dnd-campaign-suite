@@ -149,13 +149,25 @@ export default function useExtraAttackChain({
     // the commit's own faces (damage popup / chooser / save prompt) — the
     // next swing's popup must never race or land under the previous swing's
     // damage result (playbook OVERLAY DWELL DRAIN ORDER law).
+    // The commitPendingSeen bridge is satisfied ONLY by the commit's real
+    // damage-applied result face (`popupHtml.damageApplied === true`), never
+    // by a rider chooser/save-prompt mount (live 2026-12-02,
+    // bug-extra-attack-chain-swing-under-rider-prompt-loses-damage-and-popup):
+    // on a rider chain the done-stage chooser mounts BEFORE the weapon damage
+    // commits, so treating that mount as "the commit was seen" let the chooser
+    // Cancel drain (popup null, async damage still in flight) fire the next
+    // swing UNDER the arming save prompt — its staged popup was then clobbered
+    // by the still-pending damage face and its damage silently never committed.
+    // Only after the damage face itself mounts+drains is the commit truly over.
     useEffect(() => {
         const chain = chainRef.current;
         if (!chain) return;
         const dwelling = popupHtml != null || sheetModalMounted || chainPromptArmed;
         if (dwelling) {
             chain.popupSeen = true;
-            if (chain.commitPending) chain.commitPendingSeen = true;
+            if (chain.commitPending && popupHtml?.damageApplied === true) {
+                chain.commitPendingSeen = true;
+            }
             return;
         }
         if (!chain.popupSeen) return;
