@@ -215,6 +215,17 @@ describe('enter-seam stall escape (backlog TT 2026-11-22)', () => {
     expect(retryFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('the abandon reason carries the enterLoadTimedOut marker so joiners level the escape at warn (run O 2026-12-01)', async () => {
+    stubHangingFetch();
+    const entry = beginCampaignChangeDataEntry('flagged-campaign');
+    abandonCampaignChangeDataEntry('flagged-campaign');
+    const err = await entry.catch((e) => e);
+    expect(err.message).toContain('abandoned (stall escape) for flagged-campaign');
+    expect(err.enterLoadTimedOut).toBe(true);
+    // Not a transport fault: no status metadata rides along.
+    expect(err.changeDataStatus).toBeUndefined();
+  });
+
   it('abandon is a no-op after the read settled — a live plain read stays un-aborted', async () => {
     const fetchMock = stubOk(snapshot(2));
     await beginCampaignChangeDataEntry('settled-campaign');

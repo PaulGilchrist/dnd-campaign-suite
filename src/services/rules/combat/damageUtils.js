@@ -53,7 +53,14 @@ export async function getCombatContext(campaignName, { strict = false } = {}) {
   try {
     data = await fetchCampaignChangeData(campaignName);
   } catch (err) {
-    if (err && err.changeDataStatus != null) {
+    if (err && err.enterLoadTimedOut) {
+      // By-design stall escape (backlog TT 2026-11-22 / run O leveling): the
+      // App enter gate abandoned this read past CAMPAIGN_ENTER_TIMEOUT_MS;
+      // the CampaignEnterFailed face already discloses the situation, so
+      // this line is warn-level — console.error stays reserved for genuine
+      // transport faults (by-design-race-lines-silent law).
+      console.warn('[getCombatContext] Error fetching change-data:', err.message);
+    } else if (err && err.changeDataStatus != null) {
       console.error('[getCombatContext] Failed to fetch change-data:', err.changeDataStatus, err.changeDataStatusText, 'for', campaignName);
     } else {
       console.error('[getCombatContext] Error fetching change-data:', err.message);

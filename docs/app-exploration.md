@@ -63,8 +63,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run O — stall-escape console-error pair is mis-leveled for a by-design escape:** when the 10 s enter clock fires, the app logs TWO `console.error` lines (`Campaign enter stalled: change-data enter timed out (10000 ms) for <c>` from `App.jsx:389` and `[getCombatContext] Error fetching change-data: … abandoned (stall escape)` from the strict-load joiner) although the CampaignEnterFailed face already discloses the exact situation to the user, the abandonment is the INTENDED escape (not a failure), and the by-design-race-lines-silent law (`7acfa5080` baseline: app console stays clean on controlled lanes) says judgment should be on app errors only. Suggest the abandon path logs at `console.warn` (or the getCombatContext joiner recognizes `err.enterLoadTimedOut`/the abandon reason and stays silent), reserving `.error` for genuine transport faults. Not a bug — the face + retry lane all behaved honestly (run O).
-
 ## Blocked / not verified (replaced this run)
 
 - Fence-gap bug's NATURAL-producer version (real second death-save REPLACE on one target across a held seam, no admin clear, no API decoy) not ridden — the API-decoy face is proved live; the natural flow rests on the target-wide key law + test-pinned key naming. Next-run Depth Seed.

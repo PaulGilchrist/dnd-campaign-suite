@@ -268,6 +268,10 @@ describe('App enter gate: bounded stall escape + unified failure/Retry face', ()
   });
 
   it('a stalled enter GET past the timeout swaps the busy face for the Retry face', async () => {
+    // Run O 2026-12-01 leveling: the stall escape is BY DESIGN and the face
+    // below discloses it — the App stall line logs at warn, never error.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     render(<App />);
     await selectCampaign();
 
@@ -291,6 +295,12 @@ describe('App enter gate: bounded stall escape + unified failure/Retry face', ()
     expect(snapshot.abandonCampaignChangeDataEntry).toHaveBeenCalledWith('test-campaign');
     // No extra GETs were fanned out by the timeout itself.
     expect(gateLoad.calls).toHaveLength(1);
+    // The stall disclosure is a warn (the face owns the user-visible truth);
+    // the app console stays free of error lines on this by-design escape.
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Campaign enter stalled: change-data enter timed out'),
+    );
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('Retry re-issues the enter GET; the server answering lands the campaign in the same tab', async () => {

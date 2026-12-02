@@ -382,11 +382,13 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
       cs = await loadCampaignEnterData(name);
     } catch (err) {
       // Stale attempt (Retry/re-select superseded us) or abandoned stall:
-      // never apply, never clobber. The fast-fail lane (getCombatContext)
-      // owns the console warn; only the pure stall (no bytes ever arrived)
-      // logs here.
+      // never apply, never clobber. The stall escape is BY DESIGN and the
+      // CampaignEnterFailed face below discloses it to the user, so this
+      // lane logs at warn — console.error stays reserved for genuine
+      // transport faults (run O 2026-12-01 leveling). The fast-fail lane
+      // (getCombatContext) owns its own fault-level logging.
       if (attempt !== attemptRef.current) return;
-      if (err.enterLoadTimedOut) console.error(`Campaign enter stalled: ${err.message}`);
+      if (err.enterLoadTimedOut) console.warn(`Campaign enter stalled: ${err.message}`);
       setEnterError(err);
       return;
     }

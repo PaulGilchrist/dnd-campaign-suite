@@ -127,7 +127,12 @@ export function abandonCampaignChangeDataEntry(campaignName) {
   const controller = entryAborts.get(campaignName);
   if (!controller) return;
   entryAborts.delete(campaignName);
-  controller.abort(new Error(`change-data enter read abandoned (stall escape) for ${campaignName}`));
+  const reason = new Error(`change-data enter read abandoned (stall escape) for ${campaignName}`);
+  // Same flag App's enter timeout error carries: joiners (getCombatContext)
+  // recognize the BY-DESIGN escape and log it at warn, reserving console.error
+  // for genuine transport faults (backlog 2026-12-01 run O).
+  reason.enterLoadTimedOut = true;
+  controller.abort(reason);
 }
 
 /**
