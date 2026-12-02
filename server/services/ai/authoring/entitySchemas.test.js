@@ -62,6 +62,25 @@ describe('authoring entity schemas mirror the persisted row shapes', () => {
         expect(res.errors.join('\n')).toMatch(/notableNPCs\[0\]\.name is required/);
     });
 
+    it('authors settlement services in the ONE editor-shape object, never a bare string', () => {
+        // Twin shape ruling 2026-12-02 (bug-settlements-editor-corrupts-string-
+        // services-rows; owner ruling Paul: a bare string names the service
+        // TYPE). The editor binds a {type, name, description} row, so the
+        // authoring schema produces exactly that — with `type` constrained to
+        // the editor select's own vocabulary (Settlements.jsx
+        // SERVICE_TYPE_LABELS). A string service row renders blank in the
+        // editor and corrupts on the first keystroke.
+        const svc = (services) => ({ name: 'S', services });
+        expect(validateEntity('settlement', svc([{ type: 'blacksmith', name: 'Iron Anvil', description: 'Forge.' }])).ok).toBe(true);
+        expect(validateEntity('settlement', svc([{ type: 'inn' }])).ok).toBe(true); // type is the only required field
+        expect(validateEntity('settlement', svc(['blacksmith'])).ok).toBe(false);
+        const res = validateEntity('settlement', svc([{ name: 'Blacksmith' }]));
+        expect(res.errors.join('\n')).toMatch(/services\[0\]\.type is required/);
+        // Out-of-vocabulary types are refused at authoring (the editor's
+        // honest-face fallback only covers pre-ruling rows already on disk).
+        expect(validateEntity('settlement', svc([{ type: 'innkeep' }])).ok).toBe(false);
+    });
+
     it('requires bestiary monster rows (index+name+qty) in encounters', () => {
         const good = { name: 'Ambush', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }] };
         expect(validateEntity('encounter', good).ok).toBe(true);

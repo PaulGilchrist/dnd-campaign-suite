@@ -100,7 +100,10 @@ describe('settlementsService — canonical notableNPCs shape', () => {
         name: 'RunR StrShape',
         size: 'village',
         description: 'probe',
-        services: ['blacksmith'],
+        // services strings converge too (twin ruling, see
+        // settlementsService.serviceShape.test.js) — this pin carries the
+        // CONVERGED row, not the raw string.
+        services: [{ type: 'blacksmith', name: '', description: '' }],
         rumors: ['x'],
         updatedAt: 1796221152740,
       });

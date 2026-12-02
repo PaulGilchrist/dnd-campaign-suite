@@ -22,14 +22,38 @@ export const normalizeNotableNpc = (npc) => (
 /** One canonical tie chip label for either stored shape. */
 export const notableNpcName = (npc) => normalizeNotableNpc(npc).name;
 
-/** One canonical settlement row: converges string ties into the object shape
- *  above. Rows that need no conversion come back as the SAME reference (never
- *  mutated), mirroring normalizeTeRow's byte-faithful pass-through. */
+/**
+ * CANONICAL `services` row shape (owner ruling Paul 2026-12-02, twin of the
+ * notableNPCs ruling above, bug-settlements-editor-corrupts-string-services-
+ * rows): the editor-backed, generator-produced object
+ * `{type, name, description}` (settlementGenerator.js `SERVICE_TYPES_BY_SIZE`).
+ * A bare AI-authored string is a service TYPE — "blacksmith" names the KIND of
+ * business, not its sign — so it converges to
+ * `{type: 'blacksmith', name: '', description: ''}`, never into `name`.
+ * Same one-converging-function contract as normalizeNotableNpc: object rows
+ * pass through UNCHANGED (same reference), and nothing downstream dual-reads.
+ */
+export const normalizeService = (svc) => (
+  typeof svc === 'string' ? { type: svc, name: '', description: '' } : svc
+);
+
+/** Converge one array at the row seam: an already-canonical (or absent) list
+ *  comes back as the SAME reference, so the row itself can stay untouched. */
+const convergeList = (list, normalize) => {
+  if (!Array.isArray(list)) return list;
+  const mapped = list.map(normalize);
+  return mapped.every((item, i) => item === list[i]) ? list : mapped;
+};
+
+/** One canonical settlement row: converges string ties (notableNPCs AND
+ *  services) into the object shapes above. Rows that need no conversion come
+ *  back as the SAME reference (never mutated), mirroring normalizeTeRow's
+ *  byte-faithful pass-through. */
 export const normalizeSettlementRow = (row) => {
-  const ties = row?.notableNPCs;
-  if (!Array.isArray(ties)) return row;
-  const notableNPCs = ties.map(normalizeNotableNpc);
-  return notableNPCs.every((tie, i) => tie === ties[i]) ? row : { ...row, notableNPCs };
+  const notableNPCs = convergeList(row?.notableNPCs, normalizeNotableNpc);
+  const services = convergeList(row?.services, normalizeService);
+  if (notableNPCs === row?.notableNPCs && services === row?.services) return row;
+  return { ...row, notableNPCs, services };
 };
 
 /** Converges whichever list face the lane answered (bare array, or the

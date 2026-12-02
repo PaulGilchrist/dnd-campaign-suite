@@ -98,6 +98,36 @@ const SETTLEMENT_TIE = {
     },
 };
 
+/**
+ * One settlement service — the OBJECT the Settlements editor binds (type
+ * select + name + description) and the generator produces
+ * (src/services/campaign/settlementGenerator.js `SERVICE_TYPES_BY_SIZE`).
+ * Shape ruling 2026-12-02, twin of the SETTLEMENT_TIE ruling above
+ * (bug-settlements-editor-corrupts-string-services-rows): the schema used to
+ * author a plain STRING per service, which the editor rendered BLANK and then
+ * spread into a character-indexed object on the first keystroke. Owner ruling:
+ * a bare string names the service TYPE, so the object's `type` is the carrier
+ * — constrained to the exact editor `<select>` vocabulary (Settlements.jsx
+ * `SERVICE_TYPE_LABELS`). The client converges any pre-ruling string row at
+ * its read seam (src/services/campaign/settlementsService.js
+ * `normalizeService`).
+ */
+const SETTLEMENT_SERVICE = {
+    type: 'object',
+    required: ['type'],
+    additionalProperties: false,
+    properties: {
+        type: {
+            type: 'string',
+            enum: ['inn', 'tavern', 'blacksmith', 'general_store', 'magic_shop',
+                'temple', 'guild', 'alchemist', 'bakery', 'butcher', 'tailor',
+                'stable', 'bank'],
+        },
+        name: SHORT,
+        description: TEXT,
+    },
+};
+
 export const settlementSchema = {
     type: 'object',
     required: ['name'],
@@ -109,7 +139,9 @@ export const settlementSchema = {
         atmosphere: TEXT,
         government: TEXT,
         population: SHORT,
-        services: STRING_LIST,
+        // Settlement services — the editor-shape objects it binds and the
+        // generator produces (see SETTLEMENT_SERVICE above).
+        services: { type: 'array', items: SETTLEMENT_SERVICE },
         // Settlement ties to people — referential.js validates each tie's name
         // against existing ∪ same-batch NPCs.
         notableNPCs: { type: 'array', items: SETTLEMENT_TIE },

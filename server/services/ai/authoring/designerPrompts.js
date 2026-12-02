@@ -83,7 +83,7 @@ export function namingRule(kind) {
 export const KIND_FIELD_RULES = {
     faction: 'faction{name,description,goals,influence 1-10,notes}',
     npc: 'npc{name,race,classRole,appearance,personality,goals,secrets,notes,tags,attitude one of deep bonds|positive|neutral|negative|extreme opposition,(optional) stat block}',
-    settlement: 'settlement{name,size village|town|city|metropolis,description,atmosphere,government,population,services[],notableNPCs:[{name,role,description}],rumors[],tags,notes,threat}',
+    settlement: 'settlement{name,size village|town|city|metropolis,description,atmosphere,government,population,services:[{type one of inn|tavern|blacksmith|general_store|magic_shop|temple|guild|alchemist|bakery|butcher|tailor|stable|bank,name,description}],notableNPCs:[{name,role,description}],rumors[],tags,notes,threat}',
     quest: 'quest{name,status active|completed|failed,description,rewards,notes}',
     encounter: 'encounter{name,description,selectedMonsters:[{index,name,qty}]}',
     session: 'session{name,date,summary,notes,contingencies[],links{maps[],encounters[],npcs[],quests[],settlements[],notes[]}}',

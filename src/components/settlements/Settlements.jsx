@@ -323,6 +323,13 @@ function SettlementModal({
                     {Object.entries(SERVICE_TYPE_LABELS).map(([val, label]) => (
                       <option key={val} value={val}>{label}</option>
                     ))}
+                    {/* Out-of-vocabulary type (a pre-ruling string row like
+                      "innkeep" that no authored label covers): render the raw
+                      value verbatim so the select never lies about what is
+                      stored, and an untouched row re-saves it unchanged. */}
+                    {svc.type && !SERVICE_TYPE_LABELS[svc.type] && (
+                      <option value={svc.type}>{svc.type}</option>
+                    )}
                   </select>
                   <input
                     type="text"
