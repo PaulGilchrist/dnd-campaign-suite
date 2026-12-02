@@ -84,8 +84,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-02 run S) `questsService.loadQuests` returns the BARE error array on 4xx** — on `!response.ok` it `return await response.json()` (the `{error}` object) and the caller's `Array.isArray(data) ? data : data.quests || []` turns it into `[]`: a failed board/list load renders honestly-empty with a console error but ZERO UI strip (Quest Board's `questsError` never fires because the service swallows the failure). Twin lanes (`loadSettlements`, `loadFactions`) THROW with the server message — converge `loadQuests`/`loadQuestBoard` onto the throw contract so the `.quest-board-error` strip gets a chance to render. Paths: `src/services/campaign/questsService.js`, `quest-board/QuestBoard.jsx`.
-
 ## Blocked / not verified (replaced this run)
 
 - AI Refine SUCCESS legs (any kind) — no model rig; only the honest AI-off 403 face is reachable (unchanged carry).

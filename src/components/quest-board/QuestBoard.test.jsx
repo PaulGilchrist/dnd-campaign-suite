@@ -23,6 +23,7 @@ const jsonResponse = (body) => ({ ok: true, json: async () => body });
 
 let questsFixture;
 let standingsFixture;
+let boardFailure; // { error } payload — when set, the board lane answers !ok with it
 let fetchCalls;
 
 function installFetchSpy() {
@@ -30,6 +31,9 @@ function installFetchSpy() {
   global.fetch = vi.fn(async (url, options) => {
     fetchCalls.push({ url: String(url), options });
     if (String(url).includes('/api/campaigns/test-campaign/quests/board')) {
+      if (boardFailure) {
+        return { ok: false, json: async () => boardFailure };
+      }
       return jsonResponse({ quests: questsFixture });
     }
     if (String(url).includes('/api/campaigns/test-campaign/factions/standings')) {
@@ -44,6 +48,7 @@ const renderBoard = () => render(<QuestBoard campaignName="test-campaign" />);
 describe('QuestBoard', () => {
   beforeEach(() => {
     capturedHandler = null;
+    boardFailure = null;
     questsFixture = [
       { id: 'q1', name: 'The Lost Artifact', status: 'active', description: 'Find it.', rewards: '500 gp' },
       { id: 'q2', name: 'The Sunken Shrine', status: 'completed', description: 'Done.', rewards: '' },
@@ -186,5 +191,26 @@ describe('QuestBoard', () => {
     const { findByText, container } = renderBoard();
     await findByText('The Lost Artifact');
     expect(container.querySelectorAll('.quest-board-group')).toHaveLength(1);
+  });
+
+  it('a failed board load SAYS SO: .quest-board-error strip carries the server message, then clears on the next good reload', async () => {
+    // questsService.loadQuestBoard THROWS the server {error} on !ok (throw
+    // contract, live-verified 2026-12-02) — the board must surface it, never
+    // render an honestly-empty platitude over a swallowed failure.
+    boardFailure = { error: 'boom' };
+    const { findByRole, container } = renderBoard();
+    const strip = await findByRole('alert');
+    expect(strip).toHaveClass('quest-board-error');
+    expect(strip).toHaveTextContent('boom');
+    expect(container.querySelectorAll('.quest-board-card-name')).toHaveLength(0);
+    expect(screen.queryByText(/No quests on the board yet/)).not.toBeInTheDocument();
+
+    // recovery: the SSE-triggered reload succeeds, the strip disappears, rows return.
+    boardFailure = null;
+    capturedHandler({ key: 'quests-list-test-campaign', data: { action: 'replaced' } });
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(container.querySelector('.quest-board-card-name')).toHaveTextContent('The Lost Artifact');
+    });
   });
 });
