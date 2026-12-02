@@ -76,6 +76,28 @@ export const questSchema = {
     },
 };
 
+/**
+ * One settlement tie — the OBJECT the Settlements editor binds (three inputs)
+ * and the generator produces (src/services/campaign/settlementGenerator.js
+ * `buildNotableNpc`). Shape ruling 2026-12-02
+ * (bug-settlements-editor-corrupts-string-notableNPC-rows): the schema used to
+ * author a plain STRING per tie, which persisted rows the editor rendered BLANK
+ * and then spread into a character-indexed object on the first keystroke. The
+ * richer editor-backed object is the ONE canonical shape; the client converges
+ * any pre-ruling string row at its read seam
+ * (src/services/campaign/settlementsService.js `normalizeSettlementRow`).
+ */
+const SETTLEMENT_TIE = {
+    type: 'object',
+    required: ['name'],
+    additionalProperties: false,
+    properties: {
+        name: NAME,
+        role: SHORT,
+        description: TEXT,
+    },
+};
+
 export const settlementSchema = {
     type: 'object',
     required: ['name'],
@@ -88,9 +110,9 @@ export const settlementSchema = {
         government: TEXT,
         population: SHORT,
         services: STRING_LIST,
-        // Settlement ties to people — referential.js validates each name
+        // Settlement ties to people — referential.js validates each tie's name
         // against existing ∪ same-batch NPCs.
-        notableNPCs: STRING_LIST,
+        notableNPCs: { type: 'array', items: SETTLEMENT_TIE },
         rumors: STRING_LIST,
         tags: SHORT,
         notes: TEXT,

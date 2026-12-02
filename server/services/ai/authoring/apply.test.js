@@ -65,7 +65,7 @@ const ENC_PATH = `${process.cwd()}/public/campaigns/${C}/data/encounters.json`;
 const blueprint = () => ({
     scope: { scope: 'session', sessionNumber: 4 },
     factions: [{ name: 'Cult of the Frostmaw', influence: 4 }],
-    settlements: [{ name: 'Mudport', size: 'village', notableNPCs: ['Oldhem the Ferryman'] }],
+    settlements: [{ name: 'Mudport', size: 'village', notableNPCs: [{ name: 'Oldhem the Ferryman', role: 'Ferryman' }] }],
     npcs: [{ name: 'Oldhem the Ferryman', personality: 'Gruff but kind' }],
     quests: [{ name: 'Silence the Bell', status: 'active' }],
     encounters: [{ name: 'Ferry Ambush', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }] }],
@@ -92,7 +92,7 @@ describe('applyBlueprint — validation gate (nothing written unless fully valid
 
     it('rejects fabricated references and bestiary-shadow names', async () => {
         const bp = blueprint();
-        bp.settlements[0].notableNPCs = ['Nobody At All'];
+        bp.settlements[0].notableNPCs = [{ name: 'Nobody At All' }];
         bp.npcs.push({ name: 'Ogre' });
         const res = await applyBlueprint(C, bp, { context: fakeContext() });
         expect(res.ok).toBe(false);

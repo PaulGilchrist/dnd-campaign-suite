@@ -200,9 +200,13 @@ function checkMonsterPairs(blueprint, ctx, errors) {
     });
 }
 
+// Ties are the editor-shape OBJECTS the settlement schema authors (SETTLEMENT_TIE
+// in ./entitySchemas.js) — the reference lives in `name`; role/description are
+// prose the reference check never reads.
 function checkSettlementNpcs(blueprint, npcAware, errors) {
     (blueprint.settlements || []).forEach((s, i) => {
-        (s?.notableNPCs || []).forEach(name => {
+        (s?.notableNPCs || []).forEach(tie => {
+            const name = tie?.name;
             if (!npcAware.has(lower(name))) {
                 errors.push(`settlements[${i}] "${s.name}": notableNPCs references unknown NPC "${name}" — must be an existing NPC or one drafted in this batch`);
             }

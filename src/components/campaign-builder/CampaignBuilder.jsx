@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DRAFT_KINDS, loadDrafts, approveDraft, rejectDraft, draftRowIdentity } from '../../services/campaign/draftActions.js';
+import { notableNpcName } from '../../services/campaign/settlementsService.js';
 import DraftFlag from '../common/DraftFlag.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import Subscriber from '../common/Subscriber.jsx';
@@ -12,12 +13,17 @@ import './CampaignBuilder.css';
 const draftListKeys = campaignName =>
   new Set(DRAFT_KINDS.map(({ kind }) => `${kind}-list-${campaignName}`));
 
-/** Kinds whose rows can carry story tie-ins worth surfacing during review. */
+/** Kinds whose rows can carry story tie-ins worth surfacing during review.
+ * Every entry here is a DISPLAY STRING — a raw row object is not a valid React
+ * child. Settlement ties are the `{name, role, description}` objects the
+ * editor, the generator and (since the 2026-12-02 shape ruling) the AI
+ * authoring schema all produce; `notableNpcName` is the ONE label seam and it
+ * keeps a pre-ruling plain-string tie legible in an old draft row too. */
 function rowTies(kind, row) {
   if (kind === 'encounters') {
     return (row.selectedMonsters || []).map(m => `${m.name} ×${m.qty}`);
   }
-  if (kind === 'settlements') return row.notableNPCs || [];
+  if (kind === 'settlements') return (row.notableNPCs || []).map(notableNpcName);
   if (kind === 'sessions') {
     return Object.entries(row.links || {})
       .flatMap(([key, values]) => (values || []).map(v => `${key.replace(/s$/, '')}: ${v}`));

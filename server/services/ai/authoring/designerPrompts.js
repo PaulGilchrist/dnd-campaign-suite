@@ -83,7 +83,7 @@ export function namingRule(kind) {
 export const KIND_FIELD_RULES = {
     faction: 'faction{name,description,goals,influence 1-10,notes}',
     npc: 'npc{name,race,classRole,appearance,personality,goals,secrets,notes,tags,attitude one of deep bonds|positive|neutral|negative|extreme opposition,(optional) stat block}',
-    settlement: 'settlement{name,size village|town|city|metropolis,description,atmosphere,government,population,services[],notableNPCs[],rumors[],tags,notes,threat}',
+    settlement: 'settlement{name,size village|town|city|metropolis,description,atmosphere,government,population,services[],notableNPCs:[{name,role,description}],rumors[],tags,notes,threat}',
     quest: 'quest{name,status active|completed|failed,description,rewards,notes}',
     encounter: 'encounter{name,description,selectedMonsters:[{index,name,qty}]}',
     session: 'session{name,date,summary,notes,contingencies[],links{maps[],encounters[],npcs[],quests[],settlements[],notes[]}}',
@@ -132,7 +132,7 @@ function blueprintRules({ scope, allow }) {
 ${planContractRule(scope)}Hard rules — violating any one makes the whole batch fail validation:
 1. EVERY name must be unique in the batch AND not collide with existing names: ${json(allow.existingNames)}. ${namingRule()}
 2. encounter.selectedMonsters entries: {"index","name","qty"} using ONLY this bestiary menu (index+name verbatim): ${json(allow.monsters)}.
-3. settlement.notableNPCs and session.links values must name existing campaign rows OR rows you create in this same blueprint.
+3. settlement.notableNPCs entries are {"name","role","description"} objects whose name must match an existing campaign NPC OR one you create in this same blueprint; session.links values name existing campaign rows the same way.
 4. No "id", "updatedAt", "savedAt" or "draft" fields — the server assigns those.
 5. Every kind's fields follow its shape: ${Object.values(KIND_FIELD_RULES).join('; ')}.
 6. Coherence is the point: quests hook factions and NPCs, settlements anchor places, encounters carry the threats, sessions wire the night's prep together (mapPlans where a new site is worth having). Honor the storySummary and the target levels (${json(scope.levelRange || 'tier implied by party')}); balance encounter CR totals to the party (${json(allow.party)}).

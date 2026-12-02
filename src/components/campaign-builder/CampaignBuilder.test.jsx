@@ -30,7 +30,7 @@ import CampaignBuilder from './CampaignBuilder.jsx';
 
 const GROUPS = {
     factions: [{ id: 'f1', name: 'Cult of the Frostmaw', influence: 4, draft: true }],
-    settlements: [{ name: 'Mudport', size: 'village', notableNPCs: ['Oldhem the Ferryman'], draft: true }],
+    settlements: [{ name: 'Mudport', size: 'village', notableNPCs: [{ name: 'Oldhem the Ferryman', role: 'Ferryman', description: 'Fords the river for coin.' }], draft: true }],
     npcs: [{ name: 'Oldhem the Ferryman', description: '', personality: 'Gruff', status: 'active', draft: true }],
     quests: [{ id: 'q1', name: 'Silence the Bell', status: 'active', description: 'Ring nothing.', draft: true }],
     encounters: [{ name: 'Ferry Ambush', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }], draft: true }],
@@ -60,6 +60,27 @@ describe('CampaignBuilder', () => {
         expect(screen.getByText('Goblin ×2')).toBeTruthy();   // encounter → bestiary
         expect(screen.getAllByText('Oldhem the Ferryman').length).toBeGreaterThan(1); // settlement + session chips
         expect(screen.getByText('npc: Oldhem the Ferryman')).toBeTruthy();
+    });
+
+    it('renders settlement tie chips as NAMES for every stored shape', async () => {
+        // Chips are React children: the canonical {name, role, description}
+        // object would otherwise throw "Objects are not valid as a React
+        // child" (run R PT#5), and a pre-ruling plain-string tie must stay
+        // legible rather than vanish. Both shapes surface the name only —
+        // never the role/description prose.
+        loadDrafts.mockResolvedValue({
+            ...GROUPS,
+            settlements: [
+                { name: 'Mudport', notableNPCs: [{ name: 'Object Tie', role: 'Smith', description: 'Hot forge.' }], draft: true },
+                { name: 'Old Draft', notableNPCs: ['Legacy String Tie'], draft: true },
+            ],
+        });
+        render(<CampaignBuilder campaignName="test-campaign" />);
+        await screen.findByText('Mudport');
+        const chips = [...document.querySelectorAll('.campaign-builder-tie')].map(el => el.textContent);
+        expect(chips).toContain('Object Tie');
+        expect(chips).toContain('Legacy String Tie');
+        expect(chips.some(t => t.includes('Hot forge') || t.includes('Smith'))).toBe(false);
     });
 
     it('approve and reject route through draftActions with kind+row, then refresh', async () => {

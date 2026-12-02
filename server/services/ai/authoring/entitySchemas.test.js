@@ -49,6 +49,19 @@ describe('authoring entity schemas mirror the persisted row shapes', () => {
         expect(validateEntity('session', { name: 'S1', status: 'done' }).ok).toBe(false);
     });
 
+    it('authors settlement ties in the ONE editor-shape object, never a bare string', () => {
+        // Shape ruling 2026-12-02 (bug-settlements-editor-corrupts-string-
+        // notableNPC-rows): the editor binds {name, role, description} inputs,
+        // so the authoring schema must produce exactly that. A string tie row
+        // renders blank in the editor and corrupts on the first keystroke.
+        const tie = (notableNPCs) => ({ name: 'S', notableNPCs });
+        expect(validateEntity('settlement', tie([{ name: 'Oldhem', role: 'Ferryman', description: 'Polite.' }])).ok).toBe(true);
+        expect(validateEntity('settlement', tie([{ name: 'Oldhem' }])).ok).toBe(true); // name is the only required field
+        expect(validateEntity('settlement', tie(['Oldhem the Ferryman'])).ok).toBe(false);
+        const res = validateEntity('settlement', tie([{ role: 'Ferryman' }]));
+        expect(res.errors.join('\n')).toMatch(/notableNPCs\[0\]\.name is required/);
+    });
+
     it('requires bestiary monster rows (index+name+qty) in encounters', () => {
         const good = { name: 'Ambush', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }] };
         expect(validateEntity('encounter', good).ok).toBe(true);
@@ -78,7 +91,7 @@ describe('blueprint shape', () => {
         const bp = {
             scope: { scope: 'session', sessionNumber: 4, entityPlan: [{ kind: 'encounter', count: 1 }] },
             npcs: [{ name: 'Oldhem', draft: true }],
-            settlements: [{ name: 'Mudport', size: 'village', notableNPCs: ['Oldhem'] }],
+            settlements: [{ name: 'Mudport', size: 'village', notableNPCs: [{ name: 'Oldhem' }] }],
             encounters: [{ name: 'Ambush', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }] }],
             sessions: [{ name: 'Session 4', links: { encounters: ['Ambush'], npcs: ['Oldhem'] } }],
         };

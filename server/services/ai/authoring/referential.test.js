@@ -32,7 +32,7 @@ describe('validateBlueprintReferences — inward face', () => {
         const bp = {
             scope: { scope: 'session', sessionNumber: 4 },
             npcs: [{ name: 'Oldhem the Ferryman' }],
-            settlements: [{ name: 'Mudport', notableNPCs: ['Oldhem the Ferryman', 'Marta Copperkettle'] }],
+            settlements: [{ name: 'Mudport', notableNPCs: [{ name: 'Oldhem the Ferryman' }, { name: 'Marta Copperkettle', role: 'Shopkeeper', description: 'Knows every gossip.' }] }],
             encounters: [{ name: 'Ferry Ambush', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }] }],
             sessions: [{ name: 'Session 4', links: { encounters: ['Ferry Ambush'], npcs: ['Oldhem the Ferryman'], maps: ['test-map'], settlements: ['Mudport'] } }],
             mapPlans: [{ name: 'ferry-cave', displayName: 'Ferry Cave', generator: 'dungeon', dressing: {
@@ -48,7 +48,7 @@ describe('validateBlueprintReferences — inward face', () => {
         const bp = {
             scope: { scope: 'campaign' },
             npcs: [{ name: 'Redundant' }, { name: 'redundant' }],
-            settlements: [{ name: 'Mudport', notableNPCs: ['Nobody At All'] }],
+            settlements: [{ name: 'Mudport', notableNPCs: [{ name: 'Nobody At All' }] }],
             sessions: [{ name: 'S', links: { quests: ['The Fake Quest'] } }],
         };
         const res = validateBlueprintReferences(bp, ctx);
@@ -79,7 +79,7 @@ describe('validateBlueprintReferences — outward face', () => {
     it('existing entities are legal reference targets (extension tie-ins)', () => {
         const bp = {
             scope: { scope: 'arc' },
-            settlements: [{ name: 'Newhaven', notableNPCs: ['Marta Copperkettle'] }],
+            settlements: [{ name: 'Newhaven', notableNPCs: [{ name: 'Marta Copperkettle' }] }],
             sessions: [{ name: 'Session 5', links: { quests: ['The Lost Artifact'], maps: ['battle-arena'] } }],
         };
         expect(validateBlueprintReferences(bp, ctx).ok).toBe(true);
