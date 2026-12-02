@@ -364,7 +364,7 @@ function staleCombatSummaryBase(campaign, req) {
  * promptId: contradictory rows in the shared chronicle and permanently
  * divergent per-seat faces under an ambiguous DC. The close lives at the one
  * shared chokepoint: the POST handler claims each adjudication in this
- * process's in-memory Set BEFORE the debounced disk write — both racing POSTs
+ * process's per-campaign in-memory Sets BEFORE the debounced disk write — both racing POSTs
  * hit the same Express process and this handler runs synchronously, so the
  * check-and-set is atomic. A second POST for the same
  * campaign+key+promptId 409s with a distinguishable body (the combatSummary
@@ -377,9 +377,44 @@ function staleCombatSummaryBase(campaign, req) {
  * so a replay/QA re-arm stays
  * answerable. FIFO cap mirrors the warnUnresolvedTeRow precedent; a server
  * restart clears claims while every racing client is long gone anyway.
+ *
+ * Campaign-scoped storage (backlog 2026-12-01 M): the tombstones live in a
+ * Map of campaign -> FIFO-capped Set, NOT one global Set. A global cap let a
+ * busy (or malicious) campaign's adjudication churn evict ANOTHER campaign's
+ * fresh tombstones past 200 claims — an old prompt on the victim campaign
+ * became answerable again, silently weakening the double-adjudication guard
+ * across the campaign boundary. The cap is now 200 PER campaign, so eviction
+ * on campaign A can never touch campaign B. Claim strings keep their
+ * `campaign|key|promptId` shape (key-granular per-target semantics). Empty
+ * per-campaign Sets are pruned on release so the Map cannot leak a tombstone
+ * entry for a drained campaign. Exported for tests (log.js logCache lane).
  */
 const MAX_ADJUDICATED_SAVE_CLAIMS = 200;
-const adjudicatedSaveClaims = new Set();
+export const adjudicatedSaveClaims = new Map();
+
+function adjudicationClaimIsHeld(campaign, claim) {
+    return adjudicatedSaveClaims.get(campaign)?.has(claim) ?? false;
+}
+
+function addAdjudicationClaim(campaign, claim) {
+    let claims = adjudicatedSaveClaims.get(campaign);
+    if (!claims) {
+        claims = new Set();
+        adjudicatedSaveClaims.set(campaign, claims);
+    }
+    claims.add(claim);
+    if (claims.size > MAX_ADJUDICATED_SAVE_CLAIMS) {
+        // Set iterates in insertion order — drop this campaign's oldest tombstone.
+        claims.delete(claims.values().next().value);
+    }
+}
+
+function dropAdjudicationClaim(campaign, claim) {
+    const claims = adjudicatedSaveClaims.get(campaign);
+    if (!claims) return;
+    claims.delete(claim);
+    if (claims.size === 0) adjudicatedSaveClaims.delete(campaign);
+}
 
 // The result payload's promptId is the discriminator: the concentration lanes
 // embed it in the key (concentrationResult-<Target>-<promptId>) and the
@@ -410,7 +445,7 @@ function releaseSaveAdjudicationClaim(campaign, key, propertyValue) {
     if (!pair) return;
     const promptId = payloadPromptId(propertyValue);
     if (promptId) {
-        adjudicatedSaveClaims.delete(`${campaign}|${pair[1]}${key.slice(pair[0].length)}|${promptId}`);
+        dropAdjudicationClaim(campaign, `${campaign}|${pair[1]}${key.slice(pair[0].length)}|${promptId}`);
     }
 }
 
@@ -479,7 +514,7 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     // doctrine above): refuse a save-result POST for a promptId another client
     // already adjudicated BEFORE storing, validating or broadcasting anything.
     const adjudicationClaim = saveResultAdjudicationClaim(campaign, key, propertyValue);
-    if (adjudicationClaim && adjudicatedSaveClaims.has(adjudicationClaim)) {
+    if (adjudicationClaim && adjudicationClaimIsHeld(campaign, adjudicationClaim)) {
         console.warn(
             `[campaigns-changedata] Refused duplicate adjudication on ${key} (${campaign}) ` +
             `promptId ${propertyValue.promptId} — the first result POST already adjudicated ` +
@@ -530,11 +565,7 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     publish(`change-${campaign}-${key}`, storedValue, campaign);
 
     if (adjudicationClaim) {
-        adjudicatedSaveClaims.add(adjudicationClaim);
-        if (adjudicatedSaveClaims.size > MAX_ADJUDICATED_SAVE_CLAIMS) {
-            // Set iterates in insertion order — drop the oldest tombstone.
-            adjudicatedSaveClaims.delete(adjudicatedSaveClaims.values().next().value);
-        }
+        addAdjudicationClaim(campaign, adjudicationClaim);
     } else {
         releaseSaveAdjudicationClaim(campaign, key, propertyValue);
     }

@@ -10,7 +10,8 @@
 // POST for the same campaign+key+promptId 409s with a distinguishable body —
 // storing nothing and publishing nothing. Mock strategy mirrors
 // campaigns-changedata.combatsummary-guard.test.js; campaign names are unique
-// per row because the claim Set is module state.
+// per row and the exported claim Map is cleared in beforeEach because the
+// tombstone store is module state.
 import { request } from '../test-utils/localhostSupertest.js';
 import express from 'express';
 
@@ -24,7 +25,7 @@ vi.mock('../utils/changeData.js', () => ({
 }));
 
 import { characterChangeData, publish, markDirty } from '../utils/changeData.js';
-import campaignsChangedata from './campaigns-changedata.js';
+import campaignsChangedata, { adjudicatedSaveClaims } from './campaigns-changedata.js';
 
 function createTestApp() {
     const app = express();
@@ -48,6 +49,7 @@ const cnpResult = (promptId, total) => ({
 
 beforeEach(() => {
     characterChangeData.clear();
+    adjudicatedSaveClaims.clear();
     vi.clearAllMocks();
 });
 
@@ -96,6 +98,17 @@ describe('save-result first-write-wins claim (concentration lane)', () => {
 
         expect(first.status).toBe(200);
         expect(second.status).toBe(200);
+    });
+
+    it('empty-string and non-string promptIds are entirely ungated — repeats stay 200 by design', async () => {
+        const campaign = 'race-cnp-bads-pid';
+        const app = createTestApp();
+
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'k1')).send({ value: { promptId: '', success: true } })).status).toBe(200);
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'k1')).send({ value: { promptId: '', success: false } })).status).toBe(200);
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'k2')).send({ value: { promptId: 42, success: true } })).status).toBe(200);
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'k2')).send({ value: { promptId: 42, success: false } })).status).toBe(200);
+        expect(adjudicatedSaveClaims.has(campaign)).toBe(false);
     });
 
     it('re-ARMING the prompt releases the claim so a replayed/QA re-run of the same promptId is answerable again', async () => {
@@ -165,5 +178,131 @@ describe('unguarded lanes', () => {
 
         expect((await request(app).post(cnpUrl('race-c1', 'HexWarlock', 'shared-id')).send({ value })).status).toBe(200);
         expect((await request(app).post(cnpUrl('race-c2', 'HexWarlock', 'shared-id')).send({ value })).status).toBe(200);
+    });
+});
+
+describe('release pair table (only the matched prompt-key re-arm releases)', () => {
+    it('a result-key hygiene DELETE does NOT release the tombstone', async () => {
+        const campaign = 'release-delete';
+        const app = createTestApp();
+
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'dl-1')).send({ value: cnpResult('dl-1', 16) })).status).toBe(200);
+
+        const cleanup = await request(app).delete(cnpUrl(campaign, 'HexWarlock', 'dl-1'));
+        expect(cleanup.status).toBe(200);
+
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'dl-1')).send({ value: cnpResult('dl-1', 8) })).status).toBe(409);
+    });
+
+    it('an UNPAIRED savePrompt- twin POST does NOT release a concentration claim — only concentrationPrompt- does', async () => {
+        const campaign = 'release-pair';
+        const app = createTestApp();
+
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'pr-1')).send({ value: cnpResult('pr-1', 16) })).status).toBe(200);
+
+        const twin = await request(app)
+            .post(`/api/campaigns/${campaign}/savePrompt-HexWarlock-pr-1`)
+            .send({ value: { promptId: 'pr-1', targetName: 'HexWarlock' } });
+        expect(twin.status).toBe(200);
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'pr-1')).send({ value: cnpResult('pr-1', 8) })).status).toBe(409);
+
+        // The strict pair: the matching concentrationPrompt- re-arm releases.
+        expect((await request(app).post(cnpArmUrl(campaign, 'HexWarlock', 'pr-1')).send({ value: { promptId: 'pr-1' } })).status).toBe(200);
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'pr-1')).send({ value: cnpResult('pr-1', 8) })).status).toBe(200);
+    });
+
+    it('cross-target same-pid claims stay key-granular: both families accept the twin under a different target, 409 is per-target only', async () => {
+        const app = createTestApp();
+
+        // cnp: the target rides the key, so a different target is a different claim.
+        expect((await request(app).post(cnpUrl('gran-cnp', 'HexWarlock', 'shared')).send({ value: cnpResult('shared', 16) })).status).toBe(200);
+        expect((await request(app).post(cnpUrl('gran-cnp', 'QAGhost', 'shared')).send({ value: cnpResult('shared', 16) })).status).toBe(200);
+        expect((await request(app).post(cnpUrl('gran-cnp', 'HexWarlock', 'shared')).send({ value: cnpResult('shared', 8) })).status).toBe(409);
+
+        // DSP: target-wide key + body promptId — same-pid across targets still lands.
+        expect((await request(app).post(dspUrl('gran-dsp', 'HexWarlock')).send({ value: { promptId: 'shared', roll: 8 } })).status).toBe(200);
+        expect((await request(app).post(dspUrl('gran-dsp', 'QAGhost')).send({ value: { promptId: 'shared', roll: 8 } })).status).toBe(200);
+        expect((await request(app).post(dspUrl('gran-dsp', 'HexWarlock')).send({ value: { promptId: 'shared', roll: 5 } })).status).toBe(409);
+    });
+});
+
+describe('campaign-scoped tombstone store (backlog 2026-12-01 M)', () => {
+    const flood = async (app, campaign, count) => {
+        for (let i = 1; i <= count; i++) {
+            const promptId = `flood-${i}`;
+            const res = await request(app)
+                .post(cnpUrl(campaign, 'HexWarlock', promptId))
+                .send({ value: cnpResult(promptId, 16) });
+            expect(res.status).toBe(200);
+        }
+    };
+
+    it('flooding campaign A past the cap never evicts campaign B tombstones, and A evicts only its own oldest', async () => {
+        const app = createTestApp();
+
+        // Victim campaign B stakes a fresh tombstone first.
+        expect((await request(app).post(cnpUrl('flood-victim', 'HexWarlock', 'keep-me')).send({ value: cnpResult('keep-me', 16) })).status).toBe(200);
+
+        // Busy campaign A churns 205 claims — 5 past the per-campaign cap of 200.
+        await flood(app, 'flood-churn', 205);
+
+        // A's store holds exactly its own 200 newest tombstones: the five
+        // oldest cascaded out, the recent ones survive. (Checked on the store
+        // itself — a 200-returning probe POST would RE-CLAIM and cascade.)
+        const claims = adjudicatedSaveClaims.get('flood-churn');
+        expect(claims.size).toBe(200);
+        for (let i = 1; i <= 5; i++) {
+            expect(claims.has(`flood-churn|concentrationResult-HexWarlock-flood-${i}|flood-${i}`)).toBe(false);
+        }
+        expect(claims.has('flood-churn|concentrationResult-HexWarlock-flood-6|flood-6')).toBe(true);
+        expect(claims.has('flood-churn|concentrationResult-HexWarlock-flood-205|flood-205')).toBe(true);
+
+        // Behaviourally: a still-held claim 409s (claim-neutral)...
+        expect((await request(app).post(cnpUrl('flood-churn', 'HexWarlock', 'flood-205')).send({ value: cnpResult('flood-205', 8) })).status).toBe(409);
+        // ...and the evicted oldest is answerable again (this 200 re-claims — last probe).
+        expect((await request(app).post(cnpUrl('flood-churn', 'HexWarlock', 'flood-1')).send({ value: cnpResult('flood-1', 8) })).status).toBe(200);
+
+        // B's tombstone survived the entire cross-campaign flood.
+        const victim = await request(app).post(cnpUrl('flood-victim', 'HexWarlock', 'keep-me')).send({ value: cnpResult('keep-me', 8) });
+        expect(victim.status).toBe(409);
+        expect(victim.body.staleAdjudication).toBe(true);
+    });
+
+    it('FIFO eviction is strict insertion order at the cap boundary (200 per campaign, cascade one per add)', async () => {
+        const app = createTestApp();
+        const campaign = 'flood-cascade';
+        const claimOf = id => `${campaign}|concentrationResult-HexWarlock-${id}|${id}`;
+
+        await flood(app, campaign, 200);
+        expect(adjudicatedSaveClaims.get(campaign).size).toBe(200);
+
+        // Still exactly at cap: nothing evicted yet, flood-1 remains claimed
+        // (a 409 probe is claim-neutral).
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'flood-1')).send({ value: cnpResult('flood-1', 8) })).status).toBe(409);
+
+        // 201st add evicts exactly the OLDEST (flood-1); flood-2 survives.
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'flood-201')).send({ value: cnpResult('flood-201', 16) })).status).toBe(200);
+        const claims = adjudicatedSaveClaims.get(campaign);
+        expect(claims.size).toBe(200);
+        expect(claims.has(claimOf('flood-1'))).toBe(false);
+        expect(claims.has(claimOf('flood-2'))).toBe(true);
+        expect(claims.has(claimOf('flood-201'))).toBe(true);
+
+        // 202nd add cascades to flood-2 — strict insertion order continues.
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'flood-202')).send({ value: cnpResult('flood-202', 16) })).status).toBe(200);
+        expect(claims.has(claimOf('flood-2'))).toBe(false);
+        expect(claims.has(claimOf('flood-3'))).toBe(true);
+        expect(claims.has(claimOf('flood-202'))).toBe(true);
+    });
+
+    it('releasing a campaign\'s LAST claim prunes its empty Set so the campaign Map cannot leak', async () => {
+        const campaign = 'flood-prune';
+        const app = createTestApp();
+
+        expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'only-1')).send({ value: cnpResult('only-1', 16) })).status).toBe(200);
+        expect(adjudicatedSaveClaims.get(campaign).size).toBe(1);
+
+        expect((await request(app).post(cnpArmUrl(campaign, 'HexWarlock', 'only-1')).send({ value: { promptId: 'only-1' } })).status).toBe(200);
+        expect(adjudicatedSaveClaims.has(campaign)).toBe(false);
     });
 });

@@ -80,8 +80,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-01 run M — adjudication-claim tombstones live in ONE global module-level Set (FIFO cap 200) across ALL campaigns and keys:** riding the cap census (201 result POSTs on test-campaign) showed a busy/malicious campaign's adjudication churn can evict ANOTHER campaign's fresh tombstones — an old prompt on the victim campaign becomes answerable again (double-adjudication guard silently weakened cross-campaign). Impact is low (in-process only, restart clears, needs ≥200 claims of churn), but a per-campaign sub-cap or Map-of-Sets would make the guard honest at the campaign boundary. Likely location: `server/routes/campaigns-changedata.js:381-382` (`adjudicatedSaveClaims` + `MAX_ADJUDICATED_SAVE_CLAIMS`) — non-blocking.
-
 ## Blocked / not verified (replaced this run)
 
 - Advisory round-wrap sweep survival — unchanged carry (needs an authored-marker row + real round seam).
