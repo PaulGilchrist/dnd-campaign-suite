@@ -49,6 +49,36 @@ describe('pactMagicCastCopy — warlock effective-cast popup line', () => {
       .toBe('Cast at slot level 5: 25 instead of the base level-1 5.');
   });
 
+  it('base-level rung missing: discloses the resolved rung alone (Summon Undead face)', () => {
+    // Mirrors the disk row: level 3, ladder authored 4..9 as prose rungs —
+    // no base-level rung to compare against.
+    const summon = {
+      name: 'Summon Undead',
+      level: 3,
+      upcast_at_slot_level: { 4: 'Uses stat block for level 4', 5: 'Uses stat block for level 5' },
+    };
+    expect(getPactMagicEffectiveCastCopy(summon, 5))
+      .toBe('Cast at slot level 5: Uses stat block for level 5 at that level.');
+  });
+
+  it('equal-rung ladder: silent null — every slot level resolves to the base value (2024 Hex)', () => {
+    // Realistic 2024 Hex shape: 1d6 authored at EVERY rung; the real upcast
+    // is a concentration-duration change in higher_level prose, not the
+    // ladder, so the popup has nothing to disclose at slot level 5.
+    const hex2024Like = {
+      name: 'Hex',
+      level: 1,
+      damage: {
+        damage_type: 'Necrotic',
+        damage_at_slot_level: {
+          1: '1d6', 2: '1d6', 3: '1d6', 4: '1d6', 5: '1d6',
+          6: '1d6', 7: '1d6', 8: '1d6', 9: '1d6',
+        },
+      },
+    };
+    expect(getPactMagicEffectiveCastCopy(hex2024Like, 5)).toBeNull();
+  });
+
   it('dice-formula ladders pass through verbatim (no numeric coercion)', () => {
     const spell = LADDER_SPELL({
       damage: { damage_at_slot_level: { '1': '3d6+1', '3': '5d6+1' } },

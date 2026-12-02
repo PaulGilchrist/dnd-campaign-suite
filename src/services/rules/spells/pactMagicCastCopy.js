@@ -63,6 +63,11 @@ export function getPactMagicEffectiveCastCopy(spell, effectiveLevel) {
   if (template && Number.isFinite(Number(amount)) && damageType) {
     return template({ spell, level, amount: Number(amount), damageType });
   }
+  // Equal-rung ladders escalate nothing (2024 Hex: 1d6 at every slot level —
+  // its real upcast is a concentration-duration change in higher_level prose,
+  // not the ladder), so there is nothing to disclose, same as the equal-level
+  // gate above. Dice strings compare verbatim — the module never coerces.
+  if (String(amount) === String(baseAmount)) return null;
   return baseAmount == null
     ? `Cast at slot level ${level}: ${amount} at that level.`
     : `Cast at slot level ${level}: ${amount} instead of the base level-${spell.level} ${baseAmount}.`;
