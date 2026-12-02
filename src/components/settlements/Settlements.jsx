@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
+import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 import { loadSettlements, saveSettlement, deleteSettlement } from '../../services/campaign/settlementsService.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import Subscriber from '../common/Subscriber.jsx';
@@ -206,9 +207,25 @@ function SettlementModal({
   onAddService, onServiceChange, onRemoveService,
   onAddNPC, onNPCChange, onRemoveNPC,
   onAddRumor, onRumorChange, onRemoveRumor,
+  stackedDialogOpen,
 }) {
+  // Escape is a PURE ALIAS of the × lane (QA backlog 2026-12-02 run Q): the
+  // shared hook's two listeners route it to the SAME onClose → handleRequestClose
+  // (clean draft silent close, dirty draft the named discard toll). Only the
+  // keydown lanes are wired — unlike the quick-create family, this ct-modal
+  // backdrop has never been a dismiss path, and it stays that way (no
+  // handleOverlayMouseDown/handleOverlayClick). `stackedDialogOpen` rides the
+  // hook's disabled gate: while a role="dialog" tier (delete-confirm, the
+  // Generate-replace toll, or the discard toll itself) sits above the editor,
+  // Escape answers ONLY that dialog — the editor's rescue lane goes inert.
+  // Mid-save is NOT gated: Escape mirrors the live × button exactly, which
+  // routes through the toll and lets clearDraft answer a still-armed ask KEEP.
+  const dismiss = useModalDismiss(onClose, {
+    disabled: stackedDialogOpen,
+    panelSelector: '.settlements-modal',
+  });
   return (
-    <div className="ct-modal-overlay">
+    <div className="ct-modal-overlay" onKeyDown={dismiss.handleKeyDown}>
       <div className="ct-modal settlements-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingSettlement ? 'Edit Settlement' : 'New Settlement'}</h3>
@@ -779,6 +796,11 @@ function Settlements({ campaignName }) {
     }));
   };
 
+  // Escape exclusivity for the editor's dismiss lane (QA backlog 2026-12-02
+  // run Q): any open role="dialog" tier above the editor — delete-confirm,
+  // the Generate-replace toll, or the discard toll itself — owns Escape.
+  const stackedDialogOpen = Boolean(pendingDelete) || pendingGenerate || Boolean(discardDialog);
+
   // Derived duplicate-name error: shown while typing, cleared as soon as the
   // name changes (mirrors Factions.jsx/Quests.jsx).
   const { visibleError, saveDisabled, showErrorReload } = getDuplicateState({
@@ -950,6 +972,7 @@ function Settlements({ campaignName }) {
           onAddRumor={handleAddRumor}
           onRumorChange={handleRumorChange}
           onRemoveRumor={handleRemoveRumor}
+          stackedDialogOpen={stackedDialogOpen}
         />
       )}
 
