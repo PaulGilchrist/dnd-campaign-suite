@@ -38,3 +38,54 @@ Minor UX issue / honest-feedback defect — no data corruption (refused rows sta
 
 ## Repro extras (quote-family verification observed in passing — PASS)
 The `2b555efc4` curly-quote consistency is live-correct on both new faces: banner wrapper `“QAU Broken Drummer”:`, belt root `npc draft “QAU Broken Drummer” is missing "description"` and name-law copy `name “npc” is a kind word` — entity names curly, field keys straight, one convention per line.
+
+## Resolution (fix-verified live 2026-12-02)
+
+**Root cause — as diagnosed in the bug file (confirmed against the code):** `runAction` in
+`src/components/campaign-builder/CampaignBuilder.jsx` called a plain `await reload()` on BOTH
+the success and the deferred-failure path. `reload()` opens with `setError(null)` when called
+without `keepError`, so while the header gesture's per-kind batches ran concurrently, the
+still-looping kind's reload erased the finishing kind's already-landed batch sentence — the
+accumulate branch (`setError(prev => prev ? prev + ' ' + batch : batch)`) could never concat
+across kinds.
+
+**Fix (minimal, as suggested):** a deferred batch step (`options.deferError === true`) now
+calls `await reload({ keepError: true })` on both the success and the failure paths
+(`reloadOptions` const in `runAction`). The gesture-boundary `setError(null)` at the top of
+`approveAll` stays the only clear for batch steps; non-deferred single-row calls are byte-
+unchanged (plain reload still clears, keeping the e1f282a42 error-after-reload contract and the
+AT SSE-persistence contract). Reuses the existing `keepError` option — no new abstractions.
+Same component serves both rulesets (no dual-ruleset sibling to mirror).
+
+**Files changed:**
+- `src/components/campaign-builder/CampaignBuilder.jsx` — `runAction` keepError reload for
+  deferred steps + comment update.
+- `src/components/campaign-builder/CampaignBuilder.approve-all-cross-kind-batch.test.jsx` — NEW
+  regression test (2 tests): (1) two failing kinds with the sibling loop parked mid-flight via a
+  gate promise — asserts the final banner contains BOTH sentences concatenated, settlements
+  first; fails pre-fix exactly as the live bug looked (`Received: "2 of 2 npcs rows failed…"`
+  without the settlements half — pre-fix probe confirmed); (2) the healthy-row-across-failing-
+  sibling success-path face named in "Blocked" (a sibling kind's post-success reload must not
+  erase the other kind's failure batch).
+
+**Live verification (test-campaign, `npm run dev:locked`):** re-ran the original repro exactly
+(REST-staged the same three malformed `QAU …` drafts, Drafts view, `Approve all (3)`). PRE-fix
+the final banner carried ONLY the npcs sentence (bug reproduced, console showed both owned
+refusal lines, all rows stayed `draft:true`, zero audit). POST-fix, replayed twice: the final
+banner contains BOTH sentences in completion order — `1 of 1 settlements rows failed — they were
+NOT saved: “QAU Hollow”: … 2 of 2 npcs rows failed — they were NOT saved: “QAU Broken
+Drummer”: …; “npc”: …`. Disk honesty unchanged (rows stay `draft:true`, zero `ai_draft_*` audit
+rows). Adjacent-flow sanity: per-kind `Approve all settlements` banner lands alone; single-row
+(non-deferred) approve still REPLACES the banner; user Refresh clears it; a healthy staged draft
+(`QAU Sound Cooper`) approves cleanly via the row button — no banner, row promoted draft-flag-
+stripped, exactly one `ai_draft_approved` audit row.
+
+**Test/lint:** `npx vitest run src/components/campaign-builder/` → 15 files / 83 tests passed
+(includes the pre-existing approve-all-batch-errors, error-persistence, action-error-reload and
+sse-sync banner-contract suites). `npm run lint` → clean (zero warnings). `no-timers-guard` OK.
+
+**Cleanup:** all staged `QAU …` rows deleted; Admin clear-change-data + clear-log POSTed from a
+closed tab — log `[]`, change-data `{}`, store files absent; all six entity pins byte-exact
+start≡exit (npcs `01bf0296…`, settlements `ac5681f4…`, factions `9ba33154…`, sessions
+`d7517139…`, encounters `dce8d33a…`, quests `945c0ef6…`); dev pair killed, ports dark; console
+showed only the owned `[CampaignBuilder] … action failed` refusal family.

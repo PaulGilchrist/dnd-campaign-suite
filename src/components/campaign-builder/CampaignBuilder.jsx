@@ -170,15 +170,25 @@ function CampaignBuilder({ campaignName }) {
   // 2026-11-01 AU: mid-loop failures go invisible). The batch is ONE gesture,
   // so a row-k 409 must not flash and then be erased by row-k+1's opening
   // setError(null) — deferred failures are returned to approveAll, which
-  // surfaces them as one accumulated banner after the loop. Single-row calls
-  // keep the e1f282a42 contract: banner set only after the error-path reload
+  // surfaces them as one accumulated banner after the loop. While a batch is
+  // in flight its steps reload with keepError (bug-campaignbuilder-approve-all-
+  // cross-kind-batch-erased-by-sibling-reload): the header gesture fires one
+  // approveAll per kind CONCURRENTLY, so a plain reload() in kind N's still-
+  // looping step erased kind S's already-landed batch sentence — the exact
+  // overwrite the accumulate branch was written to prevent, arriving via
+  // reload()'s setError(null). The gesture-boundary setError(null) at the top
+  // of approveAll is the only clear for deferred steps. Single-row calls keep
+  // the e1f282a42 contract: banner set only after the error-path reload
   // settles (ghost-row re-fetch survives), cleared by the next plain reload.
   const runAction = useCallback(async (action, kind, row, options) => {
+    const deferError = options?.deferError === true;
+    // Deferred (batch) steps sync rows without touching the shared banner.
+    const reloadOptions = deferError ? { keepError: true } : undefined;
     setBusy(true);
-    if (options?.deferError !== true) setError(null);
+    if (!deferError) setError(null);
     try {
       await action(campaignName, kind, row);
-      await reload();
+      await reload(reloadOptions);
       return null;
     } catch (err) {
       console.error(`[CampaignBuilder] ${kind} action failed:`, err);
@@ -187,9 +197,9 @@ function CampaignBuilder({ campaignName }) {
       // because the winner already removed the row server-side, and the
       // winner's `<kind>-list` broadcast lands inside this tab's busy window
       // and is skipped. Without this re-fetch the deleted row would linger as
-      // a stale, fully-actionable ghost. reload() clears the banner itself,
-      // so surface the failure message only after it settles.
-      await reload();
+      // a stale, fully-actionable ghost. A non-deferred reload() clears the
+      // banner itself, so surface the failure message only after it settles.
+      await reload(reloadOptions);
       const message = draftActionErrorMessage(err, row);
       if (options?.deferError === true) return message;
       setError(message);
