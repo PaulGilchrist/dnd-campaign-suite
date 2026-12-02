@@ -106,8 +106,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-02 run Y — Data typo: "Temporay Hit Points" in `public/data/2024/spells.json`** (False Life higher-level sentence, single occurrence; the 5e file is clean). Echoed verbatim into the `spell` log row on cast. Text-only cold fix, but `public/data/**` edits need an owner ruling per the Data Authority law — flag, don't self-ride.
-
 ## Blocked / not verified (replaced this run)
 
 - AI Refine SUCCESS legs (any kind) — no model rig; only the honest AI-off 403 face is reachable (unchanged carry).

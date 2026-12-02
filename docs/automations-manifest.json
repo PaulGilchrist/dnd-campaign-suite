@@ -2472,7 +2472,7 @@
       "verified": "verified (PASS 2026-10-04: lv1 2d4+4 exact tempHp=10 runtime+sheet, upcast picker 2d4+14 exact max-rule replace, absorption temp-first live (goblin 6 vs tempHp 21->15 HP untouched); instantaneous by-data, drain+LR expiry)",
       "class": "Spell",
       "triggerConditions": "",
-      "expectedBehavior": "You gain 2d4 + 4 Temporary Hit Points. Using a Higher-Level Spell Slot. You gain 5 additional Temporay Hit Points for each spell slot level above 1."
+      "expectedBehavior": "You gain 2d4 + 4 Temporary Hit Points. Using a Higher-Level Spell Slot. You gain 5 additional Temporary Hit Points for each spell slot level above 1."
     },
     {
       "id": "CLA-131",
