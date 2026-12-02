@@ -101,6 +101,29 @@ function ContingencySection({ contingencies, onAdd, onChange, onRemove }) {
         <i className="fa-solid fa-code-branch" /> Contingencies
       </h4>
       {contingencies.map((c, i) => {
+        // Two canonical shapes coexist here (playbook §5): the structured
+        // {id,ifText,thenText,branch} rows the planner itself authors and the
+        // plain strings the AI designer authors (STRING_LIST). A string carries
+        // no `.id`, so the id-keyed Sessions.jsx handlers cannot address it —
+        // onChange(undefined,…) would rewrite EVERY string row at once (and
+        // spread the string into character-index garbage), and
+        // onRemove(undefined) would drop them all. So strings render as an
+        // honest read-only row showing their full text, keyed index+string
+        // (never the undefined-key collision), with no change/remove affordance.
+        if (typeof c === 'string') {
+          return (
+            <div key={`text-${i}-${c}`} className="sessions-contingency-row">
+              <input
+                type="text"
+                className="ct-input sessions-contingency-if-input"
+                value={c}
+                readOnly
+                aria-label={`Contingency ${i + 1} text`}
+                title="A plain-text contingency authored outside the planner (e.g. by the AI designer) — the planner edits only the rows it adds"
+              />
+            </div>
+          );
+        }
         const branch = getBranchDef(c.branch);
         return (
           <div key={c.id} className={`sessions-contingency-row ${branch.cls}`}>
