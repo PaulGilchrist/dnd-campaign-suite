@@ -4,6 +4,7 @@ import { isDistanceInRange } from '../../../../services/rules/combat/rangeCheck.
 import { isApplyBusy, setApplyBusy } from './areaEffectModalInstances.js';
 import { createOverlay, hitTestOverlay } from '../../../../models/SpellOverlay.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { registerLiveSaveListener, unregisterLiveSaveListener } from '../../../../services/automation/common/savePrompt.js';
 import { isCreaturePresent } from '../../../../services/combat/creaturePresence.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -191,6 +192,21 @@ function AreaEffectTargetModalBase({
     window.addEventListener('save-result', handleSaveResult);
     return () => window.removeEventListener('save-result', handleSaveResult);
   }, [processing, handleSaveResult]);
+
+  // Live-consumer registration (bug-replayed-save-prompt-resolves-with-zero-
+  // consequences): while the queue owns pending prompts this page IS the
+  // consumer — mark their promptIds in the page-local live-listener registry
+  // (the useSaveResultListener discipline from AreaEffectSaveFlow.utils.js,
+  // bug-aoe-live-save-stamped-reload-lapse) so the SavePromptModal resolve
+  // seam's durable replayed-save apply side no-ops beside this live chain.
+  // Deps key on the array so a drain/unmount clears settled ids and survivors
+  // stay marked.
+  useEffect(() => {
+    const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
+    if (promptIds.length === 0) return undefined;
+    promptIds.forEach(registerLiveSaveListener);
+    return () => promptIds.forEach(unregisterLiveSaveListener);
+  }, [pendingPrompts]);
 
   useEffect(() => {
     if (!processing) return;

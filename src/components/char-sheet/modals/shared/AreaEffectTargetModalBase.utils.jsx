@@ -1,4 +1,3 @@
-import { addEntry } from '../../../../services/ui/logService.js';
 import storage from '../../../../services/ui/storage.js';
 import { setCombatSummaryCache } from '../../../../services/encounters/combatData.js';
 
@@ -71,31 +70,11 @@ export function renderResultsSection({ results, pendingPrompts, allResolved, sav
   );
 }
 
-// Honest save lane (bug-setconditionmodal-saves-logged-as-caster-damage-rolls):
-// this helper chronicles the SAVING THROW itself — the total/rolls/bonus it
-// receives are the TARGET's save numbers, never a damage roll. Actor is the
-// creature making the save and rollType is 'save', so the row renders through
-// the describeSaveRoll / LogRollEntry save lane (mirrors the fixed
-// SaveAttackAoeModal.applyPlayerSaveDamage shape). Damage lanes keep their own
-// dedicated save-damage rows carrying the real damage formula/total (e.g.
-// SaveAttackHealModal applyAndLogHealNpcDamage / applyAndLogSaveDamage).
-export function logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total, rolls, bonus }) {
-  addEntry(campaignName, {
-    type: 'roll',
-    name: featureName,
-    characterName: targetName,
-    rollType: 'save',
-    attackerName,
-    targetName,
-    saveDc,
-    saveType,
-    saveResult: success ? 'success' : 'failure',
-    total,
-    rolls,
-    bonus,
-    timestamp: Date.now(),
-  }).catch((e) => { console.error('[AreaEffectModal] Error:', e); });
-}
+// logSaveEntry implementation moved to the shared service lane
+// (services/automation/common/savePromptConsequence.js) so the durable
+// replayed-save apply side chronicles the byte-identical save row; re-exported
+// here unchanged for every existing consumer.
+export { logSaveEntry } from '../../../../services/automation/common/savePromptConsequence.js';
 
 export function persistAndNotify(combatSummary, campaignName) {
   setCombatSummaryCache(combatSummary, campaignName);

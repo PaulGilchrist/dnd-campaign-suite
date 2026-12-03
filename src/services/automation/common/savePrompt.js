@@ -191,6 +191,14 @@ export function unregisterLiveSaveListener(promptId) {
     liveSaveListenerIds.delete(promptId);
 }
 
+// Registry read for the durable replayed-save apply side
+// (savePromptConsequence.js): true while a same-page consumer chain owns
+// this promptId — the mounted lane applies its own outcome and the replayed
+// apply side must not fire beside it.
+export function hasLiveSaveListener(promptId) {
+    return liveSaveListenerIds.has(promptId);
+}
+
 // Cross-tab liveness signal for the lapsed-copy branch (backlog 2026-11-18
 // NB: the two-tab answer face must not claim "after a page reload" when
 // nothing reloaded). liveSaveListenerIds above is PAGE-LOCAL — the resolving

@@ -3,6 +3,7 @@ import utils from '../../services/ui/utils.js';
 import { rollD20, rollExpression } from '../../services/dice/diceRoller.js';
 import { sendSaveResult, clearSavePrompt } from '../../services/combat/conditions/savePromptService.js';
 import { dropPendingSavePrompt, resolveConsumerlessSavePrompt } from '../../services/automation/common/savePrompt.js';
+import { applyReplayedSaveConsequence } from '../../services/automation/common/savePromptConsequence.js';
 import Subscriber from './Subscriber.jsx';
 import CreatureBadge from './CreatureBadge.jsx';
 import { getSaveDisadvantage, getHolyAuraSaveAdvantage, getHolyNimbusSaveAdvantage, promptQueueCounterText } from './savePromptUtils.js';
@@ -547,7 +548,7 @@ function appendSavePrompt(prev, event, prefix) {
 }
 
 // Shared submit path for Dismiss/Done with a resolved result.
-function submitResultAndClear(campaignName, current, result, { includeBaneRoll, evasionActive, sendExtra, clearPrompt, advance }) {
+function submitResultAndClear(campaignName, current, result, { includeBaneRoll, evasionActive, sendExtra, clearPrompt, advance, characters, combatSummary }) {
   const saveBonus = result.saveBonus;
   const rollMode = result.mode || 'normal';
   const rawRolls = result.rawRolls || [result.roll];
@@ -577,6 +578,19 @@ function submitResultAndClear(campaignName, current, result, { includeBaneRoll, 
     total: result.total,
     saveBonus,
   });
+
+  // Durable replayed-save apply side (bug-replayed-save-prompt-resolves-with-
+  // zero-consequences): a stacker prompt carrying a persisted `consequence`
+  // contract lands its condition/clock/rows here when no live same-page
+  // consumer exists (the owning AoE modal died with a reload). Registry-gated
+  // inside (savePromptConsequence.js) — a mounted stacker never double-applies,
+  // and prompts without a contract are byte-inert.
+  applyReplayedSaveConsequence(campaignName, current, {
+    success: result.success,
+    roll: result.roll,
+    total: result.total,
+    saveBonus,
+  }, { characters, combatSummary });
 
   window.dispatchEvent(new CustomEvent('save-result', {
     detail: {
@@ -1097,10 +1111,11 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
 
   const handleDismiss = useCallback(() => {
     if (!current) return;
+    const combatSummary = getCombatSummary(campaignName);
     if (current.result) {
       submitResultAndClear(campaignName, current, current.result, {
         includeBaneRoll: false, evasionActive: lastEvasionState,
-        clearPrompt: () => clearPrompt(current), advance,
+        clearPrompt: () => clearPrompt(current), advance, characters, combatSummary,
       });
       return;
     }
@@ -1125,13 +1140,18 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
     // restore otherwise (savePrompt.js writes the honest lapse copy, no-ops
     // when a same-page chain is listening).
     resolveConsumerlessSavePrompt(campaignName, current, null);
+    // Replayed stacker prompt dismissed un-rolled (same bug family): the dead
+    // consumer's honest refusal row still rides — dismissal lands NO outcome,
+    // so nothing else is applied (savePromptConsequence.js gate: no live
+    // listener, contract present).
+    applyReplayedSaveConsequence(campaignName, current, null, { characters, combatSummary });
     window.dispatchEvent(new CustomEvent('save-dismissed', {
       detail: { promptId: current.promptId, targetName: current.targetName },
     }));
     dropPendingSavePrompt(campaignName, current.promptId);
     clearPrompt(current);
     advance();
-  }, [campaignName, current, lastEvasionState, clearPrompt, advance]);
+  }, [campaignName, current, lastEvasionState, clearPrompt, advance, characters]);
 
   const handleRollSave = useCallback(async () => {
     if (!current) return;
@@ -1168,8 +1188,10 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
       sendExtra: { baneRoll: result.baneRoll },
       clearPrompt: () => clearPrompt(current),
       advance,
+      characters,
+      combatSummary: getCombatSummary(campaignName),
     });
-  }, [campaignName, current, lastEvasionState, clearPrompt, advance]);
+  }, [campaignName, current, lastEvasionState, clearPrompt, advance, characters]);
 
   // CLA-211: persist the GM's per-save share selection to the runtime store
   // (broadcast, skipSync=false) keyed by promptId so every adjudication lane

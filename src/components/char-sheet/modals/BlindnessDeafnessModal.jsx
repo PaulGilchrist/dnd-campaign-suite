@@ -1,18 +1,28 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import './BlindnessDeafnessModal.css';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../../services/rules/effects/expirations.js';
-import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 import { rollD20 } from '../../../services/dice/diceRoller.js';
-import { addCondition } from '../../../services/combat/conditions/conditionSaveService.js';
 import utils from '../../../services/ui/utils.js';
 import { sendSavePrompt, sendSaveResult } from '../../../services/combat/conditions/savePromptService.js';
 import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
+import { buildConditionConsequence, applyConditionConsequence } from '../../../services/automation/common/savePromptConsequence.js';
 import { dismissedNoEffectResult } from './shared/AreaEffectSaveFlow.utils.js';
 import { getEffectOptions } from '../../../services/automation/handlers/spells/blindnessDeafnessHandler.js';
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { addEntry } from '../../../services/ui/logService.js';
+
+// Lane G1 (owner ruling D4=A 2026-11-29): BOTH disk rulesets author
+// Blindness/Deafness '1 minute', concentration FALSE (spells.json) — no
+// concentration machinery lives here, so the expiration clock is THE ender:
+// FINITE 10 rounds at 1 round = 6 seconds, class DERIVED via
+// sweepClassForRounds inside the shared apply (10 ⇒ 'combat': a new initiative
+// roll, short rest, or long rest drain it early, whichever seam hits first).
+// The pre-fix ghost call carried no rounds — an immortal hold. The modal's
+// own 'initiative-rolled' listener stays the in-modal primary clear for the
+// caster's next combat, and the GM manual-remove lane stays available; the
+// clock backstops both.
+const EXPIRY_ROUNDS = 10;
 
 // Payload props contract: blindnessDeafnessHandler is the SOLE producer and
 // always ships the slot-derived maxTargets cap (level 2 → 1, +1 per slot
@@ -24,62 +34,28 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
 
     const effectOptions = getEffectOptions();
 
-    const applyConditionToCreature = useCallback((targetName, saveDcValue, condKey, ctx) => {
-        const effectDef = effectOptions.find(e => e.key === condKey);
-        if (!effectDef) return;
-
-        const targetCharacter = characters?.find(c => utils.getName(c.name) === targetName);
-        const targetStats = targetCharacter?.computedStats || targetCharacter;
-
-        addCondition({
-            combatSummary: ctx.combatSummary,
-            creatureName: targetName,
-            conditionDef: effectDef,
-            dc: saveDcValue,
-            ability: 'CON',
-            getRuntimeValue,
-            setRuntimeValue,
-            campaignName,
-            playerStats: targetStats,
-        });
-    }, [campaignName, characters, effectOptions]);
-
+    // Single-source condition commit shared with the durable replayed-save
+    // apply side (savePromptConsequence.js) — a reload-resolved prompt lands
+    // byte-identical consequences to this mounted lane. setAffectedTargets
+    // stays modal-local (it feeds the initiative-rolled nullifier below).
     const addConditionToCreature = useCallback((targetName, saveDcValue, effect, ctx) => {
-        applyConditionToCreature(targetName, saveDcValue, effect.condition, ctx);
-
-        // The old victim-side per-condition effect-flag runtime write was a
-        // DEAD lane: zero readers app-wide (the initiative listener below
-        // only nulled it back). Deleted 2026-12-03 — addCondition + the
-        // expiration clock below are the whole commit contract. The key name
-        // and its resurrection pins live in the handlers test lane.
-
-        // LANE G1 (owner ruling D4=A 2026-11-29): BOTH disk rulesets author
-        // Blindness/Deafness '1 minute', concentration FALSE (spells.json) —
-        // no concentration machinery lives here, so this clock is THE ender:
-        // FINITE 10 rounds at 1 round = 6 seconds + the class DERIVED via
-        // sweepClassForRounds (10 ⇒ 'combat': a new initiative roll, short
-        // rest, or long rest drain it early; whichever seam hits first). The
-        // pre-fix ghost call carried no rounds — an immortal hold. The modal's
-        // own 'initiative-rolled' listener above stays the in-modal primary
-        // clear for the caster's next combat, and the GM manual-remove lane
-        // stays available; the clock backstops both.
-        addExpiration({ attackerName, targetName, effects: [
-            { type: 'condition', condition: effect.condition },
-        ], campaignName, rounds: 10, until: sweepClassForRounds(10) });
+        applyConditionConsequence(campaignName, {
+            consequence: buildConditionConsequence({
+                featureName,
+                effect,
+                dc: saveDcValue,
+                ability: 'CON',
+                attackerName,
+                expiryRounds: EXPIRY_ROUNDS,
+            }),
+            conditionDef: effect,
+            targetName,
+            characters,
+            combatSummary: ctx.combatSummary,
+        });
 
         setAffectedTargets(prev => [...prev, { targetName, condition: effect.condition }]);
-
-        addEntry(campaignName, {
-            type: 'condition',
-            action: 'applied',
-            characterName: targetName,
-            condition: effect.label,
-            dc: saveDcValue,
-            ability: 'CON',
-            sourceName: attackerName,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[BlindnessDeafness] Error:', e); });
-    }, [attackerName, campaignName, applyConditionToCreature]);
+    }, [attackerName, campaignName, characters, featureName]);
 
     const handleSelectEffect = useCallback((effect) => {
         setSelectedEffect(effect);
@@ -135,6 +111,21 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
                     saveType: 'CON',
                     saveDc,
                     sourceName: attackerName,
+                    // Durable outcome contract (bug-replayed-save-prompt-
+                    // resolves-with-zero-consequences): rides the arrival key
+                    // through a reload so the SavePromptModal resolve seam can
+                    // land the condition/clock/rows via the shared apply even
+                    // when this stacker has unmounted. The mounted lane stays
+                    // the live consumer (base registers the promptIds in the
+                    // live-listener registry) and is never double-applied.
+                    consequence: buildConditionConsequence({
+                        featureName,
+                        effect,
+                        dc: saveDc,
+                        ability: 'CON',
+                        attackerName,
+                        expiryRounds: EXPIRY_ROUNDS,
+                    }),
                 });
 
                 // No log row at arm time (bug-setconditionmodal-saves-logged-as-

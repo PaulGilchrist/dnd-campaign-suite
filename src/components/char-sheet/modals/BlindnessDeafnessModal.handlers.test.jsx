@@ -414,12 +414,26 @@ describe('BlindnessDeafnessModal handlers', () => {
             });
 
             expect(ctx.setProcessing).toHaveBeenCalledWith(true);
+            // The payload carries the durable `consequence` contract (bug-
+            // replayed-save-prompt-resolves-with-zero-consequences): it rides
+            // the arrival key through a reload so the replayed resolve can
+            // land the condition/clock/rows without this mounted modal.
             expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith('test-campaign', {
                 promptId: 'test-guid-123',
                 targetName: 'Elf Mage',
                 saveType: 'CON',
                 saveDc: 14,
                 sourceName: 'Witch1',
+                consequence: {
+                    kind: 'condition',
+                    featureName: 'Blindness/Deafness',
+                    condition: 'blinded',
+                    conditionLabel: 'Blinded',
+                    dc: 14,
+                    ability: 'CON',
+                    attackerName: 'Witch1',
+                    expiryRounds: 10,
+                },
             });
             // The GM never rolls or commits state for a player target.
             expect(diceRoller.rollD20).not.toHaveBeenCalled();
