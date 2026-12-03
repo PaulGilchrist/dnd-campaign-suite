@@ -92,8 +92,16 @@ describe('ResourcePoolModal dismissal', () => {
     expect(screen.getByText('Wild Resurgence')).toBeInTheDocument();
     expect(screen.getByText(/Convert between Wild Shape uses and spell slots/i)).toBeInTheDocument();
 
-    fireEvent.click(document.querySelector('.resource-pool-overlay'));
-    fireEvent.click(document.querySelector('.resource-pool-modal'));
+    // Run-AB census pin: the mounted modal is found by the standard sheet-modal
+    // overlay locator and carries the shared sp-* chrome (sp-overlay adoption).
+    const overlay = document.querySelector('.sp-overlay, .popup-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-header')).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-body')).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-actions')).not.toBeNull();
+
+    fireEvent.click(overlay);
+    fireEvent.click(overlay.querySelector('.sp-modal'));
     expect(handleClose).not.toHaveBeenCalled();
 
     fireEvent.keyDown(document, { key: 'Escape' });

@@ -115,8 +115,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-02 run AB — sheet modal overlay classes are fragmented: `ResourcePoolModal` roots `.resource-pool-overlay` INLINE in `.char-sheet ct-container`** while every sibling interactive row mounts `.sp-overlay`/`.popup-modal` chrome. Consequences: census/close-keyboard law must special-case it (playbook §11), and it renders as an inline block rather than a table-level overlay — inconsistent feel vs the chooser it sits next to. Consider porting `ResourcePoolModal` onto the shared `sp-overlay` shell (its Cancel/Escape handlers already exist); keep the `resource-pool-*` semantic classes for content styling.
-
 
 ## Blocked / not verified (replaced this run — run AB)
 

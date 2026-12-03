@@ -1,3 +1,8 @@
+/* Chrome NOTE (2026-12-02 run AB sp-overlay adoption): ResourcePoolModal itself
+   now mounts the shared `.sp-overlay`/`.sp-modal` shell (SavePromptModal.css);
+   the overlay/modal box rules below still serve the INLINE siblings
+   MoonlightStepResourceModal and WildCompanionModal. The `resource-pool-*`
+   content rules (sections, tables, blocked copy, actions) are shared by all three. */
 .resource-pool-overlay {
   position: fixed;
   top: 0;

@@ -1,7 +1,9 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js'
 import { getCurrentCombatRound } from '../../../services/encounters/combatData.js'
 import { addEntry } from '../../../services/ui/logService.js'
+import '../../common/SavePromptModal.css'
 import './ResourcePoolModal.css'
 
 const FWD_USED_KEY = 'wildResurgenceFwdUsedRound'
@@ -241,20 +243,32 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
     return () => document.removeEventListener('keydown', handleKey)
   }, [onClose])
 
+  // Overlay-family chrome (backlog 2026-12-02 run AB sp-overlay adoption): the
+  // root is the shared `.sp-overlay` shell (SavePromptModal.css) so sheet-modal
+  // overlay censuses (`.sp-overlay, .popup-overlay`) find this modal like every
+  // sibling chooser. The `resource-pool-*` classes stay on the CONTENT (sections,
+  // tables, blocked copy, radios) for styling and test locators.
+  const overlayRef = useRef(null)
+  useOverlayEntranceFocus(overlayRef)
+
   return (
-    <div className="resource-pool-overlay no-print">
-      <div className="resource-pool-modal">
-        <h3><i className="fas fa-leaf"></i> Wild Resurgence</h3>
-        <p className="resource-pool-subtitle">Convert between Wild Shape uses and spell slots</p>
+    <div className="sp-overlay no-print" ref={overlayRef}>
+      <div className="sp-modal sp-modal--wide">
+        <div className="sp-header">
+          <i className="fas fa-leaf"></i> Wild Resurgence
+        </div>
+        <div className="sp-body">
+          <p className="resource-pool-subtitle">Convert between Wild Shape uses and spell slots</p>
 
-        <ForwardConversionSection fwdHasConversion={fwdHasConversion} fwdPrereqsMet={fwdPrereqsMet} currentWS={currentWS} currentSlots={currentSlots} maxSlots={maxSlots} selectedLevel={selectedLevel} setSelectedLevel={setSelectedLevel} canForward={canForward} handleForward={handleForward} />
+          <ForwardConversionSection fwdHasConversion={fwdHasConversion} fwdPrereqsMet={fwdPrereqsMet} currentWS={currentWS} currentSlots={currentSlots} maxSlots={maxSlots} selectedLevel={selectedLevel} setSelectedLevel={setSelectedLevel} canForward={canForward} handleForward={handleForward} />
 
-        <ArchdruidConversionSection isArchdruid={isArchdruid} currentWS={currentWS} currentSlots={currentSlots} maxSlots={maxSlots} archdruidUses={archdruidUses} setArchdruidUses={setArchdruidUses} archdruidTargetLevel={archdruidTargetLevel} archdruidCanConvert={archdruidCanConvert} handleArchdruidConvert={handleArchdruidConvert} />
+          <ArchdruidConversionSection isArchdruid={isArchdruid} currentWS={currentWS} currentSlots={currentSlots} maxSlots={maxSlots} archdruidUses={archdruidUses} setArchdruidUses={setArchdruidUses} archdruidTargetLevel={archdruidTargetLevel} archdruidCanConvert={archdruidCanConvert} handleArchdruidConvert={handleArchdruidConvert} />
 
-        <ReverseConversionSection isArchdruid={isArchdruid} revHasConversion={revHasConversion} revPrereqsMet={revPrereqsMet} currentWS={currentWS} revUsedThisRest={revUsedThisRest} revSlotsFull={revSlotsFull} handleReverse={handleReverse} />
+          <ReverseConversionSection isArchdruid={isArchdruid} revHasConversion={revHasConversion} revPrereqsMet={revPrereqsMet} currentWS={currentWS} revUsedThisRest={revUsedThisRest} revSlotsFull={revSlotsFull} handleReverse={handleReverse} />
+        </div>
 
-        <div className="resource-pool-actions resource-pool-cancel">
-          <button className="char-btn ct-btn" onClick={onClose}>
+        <div className="sp-actions">
+          <button className="sp-dismiss-btn" onClick={onClose}>
             <i className="fa-solid fa-times"></i> Cancel
           </button>
         </div>
