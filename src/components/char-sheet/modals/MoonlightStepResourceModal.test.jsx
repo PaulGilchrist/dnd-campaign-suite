@@ -213,12 +213,30 @@ describe('MoonlightStepResourceModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('mounts on the shared sp-overlay shell (run-AC sibling port of 603e86717)', () => {
+    render(<MoonlightStepResourceModal {...makeProps()} />);
+    // Census pin: the standard sheet-modal overlay locator FINDS this modal
+    // (the old INLINE `.resource-pool-overlay` root false-cleared it).
+    const overlay = document.querySelector('.sp-overlay, .popup-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveClass('no-print');
+    expect(document.querySelector('.resource-pool-overlay')).toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-header')).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-body')).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-actions')).not.toBeNull();
+    expect(overlay.querySelector('.sp-actions > .sp-dismiss-btn')).not.toBeNull();
+    // The `resource-pool-*` content classes survive inside the shell.
+    expect(overlay.querySelector('.resource-pool-table')).not.toBeNull();
+    // Entrance focus lands inside the modal (useOverlayEntranceFocus).
+    expect(overlay.contains(document.activeElement)).toBe(true);
+  });
+
   it('closes on Escape and Cancel, not on overlay click, and detaches the key listener on unmount', () => {
     const onClose = vi.fn();
     const { container, unmount } = render(<MoonlightStepResourceModal {...makeProps({ onClose })} />);
-    fireEvent.click(container.querySelector('.resource-pool-overlay'));
+    fireEvent.click(container.querySelector('.sp-overlay'));
     expect(onClose).not.toHaveBeenCalled();
-    expect(container.querySelector('.resource-pool-modal')).toBeInTheDocument();
+    expect(container.querySelector('.sp-modal')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

@@ -1,6 +1,8 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js'
 import { addEntry } from '../../../services/ui/logService.js'
+import '../../common/SavePromptModal.css'
 import './ResourcePoolModal.css'
 
 // Dedicated to the 2024 Moonlight Step resource_pool automation. Disk law
@@ -80,46 +82,58 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
     return () => document.removeEventListener('keydown', handleKey)
   }, [onClose])
 
-  return (
-    <div className="resource-pool-overlay no-print">
-      <div className="resource-pool-modal">
-        <h3><i className="fas fa-moon"></i> Moonlight Step — Restore Uses</h3>
-        <p className="resource-pool-subtitle">Expend a level 2+ spell slot to regain 1 use of Moonlight Step</p>
+  // Overlay-family chrome (backlog 2026-12-02 run AC sp-overlay adoption — the
+  // sibling port of `603e86717`): the root is the shared `.sp-overlay` shell
+  // (SavePromptModal.css) so sheet-modal overlay censuses (`.sp-overlay,
+  // .popup-overlay`) find this modal like every sibling chooser. The
+  // `resource-pool-*` classes stay on the CONTENT for styling and test locators.
+  const overlayRef = useRef(null)
+  useOverlayEntranceFocus(overlayRef)
 
-        <div className="resource-pool-section">
-          <h4>Spell Slot → Moonlight Step Uses</h4>
-          <p className="resource-pool-hint">Current uses: {currentUses}/{maxUses}</p>
-          <table className="resource-pool-table">
-            <thead>
-              <tr><th>Level</th><th>Available</th><th>Select</th></tr>
-            </thead>
-            <tbody>
-              {Object.keys(availableSlots).map(Number).map(lvl => (
-                <tr key={`fwd-${lvl}`} className={availableSlots[lvl] === 0 ? 'resource-pool-dim' : ''}>
-                  <td>{lvl}</td>
-                  <td>{availableSlots[lvl]} / {maxSlots[lvl]}</td>
-                  <td>
-                    <input
-                      type="radio"
-                      name="slotLevel"
-                      checked={selectedLevel === lvl}
-                      disabled={availableSlots[lvl] === 0}
-                      onChange={() => setSelectedLevel(lvl)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="resource-pool-actions">
-            <button className="char-btn ct-btn ct-btn-primary" onClick={handleConvert} disabled={!canConvert}>
-              <i className="fa-solid fa-check"></i> Expend Level {selectedLevel} Slot
-            </button>
+  return (
+    <div className="sp-overlay no-print" ref={overlayRef}>
+      <div className="sp-modal sp-modal--wide">
+        <div className="sp-header">
+          <i className="fas fa-moon"></i> Moonlight Step — Restore Uses
+        </div>
+        <div className="sp-body">
+          <p className="resource-pool-subtitle">Expend a level 2+ spell slot to regain 1 use of Moonlight Step</p>
+
+          <div className="resource-pool-section">
+            <h4>Spell Slot → Moonlight Step Uses</h4>
+            <p className="resource-pool-hint">Current uses: {currentUses}/{maxUses}</p>
+            <table className="resource-pool-table">
+              <thead>
+                <tr><th>Level</th><th>Available</th><th>Select</th></tr>
+              </thead>
+              <tbody>
+                {Object.keys(availableSlots).map(Number).map(lvl => (
+                  <tr key={`fwd-${lvl}`} className={availableSlots[lvl] === 0 ? 'resource-pool-dim' : ''}>
+                    <td>{lvl}</td>
+                    <td>{availableSlots[lvl]} / {maxSlots[lvl]}</td>
+                    <td>
+                      <input
+                        type="radio"
+                        name="slotLevel"
+                        checked={selectedLevel === lvl}
+                        disabled={availableSlots[lvl] === 0}
+                        onChange={() => setSelectedLevel(lvl)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="resource-pool-actions">
+              <button className="char-btn ct-btn ct-btn-primary" onClick={handleConvert} disabled={!canConvert}>
+                <i className="fa-solid fa-check"></i> Expend Level {selectedLevel} Slot
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="resource-pool-actions resource-pool-cancel">
-          <button className="char-btn ct-btn" onClick={onClose}>
+        <div className="sp-actions">
+          <button className="sp-dismiss-btn" onClick={onClose}>
             <i className="fa-solid fa-times"></i> Cancel
           </button>
         </div>

@@ -1,6 +1,8 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js'
 import { addEntry } from '../../../services/ui/logService.js'
+import '../../common/SavePromptModal.css'
 import './ResourcePoolModal.css'
 
 function WildCompanionModal({ playerStats, campaignName, onClose }) {
@@ -76,60 +78,72 @@ function WildCompanionModal({ playerStats, campaignName, onClose }) {
     return () => document.removeEventListener('keydown', handleKey)
   }, [onClose])
 
-  return (
-    <div className="resource-pool-overlay no-print">
-      <div className="resource-pool-modal">
-        <h3><i className="fas fa-leaf"></i> Wild Companion</h3>
-        <p className="resource-pool-subtitle">Cast Find Familiar without Material components</p>
+  // Overlay-family chrome (backlog 2026-12-02 run AC sp-overlay adoption — the
+  // sibling port of `603e86717`): the root is the shared `.sp-overlay` shell
+  // (SavePromptModal.css) so sheet-modal overlay censuses (`.sp-overlay,
+  // .popup-overlay`) find this modal like every sibling chooser. The
+  // `resource-pool-*` classes stay on the CONTENT for styling and test locators.
+  const overlayRef = useRef(null)
+  useOverlayEntranceFocus(overlayRef)
 
-        <div className="resource-pool-section">
-          <h4>Expend a Spell Slot</h4>
-          <p className="resource-pool-hint">Choose a spell slot level to expend for Find Familiar.</p>
-          <table className="resource-pool-table">
-            <thead>
-              <tr><th>Level</th><th>Available</th><th>Select</th></tr>
-            </thead>
-            <tbody>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(lvl => (
-                <tr key={`slot-${lvl}`} className={currentSlots[lvl] === 0 ? 'resource-pool-dim' : ''}>
-                  <td>{lvl}</td>
-                  <td>{currentSlots[lvl]} / {maxSlots[lvl]}</td>
-                  <td>
-                    <input
-                      type="radio"
-                      name="wildCompanionSlotLevel"
-                      checked={selectedLevel === lvl}
-                      disabled={currentSlots[lvl] === 0}
-                      onChange={() => setSelectedLevel(lvl)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="resource-pool-actions">
-            <button className="char-btn ct-btn ct-btn-primary" onClick={handleSpellSlot} disabled={!slotHasAvailable}>
-              <i className="fa-solid fa-check"></i> Expend Level {selectedLevel} Slot
-            </button>
+  return (
+    <div className="sp-overlay no-print" ref={overlayRef}>
+      <div className="sp-modal sp-modal--wide">
+        <div className="sp-header">
+          <i className="fas fa-leaf"></i> Wild Companion
+        </div>
+        <div className="sp-body">
+          <p className="resource-pool-subtitle">Cast Find Familiar without Material components</p>
+
+          <div className="resource-pool-section">
+            <h4>Expend a Spell Slot</h4>
+            <p className="resource-pool-hint">Choose a spell slot level to expend for Find Familiar.</p>
+            <table className="resource-pool-table">
+              <thead>
+                <tr><th>Level</th><th>Available</th><th>Select</th></tr>
+              </thead>
+              <tbody>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(lvl => (
+                  <tr key={`slot-${lvl}`} className={currentSlots[lvl] === 0 ? 'resource-pool-dim' : ''}>
+                    <td>{lvl}</td>
+                    <td>{currentSlots[lvl]} / {maxSlots[lvl]}</td>
+                    <td>
+                      <input
+                        type="radio"
+                        name="wildCompanionSlotLevel"
+                        checked={selectedLevel === lvl}
+                        disabled={currentSlots[lvl] === 0}
+                        onChange={() => setSelectedLevel(lvl)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="resource-pool-actions">
+              <button className="char-btn ct-btn ct-btn-primary" onClick={handleSpellSlot} disabled={!slotHasAvailable}>
+                <i className="fa-solid fa-check"></i> Expend Level {selectedLevel} Slot
+              </button>
+            </div>
+          </div>
+
+          <div className="resource-pool-section">
+            <h4>Expend Wild Shape</h4>
+            <p className="resource-pool-hint">Use one Wild Shape use instead of a spell slot.</p>
+            {currentWS <= 0 ? (
+              <p className="resource-pool-blocked">You have no Wild Shape uses remaining.</p>
+            ) : (
+              <div className="resource-pool-actions">
+                <button className="char-btn ct-btn ct-btn-primary" onClick={handleWildShape}>
+                  <i className="fa-solid fa-check"></i> Expend 1 Wild Shape
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="resource-pool-section">
-          <h4>Expend Wild Shape</h4>
-          <p className="resource-pool-hint">Use one Wild Shape use instead of a spell slot.</p>
-          {currentWS <= 0 ? (
-            <p className="resource-pool-blocked">You have no Wild Shape uses remaining.</p>
-          ) : (
-            <div className="resource-pool-actions">
-              <button className="char-btn ct-btn ct-btn-primary" onClick={handleWildShape}>
-                <i className="fa-solid fa-check"></i> Expend 1 Wild Shape
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="resource-pool-actions resource-pool-cancel">
-          <button className="char-btn ct-btn" onClick={onClose}>
+        <div className="sp-actions">
+          <button className="sp-dismiss-btn" onClick={onClose}>
             <i className="fa-solid fa-times"></i> Cancel
           </button>
         </div>

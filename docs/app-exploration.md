@@ -119,8 +119,7 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-02 run AC) `MoonlightStepResourceModal` and `WildCompanionModal` still root INLINE (`.resource-pool-overlay`) — sheet-modal overlay censuses false-clear them (law in playbook §11/§12) — and they share ResourcePoolModal's non-reactive slot/uses reads + commit-trusts-render-closure shape that produced `bug-resourcepoolmodal-stale-dwell-commit-revives-full-slot-burn`. When that bug's fix lands, port the siblings onto the shared `.sp-overlay` shell in the same pass and route all converters through one commit-time re-read helper.
-- (2026-12-02 run AC) Post-`603e86717` the live modal content no longer carries a `.resource-pool-modal` wrapper class (census `rpContentClasses:false` — only `.resource-pool-blocked`/radios survive), while the commit message and `ResourcePoolModal.css` box rules still speak that vocabulary; locators/docs keyed on `.resource-pool-modal` now MISS the live DOM. Refresh the locator vocabulary (or re-add the content wrapper class) when next touching the modal.
+ <!-- improvement backlog consumed 2026-12-03 by improve moonlight-wild-companion-sp-overlay-shell: BOTH run-AC bullets resolved — the two siblings rode the shared `.sp-overlay` shell (mirroring `603e86717`), the dead inline `.resource-pool-overlay`/`.resource-pool-modal`/`.resource-pool-cancel` box rules retired from `ResourcePoolModal.css`, and the playbook census law corrected in place. The commit-time re-read half stays with the OPEN bug `bug-resourcepoolmodal-stale-dwell-commit-revives-full-slot-burn` (bug-fix flow owns it; siblings keep the same non-reactive read shape BY DESIGN until that fix lands). -->
 
 
 ## Blocked / not verified (replaced this run — run AC)

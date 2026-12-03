@@ -1,40 +1,9 @@
-/* Chrome NOTE (2026-12-02 run AB sp-overlay adoption): ResourcePoolModal itself
-   now mounts the shared `.sp-overlay`/`.sp-modal` shell (SavePromptModal.css);
-   the overlay/modal box rules below still serve the INLINE siblings
-   MoonlightStepResourceModal and WildCompanionModal. The `resource-pool-*`
-   content rules (sections, tables, blocked copy, actions) are shared by all three. */
-.resource-pool-overlay {
-  position: fixed;
-  top: 0;
-  left: var(--sidebar-w);
-  width: calc(100vw - var(--sidebar-w));
-  height: 100vh;
-  background: rgba(0,0,0,0.85);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
-}
-
-.resource-pool-modal {
-  background: var(--background-color-header-inner);
-  color: var(--color-header-inner);
-  border: 1px solid var(--color-header);
-  border-radius: 8px;
-  padding: 24px;
-  max-width: 520px;
-  width: 90%;
-  max-height: 85vh;
-  overflow-y: auto;
-  box-shadow: 0 4px 24px rgba(0,0,0,0.4);
-}
-
-.resource-pool-modal h3 {
-  color: var(--color-header);
-  margin: 0 0 4px;
-  font-size: 1.3em;
-}
-
+/* Chrome NOTE (2026-12-02 run AC sp-overlay adoption): all three resource-pool
+   modals (ResourcePoolModal `603e86717` + siblings MoonlightStepResourceModal
+   and WildCompanionModal) now mount the shared `.sp-overlay`/`.sp-modal` shell
+   (SavePromptModal.css). The retired inline `.resource-pool-overlay`/
+   `.resource-pool-modal` root box rules are GONE — only the `resource-pool-*`
+   CONTENT rules below remain, shared by all three modals. */
 .resource-pool-subtitle {
   margin: 0 0 12px;
   font-size: 0.85em;
@@ -99,8 +68,3 @@
   margin-top: 8px;
 }
 
-.resource-pool-cancel {
-  margin-top: 16px;
-  border-top: 1px solid var(--border-color-light);
-  padding-top: 12px;
-}

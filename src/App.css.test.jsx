@@ -491,7 +491,6 @@ describe('App.css', () => {
       ['components/initiative/QuickMonsterSpawn.css', '.qms-overlay'],
       ['components/encounter/MonsterCardModal.css', '.mc-overlay'],
       ['components/char-sheet/modals/CircleOfTheLandSpellsModal.css', '.cotl-overlay'],
-      ['components/char-sheet/modals/ResourcePoolModal.css', '.resource-pool-overlay'],
       ['components/char-sheet/modals/NaturalRecoveryModal.css', '.nr-overlay'],
       ['components/char-sheet/modals/FontOfMagicModal.css', '.font-of-magic-overlay'],
     ];

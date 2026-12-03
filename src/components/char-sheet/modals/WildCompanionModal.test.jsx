@@ -227,6 +227,24 @@ describe('WildCompanionModal', () => {
     );
   });
 
+  it('mounts on the shared sp-overlay shell (run-AC sibling port of 603e86717)', () => {
+    render(<WildCompanionModal {...makeProps()} />);
+    // Census pin: the standard sheet-modal overlay locator FINDS this modal
+    // (the old INLINE `.resource-pool-overlay` root false-cleared it).
+    const overlay = document.querySelector('.sp-overlay, .popup-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveClass('no-print');
+    expect(document.querySelector('.resource-pool-overlay')).toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-header')).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-body')).not.toBeNull();
+    expect(overlay.querySelector('.sp-modal > .sp-actions')).not.toBeNull();
+    expect(overlay.querySelector('.sp-actions > .sp-dismiss-btn')).not.toBeNull();
+    // The `resource-pool-*` content classes survive inside the shell.
+    expect(overlay.querySelector('.resource-pool-table')).not.toBeNull();
+    // Entrance focus lands inside the modal (useOverlayEntranceFocus).
+    expect(overlay.contains(document.activeElement)).toBe(true);
+  });
+
   it('calls onClose when the Escape key is pressed', () => {
     const onClose = vi.fn();
     render(<WildCompanionModal {...makeProps({ onClose })} />);
@@ -238,7 +256,7 @@ describe('WildCompanionModal', () => {
     const onClose = vi.fn();
     render(<WildCompanionModal {...makeProps({ onClose })} />);
     // backdrop (plain overlay div, no role) must not dismiss
-    fireEvent.click(document.querySelector('.resource-pool-overlay'));
+    fireEvent.click(document.querySelector('.sp-overlay'));
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
