@@ -268,9 +268,11 @@ describe('ResourcePoolModal archdruid conversion', () => {
     single.unmount();
 
     // Two uses convert into a level 4 slot; the log description goes plural.
+    // The level 4 row needs VACANCY (max 2, runtime 1): a full target level is
+    // refused in the regain direction, so the honest gain face is 1 -> 2.
     setupRuntimeMock({ wildShapeUses: 2, spell_slots_level_4: 1 });
     const stats = makePlayerStats({
-      spellAbilities: { ...makePlayerStats().spellAbilities, spell_slots_level_4: 1 },
+      spellAbilities: { ...makePlayerStats().spellAbilities, spell_slots_level_4: 2 },
     });
     renderModal(stats, ARCH);
 
@@ -282,7 +284,7 @@ describe('ResourcePoolModal archdruid conversion', () => {
       'Druid1',
       expect.objectContaining({
         wildShapeUses: 0,
-        spell_slots_level_4: 1, // runtime 1 + 1, capped at max 1
+        spell_slots_level_4: 2, // runtime 1 + 1 into a vacancy of max 2
       }),
       'test-campaign'
     );
@@ -317,7 +319,7 @@ describe('ResourcePoolModal archdruid conversion', () => {
 // ── Reverse conversion (Wild Shape -> level 1 slot, once per Long Rest) ──
 
 describe('ResourcePoolModal reverse conversion', () => {
-  it('spends one use, refills the level 1 slot without exceeding its maximum, logs, and closes', () => {
+  it('spends one use, refills an open level 1 slot, logs, and closes', () => {
     setupRuntimeMock({ wildShapeUses: 1, spell_slots_level_1: 2 });
     const normal = renderModal(makePlayerStats(), REV);
     fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 1 Slot/i }));
@@ -338,22 +340,16 @@ describe('ResourcePoolModal reverse conversion', () => {
       timestamp: expect.any(Number),
     });
     expect(normal.handleClose).toHaveBeenCalled();
-    normal.unmount();
+  });
 
-    // At max slots the refill stays capped at the maximum.
+  it('refuses the conversion when the level 1 slots are already full, writing nothing', () => {
     setupRuntimeMock({ wildShapeUses: 1, spell_slots_level_1: 4 });
-    const capped = renderModal(makePlayerStats(), REV);
-    fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 1 Slot/i }));
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
-      'Druid1',
-      expect.objectContaining({
-        wildShapeUses: 0,
-        spell_slots_level_1: 4,
-        wildResurgenceReversedThisRest: true,
-      }),
-      'test-campaign'
-    );
-    expect(capped.handleClose).toHaveBeenCalled();
+    const { handleClose } = renderModal(makePlayerStats(), REV);
+    expect(screen.getByText(/Your level 1 spell slots are already full/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Convert .*Slot/i })).not.toBeInTheDocument();
+    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+    expect(handleClose).not.toHaveBeenCalled();
   });
 
   it('blocks the reverse conversion when there are no uses or it was already used this Long Rest, writing nothing', () => {

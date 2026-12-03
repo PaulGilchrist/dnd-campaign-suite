@@ -81,7 +81,7 @@ function ArchdruidConversionSection({ isArchdruid, currentWS, currentSlots, maxS
               {Array.from({ length: Math.min(currentWS, 4) }, (_, i) => i + 1).map(n => {
                 const lvl = Math.min(n * 2, 9)
                 return (
-                  <tr key={`arch-${n}`} className={currentSlots[lvl] === 0 || n > currentWS ? 'resource-pool-dim' : ''}>
+                  <tr key={`arch-${n}`} className={currentSlots[lvl] >= maxSlots[lvl] || n > currentWS ? 'resource-pool-dim' : ''}>
                     <td>{n}</td>
                     <td>{lvl}</td>
                     <td>{currentSlots[lvl]} / {maxSlots[lvl]}</td>
@@ -90,7 +90,7 @@ function ArchdruidConversionSection({ isArchdruid, currentWS, currentSlots, maxS
                         type="radio"
                         name="archdruidUses"
                         checked={archdruidUses === n}
-                        disabled={currentSlots[lvl] === 0 || n > currentWS}
+                        disabled={currentSlots[lvl] >= maxSlots[lvl] || n > currentWS}
                         onChange={() => setArchdruidUses(n)}
                       />
                     </td>
@@ -110,7 +110,7 @@ function ArchdruidConversionSection({ isArchdruid, currentWS, currentSlots, maxS
   )
 }
 
-function ReverseConversionSection({ isArchdruid, revHasConversion, revPrereqsMet, currentWS, handleReverse }) {
+function ReverseConversionSection({ isArchdruid, revHasConversion, revPrereqsMet, currentWS, revUsedThisRest, revSlotsFull, handleReverse }) {
   if (!revHasConversion || isArchdruid) return null
   return (
     <div className="resource-pool-section">
@@ -118,8 +118,10 @@ function ReverseConversionSection({ isArchdruid, revHasConversion, revPrereqsMet
       <p className="resource-pool-hint">Expend one Wild Shape use to regain a level 1 spell slot. Once per Long Rest.</p>
       {!revPrereqsMet && currentWS === 0 ? (
         <p className="resource-pool-blocked">You have no Wild Shape uses remaining.</p>
-      ) : !revPrereqsMet ? (
+      ) : !revPrereqsMet && revUsedThisRest ? (
         <p className="resource-pool-blocked">Already used this conversion this Long Rest.</p>
+      ) : !revPrereqsMet && revSlotsFull ? (
+        <p className="resource-pool-blocked">Your level 1 spell slots are already full.</p>
       ) : (
         <div className="resource-pool-actions">
           <button className="char-btn ct-btn ct-btn-primary" onClick={handleReverse}>
@@ -166,7 +168,10 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
   const fwdPrereqsMet = fwdHasConversion && currentWS === 0 && (fwdUsedRound !== currentRound)
 
   const revUsedThisRest = getRuntimeValue(name, REV_USED_KEY)
-  const revPrereqsMet = revHasConversion && currentWS > 0 && !revUsedThisRest
+  // Regain-direction vacancy gate: a full level 1 slot regains nothing, so the
+  // conversion must not spend a Wild Shape use or the once-per-Long-Rest latch.
+  const revSlotsFull = currentSlots[1] >= maxSlots[1]
+  const revPrereqsMet = revHasConversion && currentWS > 0 && !revUsedThisRest && !revSlotsFull
 
   const [selectedLevel, setSelectedLevel] = React.useState(1)
   const [archdruidUses, setArchdruidUses] = React.useState(1)
@@ -210,7 +215,8 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
   }
 
   const archdruidTargetLevel = Math.min(archdruidUses * 2, 9)
-  const archdruidCanConvert = isArchdruid && archdruidUses > 0 && archdruidUses <= currentWS && currentSlots[archdruidTargetLevel] > 0
+  // Regain-direction vacancy gate: only a level with an open slot can receive one.
+  const archdruidCanConvert = isArchdruid && archdruidUses > 0 && archdruidUses <= currentWS && currentSlots[archdruidTargetLevel] < maxSlots[archdruidTargetLevel]
 
   const handleArchdruidConvert = () => {
     if (!archdruidCanConvert) return
@@ -245,7 +251,7 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
 
         <ArchdruidConversionSection isArchdruid={isArchdruid} currentWS={currentWS} currentSlots={currentSlots} maxSlots={maxSlots} archdruidUses={archdruidUses} setArchdruidUses={setArchdruidUses} archdruidTargetLevel={archdruidTargetLevel} archdruidCanConvert={archdruidCanConvert} handleArchdruidConvert={handleArchdruidConvert} />
 
-        <ReverseConversionSection isArchdruid={isArchdruid} revHasConversion={revHasConversion} revPrereqsMet={revPrereqsMet} currentWS={currentWS} handleReverse={handleReverse} />
+        <ReverseConversionSection isArchdruid={isArchdruid} revHasConversion={revHasConversion} revPrereqsMet={revPrereqsMet} currentWS={currentWS} revUsedThisRest={revUsedThisRest} revSlotsFull={revSlotsFull} handleReverse={handleReverse} />
 
         <div className="resource-pool-actions resource-pool-cancel">
           <button className="char-btn ct-btn" onClick={onClose}>
