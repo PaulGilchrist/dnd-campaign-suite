@@ -5,6 +5,31 @@
     grid-template-columns: auto auto auto auto;
     padding-bottom: 5px;
     margin-top: -10px;
+    /* The band face stays DARK in both themes, so everything on it rides the
+       band ink (F1 two-token law): the value cells (+N, Save DC, Cantrips
+       Known/Prepared/Max numbers) and the slot-ladder .header numbers 1–9
+       inherit `color` — previously the page ink --color-main (#222 light)
+       leaked in at 1.17:1. The sheet-root --color-header re-scope
+       (CharSheet.css) is for PAGE surfaces only, so the band re-scopes back:
+       the b labels, the Spells h4 and the slot fills keep the pale band
+       pairing they already shipped dark-clean. */
+    color: var(--color-band-heading);
+    --color-header: var(--color-band-heading);
+}
+/* Spell-table head row: the .table-spells tr rule below re-backgrounds every
+   row to --background-color-body, so these th cells sit on the PAGE surface
+   (#eee light) — page ink, not band ink. */
+.char-spells .table-spells th {
+    color: var(--color-section-heading);
+}
+@media screen {
+    /* The light theme's penalized red (--color-error-light #c62828) is only
+       2.4:1 on the dark-green band; on the band the value rides the dark
+       face's pairing #ff6b6b (5.1:1). Paper keeps the token flow (the band
+       does not print its background). */
+    .char-spells .spell-abilities .stat--penalized {
+        color: #ff6b6b;
+    }
 }
 .char-spells .spell-popup-parent {
     overflow: visible;

@@ -367,7 +367,11 @@
     transition: background-color 0.15s, transform 0.1s;
 }
 .portent-die-btn:hover {
-    background-color: var(--color-header);
+    /* ACCENT FILL, not ink: the sheet re-scopes --color-header to the deep
+       page-heading green for label ink (CharSheet.css), which would strand
+       the --color-header-inner legend unreadable on hover. The constant
+       accent token clears both theme faces. */
+    background-color: var(--color-primary);
     color: var(--color-header-inner);
     transform: scale(1.05);
 }

@@ -247,7 +247,12 @@ tbody {
 
 thead {
     background-color: var(--background-color-header);
-    color: var(--color-header);
+    /* F1 two-token law: the thead background IS the band token, and that band
+       stays dark in BOTH themes — so its ink rides the band-ink token.
+       --color-header's light face is the same pale green on light, but it is
+       the wrong value for PAGE surfaces, where the sheet-surface re-scopes
+       (see CharSheet.css) repoint it at --color-section-heading. */
+    color: var(--color-band-heading);
 }
 
 .table-striped>tbody>tr:nth-of-type(even) {
