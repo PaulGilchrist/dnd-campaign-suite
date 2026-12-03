@@ -445,6 +445,10 @@ describe('clearAllExpirationEffects — object_transform cleanup', () => {
 
 // ---------------------------------------------------------------------------
 // clearAllExpirationEffects — coverRefresh increment
+// Gated 2026-12-03 (run AF backlog): the bump rides the seam's actual-change
+// signal (removeTargetEffectsIfChanged only-if-changed convention). A real
+// clear still bumps exactly once; a pure no-op seam writes NO coverRefresh
+// and no other campaign-level key.
 // ---------------------------------------------------------------------------
 describe('clearAllExpirationEffects — coverRefresh increment', () => {
   beforeEach(() => {
@@ -453,10 +457,12 @@ describe('clearAllExpirationEffects — coverRefresh increment', () => {
     emptyRuntime();
   });
 
-  it('increments coverRefresh to force badge refresh', () => {
+  it('increments coverRefresh once on a real clear to force badge refresh', () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === KEY) return [];
       if (name === 'campaign' && key === 'coverRefresh') return 5;
+      // Real change: a seam-scoped buff that the purge drops.
+      if (name === 'Caster' && key === 'activeBuffs') return [{ name: 'Innate Sorcery' }];
       return null;
     });
 
@@ -468,6 +474,43 @@ describe('clearAllExpirationEffects — coverRefresh increment', () => {
       6,
       'MyCampaign',
     );
+    // Exactly one bump per clear-all.
+    expect(writesTo('campaign', 'coverRefresh')).toHaveLength(1);
+  });
+
+  it('still bumps when the seam only drains an armed outgoing clock', () => {
+    const clock = {
+      target: 'Caster',
+      effects: [{ type: 'remove_smite_of_protection' }],
+      expiryRounds: 10,
+      until: 'combat',
+    };
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (name === 'Caster' && key === KEY) return [clock];
+      if (key === KEY) return [];
+      return null;
+    });
+
+    clearAllExpirationEffects('Caster', 'MyCampaign', 'newCombat');
+
+    // The drain leg (clearExpirationEffects handleRemoveSmiteOfProtection) and
+    // the seam gate each report the change; the seam's own bump fires once.
+    expect(writesTo('campaign', 'coverRefresh').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('writes no coverRefresh (and no other campaign-level key) when the seam clears nothing', () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === KEY) return [];
+      return null;
+    });
+
+    clearAllExpirationEffects('Caster', 'MyCampaign');
+
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'coverRefresh', expect.anything(), 'MyCampaign');
+    // A no-op seam touches no campaign-level bucket at all.
+    expect(setRuntimeValue.mock.calls.filter((c) => c[0] === 'campaign')).toEqual([]);
+    // The merged own-bucket write still rides (write-order law §5/MA-0809).
+    expect(setRuntimeObject).toHaveBeenCalledTimes(1);
   });
 });
 

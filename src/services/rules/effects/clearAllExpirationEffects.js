@@ -15,44 +15,66 @@ import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsB
 // the seam's ONE merged own-bucket write at the end, so no pre-strip
 // full-store snapshot of this character's bucket is ever issued (§5 MA-0809 —
 // see clearAllExpirationEffects for the ordering law).
+// Returns { updates, changed }: `changed` is the actual-change signal for
+// the coverRefresh gate — true only when a buff was dropped or a cleared
+// flag actually held a value (a rest-state character answers false).
+const SELF_BUFF_FLAGS_CLEARED_AT_SEAM = [
+    'mantleOfMajestyActive',
+    'innerRadianceActive',
+    'unbreakableMajestyActive',
+    'unbreakableMajestySaveDc',
+    // Smite of Protection cover
+    'smiteOfProtectionActive',
+    // Bulwark of Force cover
+    'bulwarkOfForceActive',
+    'bulwarkOfForceTargets',
+    // Nature's Sanctuary cover
+    'naturesSanctuaryActive',
+    'naturesSanctuaryCreatures',
+    'naturesSanctuaryRange',
+];
+
 function buildSelfBuffClearUpdates(characterName) {
     const existingBuffs = getRuntimeValue(characterName, 'activeBuffs') || [];
+    const keptBuffs = Array.isArray(existingBuffs) ? existingBuffs.filter(b => b.name === 'Mage Armor' || b.name === 'Death Ward') : [];
     const updates = {
-        activeBuffs: Array.isArray(existingBuffs) ? existingBuffs.filter(b => b.name === 'Mage Armor' || b.name === 'Death Ward') : [],
+        activeBuffs: keptBuffs,
         mantleOfMajestyActive: null,
         innerRadianceActive: null,
         unbreakableMajestyActive: null,
         unbreakableMajestySaveDc: null,
-        // Clear Smite of Protection cover
         smiteOfProtectionActive: null,
-        // Clear Bulwark of Force cover
         bulwarkOfForceActive: null,
         bulwarkOfForceTargets: null,
-        // Clear Nature's Sanctuary cover
         naturesSanctuaryActive: null,
         naturesSanctuaryCreatures: null,
         naturesSanctuaryRange: null,
     };
 
+    let changed = keptBuffs.length !== (Array.isArray(existingBuffs) ? existingBuffs.length : 0)
+        || SELF_BUFF_FLAGS_CLEARED_AT_SEAM.some(key => getRuntimeValue(characterName, key) != null);
+
     // Clear Bait and Switch (Evasive Footwork) AC bonus
     if (getRuntimeValue(characterName, 'baitAndSwitchActive')) {
+        changed = true;
         updates.baitAndSwitchActive = null;
         updates.baitAndSwitchBonus = null;
         updates.baitAndSwitchSource = null;
     }
 
-    return updates;
+    return { updates, changed };
 }
 
 // --- "From me": resolve all effects I have on other targets ---
 // Only dispatches each DRAINED entry's cleanup legs (which write the TARGET
 // stores); the surviving-class stamp for MY queue is folded into the seam's
 // merged own-bucket write so this bucket receives exactly one snapshot —
-// issued AFTER every condition strip. Returns the entries the seam's class
-// ladder does NOT drain, in original order (they stay armed).
+// issued AFTER every condition strip. Returns { survivingExpirations,
+// cleared }: the entries the seam's class ladder does NOT drain (they stay
+// armed, in original order) plus whether the seam actually drained any.
 function clearMyOutgoingExpirations(characterName, campaignName, seam) {
     const myList = getRuntimeValue(characterName, KEY);
-    if (!Array.isArray(myList)) return [];
+    if (!Array.isArray(myList)) return { survivingExpirations: [], cleared: false };
     const doomed = myList.filter((e) => entryDrainsAtSweepSeam(e, seam));
     for (const entry of doomed) {
         clearExpirationEffects(entry.effects, entry.target, characterName, campaignName, entry);
@@ -62,14 +84,19 @@ function clearMyOutgoingExpirations(characterName, campaignName, seam) {
     // grant) must survive this seam's merged own-bucket write — re-read and
     // drop only the swept entries by identity; byte-parity with zero nested
     // writes (expirationQueue mergeAfterDispatch).
-    return mergeAfterDispatch(getRuntimeValue(characterName, KEY), myList.filter((e) => !doomed.includes(e)), doomed);
+    return {
+        survivingExpirations: mergeAfterDispatch(getRuntimeValue(characterName, KEY), myList.filter((e) => !doomed.includes(e)), doomed),
+        cleared: doomed.length > 0,
+    };
 }
 
 // --- Scan all runtime stores for "to me" entries ---
 // Class-aware (AGENTS.md ladder 2026-11-29): only 'to me' entries whose
 // marker class drains at this seam are cleared; unmarked/indeterminate and
-// higher classes at lower seams survive untouched.
+// higher classes at lower seams survive untouched. Returns whether any
+// entry was actually drained (the seam's incoming-side change signal).
 function clearIncomingExpirations(charLower, campaignName, seam) {
+    let cleared = false;
     const allKeys = getAllStoreKeys();
     for (const key of allKeys) {
         if (typeof key !== 'string') continue;
@@ -88,6 +115,7 @@ function clearIncomingExpirations(charLower, campaignName, seam) {
             if (targetLower === charLower && entryDrainsAtSweepSeam(entry, seam)) {
                 clearExpirationEffects(entry.effects, entry.target, key, campaignName, entry);
                 doomed.push(entry);
+                cleared = true;
                 continue;
             }
 
@@ -100,15 +128,19 @@ function clearIncomingExpirations(charLower, campaignName, seam) {
         // identity so the late arrival survives the kept-rewrite.
         setRuntimeValue(key, KEY, mergeAfterDispatch(getRuntimeValue(key, KEY), kept, doomed), campaignName);
     }
+    return cleared;
 }
 
 // Filter campaign targetEffects and write back only when something was removed.
+// Returns whether a row was actually removed (the board-side change signal).
 function removeTargetEffectsIfChanged(campaignName, predicate) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const cleanedEffects = storedEffects.filter(predicate);
     if (cleanedEffects.length !== storedEffects.length) {
         writeTargetEffectsBucket(cleanedEffects, campaignName);
+        return true;
     }
+    return false;
 }
 
 // SP-012: resolve the spell the rest purge log should name — the caster's
@@ -148,13 +180,14 @@ function cleanFleshToStoneTracking(characterName, campaignName) {
         cleanedTracking = true;
     }
     const spellName = resolveRestPurgeSpellName(characterName, campaignName, cleanedTracking);
-    if (!spellName) return;
+    if (!spellName) return cleanedTracking;
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: characterName,
         abilityName: spellName,
         description: `Rest; ${spellName} ends.`,
     }).catch((e) => { console.error("[clearAllExpirationEffects:log-error]", e); });
+    return cleanedTracking;
 }
 
 function cleanPrismaticSprayTarget(psTargetName, isIndigo, characterName, campaignName) {
@@ -191,22 +224,25 @@ function cleanPrismaticSprayTracking(characterName, campaignName) {
         }
         setRuntimeValue('campaign', psKey, null, campaignName);
     }
-    if (!cleaned) return;
+    if (!cleaned) return false;
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: characterName,
         abilityName: 'Prismatic Spray',
         description: 'Rest; Prismatic Spray Indigo/Violet effects end.',
     }).catch((e) => { console.error("[clearAllExpirationEffects:log-error]", e); });
+    return true;
 }
 
-// Remove object transforms on short/long rest or initiative roll
+// Remove object transforms on short/long rest or initiative roll.
+// Returns whether a transform (or its object_transform board row) was cleared.
 function revertObjectTransforms(characterName, campaignName) {
     const csForExpire = getCombatSummary(campaignName);
-    if (!csForExpire?.creatures) return;
-
+    if (!csForExpire?.creatures) return false;
+    let reverted = false;
     const objectCreatures = csForExpire.creatures.filter(c => c.polymorphObject && c.polymorphSource === characterName);
     if (objectCreatures.length > 0) {
+        reverted = true;
         for (const creature of objectCreatures) {
             const original = creature.polymorphOriginal || {};
             if (original.maxHp !== undefined) creature.maxHp = original.maxHp;
@@ -228,7 +264,9 @@ function revertObjectTransforms(characterName, campaignName) {
     const filteredObjEffects = allObjEffects.filter(te => !(te.effect === 'object_transform' && te.source === characterName));
     if (filteredObjEffects.length !== allObjEffects.length) {
         writeTargetEffectsBucket(filteredObjEffects, campaignName);
+        reverted = true;
     }
+    return reverted;
 }
 
 /**
@@ -269,24 +307,21 @@ export function clearAllExpirationEffects(characterName, campaignName, seam = 'n
 
     const charLower = characterName.toLowerCase();
 
-    const survivingExpirations = clearMyOutgoingExpirations(characterName, campaignName, seam);
-    clearIncomingExpirations(charLower, campaignName, seam);
+    const { survivingExpirations, cleared: outgoingCleared } = clearMyOutgoingExpirations(characterName, campaignName, seam);
+    const incomingCleared = clearIncomingExpirations(charLower, campaignName, seam);
 
+    const { updates: selfBuffUpdates, changed: selfBuffsChanged } = buildSelfBuffClearUpdates(characterName);
     setRuntimeObject(characterName, {
-        ...buildSelfBuffClearUpdates(characterName),
+        ...selfBuffUpdates,
         [KEY]: survivingExpirations,
     }, campaignName);
 
-    // Force cover badge refresh on all clients
-    const refreshCount = getRuntimeValue('campaign', 'coverRefresh') || 0;
-    setRuntimeValue('campaign', 'coverRefresh', refreshCount + 1, campaignName);
-
-    cleanFleshToStoneTracking(characterName, campaignName);
-    cleanPrismaticSprayTracking(characterName, campaignName);
+    const fleshToStoneCleared = cleanFleshToStoneTracking(characterName, campaignName);
+    const prismaticSprayCleared = cleanPrismaticSprayTracking(characterName, campaignName);
 
     // Clean up Otto's Irresistible Dance spell badges on rest / initiative roll.
     // Conditions (Charmed, Speed 0) are already removed by the expiration scan above.
-    removeTargetEffectsIfChanged(campaignName, te =>
+    const ottosCleared = removeTargetEffectsIfChanged(campaignName, te =>
         !(te.effect === 'ottos_irresistible_dance' && (te.source === characterName || te.target === characterName))
     );
 
@@ -294,14 +329,26 @@ export function clearAllExpirationEffects(characterName, campaignName, seam = 'n
     // them) on short/long rest or initiative roll. Per-creature seam law
     // (owner ruling 2026-11-10): another creature's Sanctuary survives this
     // actor's seam — the old predicate wiped the effect board-wide.
-    removeTargetEffectsIfChanged(campaignName, te =>
+    const sanctuaryCleared = removeTargetEffectsIfChanged(campaignName, te =>
         !(te.effect === 'sanctuary'
             && (utils.getName(te.target).toLowerCase() === charLower
                 || utils.getName(te.source).toLowerCase() === charLower))
     );
 
     // Remove spell-summoned creatures on short/long rest or initiative roll
-    removeSummonedCreatures(characterName, campaignName);
+    const summonsCleared = removeSummonedCreatures(characterName, campaignName);
 
-    revertObjectTransforms(characterName, campaignName);
+    const transformsReverted = revertObjectTransforms(characterName, campaignName);
+
+    // Force cover badge refresh on all clients — ONLY when this seam actually
+    // cleared something (removeTargetEffectsIfChanged only-if-changed
+    // convention, backlog 2026-12-03 run AF): an unconditional bump baked the
+    // top-level `coverRefresh` campaign key even on a pure no-op seam, and
+    // every bump echoes a campaign-bucket POST + SSE fan-out to all clients.
+    if (outgoingCleared || incomingCleared || selfBuffsChanged || fleshToStoneCleared
+        || prismaticSprayCleared || ottosCleared || sanctuaryCleared || summonsCleared
+        || transformsReverted) {
+        const refreshCount = getRuntimeValue('campaign', 'coverRefresh') || 0;
+        setRuntimeValue('campaign', 'coverRefresh', refreshCount + 1, campaignName);
+    }
 }

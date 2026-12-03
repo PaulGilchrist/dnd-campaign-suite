@@ -63,9 +63,14 @@ export function stripSummonedFromCombatSummary(combatSummary, sourceName) {
     return changed;
 }
 
+// Returns whether the seam actually removed anything (board row and/or
+// targetEffects row) so the caller's only-if-changed gates (the
+// removeTargetEffectsIfChanged convention in clearAllExpirationEffects.js)
+// can skip the coverRefresh bump on a summons-free seam.
 export function removeSummonedCreatures(sourceName, campaignName) {
-    if (!sourceName || !campaignName) return;
+    if (!sourceName || !campaignName) return false;
 
+    let removed = false;
     const combatSummary = getCombatSummary(campaignName);
     if (combatSummary && Array.isArray(combatSummary.creatures)) {
         const keptCreatures = combatSummary.creatures.filter(
@@ -76,6 +81,7 @@ export function removeSummonedCreatures(sourceName, campaignName) {
             storage.set('combatSummary', updated, campaignName);
             setCombatSummaryCache(updated, campaignName);
             window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+            removed = true;
         }
     }
 
@@ -85,5 +91,7 @@ export function removeSummonedCreatures(sourceName, campaignName) {
     );
     if (filtered.length !== targetEffects.length) {
         writeTargetEffectsBucket(filtered, campaignName, true);
+        removed = true;
     }
+    return removed;
 }
