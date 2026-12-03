@@ -129,4 +129,35 @@ describe('CLA-048 Celestial Revelation rest-latch behavior', () => {
     const updates = batchFor('AasimarSorc');
     expect(updates[LATCH_KEY]).toBeNull();
   });
+
+  // BUG fix 2026-12-03: the Heavenly Wings CR commit now stamps the CLA-096
+  // once-per-Long-Rest flag 'heavenlyWingsUsed' directly (the buffHandler
+  // dispatch that used to own it always hit the false-refusal gate instead).
+  // CLA-130 rule: a stamped latch must sit in LONG_REST_RESOURCES or the use
+  // dies permanently — these pins keep that registration honest.
+  it('canon: heavenlyWingsUsed is registered in LONG_REST_RESOURCES (CLA-130)', async () => {
+    const { LONG_REST_RESOURCES, SHORT_REST_RESOURCES } = await import('./restRules-constants.js');
+    expect(LONG_REST_RESOURCES).toContain('heavenlyWingsUsed');
+    expect(SHORT_REST_RESOURCES).not.toContain('heavenlyWingsUsed');
+  });
+
+  it('applyLongRest nulls the stamped heavenlyWingsUsed flag in the atomic batch', async () => {
+    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
+      key === 'heavenlyWingsUsed' ? true : undefined);
+
+    await applyLongRest(makeStats(), CAMPAIGN);
+
+    const updates = batchFor('AasimarSorc');
+    expect(updates['heavenlyWingsUsed']).toBeNull();
+  });
+
+  it('a stamped heavenlyWingsUsed flag survives a Short Rest with ZERO writes', async () => {
+    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
+      key === 'heavenlyWingsUsed' ? true : undefined);
+
+    await applyShortRest(makeStats(), CAMPAIGN);
+
+    const updates = batchFor('AasimarSorc');
+    expect(updates).not.toHaveProperty('heavenlyWingsUsed');
+  });
 });

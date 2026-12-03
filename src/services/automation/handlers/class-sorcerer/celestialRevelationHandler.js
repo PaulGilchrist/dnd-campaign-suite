@@ -2,7 +2,6 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addEntry } from '../../../ui/logService.js';
-import { handle as handleBuff } from '../buffs/buffHandler.js';
 import { handle as handleCondition } from '../buffs/conditionHandler.js';
 
 const TRANSFORMATION_EFFECTS = {
@@ -78,32 +77,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-async function applyHeavenlyWings(chosenOption, playerStats, campaignName) {
-    const popupDescriptions = [];
-
-    // temp_buff for fly speed
-    const buffResult = await handleBuff({
-        name: chosenOption,
-        automation: {
-            type: 'temp_buff',
-            effect: 'fly_speed_equals_walk_speed',
-            duration: '1_minute',
-            recharge: 'long_rest',
-            casting_time: '1 bonus action',
-        },
-    }, playerStats, campaignName, null);
-    if (buffResult?.type === 'popup' && buffResult.payload?.description) {
-        popupDescriptions.push(buffResult.payload.description);
-    }
-
-    // CLA-048: no handleAttackRider dispatch here — the Radiant rider is a
-    // passive consumed by buildCelestialRevelationStep (attackRollBonuses.js)
-    // off the collected automation.passives, same as Inner Radiance/Necrotic
-    // Shroud (dispatch parity). The old dispatch only double-logged a second
-    // ability_use and appended a false "ready" line to the confirm popup.
-    return popupDescriptions;
-}
-
 async function applyNecroticShroud(chosenOption, playerStats, campaignName) {
     const conditionResult = await handleCondition({
         name: chosenOption,
@@ -167,11 +140,26 @@ export async function confirmCelestialRevelation(playerStats, chosenOption, camp
         playerStats.name
     );
 
-    // Dispatch sub-feature automations for the chosen option
-    const popupDescriptions = [];
-
+    // Apply the chosen transformation's option-specific bookkeeping.
     if (chosenOption === 'Heavenly Wings') {
-        popupDescriptions.push(...await applyHeavenlyWings(chosenOption, playerStats, campaignName));
+        // BUG fix 2026-12-03: this lane used to dispatch its own buff back into
+        // buffHandler's generic temp_buff lane. Because the toggleBuff above had
+        // ALREADY added the buff, buildLongRestRechargePopup's
+        // `buffActive && !used` fall-through fired on every successful commit —
+        // writing a FALSE `heavenly_wings_refused` chronicle row and laundering
+        // the refusal copy into the success popup. The CR handler is the ONE
+        // owner of this buff: the clock above (10 rounds, until:'combat') and
+        // the ability_use audit below stay; the only CLA-096 bookkeeping owed
+        // here is the once-per-Long-Rest flag, stamped directly. CLA-130: the
+        // flag is registered in LONG_REST_RESOURCES (restRules-constants.js) so
+        // the Long Rest re-arms it.
+        // CLA-048: no handleAttackRider dispatch here either — the Radiant rider
+        // is a passive consumed by buildCelestialRevelationStep
+        // (attackRollBonuses.js) off the collected automation.passives, same as
+        // Inner Radiance/Necrotic Shroud (dispatch parity). The old dispatch
+        // only double-logged a second ability_use and appended a false "ready"
+        // line to the confirm popup.
+        await setRuntimeValue(playerStats.name, 'heavenlyWingsUsed', true, campaignName);
     } else if (chosenOption === 'Inner Radiance') {
         // BUG CLA-198: arm the aura only — the recurring Radiant tick is applied
         // by applyTurnStartEffects (inner_radiance_turn_start) at the turn boundary,
@@ -189,16 +177,12 @@ export async function confirmCelestialRevelation(playerStats, chosenOption, camp
         description: `${chosenOption} used`,
     }).catch((e) => { console.error('[celestialRevelation] Error:', e); });
 
-    const description = popupDescriptions.length > 0
-        ? popupDescriptions.join('. ') + '.'
-        : effectConfig.description;
-
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: 'Celestial Revelation',
-            description: `Transforming into ${chosenOption}. ${description} The transformation lasts for 1 minute or until you end it.`,
+            description: `Transforming into ${chosenOption}. ${effectConfig.description} The transformation lasts for 1 minute or until you end it.`,
             automation: auto,
         },
     };

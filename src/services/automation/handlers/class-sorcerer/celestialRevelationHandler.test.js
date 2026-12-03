@@ -444,6 +444,63 @@ describe('celestialRevelationHandler', () => {
             );
         });
 
+        // BUG fix 2026-12-03 (heavenly-wings-refusal-row-embedded-in-success):
+        // every successful Heavenly Wings commit used to dispatch its own buff
+        // back into buffHandler's generic temp_buff lane, where the
+        // buildLongRestRechargePopup `buffActive && !used` fall-through wrote a
+        // FALSE `heavenly_wings_refused` chronicle row and laundered the refusal
+        // copy into the success popup. The CR handler is the ONE owner of the
+        // buff; the flag is stamped directly and the refusal gate is
+        // unreachable from this lane.
+        it('BUG fix 2026-12-03: Heavenly Wings stamps the CLA-096 once-per-LR flag directly', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(1);
+
+            await confirmCelestialRevelation(makePlayerStats(), 'Heavenly Wings', campaignName);
+
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+                playerName,
+                'heavenlyWingsUsed',
+                true,
+                campaignName
+            );
+        });
+
+        it('BUG fix 2026-12-03: never dispatches into buffHandler — zero refusal rows possible, popup carries the RAW description', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(1);
+            const { handle: buffHandle } = await import('../buffs/buffHandler.js');
+
+            const result = await confirmCelestialRevelation(
+                makePlayerStats(),
+                'Heavenly Wings',
+                campaignName
+            );
+
+            expect(buffHandle).not.toHaveBeenCalled();
+            // Chronicle honesty: exactly one addEntry call and it is the
+            // honest ability_use row — no `*_refused` automation row.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry.mock.calls.every(c => c[1]?.type === 'ability_use')).toBe(true);
+            // Success popup carries the raw TRANSFORMATION_EFFECTS copy —
+            // no refusal sentence, no '. ' join, no '..' artifact.
+            expect(result.payload.description).toBe(
+                'Transforming into Heavenly Wings. Two spectral wings sprout from your back. You gain a Fly Speed equal to your Speed. The transformation lasts for 1 minute or until you end it.'
+            );
+        });
+
+        it('BUG fix 2026-12-03: does not stamp heavenlyWingsUsed for the other transformation options', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(1);
+
+            await confirmCelestialRevelation(makePlayerStats(), 'Inner Radiance', campaignName);
+            await confirmCelestialRevelation(makePlayerStats(), 'Necrotic Shroud', campaignName);
+
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+                playerName,
+                'heavenlyWingsUsed',
+                expect.anything(),
+                campaignName
+            );
+        });
+
         it('CLA-048: no handleAttackRider dispatch — rider consumed by pipeline step', async () => {
             runtimeState.getRuntimeValue.mockReturnValue(1);
             const { handle: riderHandle } = await import('../combat/attackRiderHandler.js');

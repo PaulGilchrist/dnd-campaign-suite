@@ -293,6 +293,12 @@ export const LONG_REST_RESOURCES = [
       // rounds clock or a retract already dropped the buff (CLA-130 rule: any
       // latch must be in LONG_REST_RESOURCES or the use dies permanently).
       'draconicFlightUsed',
+      // BUG fix 2026-12-03: Heavenly Wings rides the same CLA-096 once-per-
+      // Long-Rest flag shape — the Celestial Revelation Heavenly Wings commit
+      // now stamps 'heavenlyWingsUsed' directly (the buffHandler dispatch that
+      // used to own it always hit the false-refusal gate instead). CLA-130:
+      // registered here so the Long Rest re-arms it.
+      'heavenlyWingsUsed',
       // CLA-099: Dragon Wings once-per-Long-Rest uses counter + active stamp —
       // null re-arm so the trait is available again after a Long Rest even when
       // the 1-hour rounds clock or a retract already dropped the buff. The

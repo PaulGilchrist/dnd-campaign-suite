@@ -232,7 +232,7 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     }));
   });
 
-  it('keeps the verified no-flag buff-active refusal byte-identical (Celestial Revelation lane)', async () => {
+  it('keeps the verified no-flag buff-active refusal byte-identical (direct temp_buff dispatch defensive face — the Celestial Revelation lane stopped dispatching here, bug fix 2026-12-03)', async () => {
     stubRuntime({ buffs: [{ name: 'Heavenly Wings', effect: 'fly_speed_equals_walk_speed' }], flag: null });
     buffToggle.isBuffActive.mockImplementation((n, buffName) => buffName === 'Heavenly Wings');
 
