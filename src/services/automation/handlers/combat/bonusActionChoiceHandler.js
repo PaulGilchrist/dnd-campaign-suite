@@ -1,4 +1,3 @@
-import { addEntry } from '../../../ui/logService.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
@@ -7,6 +6,11 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 const INTERNAL_SKILL_CHECK_EVENT = 'internal-skill-check';
 // House adjudication DC mirroring the verified base Hide lane (useCharActionsBaseActions.js).
 const HIDE_DC = 15;
+
+// ONE-ROW-PER-USE LOG INVARIANT (backlog 2026-12-02 run AB): this handler and its
+// grants NEVER write campaign-log rows. The single `ability_use` row per chooser
+// commit is produced by BonusActionChoiceModal.handleApply ("<Option> selected —
+// <effect + duration>"), mirroring the attack chain's one-row-per-action law.
 
 function findStealthBonus(playerStats) {
     const stealthSkill = (playerStats?.abilities || []).flatMap(a => a.skills || []).find(s => s.name === 'Stealth');
@@ -30,12 +34,6 @@ async function grantDashSpeed(action, playerStats, campaignName) {
     addExpiration({ attackerName: name, targetName: name, effects: [
         { type: 'remove_active_buff', buffName: action.name },
     ], campaignName, rounds: undefined, expireOnCreatureName: name });
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: name,
-        abilityName: action.name,
-        description: `Dash: Speed doubled ${speed} → ${speed * 2} ft until the end of the turn (+${speed} ft speed_boost).`,
-    }).catch((e) => { console.error("[bonusActionChoiceHandler:log-error]", e); });
     return `You take the Dash bonus action. Speed doubled ${speed} → ${speed * 2} ft until the end of the turn.`;
 }
 
@@ -52,12 +50,6 @@ async function grantDisengage(action, playerStats, campaignName) {
     addExpiration({ attackerName: name, targetName: name, effects: [
         { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: action.name, target: name },
     ], campaignName, rounds: undefined, expireOnCreatureName: name });
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: name,
-        abilityName: action.name,
-        description: `Disengage: movement doesn't provoke Opportunity Attacks until the end of the turn (no_opportunity_attacks).`,
-    }).catch((e) => { console.error("[bonusActionChoiceHandler:log-error]", e); });
     return `You take the Disengage bonus action. Your movement doesn't provoke opportunity attacks until the end of the turn.`;
 }
 
@@ -85,20 +77,8 @@ async function grantHide(action, playerStats, campaignName) {
         if (!activeBuffs.some(b => b.effect === 'advantage_on_stealth')) {
             await setRuntimeValue(name, 'activeBuffs', [...activeBuffs, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName);
         }
-        await addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: name,
-            abilityName: action.name,
-            description: `Hide: Stealth check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — Success. Gained the Invisible condition until you attack or take damage.`,
-        }).catch((e) => { console.error("[bonusActionChoiceHandler:log-error]", e); });
         return `Hide successful! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — you gain the Invisible condition until you attack, take damage, or are detected.`;
     }
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: name,
-        abilityName: action.name,
-        description: `Hide: Stealth check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — Failure. You remain visible.`,
-    }).catch((e) => { console.error("[bonusActionChoiceHandler:log-error]", e); });
     return `Hide failed! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — you remain visible.`;
 }
 
@@ -162,13 +142,6 @@ export async function applyBonusActionChoice(action, playerStats, campaignName, 
         const trackingKey = action.name === 'Fast Hands' ? '_FastHands_usedRound' : '_CunningAction_usedRound';
         await markOncePerTurn(action.name, trackingKey, playerStats, campaignName);
     }
-
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
-        description: `${chosenOption} selected`,
-    }).catch((e) => { console.error("[bonusActionChoiceHandler:log-error]", e); });
 
     // Apply the chosen effect
     let description;

@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-02
 // Canonical lane for BonusActionChoiceModal UI: selection gating, handler seam args,
 // applied-state swap, close paths (Cancel/Done only), the modal's own CLA-067
-// per-option log suffixes, and its internal-skill-check dispatch for Sleight of
-// Hand / Thieves' Tools. Handler-side logging, grants, and the Hide roll event are
-// owned by bonusActionChoiceHandler.test.js; event CONSUMER routing is owned by
+// per-option log suffixes (sole ability_use writer — one-row-per-use), and its
+// internal-skill-check dispatch for Sleight of Hand / Thieves' Tools. Handler-side
+// grants and the ZERO-log-row handler pin are owned by
+// bonusActionChoiceHandler.test.js; event CONSUMER routing is owned by
 // CharAbilities.event-context.test.jsx — not duplicated here.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -176,21 +177,25 @@ describe('BonusActionChoiceModal', () => {
 
   describe('campaign logging and skill-check events', () => {
     // CLA-067: the old fallback mislabeled every Cunning Action option as "Object use".
+    // One-row-per-use (backlog 2026-12-02 run AB): the modal confirm row is the SOLE
+    // ability_use writer — cross-lane total == 1 is pinned end-to-end by
+    // BonusActionChoiceModal.one-row-per-use.test.jsx.
     it.each([
       { index: 0, option: 'Dash', suffix: 'Speed doubled until the end of the turn' },
       { index: 1, option: 'Disengage', suffix: 'No Opportunity Attacks until the end of the turn' },
       { index: 2, option: 'Hide', suffix: 'Dexterity (Stealth) check initiated' },
-    ])('logs per-option suffix for $option', async ({ index, option, suffix }) => {
+    ])('logs exactly one per-option suffix row for $option', async ({ index, option, suffix }) => {
       bonusActionHandler.applyBonusActionChoice.mockResolvedValue(popupResult(`${option} selected.`));
       render(<BonusActionChoiceModal {...makeProps()} />);
       await applyBonusAction(index);
       await waitFor(() => {
-        expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-          type: 'ability_use',
-          characterName: 'Rogue1',
-          abilityName: 'Cunning Action',
-          description: `${option} selected — ${suffix}`,
-        });
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      });
+      expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
+        type: 'ability_use',
+        characterName: 'Rogue1',
+        abilityName: 'Cunning Action',
+        description: `${option} selected — ${suffix}`,
       });
     });
 

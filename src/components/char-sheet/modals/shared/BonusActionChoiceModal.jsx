@@ -41,6 +41,10 @@ function BonusActionChoiceModal({ action, options: optionsProp, playerStats, cam
             chargeSlot({ creatureName: playerStats.name, bucket: 'bonusAction', campaignName });
         }
 
+        // ONE-ROW-PER-USE LOG INVARIANT (backlog 2026-12-02 run AB): this is the
+        // SOLE `ability_use` row producer for a chooser commit — the handler and
+        // its grants write no log rows (mirrors the attack chain's
+        // one-row-per-action law).
         await addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerStats.name,

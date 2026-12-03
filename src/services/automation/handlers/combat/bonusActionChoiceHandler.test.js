@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-02
 // Canonical lane for bonusActionChoiceHandler (Cunning Action via bonus_action_choice,
 // PLUS the live apply-side for Fast Hands: fastHandsHandler.handle opens the shared
 // bonusActionChoice modal whose Apply calls applyBonusActionChoice — applyFastHands has
 // no production caller). Exact-string popup pins, CLA-067 mechanical grants, exact latch
-// keys (latch internals owned by oncePerTurn.test.js — here only the handler seam), and
-// the registry dispatch pin. Data-in/data-out over mocked seams; no timers, no DOM churn.
+// keys (latch internals owned by oncePerTurn.test.js — here only the handler seam), the
+// registry dispatch pin, and the ONE-ROW-PER-USE log invariant (the handler lane writes
+// ZERO campaign-log rows — the sole ability_use row is owned by BonusActionChoiceModal,
+// pinned by BonusActionChoiceModal.one-row-per-use.test.jsx).
+// Data-in/data-out over mocked seams; no timers, no DOM churn.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -354,11 +357,8 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
             rounds: undefined,
             expireOnCreatureName: ps.name,
         });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Cunning Action',
-            description: 'Dash: Speed doubled 40 → 80 ft until the end of the turn (+40 ft speed_boost).',
-        }));
+        // One-row-per-use: the handler lane writes no ability_use row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
     it('Dash replaces a prior Cunning Action speed_boost instead of stacking', async () => {
@@ -398,11 +398,8 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
             rounds: undefined,
             expireOnCreatureName: ps.name,
         });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Cunning Action',
-            description: 'Disengage: movement doesn\'t provoke Opportunity Attacks until the end of the turn (no_opportunity_attacks).',
-        }));
+        // One-row-per-use: the handler lane writes no ability_use row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
     it('Hide dispatches the stealth check lane and stamps Invisible + stealth buff on success', async () => {
@@ -422,11 +419,9 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
             ps.name, 'activeBuffs', [{ name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Cunning Action',
-            description: 'Hide: Stealth check 25 (d20: 14 + 11) vs DC 15 — Success. Gained the Invisible condition until you attack or take damage.',
-        }));
+        // One-row-per-use: the handler lane writes no ability_use row (the Stealth
+        // roll itself is audited by the internal-skill-check consumer's own lane).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         dispatchSpy.mockRestore();
     });
 
@@ -445,54 +440,32 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, 'activeBuffs', expect.anything(), campaignName,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Cunning Action',
-            description: 'Hide: Stealth check 10 (d20: 2 + 0) vs DC 15 — Failure. You remain visible.',
-        }));
+        // One-row-per-use: the handler lane writes no ability_use row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
     });
 });
 
-// ── applyBonusActionChoice: campaign logging ───────────────────
+// ── applyBonusActionChoice: one-row-per-use log invariant ──────
 
-describe('applyBonusActionChoice — campaign logging', () => {
+describe('applyBonusActionChoice — writes ZERO campaign-log rows', () => {
 
-    it('logs campaign entry for Cunning Action Dash', async () => {
-        const ps = makePlayerStats();
+    it.each(['Dash', 'Disengage', 'Hide', "Thieves' Tools"])(
+        'emits no ability_use row for %s (the modal confirm lane is the sole producer)',
+        async (option) => {
+            const ps = makePlayerStats();
+            const action = ['Dash', 'Disengage', 'Hide'].includes(option)
+                ? makeAction({ oncePerTurn: true })
+                : makeFastHandsAction({ oncePerTurn: true });
 
-        await applyBonusActionChoice(makeAction(), ps, campaignName, 'Dash');
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-            type: 'ability_use',
-            characterName: ps.name,
-            abilityName: 'Cunning Action',
-            description: 'Dash selected',
-        });
-    });
+            await applyBonusActionChoice(action, ps, campaignName, option);
 
-    it('logs campaign entry for Fast Hands Sleight of Hand', async () => {
-        const ps = makePlayerStats();
-
-        await applyBonusActionChoice(makeFastHandsAction(), ps, campaignName, 'Sleight of Hand');
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-            type: 'ability_use',
-            characterName: ps.name,
-            abilityName: 'Fast Hands',
-            description: 'Sleight of Hand selected',
-        });
-    });
-
-    it('returns popup even when addEntry rejects', async () => {
-        const ps = makePlayerStats();
-        logService.addEntry.mockRejectedValueOnce(new Error('log failed'));
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Dash');
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('Dash selected');
-        expect(errorSpy).toHaveBeenCalled();
-        errorSpy.mockRestore();
-    });
+            // Backlog 2026-12-02 run AB: one Disengage press used to write THREE
+            // near-duplicate ability_use rows. The "<Option> selected" row and the
+            // grant-detail row are DEAD — only BonusActionChoiceModal's
+            // "<Option> selected — <effect + duration>" row survives.
+            expect(logService.addEntry).not.toHaveBeenCalled();
+        },
+    );
 });
 
 // ── applyBonusActionChoice: missing automation ─────────────────
