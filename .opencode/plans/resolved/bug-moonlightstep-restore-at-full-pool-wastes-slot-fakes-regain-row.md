@@ -40,3 +40,22 @@ Port the `97ba96385` vacancy pattern to this modal: add `const usesPoolFull = cu
 ## Severity
 
 Data integrity risk — every full-pool press destroys a spell slot (resource loss the player cannot see coming) and pollutes the campaign log with a false restoration claim; a shipped sibling already treats this exact face as a bug.
+
+## Resolution
+
+**FIXED 2026-12-03 (fix run).** The diagnosis in "Likely location" was confirmed verbatim against the code: `canConvert` gated only on slot availability, `handleConvert`'s commit-time re-read re-checked only `liveSlots[selectedLevel] <= 0`, and the `Math.min(maxUses, …)` clamp absorbed the zero-gain spend while the same handler's `${newUses}/${maxUses}` interpolation logged the false row. The `97ba96385` vacancy-gate half of the Wild Resurgence precedent had indeed never been ported to this sibling (the `87e103f66` fix only ported the stale-dwell re-read/refuse/echo lanes).
+
+**Files changed:**
+- `src/components/char-sheet/modals/MoonlightStepResourceModal.jsx` — ported the parent's vacancy law: `const usesPoolFull = currentUses >= maxUses`; `canConvert = !usesPoolFull && availableSlots[selectedLevel] > 0`; at full pool the ladder + CTA are replaced by the honest `.resource-pool-blocked` copy `Your Moonlight Step uses are already full.` (mirrors the parent's blocked faces — "button gone", not merely disabled); `handleConvert`'s commit-time re-read now re-runs BOTH predicates against the live buckets (`liveSlots[selectedLevel] <= 0 || liveUses >= maxUses`) and refuses via `refuseStaleCommit()` zero-write/zero-log. The `Math.min` stays as the parent's belt-and-braces shape but is now unreachable as a regain absorber (guarded `liveUses < maxUses`). The pre-existing `addStorageChangeListener` echo subscription makes the dwelling face re-anchor bidirectionally for free.
+- `src/components/char-sheet/modals/MoonlightStepResourceModal.test.jsx` — migrated the pre-fix pins: the "never restores uses above maxUses (payload stays 1)" test (which pinned the zero-gain spend itself) is rewritten as the full-pool refusal pin; the fixture-face tests (title/buttons, level census, default-selection, sp-overlay shell, missing-data) gained `moonlightStepUses: '1'` vacancy seeds since the default null-runtime read derives a FULL pool; the missing-data test now asserts the honest 0/0 blocked face (maxUses 0 ⇒ pool full ⇒ ladder gone) instead of a zeroed disabled table.
+- `src/components/char-sheet/modals/MoonlightStepResourceModal.full-pool-refusal.test.jsx` — NEW regression pin mirroring `ResourcePoolModal.full-slot-refusal.test.jsx`: explicit-full refuse face; the live repro face (absent bucket defaults uses to max — CTA never renders); mid-dwell echo fill re-anchors ENABLED → blocked copy zero-write; the stale-dwell commit-time refusal (mirror flips before re-render, render-ENABLED button clicked → zero writes/zero log/re-anchored face); and the honest regain control (vacancy press spends slot, restores use, exact `(2/2)` row).
+
+**Dual-ruleset check:** Moonlight Step is authored only in `public/data/2024/classes.json` (2024 Circle of the Moon); no 5e twin exists — no sibling port needed. This modal is the ONLY +1 regain writer for `moonlightStepUses` (writers census).
+
+**Live re-verification (test-campaign, sanctioned Circle-of-the-Moon cold-disk rig on FixtureLandDruid, restored byte-exact `e4f00d7c…` afterward with the browser closed):**
+- Repro pre-fix: pool 3/3, `Expend Level 2 Slot` ENABLED; press spent `spell_slots_level_2`→2, `moonlightStepUses` stayed 3, one false row `(3/3)`, tracker still `3/3` — bug confirmed exactly as filed.
+- Post-fix full-pool face: modal re-opened at 3/3 → `Your Moonlight Step uses are already full.` renders, CTA count 0, table count 0, bucket byte-unchanged (`slot2: 2, uses: 3`) — zero write confirmed.
+- Honest adjacent path: vacancy seeded (`moonlightStepUses`→1) — the DWELLING modal re-anchored live via echo (hint `Current uses: 1/3`, CTA returned enabled); press committed honestly: `spell_slots_level_2` 2→1, `moonlightStepUses` 1→2, new row reads `(2/3)`, tracker renders `2/3`, modal closed.
+- Churn swept: closed-tab admin clears, change-data `{}` + log `[]` GET-verified, store files disk-ABSENT; dev pair killed, :80/:5173 dark; all fixture md5s back at baseline pins.
+
+**Test/lint results:** `npx vitest run` on the three MoonlightStep files: 20/20 green; full `src/components/char-sheet/modals/` folder: 274 files / 2213 tests all green; `npm run lint`: zero warnings.

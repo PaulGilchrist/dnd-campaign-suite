@@ -65,7 +65,13 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
     return result
   })()
 
-  const canConvert = availableSlots[selectedLevel] > 0
+  // Regain-direction vacancy gate (the 97ba96385 Wild Resurgence law, ported
+  // per bug-moonlightstep-restore-at-full-pool-wastes-slot-fakes-regain-row):
+  // restoring onto a FULL uses pool regains nothing, so the conversion must
+  // not spend a spell slot. Block the whole section with honest copy instead
+  // of letting the Math.min clamp silently forfeit the regain.
+  const usesPoolFull = currentUses >= maxUses
+  const canConvert = !usesPoolFull && availableSlots[selectedLevel] > 0
 
   // Live-adoption (the 52e60a1aa open-modal echo era, ResourcePoolModal's
   // 12decd2f8 idiom): the modal may dwell across an external seam — a rest or
@@ -93,11 +99,15 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
   const handleConvert = () => {
     if (!canConvert) return
     const liveSlots = readCurrentSlots(name, maxSlots)
-    if (liveSlots[selectedLevel] <= 0) {
+    const liveUses = computeCurrentMoonlightUses(name, maxUses)
+    // Re-run BOTH render-time predicates against the live buckets (slot
+    // availability AND the vacancy gate) — a mid-dwell restore (long rest,
+    // another tab) that filled the pool must refuse zero-write/zero-log too.
+    if (liveSlots[selectedLevel] <= 0 || liveUses >= maxUses) {
       refuseStaleCommit()
       return
     }
-    const newUses = Math.min(maxUses, computeCurrentMoonlightUses(name, maxUses) + 1)
+    const newUses = Math.min(maxUses, liveUses + 1)
     const updates = {
       [`spell_slots_level_${selectedLevel}`]: liveSlots[selectedLevel] - 1,
       moonlightStepUses: newUses,
@@ -139,33 +149,41 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
           <div className="resource-pool-section">
             <h4>Spell Slot → Moonlight Step Uses</h4>
             <p className="resource-pool-hint">Current uses: {currentUses}/{maxUses}</p>
-            <table className="resource-pool-table">
-              <thead>
-                <tr><th>Level</th><th>Available</th><th>Select</th></tr>
-              </thead>
-              <tbody>
-                {Object.keys(availableSlots).map(Number).map(lvl => (
-                  <tr key={`fwd-${lvl}`} className={availableSlots[lvl] === 0 ? 'resource-pool-dim' : ''}>
-                    <td>{lvl}</td>
-                    <td>{availableSlots[lvl]} / {maxSlots[lvl]}</td>
-                    <td>
-                      <input
-                        type="radio"
-                        name="slotLevel"
-                        checked={selectedLevel === lvl}
-                        disabled={availableSlots[lvl] === 0}
-                        onChange={() => setSelectedLevel(lvl)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="resource-pool-actions">
-              <button className="char-btn ct-btn ct-btn-primary" onClick={handleConvert} disabled={!canConvert}>
-                <i className="fa-solid fa-check"></i> Expend Level {selectedLevel} Slot
-              </button>
-            </div>
+            {/* Blocked face mirrors the parent ResourcePoolModal sections
+                (97ba96385): full pool ⇒ honest copy, CTA gone entirely. */}
+            {usesPoolFull ? (
+              <p className="resource-pool-blocked">Your Moonlight Step uses are already full.</p>
+            ) : (
+              <>
+                <table className="resource-pool-table">
+                  <thead>
+                    <tr><th>Level</th><th>Available</th><th>Select</th></tr>
+                  </thead>
+                  <tbody>
+                    {Object.keys(availableSlots).map(Number).map(lvl => (
+                      <tr key={`fwd-${lvl}`} className={availableSlots[lvl] === 0 ? 'resource-pool-dim' : ''}>
+                        <td>{lvl}</td>
+                        <td>{availableSlots[lvl]} / {maxSlots[lvl]}</td>
+                        <td>
+                          <input
+                            type="radio"
+                            name="slotLevel"
+                            checked={selectedLevel === lvl}
+                            disabled={availableSlots[lvl] === 0}
+                            onChange={() => setSelectedLevel(lvl)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="resource-pool-actions">
+                  <button className="char-btn ct-btn ct-btn-primary" onClick={handleConvert} disabled={!canConvert}>
+                    <i className="fa-solid fa-check"></i> Expend Level {selectedLevel} Slot
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

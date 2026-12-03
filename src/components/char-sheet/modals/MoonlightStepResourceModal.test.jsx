@@ -10,6 +10,11 @@
 // at :73 stays honest). No applyDamage/combatData carriers. Family ledger note:
 // this modal has NO allocation/footer-math — it converts one slot per confirm
 // and closes, so the MassHeal selected-only display asymmetry does not apply.
+// Full-pool refusal era (bug-moonlightstep-restore-at-full-pool-wastes-slot-
+// fakes-regain-row): the ladder + CTA render ONLY with uses-pool vacancy; a
+// full pool shows the .resource-pool-blocked copy — vacancy seeds appear
+// below wherever the convertible face is under test (see
+// MoonlightStepResourceModal.full-pool-refusal.test.jsx for the gate pins).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MoonlightStepResourceModal from './MoonlightStepResourceModal.jsx';
@@ -73,12 +78,17 @@ describe('MoonlightStepResourceModal', () => {
   });
 
   it('renders title, subtitle, current uses, and action buttons', () => {
+    // Vacancy seed: a FULL pool swaps the ladder + CTA for the blocked copy
+    // (full-pool refusal gate), so the convertible face needs an open slot.
+    useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) =>
+      prop === 'moonlightStepUses' ? '1' : null
+    );
     render(<MoonlightStepResourceModal {...makeProps()} />);
     expect(screen.getByText('Moonlight Step — Restore Uses')).toBeInTheDocument();
     expect(
       screen.getByText(/Expend a level 2\+ spell slot to regain 1 use of Moonlight Step/)
     ).toBeInTheDocument();
-    expect(screen.getByText(/Current uses: 2\/2/)).toBeInTheDocument();
+    expect(screen.getByText(/Current uses: 1\/2/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Expend Level 2 Slot' })).toBeInTheDocument();
   });
@@ -91,6 +101,8 @@ describe('MoonlightStepResourceModal', () => {
     useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) => {
       if (prop === 'spell_slots_level_2') return '1';
       if (prop === 'spell_slots_level_3') return '999';
+      // Vacancy seed (full-pool gate era): a full pool hides the ladder.
+      if (prop === 'moonlightStepUses') return '1';
       return null;
     });
     render(<MoonlightStepResourceModal {...makeProps()} />);
@@ -117,6 +129,10 @@ describe('MoonlightStepResourceModal', () => {
 
   it('defaults to level 2, relabels the button on selection, and expends exactly the selected level', () => {
     const onClose = vi.fn();
+    // Vacancy seed (full-pool gate era): uses 1/2 so the ladder renders.
+    useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) =>
+      prop === 'moonlightStepUses' ? '1' : null
+    );
     render(<MoonlightStepResourceModal {...makeProps({ onClose })} />);
     const radios = getRadios();
     expect(radios[0]).toBeChecked(); // level 2 default
@@ -170,21 +186,35 @@ describe('MoonlightStepResourceModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('never restores uses above maxUses (max 1, already full: payload stays 1)', () => {
+  it('refuses the conversion at a FULL uses pool: blocked copy, no CTA, zero writes, zero log', () => {
+    // Regression pin (bug-moonlightstep-restore-at-full-pool-wastes-slot-
+    // fakes-regain-row): the pre-fix face spent the slot into a Math.min-
+    // clamped no-op and logged a false "restore 1 use" row. Stored uses at
+    // max = full — the section must replace the ladder with honest copy.
+    useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) =>
+      prop === 'moonlightStepUses' ? '1' : null
+    );
+    const onClose = vi.fn();
     render(<MoonlightStepResourceModal {...makeProps({
+      onClose,
       stats: { _trackedResources: { moonlightStepUses: { max: 1 } } },
     })} />);
-    fireEvent.click(getConvertBtn());
-    // Full-shape payload: the cap is the only difference from a normal spend.
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith('TestCleric', {
-      spell_slots_level_2: 2, // slot still spent even though uses cannot rise
-      moonlightStepUses: 1, // 1 current + 1 restored, capped at max 1
-    }, 'test-campaign');
+    expect(screen.getByText('Your Moonlight Step uses are already full.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Expend Level \d+ Slot/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.resource-pool-table')).toBeNull();
+    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('opens inert on the checked-but-unfunded default when level 2 is exhausted, then converts from a funded level', () => {
     // selectedLevel is hardcoded 2 (:46) regardless of funding — the modal must
     // open disabled-and-selected on level 2 and only arm once a funded radio wins.
+    // Full-data-shape test: vacancy seed (full-pool gate era) so the ladder
+    // renders with level 2 exhausted.
+    useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) =>
+      prop === 'moonlightStepUses' ? '1' : null
+    );
     const onClose = vi.fn();
     render(<MoonlightStepResourceModal {...makeProps({
       onClose,
@@ -217,6 +247,10 @@ describe('MoonlightStepResourceModal', () => {
   });
 
   it('mounts on the shared sp-overlay shell (run-AC sibling port of 603e86717)', () => {
+    // Vacancy seed so the ladder (inside the shell body) renders.
+    useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) =>
+      prop === 'moonlightStepUses' ? '1' : null
+    );
     render(<MoonlightStepResourceModal {...makeProps()} />);
     // Census pin: the standard sheet-modal overlay locator FINDS this modal
     // (the old INLINE `.resource-pool-overlay` root false-cleared it).
@@ -249,15 +283,20 @@ describe('MoonlightStepResourceModal', () => {
     expect(onClose).toHaveBeenCalledTimes(2); // cleanup at :80 removed the listener
   });
 
-  it('renders a zeroed, fully disabled table when optional slot/resource data is missing', () => {
-    // #1920: no forced click on disabled controls — the disabled/checked
-    // attributes ARE the observable inertness; handleConvert's guard is
-    // unreachable through the UI from here.
+  it('renders the honest blocked face when optional slot/resource data is missing', () => {
+    // #1920: the disabled/checked attributes were the observable inertness;
+    // the full-pool gate era sharpens it — maxUses 0 defaults the pool to
+    // full (0/0), so the ladder is replaced by the blocked copy entirely.
+    const onClose = vi.fn();
     render(<MoonlightStepResourceModal {...makeProps({
+      onClose,
       stats: { spellAbilities: undefined, _trackedResources: undefined },
     })} />);
     expect(screen.getByText(/Current uses: 0\/0/)).toBeInTheDocument();
-    getRadios().forEach((radio) => expect(radio).toBeDisabled());
-    expect(getConvertBtn()).toBeDisabled();
+    expect(screen.getByText('Your Moonlight Step uses are already full.')).toBeInTheDocument();
+    expect(document.querySelector('.resource-pool-table')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Expend Level \d+ Slot/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
