@@ -1,15 +1,44 @@
 import { useState, useEffect, useCallback } from 'react';
 import './MagicMissileTargetPopup.css';
+import { getCastBlockReason } from '../../../services/rules/spells/spellCastService/execution/blockChecks.js';
 
 export default function MagicMissileTargetPopup({ spell, playerStats, campaignName, totalMissiles, missileDamage, creatureTargets, currentTargetName, onConfirm, onSkip }) {
   void campaignName;
-  void playerStats;
 
   const [distribution, setDistribution] = useState(() => {
     const initial = {};
     creatureTargets.forEach(name => { initial[name] = 0; });
     return initial;
   });
+
+  // Protection-blind picker face (backlog 2026-12-03 run AI): when the
+  // pre-assigned (Current) armed target sits inside an active Globe/AMF/
+  // Forcecage, the lv1-slot spend is a guaranteed block — the picker must
+  // show why BEFORE the cast commits. Side-effect-free mirror of the
+  // execution gate (blockChecks.getCastBlockReason reads the same campaign
+  // targetEffects bucket the tabs already read); a null result (no ward,
+  // no armed target, no caster) renders nothing — the unprotected face is
+  // byte-unchanged.
+  const effectiveLevel = spell?.upcastLevel || spell?.level || 1;
+  const casterName = playerStats?.name;
+  const rulesVersion = playerStats?.rules;
+  const armedIsCandidate = !!currentTargetName && creatureTargets.includes(currentTargetName);
+  const [blockReason, setBlockReason] = useState(null);
+  useEffect(() => {
+    if (!armedIsCandidate || !casterName || !spell?.name) {
+      setBlockReason(null);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      const reason = await getCastBlockReason(spell, casterName, currentTargetName, rulesVersion);
+      if (!cancelled) setBlockReason(reason);
+    })();
+    return () => { cancelled = true; };
+    // spell identity is threaded through its primitive gate bytes only — the
+    // hosts rebuild the object every render (.protection-warning.test pins
+    // the dispatch bytes).
+  }, [spell?.name, spell?.baseLevel, effectiveLevel, casterName, rulesVersion, currentTargetName, armedIsCandidate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (currentTargetName && creatureTargets.includes(currentTargetName)) {
@@ -54,6 +83,13 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
           <p>
             Each missile deals <strong>{missileDamage}</strong> Force damage. Assign all {totalMissiles} missile{totalMissiles !== 1 ? 's' : ''} across targets:
           </p>
+          {blockReason && (
+            <p className="sp-note sp-note-danger" role="alert" data-testid="mm-current-target-blocked">
+              <i className="fa-solid fa-triangle-exclamation"></i>{' '}
+              Current target {currentTargetName}: {blockReason.description}{' '}
+              Missiles assigned to it would all be wasted — re-distribute them or Cancel before casting.
+            </p>
+          )}
           <div className="magic-missile-distribution">
             {creatureTargets.map(name => {
               const count = distribution[name] || 0;

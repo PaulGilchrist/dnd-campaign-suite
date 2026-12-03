@@ -109,7 +109,7 @@ function MagicMissileTargetHost({ pending, playerStats, campaignName, filterTarg
     const currentTargetName = getTargetFromAttacker(getCombatSummary(campaignName), playerStats.name)?.name;
     return (
         <MagicMissileTargetPopup
-            spell={{ name: spell.name, level: spell.level || 0 }}
+            spell={{ name: spell.name, level: spell.level || 0, upcastLevel: spell.upcastLevel }}
             playerStats={playerStats}
             campaignName={campaignName}
             totalMissiles={totalMissiles}

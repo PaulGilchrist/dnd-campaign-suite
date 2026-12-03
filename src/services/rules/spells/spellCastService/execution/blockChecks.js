@@ -127,6 +127,13 @@ async function getGlobeMaxBlockedSpellLevel(rulesVersion) {
     return threshold;
 }
 
+// Single campaign targetEffects read for this module (the '' / non-array
+// "no data" faces degrade to an empty list identically at every consumer).
+function campaignTargetEffects() {
+    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+    return Array.isArray(storedEffects) ? storedEffects : [];
+}
+
 export async function checkGlobeOfInvulnerability(spell, targetName, playerStats, campaignName) {
     // Cantrip cast-row law: the auto-level lanes (SpellDetailPopup.handleCast,
     // useSpellMetamagicGates resolveCantripAutoLevel — handleNonSorcererCast +
@@ -139,8 +146,7 @@ export async function checkGlobeOfInvulnerability(spell, targetName, playerStats
     // damaging cantrip silently bypassed the barrier).
     const effectiveSpellLevel = spell.baseLevel === 0 ? 0 : (spell.level ?? spell.baseLevel ?? 1);
     if (!targetName) return null;
-    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const effects = Array.isArray(storedEffects) ? storedEffects : [];
+    const effects = campaignTargetEffects();
     const globeEffects = effects.filter(te => te.effect === 'globe_barrier');
     const globeEffect = effects.find(
         te => te.target === targetName && te.effect === 'globe_barrier'
@@ -268,6 +274,76 @@ export async function checkForcecageBlocked(spell, targetName, playerStats, camp
                     description: `${spell.name} is blocked by Imprisonment. ${casterName} and ${targetName} are on opposite sides of the prison, and no attack, spell, or effect can pass through it.`,
                 },
             },
+        };
+    }
+    return null;
+}
+
+// ── Protection-blind pickers (backlog 2026-12-03 run AI) ──────────────────
+// Side-effect-free mirror of the three ward gates (Globe / Forcecage / AMF)
+// for PRE-COMMIT picker faces: Globe/AMF/Forcecage candidate rows show a ward
+// cue for already-warded creatures, and the Magic Missile dart-distribute
+// picker warns when its pre-assigned (Current) target sits inside a ward.
+// The execution gates above REFUSE + LOG at commit; these leaves never write
+// and never log — they only surface the data the same gates read (the campaign
+// targetEffects bucket via the runtime store + the disk Globe threshold), so a
+// picker can disclose a guaranteed block BEFORE the slot is spent. Branch order
+// mirrors runCastBlockChecks (execution/index.js: Globe → Forcecage → AMF) and
+// the sentence bytes mirror those gates' popup descriptions verbatim.
+// Maze/Banishment/Imprisonment stay execution-only (demiplane set, not the
+// ward family the backlog names).
+
+export const WARD_EFFECT_KEYS = ['globe_barrier', 'antimagic_field', 'forcecage'];
+
+/** Distinct Globe/AMF/Forcecage ward keys the creature currently carries. */
+export function getWardEffectKeys(targetName) {
+    if (!targetName) return [];
+    const effects = campaignTargetEffects();
+    return WARD_EFFECT_KEYS.filter(effect =>
+        effects.some(te => te.effect === effect && te.target === targetName));
+}
+
+/**
+ * Why a cast of `spell` by `casterName` at `targetName` would be gated before
+ * commit, or null when it would land. `spell` carries the picker's effective-
+ * level bytes (CLA-312 convention: upcastLevel || level || 1; baseLevel === 0
+ * is the cantrip marker — see checkGlobeOfInvulnerability). Returns
+ * { effect, name, description } shaped like the gate popups' payloads.
+ */
+export async function getCastBlockReason(spell, casterName, targetName, rulesVersion) {
+    if (!spell?.name || !casterName || !targetName) return null;
+    const spellLevel = spell.baseLevel === 0 ? 0 : (spell.upcastLevel || spell.level || spell.baseLevel || 1);
+    const effects = campaignTargetEffects();
+    if (effects.some(te => te.effect === 'globe_barrier' && te.target === targetName)
+        && !effects.some(te => te.effect === 'globe_barrier' && te.target === casterName)) {
+        const maxBlockedSpellLevel = await getGlobeMaxBlockedSpellLevel(rulesVersion);
+        if (spellLevel <= maxBlockedSpellLevel) {
+            return {
+                effect: 'globe_barrier',
+                name: 'Globe of Invulnerability',
+                description: `${spell.name} (level ${spellLevel}) is blocked by Globe of Invulnerability protecting ${targetName}.`,
+            };
+        }
+    }
+    if (isForcecageBlocked(casterName, targetName)) {
+        return {
+            effect: 'forcecage',
+            name: 'Forcecage',
+            description: `${spell.name} is blocked by Forcecage. ${casterName} and ${targetName} are on opposite sides of the prison, and no attack, spell, or effect can pass through it.`,
+        };
+    }
+    if (effects.some(te => te.effect === 'antimagic_field' && te.target === casterName)) {
+        return {
+            effect: 'antimagic_field',
+            name: 'Antimagic Field',
+            description: `${spell.name} is blocked by Antimagic Field affecting ${casterName}.`,
+        };
+    }
+    if (effects.some(te => te.effect === 'antimagic_field' && te.target === targetName)) {
+        return {
+            effect: 'antimagic_field',
+            name: 'Antimagic Field',
+            description: `${spell.name} is blocked by Antimagic Field protecting ${targetName}.`,
         };
     }
     return null;

@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import './SecondaryTargetModal.css';
+import CreatureBadge from '../../../common/CreatureBadge.jsx';
 import { getCurrentOverlayTarget, getCreaturesInsideOverlay, getTargetMapStatuses, distanceBadgeText } from '../../../../services/maps/spellOverlayService.js';
 import { loadActiveIndoorMap, listTokenCandidates, computeCubeMembership } from '../../../../services/maps/areaMembership.js';
+import { getWardEffectKeys } from '../../../../services/rules/spells/spellCastService/execution/blockChecks.js';
+import { getEffectDefinition } from '../../../../services/combat/conditions/targetEffectDefinitions.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -60,6 +63,35 @@ function AreaStatusBadge({ areaStatus }) {
     return <span className={`secondary-target-dist ${face.cls}`} title={face.tooltip}>{face.text}</span>;
 }
 
+// Ward/block cue vocabulary (protection-blind pickers, backlog 2026-12-03 run
+// AI): a Globe/AMF/Forcecage candidate picker names the consequence ("this
+// creature is already warded — spells into it are gated"), not the spell-name
+// restatement. Icon/color/tooltip ride the targetEffects registry definition
+// (the same vocabulary the cards' CreatureBadges use); the row itself renders
+// CreatureBadge — no bespoke styling. Rows only read the ward store when the
+// consumer passes wardCue (the Globe/AMF/Forcecage renderers); every other
+// picker keeps its free-roster face byte-identical.
+const WARD_CUE_LABELS = {
+    globe_barrier: 'Protected by Globe',
+    antimagic_field: 'Protected by Antimagic Field',
+    forcecage: 'Protected by Forcecage',
+};
+
+function WardCueBadges({ wardKeys }) {
+    return wardKeys.map(wardKey => {
+        const def = getEffectDefinition(wardKey);
+        return (
+            <CreatureBadge
+                key={wardKey}
+                icon={def?.icon}
+                label={WARD_CUE_LABELS[wardKey]}
+                cls={def?.cls}
+                tooltip={def?.description || WARD_CUE_LABELS[wardKey]}
+            />
+        );
+    });
+}
+
 // Accessible name for a row's checkbox, mirroring the SecondaryTargetModal
 // rowAriaLabel idiom (comma-separated segments, backlog 2026-11-13 EH): the
 // label textContent used to concatenate the name, HP chip, distance chip and
@@ -67,13 +99,14 @@ function AreaStatusBadge({ areaStatus }) {
 // explicit aria-label replaces that computation wholesale, so every segment
 // the row shows visually (HP, distance, area status, Careful Spell mark)
 // rides it as a distinct comma-separated token.
-function rowAriaLabel({ name, hpDisplay, status, areaStatus, carefulSpellProtected }) {
+function rowAriaLabel({ name, hpDisplay, status, areaStatus, carefulSpellProtected, wardCueLabels }) {
     const parts = [name];
     if (hpDisplay) parts.push(`${hpDisplay} HP`);
     if (status) parts.push(distanceBadgeText(status));
     const face = AREA_STATUS_FACES[areaStatus];
     if (face) parts.push(face.text);
     if (carefulSpellProtected) parts.push('Careful Spell protected');
+    for (const label of wardCueLabels) parts.push(label);
     return parts.join(', ');
 }
 
@@ -86,7 +119,7 @@ function rowAriaLabel({ name, hpDisplay, status, areaStatus, carefulSpellProtect
 // non-Forcecage consumer, and Forcecage with no spatial data, keeps today's
 // free roster pick byte-identical). 'outside' rows are provably not in the
 // chosen cube: disabled + marked, never checkable.
-function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus, metamagicHeighten, heightenTarget, heightenWasCheckedRef, onToggle, onHeightenToggle }) {
+function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus, metamagicHeighten, heightenTarget, heightenWasCheckedRef, wardCue, onToggle, onHeightenToggle }) {
     const name = target.name || target;
     const isSelected = selected.includes(name);
     const outsideArea = areaStatus === 'outside';
@@ -94,12 +127,14 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
     const rowDisabled = atMax || outsideArea;
     const hpDisplay = rowHpPercent(target);
     const status = mapStatuses ? mapStatuses[name] : null;
+    const wardKeys = wardCue ? getWardEffectKeys(name) : [];
     const ariaLabel = rowAriaLabel({
         name,
         hpDisplay,
         status,
         areaStatus,
         carefulSpellProtected: !!target.carefulSpellProtected,
+        wardCueLabels: wardKeys.map(wardKey => WARD_CUE_LABELS[wardKey]),
     });
     return (
         <label
@@ -126,6 +161,7 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
                 </span>
             )}
             <AreaStatusBadge areaStatus={areaStatus} />
+            <WardCueBadges wardKeys={wardKeys} />
             {target.carefulSpellProtected && (
                 <span className="sp-note" style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful Spell protected</span>
             )}
@@ -183,6 +219,11 @@ export default function CreatureSelectionModal({
     // Undefined for every other consumer — the picker stays a byte-identical
     // free roster multi-select.
     areaCubeFt,
+    // Protection-blind pickers (backlog 2026-12-03 run AI): truthy only for
+    // the Globe/AMF/Forcecage renderers — candidate rows for creatures
+    // already carrying a ward te gain a CreatureBadge cue. Undefined
+    // (falsy) for every other consumer keeps its face byte-identical.
+    wardCue,
 }) {
     const [selected, setSelected] = useState(defaultSelected || []);
     const [mapStatuses, setMapStatuses] = useState(null);
@@ -365,6 +406,7 @@ export default function CreatureSelectionModal({
                                 metamagicHeighten={metamagicHeighten}
                                 heightenTarget={heightenTarget}
                                 heightenWasCheckedRef={heightenWasCheckedRef}
+                                wardCue={wardCue}
                                 onToggle={toggleTarget}
                                 onHeightenToggle={handleHeightenSelect}
                             />
