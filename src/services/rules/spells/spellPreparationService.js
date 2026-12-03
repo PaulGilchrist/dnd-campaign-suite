@@ -192,14 +192,54 @@ function spentFeatureForCounter(playerName, key, featureName, campaignName) {
   return stored != null && Number(stored) <= 0 ? featureName : null;
 }
 
-// Improvement 2026-12-02 (run-Z backlog) — spent-grant disclosure: when a per-spell
-// free-cast grant is consumed for the day its popup lines silently VANISH, leaving the
-// player no sign of why the selector re-anchored to the paid row. Mirrors the two
-// per-spell lanes of the isFreeCastAuthorized scan (FT-070 free_spell perSpellTracking
-// entries + the CLA-252 Phantasmal Creatures twin — CLA-308 Shadow Arts keeps its own
-// spent copy in the popup) and NAMES the feature whose per-spell counter is spent
-// (stored <= 0; null = fresh, usesMax still available). READ-ONLY, returns null when
-// no grant lists the spell or its counter still has uses.
+// Run-AA backlog improvement (2026-12-02) — the SHARED-pool counter lane: which
+// feature-keyed `_freeCastCount` latch (featureFreeCastKey) an entry consults,
+// mirroring the two shared branches of the checkFreeCastEntry scan — the pooled
+// uses_expression/usesMax branch (checkPooledUsesEntry) and the generic uses/recharge
+// branch (rechargeEntryGrantsCast). perSpellTracking entries own their per-spell keys
+// and the `_freeCast` ARRAY latches (Bewitching Magic, Wild Companion) are not
+// counters, so both stay out of this lane. Null = the entry keys no shared counter.
+function sharedFreeCastCounterKey(entry) {
+  if (entry.perSpellTracking) return null;
+  const isPooledPool = entry.uses_expression && entry.usesMax;
+  const isRechargePool = entry.uses != null && entry.recharge && !entry.uses_expression;
+  return isPooledPool || isRechargePool ? featureFreeCastKey(entry) : null;
+}
+
+// Magic Initiate instances are synthesized as the feature name
+// 'Level 1 Spell [Instance N]' (rules.js:273, magicSpells.js:31, restRules-longRest.js:371
+// — the same marker CharSpecialActions.jsx:153 keys on). The instance label names no
+// feature the player chose, so the disclosure reads the PARENT FEAT name; every other
+// shared pool already carries its honest feature name (Fey Step, Sacred Charge, ...).
+function sharedFreeCastFeatureName(entry) {
+  return entry.name.startsWith('Level 1 Spell [Instance') ? 'Magic Initiate' : entry.name;
+}
+
+// Shared-pool spent scan (see sharedFreeCastCounterKey): first spent feature-keyed
+// counter whose entry lists the spell, disclosed as { feature, shared: true }.
+function spentSharedFreeCastFeature(playerName, spellName, playerStats, campaignName) {
+  for (const entry of collectAutomationActions(playerStats)) {
+    if (!isFreeCastEntryType(entry) || !entrySpells(entry).includes(spellName)) continue;
+    const key = sharedFreeCastCounterKey(entry);
+    if (!key) continue;
+    const feature = spentFeatureForCounter(playerName, key, sharedFreeCastFeatureName(entry), campaignName);
+    if (feature) return { feature, shared: true };
+  }
+  return null;
+}
+
+// Improvement 2026-12-02 (run-Z backlog) — spent-grant disclosure: when a free-cast
+// grant is consumed for the day its popup lines silently VANISH, leaving the player no
+// sign of why the selector re-anchored to the paid row. Mirrors the per-spell lanes of
+// the isFreeCastAuthorized scan (FT-070 free_spell perSpellTracking entries + the
+// CLA-252 Phantasmal Creatures twin — CLA-308 Shadow Arts keeps its own spent copy in
+// the popup) and NAMES the feature whose per-spell counter is spent (stored <= 0; null
+// = fresh, usesMax still available), returning the plain feature-name string.
+// Run-AA follow-up: also mirrors the SHARED-pool lane — a spent feature-keyed counter
+// on a non-per-spell free_spell/recharge entry returns { feature, shared: true } so
+// the popup renders the feature-scoped copy (the pool serves every spell it lists, so
+// the line drops the per-spell "of <Spell>" segment). READ-ONLY; returns null when no
+// grant lists the spell or every covering counter still has uses.
 function spentPerSpellFreeCastFeature(playerStats, spellName, campaignName) {
   const playerName = playerStats?.name;
   if (!playerName || !spellName) return null;
@@ -213,28 +253,16 @@ function spentPerSpellFreeCastFeature(playerStats, spellName, campaignName) {
   }
   const phantasmal = findAutomationPassive(playerStats, 'phantasmal_creatures');
   if (phantasmal && (phantasmal.freeCastSpells || []).includes(spellName)) {
-    return spentFeatureForCounter(playerName, `_Phantasmal_Creatures_${spellKey}_freeCastCount`,
+    const spent = spentFeatureForCounter(playerName, `_Phantasmal_Creatures_${spellKey}_freeCastCount`,
       phantasmal.name || 'Phantasmal Creatures', campaignName);
+    if (spent) return spent;
   }
-  return null;
+  return spentSharedFreeCastFeature(playerName, spellName, playerStats, campaignName);
 }
 
-// Improvement 2026-12-02 (run-AA backlog) — live latch subscription key: the popup's
-// free/paid faces read the per-spell free-cast counter through getRuntimeValue at
-// render, but a mounted popup never re-renders on a bucket echo without a
-// subscription. This mirrors the spentPerSpellFreeCastFeature scan (FT-070
-// perSpellTracking entries + the CLA-252/CLA-308 per-spell passive twins) and returns
-// the runtime KEY of the live per-spell latch for this spell, so the consumer can
-// mount a useRuntimeValue trigger on it. READ-ONLY, returns null when no per-spell
-// grant lists the spell (the popup then subscribes to nothing).
-function perSpellFreeCastLatchKey(playerStats, spellName) {
-  if (!playerStats?.name || !spellName) return null;
-  const spellKey = spellName.replace(/\s+/g, '_');
-  for (const entry of collectAutomationActions(playerStats)) {
-    if (!isFreeCastEntryType(entry) || !entry.perSpellTracking) continue;
-    if (!entrySpells(entry).includes(spellName)) continue;
-    return `_${entry.name.replace(/\s+/g, '_')}_${spellKey}_freeCastCount`;
-  }
+// Non-perSpellTracking lanes of the latch-key scan: the CLA-252/CLA-308 per-spell
+// passive twins, then the shared-pool feature-keyed counters (run-AA).
+function poolFreeCastLatchKey(playerStats, spellName, spellKey) {
   const phantasmal = findAutomationPassive(playerStats, 'phantasmal_creatures');
   if (phantasmal && (phantasmal.freeCastSpells || []).includes(spellName)) {
     return `_Phantasmal_Creatures_${spellKey}_freeCastCount`;
@@ -243,7 +271,36 @@ function perSpellFreeCastLatchKey(playerStats, spellName) {
   if (shadowArts && (shadowArts.freeCastSpells || []).includes(spellName)) {
     return `_Shadow_Arts_${spellKey}_freeCastCount`;
   }
+  return spentSharedFreeCastLatchKey(playerStats, spellName);
+}
+
+function spentSharedFreeCastLatchKey(playerStats, spellName) {
+  for (const entry of collectAutomationActions(playerStats)) {
+    if (!isFreeCastEntryType(entry) || !entrySpells(entry).includes(spellName)) continue;
+    const key = sharedFreeCastCounterKey(entry);
+    if (key) return key;
+  }
   return null;
+}
+
+// Improvement 2026-12-02 (run-AA backlog) — live latch subscription key: the popup's
+// free/paid faces read the per-spell free-cast counter through getRuntimeValue at
+// render, but a mounted popup never re-renders on a bucket echo without a
+// subscription. This mirrors the spentPerSpellFreeCastFeature scan (FT-070
+// perSpellTracking entries + the CLA-252/CLA-308 per-spell passive twins + the
+// shared-pool feature-keyed counters) and returns the runtime KEY of the live latch
+// for this spell, so the consumer can mount a useRuntimeValue trigger on it.
+// READ-ONLY, returns null when no grant lists the spell (the popup then subscribes
+// to nothing).
+function perSpellFreeCastLatchKey(playerStats, spellName) {
+  if (!playerStats?.name || !spellName) return null;
+  const spellKey = spellName.replace(/\s+/g, '_');
+  for (const entry of collectAutomationActions(playerStats)) {
+    if (!isFreeCastEntryType(entry) || !entry.perSpellTracking) continue;
+    if (!entrySpells(entry).includes(spellName)) continue;
+    return `_${entry.name.replace(/\s+/g, '_')}_${spellKey}_freeCastCount`;
+  }
+  return poolFreeCastLatchKey(playerStats, spellName, spellKey);
 }
 
 // Concentration recast — free cast when already concentrating on the same spell.
