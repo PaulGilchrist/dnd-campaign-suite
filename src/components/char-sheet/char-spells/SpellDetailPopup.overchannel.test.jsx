@@ -27,6 +27,7 @@ vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
   isFreeCastAuthorized: vi.fn(() => false),
   isWizardRitualAdeptSpell: vi.fn(() => false),
   spentPerSpellFreeCastFeature: vi.fn(() => null),
+  perSpellFreeCastLatchKey: vi.fn(() => null),
 }));
 
 vi.mock('../../../services/rules/spells/metamagicRules.js', () => ({

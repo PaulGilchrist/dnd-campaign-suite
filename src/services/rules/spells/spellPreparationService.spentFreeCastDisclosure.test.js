@@ -8,7 +8,7 @@
 // list the spell never fires; CLA-308 Shadow Arts is NOT this lane (its spent
 // copy already lives in the popup); the probe never writes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { spentPerSpellFreeCastFeature } from './spellPreparationService.js';
+import { spentPerSpellFreeCastFeature, perSpellFreeCastLatchKey } from './spellPreparationService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -102,6 +102,55 @@ describe('spentPerSpellFreeCastFeature — spent-grant probe for the popup discl
     spentPerSpellFreeCastFeature(stats, 'False Life', CAMPAIGN);
     spentPerSpellFreeCastFeature(stats, 'Fireball', CAMPAIGN);
     spentPerSpellFreeCastFeature(makeStats(), 'False Life', CAMPAIGN);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+});
+
+// Run-AA backlog (2026-12-02) — companion probe: the runtime KEY of the live
+// per-spell latch a mounted popup must subscribe to (useRuntimeValue trigger) so
+// its free/paid faces adopt bucket echoes while OPEN. Mirrors the scan lanes:
+// FT-070 perSpellTracking first, then the CLA-252 Phantasmal twin, then the
+// CLA-308 Shadow Arts lane (its spent copy lives in the popup, so the latch key
+// probe still covers it — unlike spentPerSpellFreeCastFeature above).
+describe('perSpellFreeCastLatchKey — live-subscription key for the popup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    seed();
+  });
+
+  it('perSpellTracking entry: namespaced per-spell key, spaces underscored', () => {
+    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
+    expect(perSpellFreeCastLatchKey(stats, 'False Life')).toBe('_Shadow_Magic_False_Life_freeCastCount');
+    expect(perSpellFreeCastLatchKey(stats, 'Invisibility')).toBe('_Shadow_Magic_Invisibility_freeCastCount');
+  });
+
+  it('CLA-252 twin: the Phantasmal_Creatures-prefixed key', () => {
+    const stats = makeStats({ passives: [PHANTASMAL_PASSIVE] });
+    expect(perSpellFreeCastLatchKey(stats, 'Summon Beast')).toBe('_Phantasmal_Creatures_Summon_Beast_freeCastCount');
+  });
+
+  it('CLA-308 Shadow Arts: the Shadow_Arts-prefixed key', () => {
+    const stats = makeStats({ passives: [{ ...PHANTASMAL_PASSIVE, type: 'shadow_arts', name: 'Shadow Arts', freeCastSpells: ['Darkness'] }] });
+    expect(perSpellFreeCastLatchKey(stats, 'Darkness')).toBe('_Shadow_Arts_Darkness_freeCastCount');
+  });
+
+  it('null when no per-spell grant lists the spell (shared pools and strangers subscribe to nothing)', () => {
+    const magicInitiate = { type: 'free_spell', spell: 'Burning Hands', name: 'Level 1 Spell [Instance 1]', uses: 1, recharge: 'long_rest' };
+    expect(perSpellFreeCastLatchKey(makeStats({ specialActions: [magicInitiate] }), 'Burning Hands')).toBeNull();
+    expect(perSpellFreeCastLatchKey(makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] }), 'Fireball')).toBeNull();
+    expect(perSpellFreeCastLatchKey(makeStats(), 'False Life')).toBeNull();
+  });
+
+  it('a missing caster or spell name yields null (hook guards on a falsy key)', () => {
+    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
+    expect(perSpellFreeCastLatchKey({ ...stats, name: undefined }, 'False Life')).toBeNull();
+    expect(perSpellFreeCastLatchKey(stats, undefined)).toBeNull();
+  });
+
+  it('the probe is READ-ONLY', () => {
+    seed({ '_Shadow_Magic_False_Life_freeCastCount': 0 });
+    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
+    perSpellFreeCastLatchKey(stats, 'False Life');
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 });

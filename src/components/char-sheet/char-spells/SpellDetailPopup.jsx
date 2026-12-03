@@ -1,10 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import { getRuntimeValue, useRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
 import { getOverchannelNecroticDamage } from '../../../services/automation/handlers/class-wizard/overchannelHandler.js';
 import { isPsionicSpell, hasPsionicSorcery } from '../../../services/rules/spells/metamagicRules.js';
-import { isFreeCastAuthorized, isWizardRitualAdeptSpell, spentPerSpellFreeCastFeature } from '../../../services/rules/spells/spellPreparationService.js';
+import { isFreeCastAuthorized, isWizardRitualAdeptSpell, spentPerSpellFreeCastFeature, perSpellFreeCastLatchKey } from '../../../services/rules/spells/spellPreparationService.js';
 import { getConsumedMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { hasMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { isSpellBreakerBonusActionSpell } from '../../../services/ui/spellSectionUtils.js';
@@ -365,6 +365,30 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
   const gateSpellLevel = isUpcastable ? (Number(selectedUpcastLvl) || spell.level) : spell.level;
   const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, spell.name, gateSpellLevel, playerStats, campaignName);
 
+  // Run-AA backlog (2026-12-02) — live adoption while OPEN: the free/paid faces all
+  // re-query the runtime bucket via getRuntimeValue every render, but a mounted popup
+  // never RE-rendered on a bucket echo, so a re-arm/spend in another window stayed a
+  // mount-time snapshot until close+re-open. Subscribe to this spell's per-spell
+  // free-cast latch with the same useRuntimeValue trigger the Quick Ritual
+  // (_Ritual_Master_quickRitualUsed) and Overchannel (Overchannel_useCount) lanes
+  // already use — READ-ONLY adoption of the change-<campaign>-<player> echo, no
+  // write-back from the popup.
+  const freeCastLatchKey = useMemo(
+    () => perSpellFreeCastLatchKey(playerStats, spell.name),
+    [playerStats, spell.name]);
+  const freeCastLatchValue = useRuntimeValue(playerStats.name, freeCastLatchKey, campaignName);
+
+  // The latch flip moves the CLA-312 base grant, and with it the honest default
+  // anchor (an armed level-fixed grant selects the base row; a spent one jumps to
+  // the first payable row — exactly what close+re-open derives). Re-anchor ONLY on
+  // a baseFreeCastAuthorized change so a manual upcast selection is never stomped.
+  const prevBaseFreeCastAuthorizedRef = useRef(baseFreeCastAuthorized);
+  useEffect(() => {
+    if (prevBaseFreeCastAuthorizedRef.current === baseFreeCastAuthorized) return;
+    prevBaseFreeCastAuthorizedRef.current = baseFreeCastAuthorized;
+    setSelectedUpcastLvl(computeDefaultUpcastLevel(spell, upcastLevels, baseFreeCastAuthorized));
+  }, [baseFreeCastAuthorized, spell, upcastLevels]);
+
   // CLA-252: Phantasmal Creatures free cast — spectral Illusion version, halved HP.
   const isPhantasmalFreeCast = computeIsPhantasmalFreeCast(playerStats, spell, freeCastAuthorized);
 
@@ -375,7 +399,9 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
     if (!isShadowArtsFreeCast) return null;
     const stored = getRuntimeValue(playerStats.name, `_Shadow_Arts_${spell.name.replace(/\s+/g, '_')}_freeCastCount`, campaignName);
     return stored != null ? Number(stored) : 1;
-  }, [isShadowArtsFreeCast, playerStats.name, spell.name, campaignName]);
+    // freeCastLatchValue is the live-adoption trigger (useRuntimeValue echo), not a
+    // body input — its change must re-run the getRuntimeValue read while OPEN.
+  }, [isShadowArtsFreeCast, playerStats.name, spell.name, campaignName, freeCastLatchValue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Run-Z backlog: spent-grant disclosure — name the per-spell free-cast grant
   // (FT-070 perSpellTracking entry / CLA-252 Phantasmal Creatures twin) whose
@@ -383,7 +409,9 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
   // instead of silently dropping the free lines.
   const spentFreeCastFeature = useMemo(
     () => spentPerSpellFreeCastFeature(playerStats, spell.name, campaignName),
-    [playerStats, spell.name, campaignName]);
+    // freeCastLatchValue is the live-adoption trigger (useRuntimeValue echo) — its
+    // change must re-run the probe so the spent/free lines flip while the popup is OPEN.
+    [playerStats, spell.name, campaignName, freeCastLatchValue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // FT-068: Ritual Master Quick Ritual — a prepared granted ritual spell castable at
   // its regular casting time without a spell slot, once per Long Rest

@@ -256,5 +256,31 @@ describe('useRuntimeValue', () => {
       });
       expect(propResult.current).toBeNull();
     });
+
+    it('mounts without crashing when propertyName is null/undefined (derived-key callers)', () => {
+      // Regression (SpellDetailPopup live latch, live 2026-12-02): a derived key
+      // (perSpellFreeCastLatchKey) is null for spells no grant lists. The initial
+      // useState read must not run getRuntimeValue(isCampaignKey) on it — null
+      // threw through the sheet's error boundary pre-fix (the ''-only case above
+      // never caught it: ''.startsWith is legal, null.startsWith throws).
+      seedTrackedResources('test-char', { hp: 15 });
+
+      const { result: nullResult } = renderHook(() =>
+        useRuntimeValue('test-char', null, 'test-campaign')
+      );
+      expect(nullResult.current).toBeNull();
+
+      const { result: undefinedResult } = renderHook(() =>
+        useRuntimeValue('test-char', undefined, 'test-campaign')
+      );
+      expect(undefinedResult.current).toBeNull();
+
+      // No subscription either — the store stays untouched by these hooks.
+      act(() => {
+        seedTrackedResources('test-char', { hp: 99 });
+      });
+      expect(nullResult.current).toBeNull();
+      expect(undefinedResult.current).toBeNull();
+    });
   });
 });

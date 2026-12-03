@@ -219,6 +219,33 @@ function spentPerSpellFreeCastFeature(playerStats, spellName, campaignName) {
   return null;
 }
 
+// Improvement 2026-12-02 (run-AA backlog) — live latch subscription key: the popup's
+// free/paid faces read the per-spell free-cast counter through getRuntimeValue at
+// render, but a mounted popup never re-renders on a bucket echo without a
+// subscription. This mirrors the spentPerSpellFreeCastFeature scan (FT-070
+// perSpellTracking entries + the CLA-252/CLA-308 per-spell passive twins) and returns
+// the runtime KEY of the live per-spell latch for this spell, so the consumer can
+// mount a useRuntimeValue trigger on it. READ-ONLY, returns null when no per-spell
+// grant lists the spell (the popup then subscribes to nothing).
+function perSpellFreeCastLatchKey(playerStats, spellName) {
+  if (!playerStats?.name || !spellName) return null;
+  const spellKey = spellName.replace(/\s+/g, '_');
+  for (const entry of collectAutomationActions(playerStats)) {
+    if (!isFreeCastEntryType(entry) || !entry.perSpellTracking) continue;
+    if (!entrySpells(entry).includes(spellName)) continue;
+    return `_${entry.name.replace(/\s+/g, '_')}_${spellKey}_freeCastCount`;
+  }
+  const phantasmal = findAutomationPassive(playerStats, 'phantasmal_creatures');
+  if (phantasmal && (phantasmal.freeCastSpells || []).includes(spellName)) {
+    return `_Phantasmal_Creatures_${spellKey}_freeCastCount`;
+  }
+  const shadowArts = findAutomationPassive(playerStats, 'shadow_arts');
+  if (shadowArts && (shadowArts.freeCastSpells || []).includes(spellName)) {
+    return `_Shadow_Arts_${spellKey}_freeCastCount`;
+  }
+  return null;
+}
+
 // Concentration recast — free cast when already concentrating on the same spell.
 function isConcentrationRecastFreeCast(playerName, spellName, campaignName) {
   const cs = getCombatSummary(campaignName);
@@ -1222,4 +1249,4 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
   return result;
 }
 
-export { isFreeCastAuthorized, incrementFreeCastResource, spentPerSpellFreeCastFeature };
+export { isFreeCastAuthorized, incrementFreeCastResource, spentPerSpellFreeCastFeature, perSpellFreeCastLatchKey };

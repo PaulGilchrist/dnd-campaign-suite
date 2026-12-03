@@ -230,7 +230,11 @@ export function setRuntimeObject(characterKey, fullObject, campaignName, skipSyn
  * Use a ref-based equality guard to only re-render when this specific property changed.
  */
 export function useRuntimeValue(characterKey, propertyName, campaignName) {
-    const [value, setValue] = useState(() => getRuntimeValue(characterKey, propertyName));
+    // Mirror the effect's falsy-key guard in the initial read: getRuntimeValue
+    // runs isCampaignKey(propertyName), which throws on a null/undefined key.
+    // Callers legitimately mount with a derived key that may be absent (e.g.
+    // SpellDetailPopup's perSpellFreeCastLatchKey — null for ungranted spells).
+    const [value, setValue] = useState(() => (characterKey && propertyName ? getRuntimeValue(characterKey, propertyName) : null));
     // eslint-disable-next-line server-first/no-local-game-state
     const currentValueRef = useRef(undefined);
 
