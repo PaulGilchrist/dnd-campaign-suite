@@ -1,9 +1,28 @@
 import React, { useRef } from 'react'
-import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { addStorageChangeListener, getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import '../../common/SavePromptModal.css'
 import './ResourcePoolModal.css'
+
+// Live runtime read of every spell-slot level, clamped to the derived max.
+// Shared by the render-time face AND the commit-time re-read so both lanes
+// derive the same numbers from the same source (single source of truth).
+// (Port of the 12decd2f8 ResourcePoolModal pattern — bug-resourcepool-siblings-
+// stale-dwell-commit-revives-spend-hazards.)
+function readCurrentSlots(name, maxSlots) {
+  const slots = {}
+  for (let lvl = 1; lvl <= 9; lvl++) {
+    const stored = getRuntimeValue(name, `spell_slots_level_${lvl}`)
+    slots[lvl] = stored != null ? Math.min(maxSlots[lvl], Number(stored)) : maxSlots[lvl]
+  }
+  return slots
+}
+
+function computeCurrentWildShape(name, maxWS) {
+  const stored = getRuntimeValue(name, 'wildShapeUses')
+  return stored != null ? Number(stored) : maxWS
+}
 
 function WildCompanionModal({ playerStats, campaignName, onClose }) {
   const name = playerStats.name
@@ -16,32 +35,50 @@ function WildCompanionModal({ playerStats, campaignName, onClose }) {
     return slots
   })()
 
-  const currentSlots = (() => {
-    const slots = {}
-    for (let lvl = 1; lvl <= 9; lvl++) {
-      const stored = getRuntimeValue(name, `spell_slots_level_${lvl}`)
-      slots[lvl] = stored != null ? Math.min(maxSlots[lvl], Number(stored)) : maxSlots[lvl]
-    }
-    return slots
-  })()
+  const currentSlots = readCurrentSlots(name, maxSlots)
 
   const maxWS = playerStats._trackedResources?.wildShapeUses?.max || 0
-  const currentWS = (() => {
-    const stored = getRuntimeValue(name, 'wildShapeUses')
-    return stored != null ? Number(stored) : maxWS
-  })()
+  const currentWS = computeCurrentWildShape(name, maxWS)
 
   const [selectedLevel, setSelectedLevel] = React.useState(1)
 
   const slotHasAvailable = currentSlots[selectedLevel] > 0
+
+  // Live-adoption (the 52e60a1aa open-modal echo era, ResourcePoolModal's
+  // 12decd2f8 idiom): the modal may dwell across an external seam — a rest or
+  // a cast on another tab rewrites this character's buckets and the
+  // change-<campaign>-<char> echo lands in the client mirror. Any bucket
+  // change re-renders so the render-time reads above re-anchor every face
+  // (radio disabled, honest .resource-pool-blocked copy) immediately.
+  const [, setStoreTick] = React.useState(0)
+  React.useEffect(() => {
+    const reReadHandler = () => setStoreTick(t => t + 1)
+    const removeListener = addStorageChangeListener(name, reReadHandler)
+    return () => removeListener()
+  }, [name])
+
+  // Stale-dwell commit guard (healingHandler.gateMonkHealCommit refuse-before-
+  // spend precedent, bug-resourcepool-siblings-stale-dwell-commit-revives-
+  // spend-hazards): the render-time gates only police the render that produced
+  // the button, and the echo can lag the press. Re-read the live buckets at
+  // commit time, re-run the same availability predicate, and on refusal spend
+  // NOTHING — zero writes, zero log rows, modal stays open; the tick re-render
+  // flips the face to the honest blocked copy. Commits write from the live
+  // values so a fresher server-side bucket is never stomped.
+  const refuseStaleCommit = () => setStoreTick(t => t + 1)
 
   // CLA-388: pay BEFORE stamping the grant, in ONE atomic setRuntimeBatch (spend + grant
   // in the same full-store POST — two sequential writes race per §6-#18). Log ability_use
   // directly at confirm (CLA-359: modal legs bypass the generic logEntries flusher).
   const handleSpellSlot = () => {
     if (!slotHasAvailable) return
+    const liveSlots = readCurrentSlots(name, maxSlots)
+    if (liveSlots[selectedLevel] <= 0) {
+      refuseStaleCommit()
+      return
+    }
     setRuntimeBatch(name, {
-      [`spell_slots_level_${selectedLevel}`]: currentSlots[selectedLevel] - 1,
+      [`spell_slots_level_${selectedLevel}`]: liveSlots[selectedLevel] - 1,
       _Wild_Companion_freeCast: ['Find Familiar'],
     }, campaignName)
     addEntry(campaignName, {
@@ -57,8 +94,13 @@ function WildCompanionModal({ playerStats, campaignName, onClose }) {
 
   const handleWildShape = () => {
     if (currentWS <= 0) return
+    const liveWS = computeCurrentWildShape(name, maxWS)
+    if (liveWS <= 0) {
+      refuseStaleCommit()
+      return
+    }
     setRuntimeBatch(name, {
-      wildShapeUses: currentWS - 1,
+      wildShapeUses: liveWS - 1,
       _Wild_Companion_freeCast: ['Find Familiar'],
     }, campaignName)
     addEntry(campaignName, {

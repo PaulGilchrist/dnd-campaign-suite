@@ -18,6 +18,9 @@ const mockSetRuntimeBatch = vi.fn();
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeBatch: (...args) => mockSetRuntimeBatch(...args),
+  // The modal subscribes to bucket echoes for live face re-anchoring
+  // (stale-dwell fix); stub the listener registration as a no-op remover.
+  addStorageChangeListener: vi.fn(() => () => {}),
 }));
 
 const mockAddEntry = vi.fn().mockResolvedValue(undefined);

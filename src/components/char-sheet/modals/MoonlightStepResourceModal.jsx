@@ -1,15 +1,43 @@
 import React, { useRef } from 'react'
-import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { addStorageChangeListener, getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import '../../common/SavePromptModal.css'
 import './ResourcePoolModal.css'
+
+// Live runtime read of every spell-slot level, clamped to the derived max.
+// Shared by the render-time face AND the commit-time re-read so both lanes
+// derive the same numbers from the same source (single source of truth).
+// (Port of the 12decd2f8 ResourcePoolModal pattern — bug-resourcepool-siblings-
+// stale-dwell-commit-revives-spend-hazards.)
+function readCurrentSlots(name, maxSlots) {
+  const slots = {}
+  for (let lvl = 1; lvl <= 9; lvl++) {
+    const stored = getRuntimeValue(name, `spell_slots_level_${lvl}`)
+    slots[lvl] = stored != null ? Math.min(maxSlots[lvl], Number(stored)) : maxSlots[lvl]
+  }
+  return slots
+}
 
 // Dedicated to the 2024 Moonlight Step resource_pool automation. Disk law
 // (public/data/2024/classes.json "conversionRate": "level_2_plus", description
 // "expending level 2+ spell slot") authors exactly one conversion rate, so the
 // former conversionRate switch whose else-branch returned all levels (incl. 1)
 // was a fantasy read no disk data could ever trigger — removed (test-maintain 🗑 #145).
+// Honest clamp at DISPLAY (house idiom: ResourcePoolModal.jsx, WildCompanion
+// Modal.jsx, FontOfMagicModal.jsx). Writers census never exceed max at write
+// time — this modal Math.min(maxUses, currentUses + 1), tempTeleportHandler
+// .js decrements, long rest null-re-arms via LONG_REST_RESOURCES
+// (restRules-constants.js), TrackedResourceInput clamps via HiddenInput.jsx —
+// but max is dynamic (wisGatedPool over the WIS modifier, trackedResources
+// .js), so a WIS drop leaves a higher stored count transiently legal. Not
+// writer corruption: silent clamp, no console.error. Shared by the render-time
+// face AND the commit-time re-read (single source of truth).
+function computeCurrentMoonlightUses(name, maxUses) {
+  const stored = getRuntimeValue(name, 'moonlightStepUses')
+  return stored != null ? Math.min(maxUses, Number(stored)) : maxUses
+}
+
 function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
   const name = playerStats.name
 
@@ -21,29 +49,10 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
     return slots
   })()
 
-  const currentSlots = (() => {
-    const slots = {}
-    for (let lvl = 1; lvl <= 9; lvl++) {
-      const stored = getRuntimeValue(name, `spell_slots_level_${lvl}`)
-      slots[lvl] = stored != null ? Math.min(maxSlots[lvl], Number(stored)) : maxSlots[lvl]
-    }
-    return slots
-  })()
+  const currentSlots = readCurrentSlots(name, maxSlots)
 
   const maxUses = playerStats._trackedResources?.moonlightStepUses?.max || 0
-  const currentUses = (() => {
-    const stored = getRuntimeValue(name, 'moonlightStepUses')
-    // Honest clamp at DISPLAY (house idiom: this file :26, ResourcePoolModal
-    // .jsx:152, WildCompanionModal.jsx:21, FontOfMagicModal.jsx:42). Writers
-    // census never exceed max at write time — this modal :52 Math.min(maxUses,
-    // currentUses + 1), tempTeleportHandler.js:239 decrements, long rest
-    // null-re-arms via LONG_REST_RESOURCES (restRules-constants.js:226),
-    // TrackedResourceInput clamps via HiddenInput.jsx:23 — but max is dynamic
-    // (wisGatedPool over the WIS modifier, trackedResources.js:332), so a WIS
-    // drop leaves a higher stored count transiently legal. Not writer
-    // corruption: silent clamp, no console.error.
-    return stored != null ? Math.min(maxUses, Number(stored)) : maxUses
-  })()
+  const currentUses = computeCurrentMoonlightUses(name, maxUses)
 
   const [selectedLevel, setSelectedLevel] = React.useState(2)
 
@@ -58,11 +67,39 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
 
   const canConvert = availableSlots[selectedLevel] > 0
 
+  // Live-adoption (the 52e60a1aa open-modal echo era, ResourcePoolModal's
+  // 12decd2f8 idiom): the modal may dwell across an external seam — a rest or
+  // a cast on another tab rewrites this character's buckets and the
+  // change-<campaign>-<char> echo lands in the client mirror. Any bucket
+  // change re-renders so the render-time reads above re-anchor every face
+  // (radio disabled, honest counts) immediately.
+  const [, setStoreTick] = React.useState(0)
+  React.useEffect(() => {
+    const reReadHandler = () => setStoreTick(t => t + 1)
+    const removeListener = addStorageChangeListener(name, reReadHandler)
+    return () => removeListener()
+  }, [name])
+
+  // Stale-dwell commit guard (healingHandler.gateMonkHealCommit refuse-before-
+  // spend precedent, bug-resourcepool-siblings-stale-dwell-commit-revives-
+  // spend-hazards): the render-time gate only polices the render that produced
+  // the button, and the echo can lag the press. Re-read the live buckets at
+  // commit time, re-run the same availability predicate, and on refusal spend
+  // NOTHING — zero writes, zero log rows, modal stays open; the tick re-render
+  // flips the face to the honest disabled copy. Commits write from the live
+  // values so a fresher server-side bucket is never stomped.
+  const refuseStaleCommit = () => setStoreTick(t => t + 1)
+
   const handleConvert = () => {
     if (!canConvert) return
-    const newUses = Math.min(maxUses, currentUses + 1)
+    const liveSlots = readCurrentSlots(name, maxSlots)
+    if (liveSlots[selectedLevel] <= 0) {
+      refuseStaleCommit()
+      return
+    }
+    const newUses = Math.min(maxUses, computeCurrentMoonlightUses(name, maxUses) + 1)
     const updates = {
-      [`spell_slots_level_${selectedLevel}`]: currentSlots[selectedLevel] - 1,
+      [`spell_slots_level_${selectedLevel}`]: liveSlots[selectedLevel] - 1,
       moonlightStepUses: newUses,
     }
     setRuntimeBatch(name, updates, campaignName)
