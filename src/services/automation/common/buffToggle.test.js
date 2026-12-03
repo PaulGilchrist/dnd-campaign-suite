@@ -3,7 +3,7 @@
 // exact-name matching, array guards. Deterministic; no app churn expected.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { clearRuntimeState, setRuntimeValue as setRuntimeProp, getRuntimeValue, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
-import { computeToggledBuffs, toggleBuff, getActiveBuffs, isBuffActive, hasBuffEffect } from './buffToggle.js';
+import { computeToggledBuffs, toggleBuff, getActiveBuffs, isBuffActive, hasBuffEffect, recastToggleOffDisclosure, RECAST_TOGGLE_OFF_DISCLOSURE } from './buffToggle.js';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
@@ -251,5 +251,41 @@ describe('hasBuffEffect', () => {
         clearRuntimeState('empty-target');
 
         expect(hasBuffEffect('empty-target', 'advantage_attacks_and_saves', campaign)).toBe(false);
+    });
+});
+
+describe('recastToggleOffDisclosure — shared toggleBuff pre-pay disclosure leaf', () => {
+    const campaign = 'TestCampaign';
+
+    it('returns empty string (byte-unchanged activation face) while the buff is NOT active', () => {
+        clearRuntimeState('idle-caster');
+        expect(recastToggleOffDisclosure('idle-caster', 'Globe of Invulnerability', campaign)).toBe('');
+    });
+
+    it('returns the shared disclosure sentence (space-prefixed) while the buff IS active', () => {
+        clearRuntimeState('globe-caster');
+        setRuntimeProp('globe-caster', 'activeBuffs', [
+            { name: 'Globe of Invulnerability', effect: 'globe_of_invulnerability' },
+        ], campaign);
+
+        expect(recastToggleOffDisclosure('globe-caster', 'Globe of Invulnerability', campaign))
+            .toBe(` ${RECAST_TOGGLE_OFF_DISCLOSURE}`);
+    });
+
+    it('a foreign active buff never trips another buff name (per-name authority)', () => {
+        clearRuntimeState('amf-caster');
+        setRuntimeProp('amf-caster', 'activeBuffs', [
+            { name: 'Antimagic Field', effect: 'antimagic_field' },
+        ], campaign);
+
+        expect(recastToggleOffDisclosure('amf-caster', 'Globe of Invulnerability', campaign)).toBe('');
+        expect(recastToggleOffDisclosure('amf-caster', 'Antimagic Field', campaign))
+            .toBe(` ${RECAST_TOGGLE_OFF_DISCLOSURE}`);
+    });
+
+    it('the shared sentence discloses both the end-it semantics and the spend (no undisclosed deactivation)', () => {
+        expect(RECAST_TOGGLE_OFF_DISCLOSURE).toMatch(/currently active/i);
+        expect(RECAST_TOGGLE_OFF_DISCLOSURE).toMatch(/re-cast ends it/i);
+        expect(RECAST_TOGGLE_OFF_DISCLOSURE).toMatch(/slot is still expended/i);
     });
 });

@@ -46,3 +46,21 @@ export function isBuffActive(playerName, buffName, campaignName) {
 export function hasBuffEffect(playerName, effect, campaignName) {
     return getActiveBuffs(playerName, campaignName).some(b => b.effect === effect);
 }
+
+/**
+ * Shared disclosure pattern for the toggleBuff re-cast family (owner ruling
+ * 2026-12-03): a lane that pays a spell slot at the confirm press (payConfirmSlot /
+ * prepareSpellCast fire BEFORE the handler picks the toggle leg) and whose
+ * wasActive branch only ENDS an already-active effect must disclose the OFF leg
+ * on the pre-pay face — no face may promise activation and deliver an
+ * undisclosed deactivation-with-spend. Every affected member appends
+ * recastToggleOffDisclosure(...) to its pre-pay CTA/picker copy; ONE shared
+ * sentence, never per-feature ad-hoc branches. Members whose OFF leg is free
+ * (buffHandler tracked-uses consume on activation only; Shapechange SP-103
+ * free form-change) need no disclosure by construction.
+ */
+export const RECAST_TOGGLE_OFF_DISCLOSURE = 'Currently active — re-cast ends it (the spell slot is still expended).';
+
+export function recastToggleOffDisclosure(playerName, buffName, campaignName) {
+    return isBuffActive(playerName, buffName, campaignName) ? ` ${RECAST_TOGGLE_OFF_DISCLOSURE}` : '';
+}

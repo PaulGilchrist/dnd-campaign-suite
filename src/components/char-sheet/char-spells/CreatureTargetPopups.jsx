@@ -7,6 +7,7 @@ import { prepareSpellCast, isFreeCastAuthorized } from '../../../services/rules/
 import { rangeToFeet } from '../../../services/rules/combat/rangeValidation.js';
 import { authoredCubeSideFt } from '../../../services/maps/areaMembership.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
+import { recastToggleOffDisclosure } from '../../../services/automation/common/buffToggle.js';
 
 function renderCreaturePopup(spec, props) {
     if (!spec.guard) return null;
@@ -97,8 +98,15 @@ const LATE_CREATURE_POPUP_RENDERERS = [
     // the DISK byte (10) through the pending (flowMaxTargets twin of the
     // CharActions host's ALLY_SELECTION_MODAL_SPECS Wind Walk entry).
     (h) => ({ guard: h.pendingWindWalk, title: 'Wind Walk', icon: 'fa-wind', targets: creatureTargets, maxTargets: flowMaxTargets, description: 'You and up to ten willing creatures you can see within range assume gaseous cloud forms for 8 hours (Fly Speed 300 feet). Choose the creatures to transform.', confirmLabel: 'Cast Wind Walk', onConfirm: h.handleWindWalkConfirm, onSkip: h.handleWindWalkSkip }),
-    (h) => ({ guard: h.pendingGlobe, title: 'Globe of Invulnerability', icon: 'fa-shield-halved', targets: creatureTargets, description: 'Choose creatures within 10 feet to protect by the globe barrier. All creatures inside the barrier are protected from spells of 5th level or lower from outside the globe.', confirmLabel: 'Activate Globe', onConfirm: h.handleGlobeConfirm, onSkip: h.handleGlobeSkip }),
-    (h) => ({ guard: h.pendingAntimagicField, title: 'Antimagic Field', icon: 'fa-shield-halved', targets: creatureTargets, description: 'Select all creatures within the 10-foot radius of the antimagic field. The caster is included by default. Only weapon attacks are allowed within the field — all magic and spells are suppressed.', confirmLabel: 'Cast Antimagic Field', onConfirm: h.handleAntimagicFieldConfirm, onSkip: h.handleAntimagicFieldSkip }),
+    // ToggleBuff-family disclosure (owner ruling 2026-12-03): these two lanes
+    // pay the slot at confirm (payConfirmSlot) and the handler's wasActive
+    // branch only ENDS an active effect — the picker copy must disclose the
+    // OFF leg BEFORE any spend. The buff name rides the pending's spellName
+    // (the handler toggles action.name = pending.spellName), so the shared
+    // recastToggleOffDisclosure leaf checks it directly. While inactive the
+    // description is byte-unchanged (normal activation, normal pay).
+    (h) => ({ guard: h.pendingGlobe, title: 'Globe of Invulnerability', icon: 'fa-shield-halved', targets: creatureTargets, description: (guard) => `Choose creatures within 10 feet to protect by the globe barrier. All creatures inside the barrier are protected from spells of 5th level or lower from outside the globe.${recastToggleOffDisclosure(h.playerStats?.name, guard?.spellName, h.campaignName)}`, confirmLabel: 'Activate Globe', onConfirm: h.handleGlobeConfirm, onSkip: h.handleGlobeSkip }),
+    (h) => ({ guard: h.pendingAntimagicField, title: 'Antimagic Field', icon: 'fa-shield-halved', targets: creatureTargets, description: (guard) => `Select all creatures within the 10-foot radius of the antimagic field. The caster is included by default. Only weapon attacks are allowed within the field — all magic and spells are suppressed.${recastToggleOffDisclosure(h.playerStats?.name, guard?.spellName, h.campaignName)}`, confirmLabel: 'Cast Antimagic Field', onConfirm: h.handleAntimagicFieldConfirm, onSkip: h.handleAntimagicFieldSkip }),
     // Forcecage area helper (owner shape "A: in-modal area helper", 2026-12-01
     // run D): the cube side comes from the CAST ROW's authored area_of_effect —
     // 5e {type:'cube', size:20} and 2024 {shape:'cage', size:'20 feet on a
