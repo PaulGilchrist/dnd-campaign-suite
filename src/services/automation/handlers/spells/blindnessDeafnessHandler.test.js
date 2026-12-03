@@ -2,14 +2,15 @@
 // blindnessDeafnessHandler lane contract — save-or-suck modal-opener (automation registry
 // 'blindness_deafness' @ index.js:526; modalName routed via useSpellCastExecutor.js:132 →
 // BlindnessDeafnessModal, rendered at CharActionModals.jsx:161). Pure payload builder:
-// ZERO state writes, ZERO te writes here — the CON-save, addCondition, blindnessDeafness_<cond>
-// runtime keys and expirations all live in the modal's apply lane (own lane, pinned by
+// ZERO state writes, ZERO te writes here — the CON-save, addCondition and
+// expirations all live in the modal's apply lane (own lane, pinned by
 // BlindnessDeafnessModal.*.test.jsx which mocks this handler). No clock anywhere: the CON
 // save prompt waits indefinitely via the modal. Turn-based seam only.
 // NOT part of the *_target_selection vestigial tally (bane/beacon/bless/multiTarget): this
 // emits type:'modal' whose renderer consumer chain is live end-to-end, and getEffectOptions
 // is consumed live by BlindnessDeafnessModal.jsx — exact-table pins here preserve the
-// {key,label,condition} shape the modal feeds into addCondition + effectKey composition.
+// {key,label,condition} shape the modal feeds into addCondition. (The dead
+// blindnessDeafness_<cond> effectKey composition was deleted 2026-12-03.)
 // payload field set is the modal's props contract — keep the golden-path toEqual exact.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

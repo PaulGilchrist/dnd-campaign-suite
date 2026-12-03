@@ -47,8 +47,11 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
     const addConditionToCreature = useCallback((targetName, saveDcValue, effect, ctx) => {
         applyConditionToCreature(targetName, saveDcValue, effect.condition, ctx);
 
-        const effectKey = `blindnessDeafness_${effect.condition}`;
-        setRuntimeValue(targetName, effectKey, true, campaignName);
+        // The old victim-side per-condition effect-flag runtime write was a
+        // DEAD lane: zero readers app-wide (the initiative listener below
+        // only nulled it back). Deleted 2026-12-03 — addCondition + the
+        // expiration clock below are the whole commit contract. The key name
+        // and its resurrection pins live in the handlers test lane.
 
         // LANE G1 (owner ruling D4=A 2026-11-29): BOTH disk rulesets author
         // Blindness/Deafness '1 minute', concentration FALSE (spells.json) —
@@ -203,21 +206,13 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             if (rollingName !== casterName) return;
 
             const conditionsToRemove = [];
-            const flagsToRemove = [];
 
             affectedTargets.forEach(({ targetName: tName, condition }) => {
                 const storedConditions = getRuntimeValue(tName, 'activeConditions') || [];
                 const filtered = storedConditions.filter(c => String(c).toLowerCase() !== condition);
                 setRuntimeValue(tName, 'activeConditions', filtered, campaignName);
 
-                const effectKey = `blindnessDeafness_${condition}`;
-                flagsToRemove.push({ target: tName, key: effectKey });
-
                 conditionsToRemove.push(condition);
-            });
-
-            flagsToRemove.forEach(({ target, key }) => {
-                setRuntimeValue(target, key, null, campaignName);
             });
 
             if (conditionsToRemove.length > 0) {

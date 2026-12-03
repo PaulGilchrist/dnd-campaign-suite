@@ -118,6 +118,15 @@ import * as savePromptService from '../../../services/combat/conditions/saveProm
 import utils from '../../../services/ui/utils.js';
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 
+// Dead-lane resurrection guard (2026-12-03): the `blindnessDeafness_<cond>`
+// victim flag had ZERO readers app-wide, so the modal's apply write (and the
+// listener's null follow-up) were deleted. No resolve path may write it.
+function expectNoDeadFlagWrites() {
+    expect(runtimeState.setRuntimeValue.mock.calls
+        .filter(([, key]) => String(key).startsWith('blindnessDeafness_')))
+        .toEqual([]);
+}
+
 // Fresh props (and fresh onClose) per call — never a shared fixture.
 function makeProps(overrides = {}) {
     return {
@@ -259,9 +268,11 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             // Same-object identity through the seam, not structural copies.
             expect(conditionSaveService.addCondition.mock.calls[0][0].combatSummary).toBe(combatSummary);
             expect(conditionSaveService.addCondition.mock.calls[0][0].conditionDef).toBe(effect);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'Elf Mage', `blindnessDeafness_${effect.condition}`, true, 'test-campaign'
-            );
+            // Dead flag lane deleted (2026-12-03): the resolve seam makes
+            // NO direct runtime write — the commit rides addCondition (mocked
+            // above) + the expiration clock below.
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expectNoDeadFlagWrites();
             // LANE G1 (owner ruling D4=A 2026-11-29): '1 minute' disk row,
             // c:false ⇒ rounds:10 + DERIVED until:'combat' (see handlers lane
             // for the full drain matrix).
@@ -414,9 +425,10 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         expect(state.pendingPrompts).toEqual([]);
         expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1);
         expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Elf Mage', 'blindnessDeafness_blinded', true, 'test-campaign'
-        );
+        // The dead `blindnessDeafness_blinded` flag write is gone: the
+        // resolve seam writes no runtime key directly (2026-12-03).
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expectNoDeadFlagWrites();
         // The save row rides the honest save lane (actor = the saving target,
         // rollType 'save'); the damage-formula string the old save-damage row
         // carried is GONE with the relabel (bug-setconditionmodal-saves-

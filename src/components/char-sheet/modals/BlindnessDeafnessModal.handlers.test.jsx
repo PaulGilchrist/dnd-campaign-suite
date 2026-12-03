@@ -173,6 +173,16 @@ function expectNoWrites() {
     expect(logService.addEntry).not.toHaveBeenCalled();
 }
 
+// Dead-lane resurrection guard (2026-12-03): the `blindnessDeafness_<cond>`
+// victim flag had ZERO readers app-wide (the write plus the listener's null
+// back were the lane's only references), so both were deleted. No commit or
+// initiative-clear path may ever write or null that key again.
+function expectNoDeadFlagWrites() {
+    expect(runtimeState.setRuntimeValue.mock.calls
+        .filter(([, key]) => String(key).startsWith('blindnessDeafness_')))
+        .toEqual([]);
+}
+
 describe('BlindnessDeafnessModal handlers', () => {
     beforeEach(() => {
         diceRoller.rollD20.mockReturnValue(15);
@@ -257,9 +267,8 @@ describe('BlindnessDeafnessModal handlers', () => {
                     campaignName: 'test-campaign',
                     playerStats: undefined,
                 });
-                expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                    'Goblin1', `blindnessDeafness_${effect.condition}`, true, 'test-campaign'
-                );
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expectNoDeadFlagWrites();
                 // LANE G1 (owner ruling D4=A 2026-11-29): disk authors
                 // '1 minute', concentration FALSE ⇒ FINITE 10 rounds + the
                 // DERIVED class (10 ⇒ 'combat'); this clock is THE ender
@@ -368,8 +377,7 @@ describe('BlindnessDeafnessModal handlers', () => {
             // Both failing saves get the full condition write contract.
             expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(2);
             expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin1', 'blindnessDeafness_blinded', true, 'test-campaign');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Orc Warrior', 'blindnessDeafness_blinded', true, 'test-campaign');
+            expectNoDeadFlagWrites();
         });
 
         const inertCases = [
@@ -458,14 +466,16 @@ describe('BlindnessDeafnessModal handlers', () => {
             act(() => {
                 applyFn(makeCtx());
             });
-            // 1 write so far: the effect flag set to true by apply.
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+            // Apply writes NO direct runtime key: the victim flag lane was
+            // dead (zero readers) and deleted 2026-12-03; the condition
+            // commit rides the (mocked) addCondition service only.
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
 
             // A non-caster roll must not clear anything.
             act(() => {
                 window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: { characterName: 'OtherCharacter' } }));
             });
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
 
             runtimeState.getRuntimeValue.mockImplementation((name, key) =>
                 key === 'activeConditions' ? ['blinded', 'prone'] : null
@@ -476,8 +486,12 @@ describe('BlindnessDeafnessModal handlers', () => {
             });
 
             expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('Goblin1', 'activeConditions');
+            // The listener's ONLY runtime write is the activeConditions
+            // strip — the old `blindnessDeafness_blinded` null-ing follow-up
+            // is gone (dead lane, zero readers).
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin1', 'activeConditions', ['prone'], 'test-campaign');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin1', 'blindnessDeafness_blinded', null, 'test-campaign');
+            expectNoDeadFlagWrites();
             expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'condition',
                 action: 'removed',
@@ -492,7 +506,7 @@ describe('BlindnessDeafnessModal handlers', () => {
             act(() => {
                 window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: { characterName: 'Witch1' } }));
             });
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(3);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
             expect(logService.addEntry.mock.calls.filter(([, entry]) => entry.action === 'removed')).toHaveLength(1);
         });
     });
