@@ -298,7 +298,7 @@ describe('BlindnessDeafnessModal edge cases', () => {
                 <div>{renderActions(makeProcessingCtx({ processing: false, selected: new Set(), handleApply }))}</div>
             );
 
-            const rollBtn = within(container).getByRole('button', { name: 'Blindness/Deafness (0 target)' });
+            const rollBtn = within(container).getByRole('button', { name: 'Blindness/Deafness (0 targets)' });
             expect(rollBtn).toBeDisabled();
             fireEvent.click(rollBtn);
             expect(handleApply).not.toHaveBeenCalled();
@@ -321,7 +321,7 @@ describe('BlindnessDeafnessModal edge cases', () => {
 
             const actions = within(screen.getByTestId('sp-actions'));
             expect(actions.queryAllByRole('button').map(b => b.textContent.trim())).toEqual([
-                'Blindness/Deafness (0 target)',
+                'Blindness/Deafness (0 targets)',
                 'Back',
                 'Cancel',
             ]);
@@ -340,7 +340,7 @@ describe('BlindnessDeafnessModal edge cases', () => {
         expect(screen.getByTestId('area-effect-modal-base')).toHaveTextContent('Custom Effect');
         fireEvent.click(screen.getByRole('button', { name: /Deafened/ }));
         expect(within(screen.getByTestId('sp-actions')).getByRole('button', {
-            name: 'Custom Effect (0 target)',
+            name: 'Custom Effect (0 targets)',
         })).toBeDisabled();
         expect(AreaEffectTargetModalBase.mock.calls.at(-1)[0]).toEqual(expect.objectContaining({
             featureName: 'Custom Effect',

@@ -42,6 +42,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             mapData,
             featureName: action.name,
             rangeFeet,
+            // RAW target cap: the 2024 disk spell — the ONLY ruleset row
+            // carrying this automation (the 5e spells.json row has none) —
+            // authors "One creature" with NO higher_level scaling, and the
+            // spell-detail popup offers no upcast ladder (base-level cast
+            // only). The picker must never accept selections the apply lane
+            // cannot resolve (bug-blindnessdeafness-multi-select-drops-
+            // targets-and-freezes-stacker); the base toggleTarget clamps at
+            // this cap, mirroring SetConditionModal's max-3 Necrotic-Shroud
+            // picker and reactionSpellHandler's `maxTargets || 1`.
+            maxTargets: 1,
         },
     };
 }

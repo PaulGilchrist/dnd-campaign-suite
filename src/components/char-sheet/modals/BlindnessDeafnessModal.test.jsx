@@ -217,7 +217,7 @@ describe('BlindnessDeafnessModal', () => {
                 const base = screen.getByTestId('area-effect-modal-base');
                 expect(base).toHaveTextContent(`Effect: ${effect.label}.`);
                 expect(within(base).getByText('CON')).toBeInTheDocument();
-                expect(within(base).getByText('Targets selected: 0/0')).toBeInTheDocument();
+                expect(within(base).getByText('Targets selected: 0/0 (max 1)')).toBeInTheDocument();
             });
         });
     });

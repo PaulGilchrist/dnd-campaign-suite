@@ -342,7 +342,12 @@ describe('BlindnessDeafnessModal handlers', () => {
             });
         });
 
-        it('resolves only the first selected target — the spell is single-target', () => {
+        // bug-blindnessdeafness-multi-select-drops-targets-and-freezes-
+        // stacker: the old first-selection-only read silently discarded every
+        // later target and never satisfied the base's allResolved gate (a
+        // buttonless overlay freeze). EVERY selected target now enters
+        // resolution, mirroring SetConditionModal's apply loop.
+        it('resolves EVERY selected target — never a silent drop', () => {
             const applyFn = getApplyFn();
             diceRoller.rollD20.mockReturnValue(1);
             const ctx = makeCtx({ selected: new Set(['Goblin1', 'Orc Warrior']) });
@@ -351,12 +356,20 @@ describe('BlindnessDeafnessModal handlers', () => {
                 applyFn(ctx);
             });
 
-            expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
-            expect(savePromptService.sendSaveResult).toHaveBeenCalledTimes(1);
-            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin1', expect.any(Object));
+            expect(diceRoller.rollD20).toHaveBeenCalledTimes(2);
+            expect(savePromptService.sendSaveResult).toHaveBeenCalledTimes(2);
+            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin1', expect.objectContaining({ success: false, total: 3, saveBonus: 2 }));
+            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Orc Warrior', expect.objectContaining({ success: false, total: 5, saveBonus: 4 }));
             expect(ctx.setResults).toHaveBeenCalledWith([
                 { targetName: 'Goblin1', success: false, roll: 1, total: 3, saveBonus: 2 },
+                { targetName: 'Orc Warrior', success: false, roll: 1, total: 5, saveBonus: 4 },
             ]);
+            expect(ctx.setPendingPrompts).toHaveBeenCalledWith([]);
+            // Both failing saves get the full condition write contract.
+            expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(2);
+            expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin1', 'blindnessDeafness_blinded', true, 'test-campaign');
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Orc Warrior', 'blindnessDeafness_blinded', true, 'test-campaign');
         });
 
         const inertCases = [

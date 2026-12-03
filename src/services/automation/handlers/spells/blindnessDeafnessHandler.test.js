@@ -106,6 +106,7 @@ describe('blindnessDeafnessHandler.handle', () => {
                 mapData: null,
                 featureName: 'Blindness/Deafness',
                 rangeFeet: 120,
+                maxTargets: 1,
             },
         });
         // valid DC: no error logging (handler logs only on null/default-10, below)

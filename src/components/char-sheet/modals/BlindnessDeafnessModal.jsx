@@ -14,7 +14,7 @@ import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { addEntry } from '../../../services/ui/logService.js';
 
-function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, onClose, characters, featureName = 'Blindness/Deafness', rangeFeet = 120 }) {
+function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, onClose, characters, featureName = 'Blindness/Deafness', rangeFeet = 120, maxTargets = 1 }) {
     const [selectedEffect, setSelectedEffect] = useState(null);
     const [affectedTargets, setAffectedTargets] = useState([]);
 
@@ -78,65 +78,73 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
         setSelectedEffect(effect);
     }, []);
 
+    // Every selected target enters resolution (bug-blindnessdeafness-multi-
+    // select-drops-targets-and-freezes-stacker): the old read of
+    // `selected.values().next().value` resolved exactly ONE target, silently
+    // discarding the rest AND never satisfying the base's allResolved gate
+    // (results.length >= selected.size) — a buttonless overlay freeze. Loop
+    // ctx.selected like the sibling SetConditionModal.handleApplyOverride,
+    // enqueueing one auto-resolved NPC result / one player save prompt per
+    // target so results+pending always converge on the selected count.
     const handleApplyOverride = useCallback((ctx) => {
         const effect = ctx.selectedEffect;
         if (!effect || ctx.selected.size === 0) return;
         ctx.setProcessing(true);
 
-        const targetName = ctx.selected.values().next().value;
-        const target = ctx.combatSummary.creatures.find(c => c.name === targetName);
-        const isNpc = !target || target.type === 'npc';
+        const npcResults = [];
+        const playerPrompts = [];
 
-        if (isNpc) {
-            const saveBonus = target?.saveBonuses?.con ?? 0;
-            const roll1 = rollD20();
-            const total = roll1 + saveBonus;
-            const success = total >= saveDc;
+        ctx.selected.forEach(targetName => {
+            const target = ctx.combatSummary.creatures.find(c => c.name === targetName);
+            const isNpc = !target || target.type === 'npc';
 
-            sendSaveResult(campaignName, targetName, {
-                promptId: utils.guid(),
-                success,
-                roll: roll1,
-                total,
-                saveBonus,
-                rawRolls: [roll1, roll1],
-            });
+            if (isNpc) {
+                const saveBonus = target?.saveBonuses?.con ?? 0;
+                const roll1 = rollD20();
+                const total = roll1 + saveBonus;
+                const success = total >= saveDc;
 
-            if (!success) {
-                addConditionToCreature(targetName, saveDc, effect, ctx);
+                sendSaveResult(campaignName, targetName, {
+                    promptId: utils.guid(),
+                    success,
+                    roll: roll1,
+                    total,
+                    saveBonus,
+                    rawRolls: [roll1, roll1],
+                });
+
+                if (!success) {
+                    addConditionToCreature(targetName, saveDc, effect, ctx);
+                }
+
+                npcResults.push({ targetName, success, roll: roll1, total, saveBonus });
+
+                logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success, total, rolls: [roll1], bonus: saveBonus });
+            } else {
+                const promptId = utils.guid();
+                sendSavePrompt(campaignName, {
+                    promptId,
+                    targetName,
+                    saveType: 'CON',
+                    saveDc,
+                    sourceName: attackerName,
+                });
+
+                // No log row at arm time (bug-setconditionmodal-saves-logged-as-
+                // caster-damage-rolls): the old placeholder stamped "total 0,
+                // saveResult failure, formula 1d20 (waiting)" BEFORE the player
+                // had rolled — a premature false verdict under either label.
+                // Adjudication waits indefinitely; the honest save row lands at
+                // the resolve seam below, matching SetConditionModal's arm-quiet
+                // behavior.
+                playerPrompts.push({ promptId, targetName });
             }
-
-            const npcResults = [{ targetName, success, roll: roll1, total, saveBonus }];
-
-            logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success, total, rolls: [roll1], bonus: saveBonus });
-
-            persistAndNotify(ctx.combatSummary, campaignName);
-
-            ctx.setResults(npcResults);
-            ctx.setPendingPrompts([]);
-            return;
-        }
-
-        const promptId = utils.guid();
-        sendSavePrompt(campaignName, {
-            promptId,
-            targetName,
-            saveType: 'CON',
-            saveDc,
-            sourceName: attackerName,
         });
-
-        // No log row at arm time (bug-setconditionmodal-saves-logged-as-caster-
-        // damage-rolls): the old placeholder stamped "total 0, saveResult
-        // failure, formula 1d20 (waiting)" BEFORE the player had rolled — a
-        // premature false verdict under either label. Adjudication waits
-        // indefinitely; the honest save row lands at the resolve seam below,
-        // matching SetConditionModal's arm-quiet behavior.
 
         persistAndNotify(ctx.combatSummary, campaignName);
 
-        ctx.setResults([]);
-        ctx.setPendingPrompts([{ promptId, targetName }]);
+        ctx.setResults(npcResults);
+        ctx.setPendingPrompts(playerPrompts);
     }, [campaignName, attackerName, saveDc, featureName, addConditionToCreature]);
 
     const handleSaveResultOverride = useCallback((event, ctx) => {
@@ -258,7 +266,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             return (
                 <>
                     <p>Effect: <strong>{effectLabel}</strong>. Select a creature within {rangeFeet} feet. It must make a <strong>CON</strong> saving throw (DC {saveDc}) or be affected.</p>
-                    <p className="sp-note">Targets selected: {ctx.selected.size}/{ctx.eligibleTargets.length}</p>
+                    <p className="sp-note">Targets selected: {ctx.selected.size}/{ctx.eligibleTargets.length}{Number.isFinite(maxTargets) ? ` (max ${maxTargets})` : ''}</p>
                     {renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget })}
                 </>
             );
@@ -298,7 +306,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             return (
                 <>
                     <button className="sp-roll-btn" onClick={ctx.handleApply} disabled={ctx.selected.size === 0} type="button">
-                        <i className="fa-solid fa-dice-d20"></i> {featureName} ({ctx.selected.size} target)
+                        <i className="fa-solid fa-dice-d20"></i> {featureName} ({ctx.selected.size} target{ctx.selected.size !== 1 ? 's' : ''})
                     </button>
                     <button className="sp-dismiss-btn" onClick={() => setSelectedEffect(null)} type="button">
                         Back
@@ -337,6 +345,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             onClose={onClose}
             characters={characters}
             icon="fa-solid fa-eye"
+            maxTargets={maxTargets}
             handleApplyOverride={handleApplyOverride}
             handleSaveResultOverride={handleSaveResultOverride}
             handleSaveDismissedOverride={handleSaveDismissedOverride}
