@@ -1475,6 +1475,9 @@
         "description": [
             "<p>One creature that you can see within range must succeed on a Constitution saving throw, or it has the Blinded or Deafened condition (your choice) for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success.</p>"
         ],
+        "higher_level": [
+            "You can target one additional creature for each spell slot level above 2."
+        ],
         "range": "120 feet",
         "components": [
             "V"
@@ -1509,6 +1512,16 @@
             "saveDc": "spell_save_dc",
             "saveType": "CON",
             "range": "120 feet"
+        },
+        "upcast_at_slot_level": {
+            "2": "1 target",
+            "3": "2 targets",
+            "4": "3 targets",
+            "5": "4 targets",
+            "6": "5 targets",
+            "7": "6 targets",
+            "8": "7 targets",
+            "9": "8 targets"
         }
     },
     {

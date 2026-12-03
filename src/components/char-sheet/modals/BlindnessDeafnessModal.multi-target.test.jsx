@@ -122,8 +122,9 @@ describe('BlindnessDeafnessModal multi-target (real base)', () => {
         savePromptService.sendSaveResult.mockReset();
     });
 
-    it('caps the picker at maxTargets and discloses (max 1) — the default single-target lane', () => {
-        render(<BlindnessDeafnessModal {...makeProps()} />);
+    it('caps the picker at the slot-derived maxTargets and discloses (max 1) — the L2 payload face', () => {
+        // Level-2 cast: the handler payload carries maxTargets: 1 (1 + (2−2)).
+        render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 1 })} />);
         selectEffectAndTick(['Goblin1', 'Orc Warrior']);
 
         // Second tick is refused by the base toggleTarget clamp: still 1/4
@@ -131,6 +132,17 @@ describe('BlindnessDeafnessModal multi-target (real base)', () => {
         expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
         const cta = screen.getByRole('button', { name: /Blindness\/Deafness/ });
         expect(cta.textContent).toContain('(1 target)');
+        expect(diceRoller.rollD20).not.toHaveBeenCalled();
+    });
+
+    it('caps at the level-4 cap (max 3): a 4th tick is visibly refused', () => {
+        // Level-4 upcast payload: maxTargets = 1 + (4−2) = 3.
+        render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 3 })} />);
+        selectEffectAndTick(['Goblin1', 'Orc Warrior', 'Elf Mage', 'Viconia']);
+
+        expect(selectionNote().textContent).toBe('Targets selected: 3/4 (max 3)');
+        expect(screen.getByRole('button', { name: /Blindness\/Deafness/ }).textContent)
+            .toContain('(3 targets)');
         expect(diceRoller.rollD20).not.toHaveBeenCalled();
     });
 

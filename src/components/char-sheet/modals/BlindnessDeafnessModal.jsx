@@ -14,7 +14,11 @@ import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { addEntry } from '../../../services/ui/logService.js';
 
-function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, onClose, characters, featureName = 'Blindness/Deafness', rangeFeet = 120, maxTargets = 1 }) {
+// Payload props contract: blindnessDeafnessHandler is the SOLE producer and
+// always ships the slot-derived maxTargets cap (level 2 → 1, +1 per slot
+// level above 2) — no prop default: a mount without maxTargets would mean a
+// payload the ladder lane never emits.
+function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, onClose, characters, featureName = 'Blindness/Deafness', rangeFeet = 120, maxTargets }) {
     const [selectedEffect, setSelectedEffect] = useState(null);
     const [affectedTargets, setAffectedTargets] = useState([]);
 

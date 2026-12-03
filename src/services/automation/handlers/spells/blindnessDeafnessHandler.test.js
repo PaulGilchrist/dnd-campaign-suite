@@ -77,6 +77,8 @@ describe('blindnessDeafnessHandler.handle', () => {
     });
 
     it('returns the blindnessDeafness modal with the exact full payload and feeds its seams', async () => {
+        // Bare action (no metaCtx/spell): the slot chain falls to the rules
+        // constant BASE_SLOT_LEVEL 2 → maxTargets 1 (the L2 face).
         const action = makeAction();
         const playerStats = makePlayerStats();
         const cs = {
@@ -211,5 +213,33 @@ describe('blindnessDeafnessHandler.handle', () => {
 
         // Ordering proof: the auto.range read throws before getCombatContext is touched.
         expect(getCombatContext).not.toHaveBeenCalled();
+    });
+
+    // Book RAW target ladder (2024 PHB p.248, the disk row's restored
+    // higher_level block): "You can target one additional creature for each
+    // spell slot level above 2." The cap must derive from the slot level the
+    // popup commit actually paid — mirror of animateDeadHandler's slot→
+    // maxTargets table pins.
+    describe('slot-level → maxTargets ladder', () => {
+        it.each([
+            [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6], [8, 7], [9, 8],
+        ])('casting at slot level %i ships maxTargets %i to the picker', async (slotLevel, expectedMax) => {
+            const result = await handle(
+                makeAction({ metaCtx: { slotLevel } }), makePlayerStats(), campaignName, null);
+            expect(result.payload.maxTargets, `slot ${slotLevel}`).toBe(expectedMax);
+        });
+
+        it('resolves automation.slotLevel > metaCtx.slotLevel > spell.level > base 2 in precedence order', async () => {
+            const cases = [
+                { label: 'automation.slotLevel wins', action: makeAction({ automation: { slotLevel: 5 }, metaCtx: { slotLevel: 7 }, spell: { level: 9 } }), expectedMax: 4 },
+                { label: 'metaCtx.slotLevel (the paid-slot stamp)', action: makeAction({ metaCtx: { slotLevel: 4 }, spell: { level: 6 } }), expectedMax: 3 },
+                { label: 'modifiedSpell.level (upcast re-stamp) when no slotLevel', action: makeAction({ spell: { level: 3, baseLevel: 2 } }), expectedMax: 2 },
+                { label: 'base-level fallback (no slot info at all)', action: makeAction(), expectedMax: 1 },
+            ];
+            for (const { label, action, expectedMax } of cases) {
+                const result = await handle(action, makePlayerStats(), campaignName, null);
+                expect(result.payload.maxTargets, label).toBe(expectedMax);
+            }
+        });
     });
 });

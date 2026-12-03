@@ -111,6 +111,9 @@ import { sendSavePrompt, sendSaveResult } from '../../../services/combat/conditi
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 
 // Fresh props (and fresh onClose) per call — never a shared fixture.
+// maxTargets mirrors the shipped L2 payload from blindnessDeafnessHandler
+// (1 + 0 upcast rungs); the modal has no default — the sole production
+// producer always ships the slot-derived cap.
 function makeProps(overrides = {}) {
     return {
         combatSummary: baseCombatSummary,
@@ -123,6 +126,7 @@ function makeProps(overrides = {}) {
         characters: [],
         featureName: 'Blindness/Deafness',
         rangeFeet: 120,
+        maxTargets: 1,
         ...overrides,
     };
 }
