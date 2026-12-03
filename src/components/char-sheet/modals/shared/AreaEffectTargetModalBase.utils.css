@@ -1,0 +1,16 @@
+/* AreaEffectTargetModalBase.utils.jsx — scoped styles for the shared
+   abjure-target-* picker rows. The row/selected markup hooks previously
+   carried no CSS (default label rendering); this file adds ONLY the
+   cap-reached disabled state so an over-cap refusal is never silent.
+   Values mirror the sibling pickers' disabled vocabulary:
+   SecondaryTargetModal.css .secondary-target-disabled (:25-28) and
+   MultiResistanceSelectionModal.css .multi-resistance-option.capped
+   (:50-53) — no inline styles, no !important. */
+
+/* Cap-reached un-ticked row: dimmed + not-allowed cursor, distinguishable
+   from tickable rows. Emitted only when selected.size === maxTargets and
+   the row is not selected; selected rows keep their normal operable face. */
+.abjure-target-row.abjure-target-disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

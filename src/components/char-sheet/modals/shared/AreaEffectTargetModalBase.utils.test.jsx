@@ -124,6 +124,79 @@ describe('renderTargetList', () => {
     fireEvent.click(radios[1]);
     expect(setHeightenTarget).toHaveBeenCalledWith('Orc');
   });
+
+  // Backlog AG 2026-12-03: the over-cap tick was a SILENT refusal (checkbox
+  // stayed unchecked, no cue). Un-ticked rows at cap now render visibly
+  // disabled with an explanatory title — the refusal cue — while ticked
+  // rows stay fully operable (deselect is the escape lane). maxTargets
+  // defaults to Infinity so every uncapped consumer keeps the exact
+  // pre-change markup.
+  describe('maxTargets cap face', () => {
+    const rowFor = (container, name) =>
+      [...container.querySelectorAll('.abjure-target-row')]
+        .find(l => l.textContent.includes(name));
+
+    it('leaves every row tickable below cap and with the default (Infinity) cap — no disabled class, no title', () => {
+      const { container } = render(
+        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget: vi.fn(), maxTargets: 2 }),
+      );
+
+      for (const name of ['Goblin', 'Orc', 'Skeleton']) {
+        const row = rowFor(container, name);
+        expect(row.querySelector('input')).not.toBeDisabled();
+        expect(row).not.toHaveClass('abjure-target-disabled');
+        expect(row).not.toHaveAttribute('title');
+      }
+
+      // Default cap (Infinity): identical face at a full-house selection.
+      const { container: infinity } = render(
+        renderTargetList({ eligibleTargets, selected: new Set(['Goblin', 'Orc', 'Skeleton']), toggleTarget: vi.fn() }),
+      );
+      expect(rowFor(infinity, 'Goblin')).not.toHaveClass('abjure-target-disabled');
+      expect(rowFor(infinity, 'Goblin').querySelector('input')).not.toBeDisabled();
+    });
+
+    it('at cap renders un-ticked rows disabled with a Max-N title cue, ticked rows untouched', () => {
+      const { container } = render(
+        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget: vi.fn(), maxTargets: 1 }),
+      );
+
+      const ticked = rowFor(container, 'Goblin');
+      expect(ticked).toHaveClass('abjure-target-selected');
+      expect(ticked).not.toHaveClass('abjure-target-disabled');
+      expect(ticked).not.toHaveAttribute('title');
+      expect(ticked.querySelector('input')).toBeChecked();
+      expect(ticked.querySelector('input')).not.toBeDisabled();
+
+      for (const name of ['Orc', 'Skeleton']) {
+        const row = rowFor(container, name);
+        expect(row).toHaveClass('abjure-target-disabled');
+        expect(row.querySelector('input')).toBeDisabled();
+        expect(row).toHaveAttribute('title', 'Max 1 target — deselect one first');
+      }
+    });
+
+    it('keeps a ticked row fully operable at cap (deselect still fires toggleTarget)', () => {
+      const toggleTarget = vi.fn();
+      const { container } = render(
+        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget, maxTargets: 1 }),
+      );
+
+      fireEvent.click(rowFor(container, 'Goblin').querySelector('input'));
+      expect(toggleTarget).toHaveBeenCalledWith('Goblin');
+    });
+
+    it('a forced over-cap click leaves the disabled controlled checkbox unchecked (jsdom fires change even on disabled inputs — the controlled checked prop and the base toggleTarget clamp are the refusal backstops)', () => {
+      const toggleTarget = vi.fn();
+      const { container } = render(
+        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget, maxTargets: 1 }),
+      );
+
+      const input = rowFor(container, 'Orc').querySelector('input');
+      fireEvent.click(input);
+      expect(input).not.toBeChecked();
+    });
+  });
 });
 
 // ── renderResultsSection Tests ─────────────────────────────────

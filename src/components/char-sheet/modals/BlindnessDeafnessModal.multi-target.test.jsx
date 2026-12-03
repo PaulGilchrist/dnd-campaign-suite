@@ -146,6 +146,46 @@ describe('BlindnessDeafnessModal multi-target (real base)', () => {
         expect(diceRoller.rollD20).not.toHaveBeenCalled();
     });
 
+    // Backlog AG 2026-12-03: the over-cap tick was a SILENT refusal. At cap
+    // the un-ticked rows now render visibly disabled with a Max-N title cue,
+    // the ticked row stays operable (deselect is the escape lane), and the
+    // below-cap face (count copy, tickability) is unchanged.
+    it('at cap disables un-ticked rows with a refusal cue, refuses the over-cap click, and deselect re-enables', () => {
+        render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 1 })} />);
+        fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
+
+        const rowFor = name => [...document.querySelectorAll('label.abjure-target-row')]
+            .find(l => l.textContent.includes(name));
+
+        // Below cap: every row tickable, no cue anywhere.
+        expect(rowFor('Orc Warrior')).not.toHaveClass('abjure-target-disabled');
+        expect(rowFor('Orc Warrior')).not.toHaveAttribute('title');
+
+        fireEvent.click(rowFor('Goblin1').querySelector('input'));
+
+        // At-cap face: ticked row stays fully operable, un-ticked rows dim
+        // with the explanatory title (the testable refusal cue).
+        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
+        expect(rowFor('Goblin1')).not.toHaveClass('abjure-target-disabled');
+        expect(rowFor('Goblin1').querySelector('input')).toBeEnabled();
+        const capped = rowFor('Orc Warrior');
+        expect(capped).toHaveClass('abjure-target-disabled');
+        expect(capped.querySelector('input')).toBeDisabled();
+        expect(capped).toHaveAttribute('title', 'Max 1 target — deselect one first');
+
+        // Refused click (checkbox AND name-span label lane) adds nothing.
+        fireEvent.click(capped.querySelector('input'));
+        fireEvent.click(capped.querySelector('.abjure-target-name'));
+        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
+
+        // Deselect at cap works, and the rows return to the tickable face.
+        fireEvent.click(rowFor('Goblin1').querySelector('input'));
+        expect(selectionNote().textContent).toBe('Targets selected: 0/4 (max 1)');
+        expect(rowFor('Orc Warrior')).not.toHaveClass('abjure-target-disabled');
+        fireEvent.click(rowFor('Orc Warrior').querySelector('input'));
+        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
+    });
+
     it('auto-resolves EVERY selected NPC and reaches All targets resolved. + Done', () => {
         diceRoller.rollD20.mockReturnValue(1); // 1+2=3 and 1+4=5 — both fail DC 14
         render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 2 })} />);

@@ -257,7 +257,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
                 <>
                     <p>Effect: <strong>{effectLabel}</strong>. Select a creature within {rangeFeet} feet. It must make a <strong>CON</strong> saving throw (DC {saveDc}) or be affected.</p>
                     <p className="sp-note">Targets selected: {ctx.selected.size}/{ctx.eligibleTargets.length}{Number.isFinite(maxTargets) ? ` (max ${maxTargets})` : ''}</p>
-                    {renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget })}
+                    {renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget, maxTargets })}
                 </>
             );
         }

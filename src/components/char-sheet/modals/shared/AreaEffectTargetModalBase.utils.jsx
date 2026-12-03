@@ -1,7 +1,19 @@
 import storage from '../../../../services/ui/storage.js';
 import { setCombatSummaryCache } from '../../../../services/encounters/combatData.js';
+import './AreaEffectTargetModalBase.utils.css';
 
-export function renderTargetList({ eligibleTargets, selected, toggleTarget, _isCarefulAlly, heightenTarget, setHeightenTarget, metamagicHeighten }) {
+// Cap-reached un-ticked rows render visibly disabled — the sibling
+// CreatureSelectionModal PickerTargetRow pattern (:106-112,
+// secondary-target-disabled + native disabled input) and the
+// MultiResistanceSelectionModal/WarBondChooserModal .capped vocabulary.
+// maxTargets defaults to Infinity so every uncapped consumer
+// (SaveAttackAoeModal, SaveAttackHealModal, …) keeps byte-identical markup;
+// only the capped pickers (BlindnessDeafnessModal, SetConditionModal) pass a
+// finite cap. Already-ticked rows stay fully operable at cap — un-ticking is
+// the escape lane. The disabled input + explanatory title are the refusal
+// cue: the base's toggleTarget clamp stays the commit-side backstop, so what
+// gets written to the store is unchanged.
+export function renderTargetList({ eligibleTargets, selected, toggleTarget, _isCarefulAlly, heightenTarget, setHeightenTarget, metamagicHeighten, maxTargets = Infinity }) {
   const handleHeightenSelect = (name) => {
     if (setHeightenTarget) {
       // #174 dead-path cleanup: browsers never fire change on a re-click of an
@@ -13,13 +25,23 @@ export function renderTargetList({ eligibleTargets, selected, toggleTarget, _isC
     }
   };
 
+  const atCap = Number.isFinite(maxTargets) && selected.size >= maxTargets;
+
   return (
     <div className="abjure-targets-list">
-      {eligibleTargets.map(c => (
-        <label key={c.name} className={`abjure-target-row ${selected.has(c.name) ? 'abjure-target-selected' : ''}`}>
+      {eligibleTargets.map(c => {
+        const isSelected = selected.has(c.name);
+        const isCapped = atCap && !isSelected;
+        return (
+        <label
+          key={c.name}
+          className={`abjure-target-row ${isSelected ? 'abjure-target-selected' : ''} ${isCapped ? 'abjure-target-disabled' : ''}`}
+          title={isCapped ? `Max ${maxTargets} target${maxTargets === 1 ? '' : 's'} — deselect one first` : undefined}
+        >
           <input
             type="checkbox"
-            checked={selected.has(c.name)}
+            checked={isSelected}
+            disabled={isCapped}
             onChange={() => toggleTarget(c.name)}
           />
           <span className="abjure-target-name">{c.name}</span>
@@ -38,7 +60,8 @@ export function renderTargetList({ eligibleTargets, selected, toggleTarget, _isC
             </span>
           )}
         </label>
-      ))}
+        );
+      })}
       {eligibleTargets.length === 0 && (
         <p className="sp-note">No valid targets in range.</p>
       )}
