@@ -646,7 +646,7 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
     const bulwarkOfForceTargets = useSyncedState(playerStats.name, 'bulwarkOfForceTargets', null, campaignName);
     const naturesSanctuaryCreatures = useSyncedState(playerStats.name, 'naturesSanctuaryCreatures', null, campaignName);
     const mantleOfMajestyActive = useSyncedState(playerStats.name, 'mantleOfMajestyActive', null, campaignName);
-    const innerRadianceActive = useSyncedState(playerStats.name, 'innerRadianceActive', null, campaignName);
+    const [innerRadianceActive] = useSyncedState(playerStats.name, 'innerRadianceActive', null, campaignName);
     const unbreakableMajestyActive = useSyncedState(playerStats.name, 'unbreakableMajestyActive', null, campaignName);
     // Also subscribe to campaign-level cover refresh to catch changes from other characters
     const coverRefreshCampaign = useSyncedState('campaign', 'coverRefresh', 0, campaignName);

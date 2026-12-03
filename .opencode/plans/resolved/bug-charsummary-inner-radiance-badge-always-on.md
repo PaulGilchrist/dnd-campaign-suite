@@ -33,3 +33,22 @@ const [innerRadianceActive] = useSyncedState(playerStats.name, 'innerRadianceAct
 
 ## Severity
 Minor UX issue — display-only: engine lanes (aura damage, lighting) gate on the real `activeBuffs`/stored flag and stay honest, so no data corruption; but the sheet affirmatively misrepresents game state (claims an active radiant aura + turn-end damage on every character), which can mislead GM adjudication at the table.
+
+## Resolution
+**FIXED 2026-12-02 (fix subagent run).** The black-box diagnosis held exactly — no divergence found:
+
+**What was actually wrong:** `CharSummary.jsx:649` assigned the whole `useSyncedState` `[value, setter]` tuple to `innerRadianceActive` (every sibling at `:643-652` was a deliberately void-listed subscription whose tuple-truthiness never mattered; this one alone is threaded through `SummaryBadges` → `badgeCtx` and gates the `'innerRadiance'` badge-spec at `:253`). An array is always truthy → the badge rendered on every sheet mount with the stored flag absent.
+
+**Files changed:**
+- `src/components/char-sheet/char-summary/CharSummary.jsx` — one-line destructure: `const [innerRadianceActive] = useSyncedState(playerStats.name, 'innerRadianceActive', null, campaignName);`. Scalar kept as the canonical gate (per the suggested-fix ruling: `celestialRevelationHandler.js:179` sets the scalar on activation and `clearExpirationEffects.js:195` nulls it on expiry — the engine lanes (`turnStartEffects.js:196` `activeKey`) read the same scalar; no `isBuffActive` switch, no dual-reading).
+- `src/components/char-sheet/char-summary/CharSummary-FixtureContract.test.jsx` — re-added `'Inner Radiance'` to the `offBadges` absence list exactly as the 2026-11-26 exclusion comment instructed; the SOURCE-BUG note replaced by a FIXED-era annotation.
+- `src/components/char-sheet/char-summary/CharSummary-InnerRadianceBadge.test.jsx` — NEW regression test (standard family harness, mirrors `CharSummary-Badges.test.jsx` mocking conventions): negative face mocks `useSyncedState` returning the family-default tuple with `null` value (pre-fix, the undestructured tuple was truthy and this pin fails loudly); positive face seeds the `innerRadianceActive` key → `[true, setter]` and pins label + `creature-badge effect-buff` classes + the verbatim Celestial Revelation aura tooltip.
+
+**Dual-ruleset check:** the defective lane is a single shared component/hook call site with zero 5e-vs-2024 dispatch (`CharSummary.jsx`, `useSyncedState.js` are edition-agnostic; the handler/expiration lanes are untouched) — no sibling fix needed.
+
+**Verification:**
+- Live repro PRE-FIX (dev pair `CAMPAIGN_LOCK='test-campaign,qa-arena,qa-starter' npm run dev`, fresh change-data `{}` baseline): mounted AasimarTest and ElderPaladin sheets — `.char-summary-badges` contained exactly `["Inner Radiance"]` on both (tooltip verbatim), with GET `/api/campaigns/test-campaign/change-data` answering `{}` — zero `innerRadianceActive` keys, zero producers invoked. Bug CONFIRMED lived.
+- Live re-verification POST-FIX: (1) badge ABSENT on both sheets (`badges: []`, `hasInnerRadiance: false`); (2) positive spot-check — wildcard `POST /:c/ElderPaladin {value:{innerRadianceActive:true}}` (200) → mounted sheet adopted via SSE echo, badge PRESENT live with text `Inner Radiance`, title = the exact aura tooltip, class `creature-badge effect-buff`; (3) adjacent sanity: all sibling badges stayed off on both sheets, sheets rendered clean, zero app console errors.
+- Tests: `npx vitest run CharSummary-InnerRadianceBadge.test.jsx` → 4/4 pass; `npx vitest run src/components/char-sheet/char-summary/` → 63 files / 708 tests ALL pass (incl. the re-pinned FixtureContract absence cell); `npm run lint` → zero warnings.
+- Cleanup: Admin clears (change-data + log) POSTed after browser close → GET verifies `{}` / `[]`, disk store files ABSENT, character JSONs never touched (seed rode the change-data bucket only); dev pair killed, ports dark.
+

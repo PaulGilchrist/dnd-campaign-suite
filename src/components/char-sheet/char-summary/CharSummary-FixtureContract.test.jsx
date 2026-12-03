@@ -152,16 +152,13 @@ describe('untouched fixture renders the default sheet', () => {
         // (SUMMARY_BADGE_SPECS + ContextFeatureBadges). 'Sanctuary' targeted
         // negatives live in CharSummary-Badges; "Heroes' Feast" gated negative
         // in CharSummary-BuffResistances — left to those stronger owners.
-        // SOURCE BUG (open, reported 2026-11-26): CharSummary.jsx:606 stores
-        // the whole useSyncedState [value, setter] TUPLE in innerRadianceActive
-        // (no destructure, and not in the :610 void-subscription list), so the
-        // :251 truthiness guard is always true and the 'Inner Radiance' badge
-        // renders even when the stored flag is null. Excluded from this list
-        // until fixed — re-add 'Inner Radiance' here with the source fix.
+        // 'Inner Radiance' tuple-as-gate source bug (useSyncedState [value,
+        // setter] stored undestructured at CharSummary.jsx:649) FIXED 2026-12-02
+        // — re-added here per the instruction left by the 2026-11-26 exclusion.
         const offBadges = [
             'Wild Shape', 'Starry Form', 'Aura of Life', 'Circle of Power',
             'Majesty', 'Wrath of the Sea', 'Reckless Attack', 'Barkskin',
-            'Hunter\'s Mark', 'Death Ward',
+            'Hunter\'s Mark', 'Death Ward', 'Inner Radiance',
             'Large Form', 'Tremorsense',
         ];
         for (const badge of offBadges) {
