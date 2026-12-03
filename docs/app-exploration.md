@@ -119,8 +119,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-03 re-recorded run-AC residual — the half of the consumed run-AC bullet that fell between the ledgers) `MoonlightStepResourceModal` and `WildCompanionModal` were ported onto the sp-overlay shell by `e37b475be`, but the SECOND half of that bullet — route all converters through one commit-time re-read helper — only ever landed on `ResourcePoolModal` (`12decd2f8`), and the deferral note pointing at it ("stays with the OPEN bug") died when that bug file moved to `resolved/`. Both siblings still commit from non-reactive render-closure reads (`WildCompanionModal.jsx:22/:30`, `MoonlightStepResourceModal.jsx:27/:35`) — the exact shape that burned live in run AC. Open tracker: `bug-resourcepool-siblings-stale-dwell-commit-revives-spend-hazards.md`; acceptance = mirror the `12decd2f8` guards (commit-time live re-reads, refuse-before-spend zero-write/zero-log, echo adoption) into both siblings + sibling tests modeled on `ResourcePoolModal.stale-dwell-commit.test.jsx`.
-
  <!-- improvement backlog consumed 2026-12-03 by improve moonlight-wild-companion-sp-overlay-shell: BOTH run-AC bullets resolved — the two siblings rode the shared `.sp-overlay` shell (mirroring `603e86717`), the dead inline `.resource-pool-overlay`/`.resource-pool-modal`/`.resource-pool-cancel` box rules retired from `ResourcePoolModal.css`, and the playbook census law corrected in place. The commit-time re-read half stays with the OPEN bug `bug-resourcepoolmodal-stale-dwell-commit-revives-full-slot-burn` (bug-fix flow owns it; siblings keep the same non-reactive read shape BY DESIGN until that fix lands). -->
 
 
