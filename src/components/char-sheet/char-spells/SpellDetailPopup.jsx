@@ -553,7 +553,9 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
                   />
                   <span className="spell-detail-upcast-level-number">Level {level}</span>
                   <span className="spell-detail-upcast-formula">{resolvedFormula}</span>
-                  <span className="spell-detail-upcast-slots">{availableSlots > 0 ? `${availableSlots} slot${availableSlots !== 1 ? 's' : ''}` : ''}{availableSlots > 0 && spCanCover ? ' or ' : ''}{spCanCover ? `${_psionicSorceryAvailable} SP` : ''}</span>
+                  {/* Run-AE backlog: a zero-slot rung now says so ("0 slots")
+                      instead of silently dropping the segment. */}
+                  <span className="spell-detail-upcast-slots">{availableSlots > 0 ? `${availableSlots} slot${availableSlots !== 1 ? 's' : ''}` : '0 slots'}{spCanCover ? ' or ' : ''}{spCanCover ? `${_psionicSorceryAvailable} SP` : ''}</span>
                 </label>
               );
             })}
