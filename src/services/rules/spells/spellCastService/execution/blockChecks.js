@@ -128,7 +128,16 @@ async function getGlobeMaxBlockedSpellLevel(rulesVersion) {
 }
 
 export async function checkGlobeOfInvulnerability(spell, targetName, playerStats, campaignName) {
-    const effectiveSpellLevel = spell.level ?? spell.baseLevel ?? 1;
+    // Cantrip cast-row law: the auto-level lanes (SpellDetailPopup.handleCast,
+    // useSpellMetamagicGates resolveCantripAutoLevel — handleNonSorcererCast +
+    // queueSorceryMetamagic) stamp the caster's damage-progression RUNG into
+    // `level` (e.g. 17 for a lv20 Fire Bolt) for the damage resolver, while
+    // `baseLevel: 0` is the canonical cantrip marker (prepareSpellCast's cantrip
+    // branch {level: 0, baseLevel: 0}; same idiom as the hub's isCantrip check).
+    // Globe's threshold is the CAST LEVEL — a cantrip is always level 0, so the
+    // marker short-circuits before the rung (bug: lv17 <= 5 was false and every
+    // damaging cantrip silently bypassed the barrier).
+    const effectiveSpellLevel = spell.baseLevel === 0 ? 0 : (spell.level ?? spell.baseLevel ?? 1);
     if (!targetName) return null;
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = Array.isArray(storedEffects) ? storedEffects : [];
