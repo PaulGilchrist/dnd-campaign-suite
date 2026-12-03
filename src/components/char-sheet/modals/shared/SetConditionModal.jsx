@@ -13,6 +13,34 @@ import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 
+// OWNER DURATION LAW (AGENTS.md, 1 round = 6 seconds): the pre-commit picker
+// copy renders the payload's REAL clock, never a literal. Every producer of
+// this modal (conditionHandler, saveAttackHandler.buildConditionModal,
+// greaseAreaSaveHandler) threads durationRounds derived from the authored
+// duration byte, so the phrase converts back at the same 6-second rate:
+//   2 rounds — the canonical 'until_end_of_next_turn' conversion (conditionHandler
+//     .resolveDurationRounds, pinned by conditionHandler-necroticShroud.test.js;
+//     Necrotic Shroud, races.json "until the end of your next turn");
+//   10 → for 1 minute, 100 → for 10 minutes, 600 → for 1 hour (≥1-minute rungs);
+//   any other finite sub-minute count → for N rounds;
+//   absent count (Nature's Wrath restrained — no authored duration byte, the
+//     feature's own written text says "for 1 minute") keeps the 1-minute phrase.
+// The old hardcoded "for 1 minute" misstated the Shroud lane 5× (bug
+// setconditionmodal-picker-copy-hardcodes-1-minute).
+function conditionDurationText(durationRounds) {
+    if (durationRounds === 2) return 'until the end of your next turn';
+    if (!Number.isFinite(durationRounds)) return 'for 1 minute';
+    if (durationRounds % 600 === 0) {
+        const hours = durationRounds / 600;
+        return `for ${hours} hour${hours === 1 ? '' : 's'}`;
+    }
+    if (durationRounds % 10 === 0) {
+        const minutes = durationRounds / 10;
+        return `for ${minutes} minute${minutes === 1 ? '' : 's'}`;
+    }
+    return `for ${durationRounds} round${durationRounds === 1 ? '' : 's'}`;
+}
+
 function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet = 60, durationRounds, expirationUntil = null, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
     // Application outcome is reported so callers keep the log ledger honest:
     // 'applied' only when the condition truly lands (addCondition returns
@@ -251,7 +279,7 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
                         <p>No undead creatures found within range.</p>
                     )}
                     {!(isTurnUndead && ctx.eligibleTargets.length === 0) && (
-                        <p>Select creatures within {rangeFeet} feet. Each must make a <strong>{saveType}</strong> saving throw (DC {saveDc}) or become <strong>{conditionLabel}</strong> for 1 minute.</p>
+                        <p>Select creatures within {rangeFeet} feet. Each must make a <strong>{saveType}</strong> saving throw (DC {saveDc}) or become <strong>{conditionLabel}</strong> {conditionDurationText(durationRounds)}.</p>
                     )}
                     <p className="sp-note">Targets selected: {ctx.selected.size}/{ctx.eligibleTargets.length}{Number.isFinite(maxTargets) ? ` (max ${maxTargets})` : ' (all undead in range)'}</p>
                     {renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget })}
