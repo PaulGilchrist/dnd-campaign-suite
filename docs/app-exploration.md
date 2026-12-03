@@ -108,8 +108,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-02 run Z) **Spent-grant disclosure in the spell popup:** once a per-spell free-cast grant (`free_spell` perSpellTracking / CLA-252 twin) is consumed for the day, the `.spell-detail-free-cast` line silently VANISHES and the selector re-anchors to the paid row — nothing tells the player "your Shadow Magic free cast of False Life is spent until your next Long Rest; this cast will use a spell slot". The info exists verbatim in the `ability_use` log row at commit time. Suggest a spent-state line reusing the `.spell-detail-free-cast` slot (e.g. `spellPreparationService` already exports everything needed to compute remaining per-spell counts; `SpellDetailPopup.jsx` renders a debuffed variant). Non-blocking UX disclosure.
-
 ## Blocked / not verified (replaced this run)
 
 - AI Refine SUCCESS legs (any kind) — no model rig; only the honest AI-off 403 face is reachable (unchanged carry).

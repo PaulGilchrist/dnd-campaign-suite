@@ -4,7 +4,7 @@ import { getRuntimeValue, useRuntimeValue } from '../../../hooks/runtime/useRunt
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
 import { getOverchannelNecroticDamage } from '../../../services/automation/handlers/class-wizard/overchannelHandler.js';
 import { isPsionicSpell, hasPsionicSorcery } from '../../../services/rules/spells/metamagicRules.js';
-import { isFreeCastAuthorized, isWizardRitualAdeptSpell } from '../../../services/rules/spells/spellPreparationService.js';
+import { isFreeCastAuthorized, isWizardRitualAdeptSpell, spentPerSpellFreeCastFeature } from '../../../services/rules/spells/spellPreparationService.js';
 import { getConsumedMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { hasMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { isSpellBreakerBonusActionSpell } from '../../../services/ui/spellSectionUtils.js';
@@ -57,7 +57,18 @@ function RitualAdeptNotices({ ritualAutoCast, freeCastAuthorized, ritualTicked }
   return null;
 }
 
-function FreeCastNotices({ freeCastAuthorized, isShadowArtsFreeCast, isPhantasmalFreeCast, shadowArtsFreeCastCount, spell, canCast, isCantrip, ritualAutoCast }) {
+// Run-Z backlog: spent-grant disclosure — names the consumed per-spell free-cast
+// grant (FT-070 perSpellTracking entry / CLA-252 Phantasmal Creatures twin, via
+// spentPerSpellFreeCastFeature) in the popup's .spell-detail-free-cast slot.
+// Gated on !freeCastAuthorized so the live free lines can never render alongside.
+function SpentFreeCastNotice({ freeCastAuthorized, feature, spell }) {
+  if (freeCastAuthorized || !feature) return null;
+  return (
+    <p className="spell-detail-free-cast"><i className="fa-solid fa-moon"></i> {feature} free cast of {spell.name} is spent until your next Long Rest — this cast will use a spell slot.</p>
+  );
+}
+
+function FreeCastNotices({ freeCastAuthorized, isShadowArtsFreeCast, isPhantasmalFreeCast, shadowArtsFreeCastCount, spentFreeCastFeature, spell, canCast, isCantrip, ritualAutoCast }) {
   return (
     <>
       {freeCastAuthorized && spell._ritualOnly && (
@@ -72,6 +83,10 @@ function FreeCastNotices({ freeCastAuthorized, isShadowArtsFreeCast, isPhantasma
       {isPhantasmalFreeCast && (
         <p className="spell-detail-free-cast"><i className="fa-solid fa-ghost"></i> Phantasmal Creatures free cast — spectral Illusion version, half HP</p>
       )}
+      {/* Run-Z backlog: spent-grant disclosure — the live free-cast lines above vanish
+          once the per-spell grant is consumed; this line says so instead of leaving
+          the paid-row re-anchor silent. */}
+      <SpentFreeCastNotice freeCastAuthorized={freeCastAuthorized} feature={spentFreeCastFeature} spell={spell} />
       {!canCast && !isCantrip && !freeCastAuthorized && (isShadowArtsFreeCast ? (
         <p className="spell-detail-no-slots"><i className="fa-solid fa-moon"></i> Shadow Arts: {spell.name} already cast — finish a Long Rest to regain it.</p>
       ) : (
@@ -362,6 +377,14 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
     return stored != null ? Number(stored) : 1;
   }, [isShadowArtsFreeCast, playerStats.name, spell.name, campaignName]);
 
+  // Run-Z backlog: spent-grant disclosure — name the per-spell free-cast grant
+  // (FT-070 perSpellTracking entry / CLA-252 Phantasmal Creatures twin) whose
+  // counter is consumed for the day so the popup discloses the spent state
+  // instead of silently dropping the free lines.
+  const spentFreeCastFeature = useMemo(
+    () => spentPerSpellFreeCastFeature(playerStats, spell.name, campaignName),
+    [playerStats, spell.name, campaignName]);
+
   // FT-068: Ritual Master Quick Ritual — a prepared granted ritual spell castable at
   // its regular casting time without a spell slot, once per Long Rest
   // (_Ritual_Master_quickRitualUsed, reset by restRules-longRest).
@@ -540,7 +563,7 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
           </button>
         </div>
           <RitualAdeptNotices ritualAutoCast={ritualAdept.ritualAutoCast} freeCastAuthorized={freeCastAuthorized} ritualTicked={ritualAdept.ritualNoticesTicked} />
-          <FreeCastNotices freeCastAuthorized={freeCastAuthorized} isShadowArtsFreeCast={isShadowArtsFreeCast} isPhantasmalFreeCast={isPhantasmalFreeCast} shadowArtsFreeCastCount={shadowArtsFreeCastCount} spell={spell} canCast={canCast} isCantrip={isCantrip} ritualAutoCast={ritualAdept.ritualAutoCast} />
+          <FreeCastNotices freeCastAuthorized={freeCastAuthorized} isShadowArtsFreeCast={isShadowArtsFreeCast} isPhantasmalFreeCast={isPhantasmalFreeCast} shadowArtsFreeCastCount={shadowArtsFreeCastCount} spentFreeCastFeature={spentFreeCastFeature} spell={spell} canCast={canCast} isCantrip={isCantrip} ritualAutoCast={ritualAdept.ritualAutoCast} />
       </div>
     </div>
   );

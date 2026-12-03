@@ -185,6 +185,40 @@ function perSpellFreeCastAvailable(passive, playerName, spellName, keyPrefix, ct
   return count > 0;
 }
 
+// Per-spell counter probe: returns the feature name when the stored latch exists and
+// reads <= 0 (consumed for the day); null when fresh (null) or uses remain.
+function spentFeatureForCounter(playerName, key, featureName, campaignName) {
+  const stored = getRuntimeValue(playerName, key, campaignName);
+  return stored != null && Number(stored) <= 0 ? featureName : null;
+}
+
+// Improvement 2026-12-02 (run-Z backlog) — spent-grant disclosure: when a per-spell
+// free-cast grant is consumed for the day its popup lines silently VANISH, leaving the
+// player no sign of why the selector re-anchored to the paid row. Mirrors the two
+// per-spell lanes of the isFreeCastAuthorized scan (FT-070 free_spell perSpellTracking
+// entries + the CLA-252 Phantasmal Creatures twin — CLA-308 Shadow Arts keeps its own
+// spent copy in the popup) and NAMES the feature whose per-spell counter is spent
+// (stored <= 0; null = fresh, usesMax still available). READ-ONLY, returns null when
+// no grant lists the spell or its counter still has uses.
+function spentPerSpellFreeCastFeature(playerStats, spellName, campaignName) {
+  const playerName = playerStats?.name;
+  if (!playerName || !spellName) return null;
+  const spellKey = spellName.replace(/\s+/g, '_');
+  for (const entry of collectAutomationActions(playerStats)) {
+    if (!isFreeCastEntryType(entry) || !entry.perSpellTracking) continue;
+    if (!entrySpells(entry).includes(spellName)) continue;
+    const spent = spentFeatureForCounter(playerName,
+      `_${entry.name.replace(/\s+/g, '_')}_${spellKey}_freeCastCount`, entry.name, campaignName);
+    if (spent) return spent;
+  }
+  const phantasmal = findAutomationPassive(playerStats, 'phantasmal_creatures');
+  if (phantasmal && (phantasmal.freeCastSpells || []).includes(spellName)) {
+    return spentFeatureForCounter(playerName, `_Phantasmal_Creatures_${spellKey}_freeCastCount`,
+      phantasmal.name || 'Phantasmal Creatures', campaignName);
+  }
+  return null;
+}
+
 // Concentration recast — free cast when already concentrating on the same spell.
 function isConcentrationRecastFreeCast(playerName, spellName, campaignName) {
   const cs = getCombatSummary(campaignName);
@@ -1188,4 +1222,4 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
   return result;
 }
 
-export { isFreeCastAuthorized, incrementFreeCastResource };
+export { isFreeCastAuthorized, incrementFreeCastResource, spentPerSpellFreeCastFeature };

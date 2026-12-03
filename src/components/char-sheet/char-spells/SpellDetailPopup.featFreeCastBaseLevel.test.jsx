@@ -142,6 +142,10 @@ describe('SpellDetailPopup — feat free cast pairs with the base level, escalat
     const onCast = renderPopup();
 
     expect(screen.queryByText(freeCastText)).not.toBeInTheDocument();
+    // Run-Z backlog: the consumed face is no longer silent — the same slot now
+    // carries the spent-grant disclosure (full pins in
+    // SpellDetailPopup.spentFreeCastDisclosure.test.jsx).
+    expect(screen.getByText('Shadow Magic free cast of False Life is spent until your next Long Rest — this cast will use a spell slot.')).toBeInTheDocument();
     const castButton = screen.getByRole('button', { name: /Cast Spell/ });
     // Selection falls back to the first payable row (Level 5) — unaffordable
     // for this spell row? 4 pact slots exist, so Cast stays enabled and PAYS;
