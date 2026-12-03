@@ -286,8 +286,9 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'roll',
                 name: 'Blindness/Deafness',
-                characterName: 'Witch1',
-                rollType: 'save-damage',
+                characterName: 'Elf Mage',
+                rollType: 'save',
+                attackerName: 'Witch1',
                 targetName: 'Elf Mage',
                 saveDc: 14,
                 saveType: 'CON',
@@ -295,7 +296,6 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
                 total: 4,
                 rolls: [3],
                 bonus: 1,
-                formula: '1d20+1',
                 timestamp: expect.any(Number),
             });
             // Exactly the two log entries — condition application + roll.
@@ -334,8 +334,9 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
             type: 'roll',
             name: 'Blindness/Deafness',
-            characterName: 'Witch1',
-            rollType: 'save-damage',
+            characterName: 'Elf Mage',
+            rollType: 'save',
+            attackerName: 'Witch1',
             targetName: 'Elf Mage',
             saveDc: 14,
             saveType: 'CON',
@@ -343,7 +344,6 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             total: 16,
             rolls: [15],
             bonus: 1,
-            formula: '1d20+1',
             timestamp: expect.any(Number),
         });
         expect(state.results).toEqual([
@@ -395,7 +395,7 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         expect(state.pendingPrompts).toEqual([{ promptId: 'test-guid-123', targetName: 'Elf Mage' }]);
     });
 
-    // ── fallbacks and formula derivation ──
+    // ── fallbacks and honest save-row attribution ──
 
     it('falls back to zeros for missing roll fields and still applies the condition on a failed save', () => {
         const saveResultFn = mountWithEffectSelected(BLENDED);
@@ -417,21 +417,24 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'Elf Mage', 'blindnessDeafness_blinded', true, 'test-campaign'
         );
-        expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'roll',
+        // The save row rides the honest save lane (actor = the saving target,
+        // rollType 'save'); the damage-formula string the old save-damage row
+        // carried is GONE with the relabel (bug-setconditionmodal-saves-
+        // logged-as-caster-damage-rolls) — nothing to derive, nothing to pin.
+        const row = logService.addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'roll');
+        expect(row).toEqual(expect.objectContaining({
+            rollType: 'save',
+            characterName: 'Elf Mage',
+            attackerName: 'Witch1',
             saveResult: 'failure',
             total: 0,
             rolls: [0],
             bonus: 0,
-            // Pins current guard behaviour: `detail.saveBonus !== 0` lets
-            // undefined through the formula string ('1d20+undefined') even
-            // though bonus itself falls back to 0. See product note in the
-            // maintenance report.
-            formula: '1d20+undefined',
         }));
+        expect(row).not.toHaveProperty('formula');
     });
 
-    it('derives formula from saveBonus — bare 1d20 when the bonus is 0', () => {
+    it('logs a bare zero-bonus save on the honest save lane — no formula, target as actor', () => {
         const saveResultFn = mountWithEffectSelected(BLENDED);
         const { ctx, state } = makeCtx();
 
@@ -448,12 +451,15 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'roll',
+            rollType: 'save',
+            characterName: 'Elf Mage',
+            attackerName: 'Witch1',
             saveResult: 'success',
             total: 14,
             rolls: [14],
             bonus: 0,
-            formula: '1d20',
         }));
+        expect(logService.addEntry.mock.calls[0][1]).not.toHaveProperty('formula');
         expect(state.results).toEqual([
             { targetName: 'Elf Mage', success: true, roll: 14, total: 14, saveBonus: 0 },
         ]);

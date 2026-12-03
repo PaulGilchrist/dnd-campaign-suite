@@ -39,3 +39,29 @@ In `SetConditionModal` (and any AreaEffect lane that resolves a save WITHOUT rol
 ## Severity
 
 Data integrity risk (mild) — the append-only campaign chronicle (which also feeds the AI-memory/recap lanes) gains a false damage claim with mis-attributed authorship on every condition-only AoE save; game state itself is honest, so no HP/slot risk.
+
+## Resolution
+
+FIXED 2026-12-03 (fix run).
+
+**What was actually wrong** — the diagnosis held, with three refinements:
+
+1. Confirmed root: `logSaveEntry` (`AreaEffectTargetModalBase.utils.jsx`) stamped `rollType:'save-damage'` + `characterName:<caster>` + the target's save total/`1d20±bonus` formula, so `describeDamageRoll` printed "<caster> rolls <feature> damage: <save total>". Live-reproduced pre-fix in `test-campaign`: `AasimarTest rolls Necrotic Shroud damage: 27 (1d20+10)` (player-leg success; condition-only state, zero HP delta).
+2. The suggested `saveOnly`/`phase` parameter was NOT needed: all THREE consumers of the helper (`SetConditionModal`, `BlindnessDeafnessModal`, `SaveAttackHealModal`) call it ONLY to chronicle the save attempt — no call site ever passed a real damage payload. SaveAttackHealModal's actual damage rides its own separate `save-damage` rows (`applyAndLogHealNpcDamage`/`applyAndLogSaveDamage` — real damage formula/total, caster actor), verified untouched. So the helper itself was retyped to the honest shape (one canonical shape, per no-legacy policy).
+3. Pattern copied, not invented: `SaveAttackAoeModal.applyPlayerSaveDamage` (:1877-1893) already fixed this exact face on its lane (bug-aoe-live-save-stamped-reload-lapse) — the new row mirrors it byte-shape-for-byte-shape: `rollType:'save'`, `characterName = targetName`, `attackerName = caster`, no `formula` (renders via `describeSaveRoll` + the existing `LogRollEntry` save badges; no new log type or renderer).
+4. BONUS finding on the same helper: `BlindnessDeafnessModal`'s arm-time "waiting" placeholder (`total: 0, saveResult 'failure', formula '1d20 (waiting)'`) pre-stamped a FALSE FAILURE before the player had rolled — under either label a lie. Removed the arm-time row (adjudication-quiet parity with `SetConditionModal`, which logs only at the resolve seam; the resolve seam already writes the honest row).
+
+**Files changed**
+
+- `src/components/char-sheet/modals/shared/AreaEffectTargetModalBase.utils.jsx` — `logSaveEntry` → honest save row (drop `formula` from the signature/payload, actor = saver, caster rides `attackerName`).
+- `src/components/char-sheet/modals/shared/SetConditionModal.jsx` — both call sites drop `formula`.
+- `src/components/char-sheet/modals/shared/SaveAttackHealModal.jsx` — both call sites drop `formula` (real damage rows unchanged).
+- `src/components/char-sheet/modals/BlindnessDeafnessModal.jsx` — two call sites drop `formula`; premature arm-time placeholder row deleted.
+- Tests: `SetConditionModal.save-log-honesty.test.jsx` (NEW regression lock), `AreaEffectTargetModalBase.utils.test.jsx`, `SetConditionModal.sideEffects.test.jsx`, `SaveAttackHealModal.saveFlows.test.jsx`, `BlindnessDeafnessModal.handlers.test.jsx`, `BlindnessDeafnessModal.saveResult.test.jsx` (pins re-locked to the honest shape).
+
+**How verified**
+
+- Live re-verification (`test-campaign`, sanctioned Aasimar race rig, restored byte-exact `3bfe7ecaf…`): FAILED leg → `AberrantSorcerer makes the CHA saving throw against Necrotic Shroud: 16 +10 vs DC 17 — FAILURE` (`rollType:'save'`, actor = target) + the honest `condition` row + bucket `frightened{dc:17}` land; SUCCESS leg → `…: 30 +10 vs DC 17 — SUCCESS`, zero condition rows; row-delta censuses on both legs contain ZERO damage-class roll rows. Log view UI renders the new rows with `CHA save DC 17` + `SAVE SUCCESS/FAILURE` + `AberrantSorcerer vs AasimarTest` badges (the pre-fix false row visible above for contrast). Adjacent-lane sanity: a real Shortsword damage roll still logs `AasimarTest rolls Shortsword damage: 3 (1d6+2) Piercing` (`rollType:'damage'`). Zero app console errors.
+- Dual-ruleset: the helper and all three modals are ruleset-agnostic shared code (2024 Necrotic Shroud and 5e Abjure Foes ride the same `logSaveEntry`); live leg = 2024 rig, unit legs pin both the NPC auto-roll and player-prompt producers of the shared lane.
+- Tests: new honesty test 3/3; touched folders (modals/shared + BlindnessDeafness + ElementalAttunement) 130 files / 714 tests green; full `src/components/char-sheet` 653 files / 5605 tests green; `logService` / `audioCues` / `App.combat-cues` / `LogRoll` 84 green. `npm run lint` zero warnings; `no-timers-guard` OK. (Audio cue side effect is honest: these rows now trigger the save-success/failure cues instead of the damage cue — same as the already-fixed AoE lane.)
+- Closeout: change-data `{}` + log `[]` (store files ABSENT on disk), race rig byte-exact restored, dev pair left running.

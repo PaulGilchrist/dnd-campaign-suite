@@ -108,7 +108,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
 
             const npcResults = [{ targetName, success, roll: roll1, total, saveBonus }];
 
-            logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success, total, rolls: [roll1], bonus: saveBonus, formula: `1d20${saveBonus !== 0 ? '+' + saveBonus : ''}` });
+            logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success, total, rolls: [roll1], bonus: saveBonus });
 
             persistAndNotify(ctx.combatSummary, campaignName);
 
@@ -126,7 +126,12 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             sourceName: attackerName,
         });
 
-        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success: false, total: 0, rolls: [], bonus: 0, formula: '1d20 (waiting)' });
+        // No log row at arm time (bug-setconditionmodal-saves-logged-as-caster-
+        // damage-rolls): the old placeholder stamped "total 0, saveResult
+        // failure, formula 1d20 (waiting)" BEFORE the player had rolled — a
+        // premature false verdict under either label. Adjudication waits
+        // indefinitely; the honest save row lands at the resolve seam below,
+        // matching SetConditionModal's arm-quiet behavior.
 
         persistAndNotify(ctx.combatSummary, campaignName);
 
@@ -149,7 +154,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             addConditionToCreature(targetName, saveDc, selectedEffect, ctx);
         }
 
-        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success, total: detail.total ?? 0, rolls: [detail.roll ?? 0], bonus: detail.saveBonus ?? 0, formula: `1d20${detail.saveBonus !== 0 ? '+' + detail.saveBonus : ''}` });
+        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType: 'CON', success, total: detail.total ?? 0, rolls: [detail.roll ?? 0], bonus: detail.saveBonus ?? 0 });
 
         persistAndNotify(ctx.combatSummary, campaignName);
 

@@ -242,10 +242,13 @@ describe('SaveAttackHealModal — save flows', () => {
     expect(screen.queryByText('Waiting for save roll...')).not.toBeInTheDocument();
     getResultRow('Player One', expectedText);
 
-    // Save logged with the event's numbers, and the summary persists at this seam.
+    // Save logged with the event's numbers on the honest save lane (actor =
+    // the saving target, rollType 'save'), and the summary persists at this seam.
     expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'roll',
-      rollType: 'save-damage',
+      rollType: 'save',
+      characterName: 'Player One',
+      attackerName: 'Cleric1',
       targetName: 'Player One',
       saveResult: success ? 'success' : 'failure',
       total: success ? 12 : 8,

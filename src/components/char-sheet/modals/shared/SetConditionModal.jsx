@@ -180,7 +180,7 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
 
                 npcResults.push({ targetName, success, roll: roll1, total, saveBonus, outcomes });
 
-                logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total, rolls: [roll1], bonus: saveBonus, formula: `1d20${saveBonus !== 0 ? '+' + saveBonus : ''}` });
+                logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total, rolls: [roll1], bonus: saveBonus });
             } else {
                 const promptId = utils.guid();
                 sendSavePrompt(campaignName, {
@@ -224,7 +224,7 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
         }
 
         const playerSaveBonus = detail.saveBonus ?? 0;
-        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: detail.total ?? 0, rolls: [detail.roll ?? 0], bonus: playerSaveBonus, formula: `1d20${playerSaveBonus !== 0 ? '+' + playerSaveBonus : ''}` });
+        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: detail.total ?? 0, rolls: [detail.roll ?? 0], bonus: playerSaveBonus });
 
         persistAndNotify(ctx.combatSummary, campaignName);
 

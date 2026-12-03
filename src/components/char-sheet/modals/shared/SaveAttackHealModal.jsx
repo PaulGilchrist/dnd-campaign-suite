@@ -57,7 +57,7 @@ function resolveHealNpcTarget({ combatSummary, campaignName, featureName, attack
         rawRolls: [saveRollTotal, saveRollTotal],
     });
 
-    logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: saveTotal, rolls: [saveRollTotal], bonus: saveBonus, formula: `1d20${saveBonus !== 0 ? '+' + saveBonus : ''}` });
+    logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: saveTotal, rolls: [saveRollTotal], bonus: saveBonus });
 
     applyAndLogHealNpcDamage({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, success, saveRollTotal, saveBonus, rawDamage, finalDamage, damageRoll });
 
@@ -206,7 +206,7 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
         const saveTotal = detail.total ?? 0;
         const saveBonus = detail.saveBonus ?? 0;
 
-        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: saveTotal, rolls: [saveRoll], bonus: saveBonus, formula: `1d20${saveBonus !== 0 ? '+' + saveBonus : ''}` });
+        logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: saveTotal, rolls: [saveRoll], bonus: saveBonus });
 
         const { damageRoll, rawDamage, finalDamage } = rollAndComputeSaveDamage(combatSummary, targetName, damageExpression, success, saveType);
         applyAndLogSaveDamage({ campaignName, attackerName, featureName, damageExpression, damageType, targetName, saveType, saveDc, saveRoll, saveBonus, success, damageRoll, rawDamage, finalDamage, combatSummary });

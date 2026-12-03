@@ -218,7 +218,7 @@ describe('logSaveEntry', () => {
     vi.clearAllMocks();
   });
 
-  it('logs complete save-damage payloads, mapping success to saveResult and passing rolls through', () => {
+  it('logs honest save rows attributed to the saving creature — never a damage roll', () => {
     const fixedTime = 1700000000000;
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedTime);
 
@@ -233,7 +233,6 @@ describe('logSaveEntry', () => {
       total: 8,
       rolls: [7],
       bonus: 1,
-      formula: '1d20+1',
     });
     logSaveEntry({
       campaignName: 'TestCampaign',
@@ -246,7 +245,6 @@ describe('logSaveEntry', () => {
       total: 18,
       rolls: [],
       bonus: 0,
-      formula: '1d20',
     });
 
     nowSpy.mockRestore();
@@ -255,8 +253,11 @@ describe('logSaveEntry', () => {
     expect(logService.addEntry).toHaveBeenNthCalledWith(1, 'TestCampaign', {
       type: 'roll',
       name: 'Fireball',
-      characterName: 'Wizard',
-      rollType: 'save-damage',
+      // Actor is the creature MAKING the save; the caster rides attackerName
+      // (LogRollEntry SaveTargetBadge renders "Goblin vs Wizard").
+      characterName: 'Goblin',
+      rollType: 'save',
+      attackerName: 'Wizard',
       targetName: 'Goblin',
       saveDc: 15,
       saveType: 'DEX',
@@ -264,14 +265,14 @@ describe('logSaveEntry', () => {
       total: 8,
       rolls: [7],
       bonus: 1,
-      formula: '1d20+1',
       timestamp: fixedTime,
     });
     expect(logService.addEntry).toHaveBeenNthCalledWith(2, 'TestCampaign', {
       type: 'roll',
       name: 'Fireball',
-      characterName: 'Wizard',
-      rollType: 'save-damage',
+      characterName: 'Orc',
+      rollType: 'save',
+      attackerName: 'Wizard',
       targetName: 'Orc',
       saveDc: 15,
       saveType: 'DEX',
@@ -279,9 +280,17 @@ describe('logSaveEntry', () => {
       total: 18,
       rolls: [],
       bonus: 0,
-      formula: '1d20',
       timestamp: fixedTime,
     });
+    // Zero damage vocabulary on this lane: no save-damage rollType, no
+    // damage formula, no damageType/finalDamage (bug-setconditionmodal-saves-
+    // logged-as-caster-damage-rolls).
+    for (const call of logService.addEntry.mock.calls) {
+      expect(call[1].rollType).not.toBe('save-damage');
+      expect(call[1]).not.toHaveProperty('formula');
+      expect(call[1]).not.toHaveProperty('damageType');
+      expect(call[1]).not.toHaveProperty('finalDamage');
+    }
   });
 
   it('catches addEntry rejections, logging without throwing', async () => {
@@ -299,7 +308,6 @@ describe('logSaveEntry', () => {
       total: 0,
       rolls: [],
       bonus: 0,
-      formula: '1d20',
     })).not.toThrow();
 
     await vi.waitFor(() => {

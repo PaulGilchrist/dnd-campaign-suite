@@ -296,8 +296,9 @@ describe('BlindnessDeafnessModal handlers', () => {
                 expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                     type: 'roll',
                     name: 'Blindness/Deafness',
-                    characterName: 'Witch1',
-                    rollType: 'save-damage',
+                    characterName: 'Goblin1',
+                    rollType: 'save',
+                    attackerName: 'Witch1',
                     targetName: 'Goblin1',
                     saveDc: 14,
                     saveType: 'CON',
@@ -305,7 +306,6 @@ describe('BlindnessDeafnessModal handlers', () => {
                     total: 3,
                     rolls: [1],
                     bonus: 2,
-                    formula: '1d20+2',
                     timestamp: expect.any(Number),
                 });
                 // persistAndNotify fired exactly once during apply.
@@ -328,8 +328,9 @@ describe('BlindnessDeafnessModal handlers', () => {
             expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'roll',
                 name: 'Blindness/Deafness',
-                characterName: 'Witch1',
-                rollType: 'save-damage',
+                characterName: 'Goblin1',
+                rollType: 'save',
+                attackerName: 'Witch1',
                 targetName: 'Goblin1',
                 saveDc: 14,
                 saveType: 'CON',
@@ -337,7 +338,6 @@ describe('BlindnessDeafnessModal handlers', () => {
                 total: 17,
                 rolls: [15],
                 bonus: 2,
-                formula: '1d20+2',
                 timestamp: expect.any(Number),
             });
         });
@@ -409,23 +409,11 @@ describe('BlindnessDeafnessModal handlers', () => {
             expect(ctx.setResults).toHaveBeenCalledWith([]);
             expect(ctx.setPendingPrompts).toHaveBeenCalledWith([{ promptId: 'test-guid-123', targetName: 'Elf Mage' }]);
 
-            // Only the waiting-roll log is written.
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'roll',
-                name: 'Blindness/Deafness',
-                characterName: 'Witch1',
-                rollType: 'save-damage',
-                targetName: 'Elf Mage',
-                saveDc: 14,
-                saveType: 'CON',
-                saveResult: 'failure',
-                total: 0,
-                rolls: [],
-                bonus: 0,
-                formula: '1d20 (waiting)',
-                timestamp: expect.any(Number),
-            });
+            // Arm time writes NO log row: the old "waiting" placeholder
+            // pre-stamped total 0 / saveResult 'failure' before the player had
+            // rolled — a premature false verdict. The honest save row lands at
+            // the resolve seam (see .saveResult.test.jsx).
+            expect(logService.addEntry).not.toHaveBeenCalled();
         });
     });
 

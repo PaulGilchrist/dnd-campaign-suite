@@ -71,12 +71,21 @@ export function renderResultsSection({ results, pendingPrompts, allResolved, sav
   );
 }
 
-export function logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total, rolls, bonus, formula }) {
+// Honest save lane (bug-setconditionmodal-saves-logged-as-caster-damage-rolls):
+// this helper chronicles the SAVING THROW itself — the total/rolls/bonus it
+// receives are the TARGET's save numbers, never a damage roll. Actor is the
+// creature making the save and rollType is 'save', so the row renders through
+// the describeSaveRoll / LogRollEntry save lane (mirrors the fixed
+// SaveAttackAoeModal.applyPlayerSaveDamage shape). Damage lanes keep their own
+// dedicated save-damage rows carrying the real damage formula/total (e.g.
+// SaveAttackHealModal applyAndLogHealNpcDamage / applyAndLogSaveDamage).
+export function logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total, rolls, bonus }) {
   addEntry(campaignName, {
     type: 'roll',
     name: featureName,
-    characterName: attackerName,
-    rollType: 'save-damage',
+    characterName: targetName,
+    rollType: 'save',
+    attackerName,
     targetName,
     saveDc,
     saveType,
@@ -84,7 +93,6 @@ export function logSaveEntry({ campaignName, featureName, attackerName, targetNa
     total,
     rolls,
     bonus,
-    formula,
     timestamp: Date.now(),
   }).catch((e) => { console.error('[AreaEffectModal] Error:', e); });
 }

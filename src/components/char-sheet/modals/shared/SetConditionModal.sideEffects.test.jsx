@@ -187,14 +187,16 @@ describe('SetConditionModal - Side Effects', () => {
     const promptRollLogs = entriesOf('roll');
     expect(promptRollLogs).toHaveLength(1);
     expect(promptRollLogs[0]).toEqual(expect.objectContaining({
-      rollType: 'save-damage',
+      rollType: 'save',
       name: 'Abjure Foes',
+      characterName: 'Player Ally',
+      attackerName: 'Attacker',
       targetName: 'Player Ally',
-      formula: '1d20+2',
       bonus: 2,
       total: 10,
       saveResult: 'failure',
     }));
+    expect(promptRollLogs[0]).not.toHaveProperty('formula');
     expect(entriesOf('automation')).toHaveLength(0);
   });
 
@@ -259,21 +261,24 @@ describe('SetConditionModal - Side Effects', () => {
       saveBonus: bonus,
     }));
 
-    // Honest roll log: formula reflects the lowercase-keyed saveBonuses fold ({wis} → +2 / +0 omitted).
+    // Honest save log: the roll row is the TARGET's saving throw (rollType
+    // 'save', actor = the saving creature, caster rides attackerName) — never
+    // a damage row (bug-setconditionmodal-saves-logged-as-caster-damage-rolls).
     const rollLogs = entriesOf('roll');
     expect(rollLogs).toHaveLength(1);
     expect(rollLogs[0]).toEqual(expect.objectContaining({
       type: 'roll',
-      rollType: 'save-damage',
+      rollType: 'save',
       saveDc: 14,
       saveType: 'WIS',
-      characterName: 'Attacker',
+      characterName: target,
+      attackerName: 'Attacker',
       targetName: target,
-      formula: `1d20${bonus !== 0 ? '+' + bonus : ''}`,
       bonus,
       total,
       saveResult: saved ? 'success' : 'failure',
     }));
+    expect(rollLogs[0]).not.toHaveProperty('formula');
 
     // Apply + expiry + condition log fire exactly for the failed saves.
     expect(conditionSaveService.addCondition.mock.calls.map(c => [c[0].creatureName, c[0].conditionDef.key, c[0].dc]))
