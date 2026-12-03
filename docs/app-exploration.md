@@ -115,7 +115,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-02 run AB — `CelestialRevelationModal.jsx` is written entirely in inline styles** (radio rows, spacing, borders all via `style={{…}}`) — violates the project's NEVER-inline-styles convention; move to its own co-located CSS or the shared `sp-overlay` modal chrome that sibling sheet modals (e.g. the Cunning Action chooser) already ride. The modal is currently live-UNREACHABLE (no Aasimar fixture) so this is pure code-hygiene — fix while it is cheap, not when a race rig finally mounts it.
 - **2026-12-02 run AB — sheet modal overlay classes are fragmented: `ResourcePoolModal` roots `.resource-pool-overlay` INLINE in `.char-sheet ct-container`** while every sibling interactive row mounts `.sp-overlay`/`.popup-modal` chrome. Consequences: census/close-keyboard law must special-case it (playbook §11), and it renders as an inline block rather than a table-level overlay — inconsistent feel vs the chooser it sits next to. Consider porting `ResourcePoolModal` onto the shared `sp-overlay` shell (its Cancel/Escape handlers already exist); keep the `resource-pool-*` semantic classes for content styling.
 
 

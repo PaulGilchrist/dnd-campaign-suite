@@ -16,13 +16,18 @@ import CelestialRevelationModal from './CelestialRevelationModal.jsx';
 // - Radiant rider in the attack pipeline (buildCelestialRevelationStep):
 //   attackRollBonuses-cla048-celestial-rider.test.js.
 //
-// Component flags (noted, NOT fixed here):
+// Component flag (noted, NOT fixed here):
 // - MISSING CATCH lane: handleApply awaits confirmCelestialRevelation with no try/catch
 //   (contrast BendFateModal.jsx, which has a mockRejected error/retry path). A handler
 //   rejection here becomes an unhandled rejection with the chooser silently unchanged.
 //   No error/retry test is invented until a catch exists in the component.
-// - Inline styles: option-list wrapper, option labels, radio input, and the description
-//   spans use style={{...}} instead of scoped sp-* classes.
+//
+// RESOLVED (improve 2026-12-02 run AB): the former inline-style face (option wrapper,
+// labels, radio input, description spans) is gone — rows now ride the shared
+// .choice-list/.choice-option/.choice-selected/.choice-description classes from
+// ../CharSheet.css (BonusActionChoiceModal precedent) plus co-located
+// CelestialRevelationModal.css; the class-census describe below pins the
+// zero-inline-style shape.
 //
 // Conventions: makeProps returns fresh onClose/onSetConditionModal vi.fn per call;
 // afterEach mockReset on the module mock (clearAllMocks does NOT strip mockResolvedValue);
@@ -125,6 +130,37 @@ describe('CelestialRevelationModal - chooser rendering', () => {
     ])('renders Proficiency Bonus (%s) from playerStats, defaulting missing values to 0', (playerStats, shown) => {
         renderModal({ playerStats });
         expect(screen.getByText(new RegExp(`Proficiency Bonus \\(${shown}\\)`))).toBeInTheDocument();
+    });
+});
+
+// ── Scoped-class census (zero-inline-style migration, run AB 2026-12-02) ──
+
+describe('CelestialRevelationModal - scoped-class styling', () => {
+    it('chooser renders with zero inline-style attributes and the shared choice-* classes', () => {
+        const { container } = renderModal();
+        // Grep-equivalent DOM proof: nothing carries a style attribute at all.
+        expect(container.querySelectorAll('[style]')).toHaveLength(0);
+        expect(container.querySelector('.choice-list')).toBeInTheDocument();
+        const rows = container.querySelectorAll('label.choice-option');
+        expect(rows).toHaveLength(3);
+        rows.forEach((row) => {
+            expect(row.querySelector('input.celestial-revelation-radio')).toBeInTheDocument();
+            expect(row.querySelector('span.choice-description')).toBeInTheDocument();
+        });
+        expect(container.querySelector('p.celestial-revelation-hint')).toBeInTheDocument();
+    });
+
+    it('selection rides the .choice-selected modifier class on exactly the chosen row', () => {
+        const { container } = renderModal();
+        expect(container.querySelectorAll('.choice-option.choice-selected')).toHaveLength(0);
+        fireEvent.click(optionRadio('Necrotic Shroud'));
+        const selected = container.querySelectorAll('.choice-option.choice-selected');
+        expect(selected).toHaveLength(1);
+        expect(selected[0]).toHaveTextContent('Necrotic Shroud');
+        fireEvent.click(optionRadio('Heavenly Wings'));
+        const moved = container.querySelectorAll('.choice-option.choice-selected');
+        expect(moved).toHaveLength(1);
+        expect(moved[0]).toHaveTextContent('Heavenly Wings');
     });
 });
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { confirmCelestialRevelation } from '../../../services/automation/handlers/class-sorcerer/celestialRevelationHandler.js';
 import '../CharSheet.css';
+import './CelestialRevelationModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const TRANSFORMATION_OPTIONS = [
@@ -54,25 +55,25 @@ function CelestialRevelationModal({ action: _action, playerStats, campaignName, 
                 </div>
                 <div className="sp-body">
                     <p>Choose a transformation option (Bonus Action, once per Long Rest):</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="choice-list">
                         {TRANSFORMATION_OPTIONS.map((opt, i) => {
                             const isSelected = selected === opt.name;
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={i} className={`choice-option${isSelected ? ' choice-selected' : ''}`}>
                                     <input
                                         type="radio"
                                         name="celestialRevelationOption"
                                         checked={isSelected}
                                         onChange={() => setSelected(opt.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="celestial-revelation-radio"
                                     />
                                     <strong><i className={`fa-solid ${opt.icon}`}></i> {opt.name}</strong>
-                                    <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {opt.description}</span>
+                                    <span className="choice-description">— {opt.description}</span>
                                 </label>
                             );
                         })}
                     </div>
-                    <p style={{ marginTop: '12px', fontSize: '0.85em', opacity: 0.7 }}>
+                    <p className="celestial-revelation-hint">
                         Extra damage: Proficiency Bonus ({playerStats.proficiency || 0}) of {selected ? TRANSFORMATION_OPTIONS.find(o => o.name === selected)?.damageType : '—'} type per turn during transformation.
                     </p>
                 </div>

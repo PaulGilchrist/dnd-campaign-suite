@@ -1,0 +1,26 @@
+/* CelestialRevelationModal — scoped styles for CelestialRevelationModal.jsx
+   (improve 2026-12-02 run AB: zero-inline-style migration, fix#313 exact-value
+   recipe). Radio rows ride the shared .choice-list/.choice-option/
+   .choice-selected/.choice-description classes from ../CharSheet.css (the
+   BonusActionChoiceModal chooser precedent — the former inline label wrapper,
+   row, selected background/border and description-span values matched those
+   classes byte-for-byte), and the shell reuses the globally-mounted sp-*
+   family (../../common/SavePromptModal.css) — not duplicated here. Component
+   CSS keeps only what shared chrome does not cover: the radio input offset and
+   the extra-damage footnote. */
+
+/* Radio input offset — was style={{ marginRight: '8px' }} on the input
+   (PrimalCompanionBonusActionModal.css .primal-companion-bonus-input precedent) */
+.celestial-revelation-radio {
+    margin-right: 8px;
+}
+
+/* Extra-damage footnote — was style={{ marginTop: '12px', fontSize: '0.85em',
+   opacity: 0.7 }}. Cascade note: .sp-body p { margin: 8px 0 } (specificity
+   0-1-1, SavePromptModal.css:87) would beat a single-class p rule, so the
+   .sp-body prefix (0-2-0) keeps the migrated 12px margin-top. */
+.sp-body .celestial-revelation-hint {
+    margin-top: 12px;
+    font-size: 0.85em;
+    opacity: 0.7;
+}
