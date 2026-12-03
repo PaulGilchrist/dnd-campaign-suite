@@ -34,3 +34,21 @@ Mirror the shipped `52e60a1aa` + commit-guard precedents:
 
 ## Severity
 Data integrity risk — a confirmed burn of a per-day resource + a once-per-Long-Rest latch with a false audit row, and the same stale-batch pattern can stomp fresher bucket values (`wildShapeUses`) across a concurrent rest seam. Reachable by a two-tab/long-rest interleave (GM tabs can rest any character while a player tab dwells the modal); proven live via the same store bytes that lane writes.
+
+## Resolution
+FIXED 2026-12-03 (fix subagent run). Root cause confirmed as diagnosed: the `97ba96385` vacancy gate was render-time only, and all three converters (`handleForward`/`handleReverse`/`handleArchdruidConvert`) committed from the render closure with no commit-time re-read and no echo subscription.
+
+### What changed
+`src/components/char-sheet/modals/ResourcePoolModal.jsx`:
+1. **Commit-time re-read guard in all three handlers** (the `healingHandler.gateMonkHealCommit` refuse-before-spend precedent): each press re-reads the live buckets (`readCurrentSlots` — extracted so render and commit derive from one shared reader — `computeCurrentWildShape`, the FWD/REV keys, and `getCurrentCombatRound`), re-runs the same vacancy/prereq predicate, and on refusal spends NOTHING — zero `setRuntimeBatch` writes, zero `addEntry` log rows, modal stays open; the tick re-render flips the section to the honest `.resource-pool-blocked` copy. Passing commits now WRITE FROM THE LIVE VALUES (stale `currentWS ± 1` / `currentSlots[lvl] + 1` arithmetic replaced by `liveWS`/`liveSlots`), so a fresher server-side bucket is never stomped.
+2. **Live adoption** (the `52e60a1aa` open-modal echo era, `useTrackedResource`'s `addStorageChangeListener` store-listener idiom): the modal subscribes to the character's runtime-store notifies; any bucket change re-renders, so an open modal re-anchors every section face (button enable/disable, blocked copy) as echoes land — no click is ever needed to discover the lapsed gate.
+
+Dual-ruleset: `ResourcePoolModal.jsx` is ruleset-agnostic (single shared component; `resourcePoolHandler.js` only opens the modal, no duplicated commit lane) — no 2024 sibling needed the fix. `MoonlightStepResourceModal.jsx` shares the closure-trusting pattern but is circle-of-the-Moon-only with no roster carrier; left untouched (scope), flagged for the backlog.
+
+### Verification
+- **Live repro pre-fix (test-campaign, localhost, run AC steps 1–7 verbatim):** vacancy seed `POST /:c/FixtureLandDruid {value:{spell_slots_level_1:3}}` → ENABLED button → mid-dwell `PATCH {spell_slots_level_1:4}` → face never re-anchored, press burned `wildShapeUses 4→3` + latch + false regain row. Bug reproduced exactly.
+- **Live re-verification post-fix, same steps:** after the mid-dwell `PATCH 4` the OPEN modal live-adopts the echo (~1.5 s) — Convert button disappears, honest `Your level 1 spell slots are already full.` renders, modal stays open; bucket census `{spell_slots_level_1:4}` ONLY (no `wildShapeUses`, no `wildResurgenceReversedThisRest`), log `[]` — zero writes, zero rows. Flipping the slot back to a vacancy re-anchors the face to the ENABLED button and the press commits honestly (`uses 4→3`, `slot 2→3`, latch, ONE accurate `ability_use` row). Forward leg re-derived live (`uses 0→1`, `slot 3→2`, round stamp, ONE honest row). Zero console errors/warnings.
+- **New regression test** `ResourcePoolModal.stale-dwell-commit.test.jsx` — 11 tests: live-adoption re-anchor (both directions), commit-refusal faces (refilled slot / externally armed latch / drained uses / refilled archdruid target / drained archdruid uses / same-round cross-tab stamp / drained selected slot), and commit-from-live-value pins (rev `2+1=3` not stale `3+1=4`; fwd spends live `1→0` not stale `2→1`). All pass.
+- `npx vitest run src/components/char-sheet/modals` → 272 files / 2202 tests GREEN (the two existing ResourcePoolModal test files gained `addStorageChangeListener` in their module-mock factories).
+- `npm run lint` → zero warnings. `node .opencode/plans/no-timers-guard.mjs` → OK (no timers added).
+- Exit baseline: change-data `{}` + log `[]` (closed-tab admin clears), `FixtureLandDruid.json` md5 `e4f00d7c3633b4650b93e22641e5b46d` byte-exact (registry baseline wildShapeUses 4 / slots full / latch false is the bucket-ABSENT default), dev pair killed.

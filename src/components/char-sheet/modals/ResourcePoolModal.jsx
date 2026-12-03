@@ -1,5 +1,5 @@
 import React, { useRef } from 'react'
-import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { addStorageChangeListener, getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js'
 import { getCurrentCombatRound } from '../../../services/encounters/combatData.js'
 import { addEntry } from '../../../services/ui/logService.js'
@@ -16,6 +16,18 @@ function maxTrackedWildShapeUses(playerStats) {
 function computeCurrentWildShape(name, maxWS) {
   const stored = getRuntimeValue(name, 'wildShapeUses')
   return stored != null ? Number(stored) : maxWS
+}
+
+// Live runtime read of every spell-slot level, clamped to the derived max.
+// Shared by the render-time face AND the commit-time re-read so both lanes
+// derive the same numbers from the same source (single source of truth).
+function readCurrentSlots(name, maxSlots) {
+  const slots = {}
+  for (let lvl = 1; lvl <= 9; lvl++) {
+    const stored = getRuntimeValue(name, `spell_slots_level_${lvl}`)
+    slots[lvl] = stored != null ? Math.min(maxSlots[lvl], Number(stored)) : maxSlots[lvl]
+  }
+  return slots
 }
 
 function ForwardConversionSection({ fwdHasConversion, fwdPrereqsMet, currentWS, currentSlots, maxSlots, selectedLevel, setSelectedLevel, canForward, handleForward }) {
@@ -149,14 +161,7 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
     return slots
   })()
 
-  const currentSlots = (() => {
-    const slots = {}
-    for (let lvl = 1; lvl <= 9; lvl++) {
-      const stored = getRuntimeValue(name, `spell_slots_level_${lvl}`)
-      slots[lvl] = stored != null ? Math.min(maxSlots[lvl], Number(stored)) : maxSlots[lvl]
-    }
-    return slots
-  })()
+  const currentSlots = readCurrentSlots(name, maxSlots)
 
   const maxWS = maxTrackedWildShapeUses(playerStats)
   const currentWS = computeCurrentWildShape(name, maxWS)
@@ -178,14 +183,48 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
   const [selectedLevel, setSelectedLevel] = React.useState(1)
   const [archdruidUses, setArchdruidUses] = React.useState(1)
 
+  // Live-adoption (the 52e60a1aa open-modal echo era, useTrackedResource's
+  // store-listener idiom): the modal may dwell across an external seam — a
+  // rest or a cast on another tab rewrites this character's buckets and the
+  // change-<campaign>-<char> echo lands in the client mirror. Any bucket
+  // change re-renders so the render-time reads above re-anchor every section
+  // face (button disabled, honest .resource-pool-blocked copy) immediately.
+  const [, setStoreTick] = React.useState(0)
+  React.useEffect(() => {
+    const reReadHandler = () => setStoreTick(t => t + 1)
+    const removeListener = addStorageChangeListener(name, reReadHandler)
+    return () => removeListener()
+  }, [name])
+
+  // Stale-dwell commit guard (healingHandler.gateMonkHealCommit refuse-before-
+  // spend precedent, bug-resourcepoolmodal-stale-dwell-commit-revives-full-
+  // slot-burn): the render-time gates only police the render that produced the
+  // button, and the echo can lag the press. Re-read the live buckets at commit
+  // time, re-run the same vacancy/prereq predicate, and on refusal spend
+  // NOTHING — zero writes, zero log rows, modal stays open; the tick re-render
+  // flips the section to the honest blocked copy. Commits write from the live
+  // values so a fresher server-side bucket is never stomped.
+  const refuseStaleCommit = () => setStoreTick(t => t + 1)
+
   const canForward = fwdPrereqsMet && currentSlots[selectedLevel] > 0
 
   const handleForward = () => {
     if (!canForward) return
+    const liveSlots = readCurrentSlots(name, maxSlots)
+    const liveWS = computeCurrentWildShape(name, maxWS)
+    const liveRound = getCurrentCombatRound(campaignName)
+    if (
+      liveWS !== 0 ||
+      getRuntimeValue(name, FWD_USED_KEY) === liveRound ||
+      liveSlots[selectedLevel] <= 0
+    ) {
+      refuseStaleCommit()
+      return
+    }
     const updates = {
-      [`spell_slots_level_${selectedLevel}`]: currentSlots[selectedLevel] - 1,
-      wildShapeUses: currentWS + 1,
-      [FWD_USED_KEY]: currentRound,
+      [`spell_slots_level_${selectedLevel}`]: liveSlots[selectedLevel] - 1,
+      wildShapeUses: liveWS + 1,
+      [FWD_USED_KEY]: liveRound,
     }
     setRuntimeBatch(name, updates, campaignName)
     addEntry(campaignName, {
@@ -200,9 +239,19 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
 
   const handleReverse = () => {
     if (!revPrereqsMet) return
+    const liveSlots = readCurrentSlots(name, maxSlots)
+    const liveWS = computeCurrentWildShape(name, maxWS)
+    if (
+      liveWS <= 0 ||
+      Boolean(getRuntimeValue(name, REV_USED_KEY)) ||
+      liveSlots[1] >= maxSlots[1]
+    ) {
+      refuseStaleCommit()
+      return
+    }
     const updates = {
-      wildShapeUses: currentWS - 1,
-      spell_slots_level_1: Math.min(maxSlots[1], currentSlots[1] + 1),
+      wildShapeUses: liveWS - 1,
+      spell_slots_level_1: Math.min(maxSlots[1], liveSlots[1] + 1),
       [REV_USED_KEY]: true,
     }
     setRuntimeBatch(name, updates, campaignName)
@@ -222,9 +271,19 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
 
   const handleArchdruidConvert = () => {
     if (!archdruidCanConvert) return
+    const liveSlots = readCurrentSlots(name, maxSlots)
+    const liveWS = computeCurrentWildShape(name, maxWS)
+    if (
+      archdruidUses <= 0 ||
+      archdruidUses > liveWS ||
+      liveSlots[archdruidTargetLevel] >= maxSlots[archdruidTargetLevel]
+    ) {
+      refuseStaleCommit()
+      return
+    }
     const updates = {
-      wildShapeUses: currentWS - archdruidUses,
-      [`spell_slots_level_${archdruidTargetLevel}`]: Math.min(maxSlots[archdruidTargetLevel], currentSlots[archdruidTargetLevel] + 1),
+      wildShapeUses: liveWS - archdruidUses,
+      [`spell_slots_level_${archdruidTargetLevel}`]: Math.min(maxSlots[archdruidTargetLevel], liveSlots[archdruidTargetLevel] + 1),
     }
     setRuntimeBatch(name, updates, campaignName)
     addEntry(campaignName, {

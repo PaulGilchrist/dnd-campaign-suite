@@ -16,6 +16,9 @@ import ResourcePoolModal from './ResourcePoolModal.jsx';
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeBatch: vi.fn(),
+  // The modal subscribes to bucket echoes for live face re-anchoring
+  // (stale-dwell fix); stub the listener registration as a no-op remover.
+  addStorageChangeListener: vi.fn(() => () => {}),
 }));
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
