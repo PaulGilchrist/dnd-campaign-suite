@@ -1,6 +1,13 @@
 /* Maps Manager - Campaign map list view */
 
 .maps-manager {
+    /* Bespoke view root (not a .ct-container), so the kit-wide page-ink
+       re-scope (App.css) is ported here — same F1 two-token law as
+       `.char-sheet` (bug-lighttheme-sibling-views 2026-12-03). The generate/
+       edit modals render nested inside this root, so their `.gen-modal-field`
+       / `p strong` label ink on the light modal faces follows; this view has
+       no always-dark band face to re-scope back. */
+    --color-header: var(--color-section-heading);
     width: 100%;
     padding: 16px;
     box-sizing: border-box;

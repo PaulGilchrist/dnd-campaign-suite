@@ -23,6 +23,16 @@
 .ai-referee-section .ai-badge--on { background: rgba(46, 160, 67, 0.18); color: #3fb950; }
 .ai-referee-section .ai-badge--off { background: rgba(139, 148, 158, 0.18); color: #8b949e; }
 .ai-referee-section .ai-badge--down { background: rgba(218, 54, 51, 0.18); color: #f85149; }
+/* Light-context face (bug-lighttheme-sibling-views 2026-12-03): the GitHub
+   dark-palette inks above ride the 18%-tinted chips over the light #f9f9f9
+   console cards at 1.97–2.48:1 (the off chip was the witnessed Admin hit at
+   2.48; the on/down siblings share the defect). Same shipped idiom as
+   QuestStatusPill.css: [data-theme="light"] tier overrides carrying the
+   theme's readable accents; the dark theme keeps the GitHub palette
+   byte-identically. */
+[data-theme="light"] .ai-referee-section .ai-badge--on { color: var(--color-success); }
+[data-theme="light"] .ai-referee-section .ai-badge--off { color: var(--color-disabled-text); }
+[data-theme="light"] .ai-referee-section .ai-badge--down { color: var(--color-error-light); }
 
 .ai-referee-section .ai-config-row {
     display: flex;

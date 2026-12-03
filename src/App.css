@@ -196,6 +196,18 @@ button.hidden {
    scroll. Initiative already rode this law privately (.initiative.css:19);
    promoted here so every kit container benefits consistently. */
 .ct-container {
+  /* F1 two-token law, app-wide sibling of the shipped sheet re-scope
+     (CharSheet.css `.char-sheet`, bug-lighttheme-sheet-contrast 2026-12-03):
+     the global `b`/`h1-h6` ink (index.css) rides --color-header, whose
+     explicit-light face is the pale BAND green rgb(123,200,123) — 1.9–2.0:1
+     on the kit's white/#f9f9f9 page surfaces (bug-lighttheme-sibling-views
+     2026-12-03). Page-surface heading ink is --color-section-heading
+     (#14532d, ~9:1 on #fff). Token re-scope, not selector override, so
+     `.clickable:hover` and friends keep their specificity (playbook §theme).
+     Always-dark band faces inside (thead already rides --color-band-heading
+     globally; per-view band sub-roots re-scope back the same way
+     CharSpells.css does for `.spell-abilities`). */
+  --color-header: var(--color-section-heading);
   flex: 1;
   padding: 20px;
   width: 100%;

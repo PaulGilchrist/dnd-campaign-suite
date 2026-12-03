@@ -38,9 +38,15 @@ const SRC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const readCss = (rel) => readFileSync(join(SRC_DIR, rel), 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 const indexCss = readCss('index.css');
+const appCss = readCss('App.css');
 const sheetCss = readCss('components/char-sheet/CharSheet.css');
 const spellsCss = readCss('components/char-sheet/char-spells/CharSpells.css');
 const summaryCss = readCss('components/char-sheet/char-summary/CharSummary.css');
+const gmCss = readCss('components/gm-screen/GMScreen.css');
+const mapsCss = readCss('components/maps-manager/MapsManager.css');
+const helpCss = readCss('components/HelpDrawer/HelpDrawer.css');
+const ebCss = readCss('components/encounter/EncounterBuilder.css');
+const aiCss = readCss('components/campaign-admin/AiRefereeSection.css');
 
 const normalize = (s) => s.trim().replace(/\s+/g, ' ');
 
@@ -204,5 +210,115 @@ describe('character-sheet surface-ink split (band vs page, light-theme contrast 
     const light = tokenBlock(indexCss, '[data-theme="light"]');
     const paleOnWhite = contrast(parseColor(light['--color-header']), parseColor(light['--background-color-main']));
     expect(paleOnWhite, 'light --color-header must stay the band-only pale face (<2.5:1 on white)').toBeLessThan(2.5);
+  });
+});
+
+/**
+ * Sibling-view port (bug-lighttheme-sibling-views-contrast-pale-green,
+ * 2026-12-03): the run-AH census found the same sheet defect in ALL 16
+ * other views/drawers — the global `b`/`h1–h6` pale light `--color-header`
+ * on white/#f9f9f9 page surfaces at 1.92–2.02:1. The shipped F1 pattern
+ * ports outward: re-scope at the shared kit container (App.css) and at the
+ * three bespoke view roots that are NOT ct-containers (GM Screen, Maps
+ * Manager, Help drawer); the one always-dark band face inside those scopes
+ * (`.gm-party-table thead`) re-scopes back to the band ink, exactly like the
+ * global `thead` rule and `.spell-abilities`. Secondary accent family: the
+ * #4CAF50-on-light-gray chip pairs ride theme-aware tokens, and the AI
+ * badge chips get the shipped QuestStatusPill `[data-theme="light"]`
+ * light-face idiom (dark keeps its GitHub palette byte-identically).
+ */
+describe('sibling-view page-surface ink (shared scope beyond the sheet)', () => {
+  const PAGE_RESCOPES = [
+    ['kit container (App.css)', appCss, '.ct-container'],
+    ['GM Screen root (GMScreen.css)', gmCss, '.gm-screen-view'],
+    ['Maps Manager root (MapsManager.css)', mapsCss, '.maps-manager'],
+    ['Help drawer root (HelpDrawer.css)', helpCss, '.help-drawer'],
+  ];
+  for (const [label, css, selector] of PAGE_RESCOPES) {
+    it(`re-scopes --color-header to the page-heading token at ${selector}`, () => {
+      const rule = declsFor(css, selector);
+      expect(rule, `${selector} rule must exist in ${label}`).not.toBeNull();
+      expect(rule['--color-header']).toBe('var(--color-section-heading)');
+      expect(JSON.stringify(rule)).not.toContain('!important');
+    });
+  }
+
+  it('re-scopes the GM party-table band (always-dark) back to the band ink', () => {
+    // The ONLY band face inside a re-scoped page root that consumes
+    // --color-header; mirrors the global `thead` pairing in index.css.
+    const rule = declsFor(gmCss, '.gm-party-table thead');
+    expect(rule, '.gm-party-table thead rule must exist in GMScreen.css').not.toBeNull();
+    expect(rule['background-color']).toBe('var(--background-color-header)');
+    expect(rule['color']).toBe('var(--color-band-heading)');
+  });
+
+  it('keeps every other --color-header consumer in the re-scoped roots page-safe', () => {
+    // Census witness: these are the rules whose ink run AH measured at
+    // 1.92–2.02:1 on white/#f9f9f9/#eee faces. They resolve --color-header
+    // through the re-scope (no per-selector overrides) — a band background
+    // added to any of them would silently strand dark ink on dark.
+    const pageFaces = [
+      [gmCss, '.gm-toolbar h2'],
+      [gmCss, '.gm-section-title'],
+      [gmCss, '.gm-combat-header'],
+      [gmCss, '.gm-ref-group > summary'],
+      [helpCss, '.help-drawer-head h3'],
+      [helpCss, '.help-drawer-sections summary'],
+      [mapsCss, '.maps-manager-modal p strong'],
+    ];
+    for (const [css, selector] of pageFaces) {
+      const rule = declsFor(css, selector);
+      expect(rule, `${selector} rule must exist`).not.toBeNull();
+      expect(rule['color'], `${selector} must ride --color-header`).toBe('var(--color-header)');
+    }
+  });
+
+  it('rides the accent chip pairs on the theme-aware success token', () => {
+    // Light #4CAF50 (--color-primary) measured 2.40:1 on #eee
+    // (.gm-save-proficient) and 2.34:1 on #e9ecef (.party-member-level).
+    const gmRule = declsFor(gmCss, '.gm-save-proficient');
+    expect(gmRule, '.gm-save-proficient rule must exist in GMScreen.css').not.toBeNull();
+    expect(gmRule['color']).toBe('var(--color-success)');
+    const ebRule = declsFor(ebCss, '.encounter-builder .party-member-level');
+    expect(ebRule, '.party-member-level rule must exist in EncounterBuilder.css').not.toBeNull();
+    expect(ebRule['color']).toBe('var(--color-success)');
+
+    const light = tokenBlock(indexCss, '[data-theme="light"]');
+    const dark = tokenBlock(indexCss, ':root');
+    // Dark face byte-identical to the old pairing (success === primary).
+    expect(dark['--color-success']).toBe(dark['--color-primary']);
+    // Light face clears the 2.5:1 census floor on both shipped chip backs.
+    const ink = parseColor(light['--color-success']);
+    expect(contrast(ink, parseColor(light['--background-color-body']))).toBeGreaterThanOrEqual(2.5);
+    expect(contrast(ink, parseColor(light['--background-color-tag']))).toBeGreaterThanOrEqual(2.5);
+  });
+
+  it('gives the AI status chips a readable light face (dark palette kept)', () => {
+    // The witnessed face: .ai-badge--off #8b949e on the 18%-tinted chip over
+    // the light #f9f9f9 console card at 2.48:1; the on/down siblings share
+    // the GitHub-palette defect (1.97–2.4:1).
+    const light = tokenBlock(indexCss, '[data-theme="light"]');
+    const card = parseColor(light['--background-color-card']);
+    const chip = (rgb, a) => rgb.map((v) => v * a + card[0] * (1 - a));
+    const lightFaces = [
+      ['--on', [46, 160, 67], 'var(--color-success)'],
+      ['--off', [139, 148, 158], 'var(--color-disabled-text)'],
+      ['--down', [218, 54, 51], 'var(--color-error-light)'],
+    ];
+    for (const [tier, chipRgb, expected] of lightFaces) {
+      const override = declsFor(aiCss, `[data-theme="light"] .ai-referee-section .ai-badge${tier}`);
+      expect(override, `light override for .ai-badge${tier} must exist`).not.toBeNull();
+      expect(override['color']).toBe(expected);
+      const ink = parseColor(light[expected.match(/var\((--[\w-]+)\)/)[1]]);
+      expect(ink, `${expected} must be a parseable light token`).not.toBeNull();
+      expect(
+        contrast(ink, chip(chipRgb, 0.18)),
+        `.ai-badge${tier} light ink on the tinted chip must clear 2.5:1`
+      ).toBeGreaterThanOrEqual(2.5);
+      // Dark theme rides the untouched GitHub-palette base rule.
+      const base = declsFor(aiCss, `.ai-referee-section .ai-badge${tier}`);
+      expect(base, `base .ai-badge${tier} rule must exist`).not.toBeNull();
+    }
+    expect(declsFor(aiCss, '.ai-referee-section .ai-badge--off')['color']).toBe('#8b949e');
   });
 });

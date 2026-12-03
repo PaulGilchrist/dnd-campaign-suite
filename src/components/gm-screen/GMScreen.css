@@ -4,6 +4,14 @@
    room. */
 
 .gm-screen-view {
+    /* This view root is NOT a .ct-container (bespoke gutter), so the kit-wide
+       page-ink re-scope (App.css) must be ported here explicitly — same
+       F1 two-token law as `.char-sheet` (bug-lighttheme-sibling-views
+       2026-12-03): heading/`b`/`summary` ink on this view's white/#f9f9f9
+       card surfaces rides --color-section-heading, never the pale band
+       green. The one always-dark band inside, .gm-party-table thead,
+       re-scopes back to --color-band-heading below. */
+    --color-header: var(--color-section-heading);
     flex: 1;
     padding: 20px 32px 20px 20px;
     width: 100%;
@@ -74,10 +82,13 @@
 }
 
 /* The app's standard table-header pairing (same vars the global thead rule
-   uses) — stays light-on-dark in BOTH themes. */
+   uses) — stays light-on-dark in BOTH themes. The band background is dark in
+   the light theme too, so its ink rides --color-band-heading directly
+   (mirroring index.css `thead`): this rule sits INSIDE the .gm-screen-view
+   page-ink re-scope, where --color-header now resolves to the deep green. */
 .gm-party-table thead {
     background-color: var(--background-color-header);
-    color: var(--color-header);
+    color: var(--color-band-heading);
 }
 
 .gm-party-table th {
@@ -122,7 +133,11 @@
 
 .gm-save-proficient {
     font-weight: 700;
-    color: var(--color-primary);
+    /* Accent-vs-page token (bug-lighttheme-sibling-views 2026-12-03): the
+       save cells sit on the #eee/#f9f9f9 table/card faces, where light's
+       --color-primary #4CAF50 measured 2.40:1. --color-success is #2e7d32
+       on light (~4.4:1) and byte-identical #4CAF50 on dark. */
+    color: var(--color-success);
 }
 
 .gm-skill {

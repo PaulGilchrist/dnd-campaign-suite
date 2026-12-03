@@ -607,7 +607,11 @@
 }
 
 .encounter-builder .party-member-level {
-  color: var(--color-primary);
+  /* Accent-vs-page token (bug-lighttheme-sibling-views 2026-12-03): rides
+     the #e9ecef tag chip, where light's --color-primary #4CAF50 measured
+     2.34:1. --color-success is #2e7d32 on light (~4.3:1) and byte-identical
+     #4CAF50 on dark. */
+  color: var(--color-success);
   font-weight: 600;
 }
 
