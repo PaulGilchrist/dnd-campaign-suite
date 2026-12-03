@@ -95,14 +95,18 @@ function CharInventory({ playerStats }) {
         .join(', ');
 
     const handleItemClick = async (itemName) => {
-        // Extract name if item has quantity info in parentheses (e.g., "Arrows (10)" -> "Arrows")
-        let lookupName = itemName;
+        // Full stored name FIRST: some catalog rows legitimately contain parentheses
+        // (e.g. "Ruby Dust (1,500 gp)" is a verbatim equipment.json name). The
+        // parenthetical strip is only the fallback for quantity suffixes
+        // (e.g. "Arrows (10)" -> "Arrows"). Meta is keyed the same way as renderItems,
+        // which keys the ×N chip on the FULL stored name.
         const parenIndex = itemName.indexOf('(');
-        if (parenIndex > 0) {
-            lookupName = itemName.substring(0, parenIndex).trim();
+        const strippedName = parenIndex > 0 ? itemName.substring(0, parenIndex).trim() : '';
+
+        let meta = getItemMeta(playerStats.inventory, itemName);
+        if (!meta && strippedName) {
+            meta = getItemMeta(playerStats.inventory, strippedName);
         }
-        
-        const meta = getItemMeta(playerStats.inventory, lookupName);
         const metaDescription = meta && typeof meta.description === 'string' ? meta.description : '';
 
         try {
@@ -113,8 +117,10 @@ function CharInventory({ playerStats }) {
                 return;
             }
 
-            // Find item, handling plural/singular variations
-            const item = findEquipmentItem(equipmentData, lookupName);
+            // Full name first (exact catalog rows with parentheses win), then the
+            // quantity-stripped name — each handling plural/singular variations.
+            const item = findEquipmentItem(equipmentData, itemName)
+                || (strippedName ? findEquipmentItem(equipmentData, strippedName) : null);
             setPopupHtml(buildItemPopupHtml(itemName, item, metaDescription));
         } catch (error) {
             console.error(`[CharInventory] Error loading equipment:`, error);
