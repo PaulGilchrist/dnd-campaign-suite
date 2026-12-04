@@ -662,7 +662,15 @@ function gateSleetStorm({ spell, campaignName, cfSetPending, metaCtx }) {
   return false;
 }
 
-async function gateAnimalFriendship({ spell, campaignName, cfSetPending }) {
+// An empty beast board returns true (handled, refused) — the async gate's
+// Promise is already truthy at the caller (gateMetamagic `if (handled) return`),
+// so a silent false resolved into a dropped Promise was a swallowed cast with
+// zero feedback (bug-animal-friendship-no-beast-cast-silent-noop). The clean
+// denial mirrors gateRevivify's zero-corpse face: automation_info refusal popup
+// naming the blocker + "No spell slot was expended." (gateMageArmor copy family)
+// + one animal_friendship_refused audit row (refuse-must-log law), and the row
+// is the sole server write — the picker never opens, so no slot is reached.
+async function gateAnimalFriendship({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
   const beastTargets = await resolveBeasts(campaignName);
   if (beastTargets.length > 0) {
     cfSetPending('animalFriendship', makePending('animalFriendship', spell, {
@@ -675,7 +683,25 @@ async function gateAnimalFriendship({ spell, campaignName, cfSetPending }) {
     }));
     return true;
   }
-  return false;
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spell.name,
+      automationType: 'animalFriendship',
+      description: `No Beast targets available for ${spell.name || 'Animal Friendship'}. The spell needs a living Beast on the board. No spell slot was expended.`,
+    });
+  }
+  addEntry(campaignName, {
+    type: 'automation',
+    automationType: 'animal_friendship_refused',
+    reason: 'no_beast',
+    characterName: playerStats?.name,
+    abilityName: spell.name,
+    spellName: spell.name,
+    description: `${spell.name || 'Animal Friendship'} refused: no Beast targets are available. Nothing spent.`,
+    timestamp: Date.now(),
+  }).catch((e) => { console.error('[gateAnimalFriendship:animal_friendship_refused]', e); });
+  return true;
 }
 
 function gateRegenerate({ spell, campaignName, cfSetPending }) {
