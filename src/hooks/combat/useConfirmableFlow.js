@@ -116,6 +116,19 @@ async function fireConfirmLaneRider(pending, playerStats, campaignName) {
   }
 }
 
+// One-canonical-row stamp modes for the confirm seam
+// (bug-animal-friendship-double-spell-cast-row, 2026-12-04): 'none' — the
+// execution pipeline owns the type:'spell' row (castLogOwnedByExecution lanes:
+// onExecute hand-offs land logGenericSpellCast); 'deferred' — stamp AFTER
+// applyFn, suppressed on pending.castRefused (revivify refund family,
+// 82b66bdef); 'pre' — the classic pre-applyFn seam stamp. Its own function so
+// the confirm handler's branch budget stays untouched.
+function confirmLaneStampMode(options) {
+  if (options.castLogOwnedByExecution) return 'none';
+  if (options.deferCastLog) return 'deferred';
+  return 'pre';
+}
+
 export function useConfirmableFlow(playerStats, campaignName) {
   const [pendingOps, setPendingOps] = useState({});
   const pendingOpsRef = useRef(pendingOps);
@@ -133,6 +146,15 @@ export function useConfirmableFlow(playerStats, campaignName) {
   // family: the refusal popup is the audit). The row bytes are identical, only
   // the stamp moves to AFTER applyFn, skipped when the runner flags
   // pending.castRefused alongside its rollbackSpellSlot refund.
+  // options.castLogOwnedByExecution (bug-animal-friendship-double-spell-cast-row,
+  // 2026-12-04, a8c248a0c one-canonical-spell-row law): lanes whose applyFn
+  // hand-offs run the FULL execution pipeline (onExecute → executeSpellCast →
+  // logGenericSpellCast, execution/index.js:871) already land the canonical
+  // full-description type:'spell' row there — this seam then stamps NOTHING
+  // (Animal Friendship, Cure Wounds, Prismatic Spray). Hex is deliberately
+  // UNflagged: logGenericSpellCast early-returns for it (:277), so the seam
+  // row is that lane's ONLY row. A mid-execution block (Globe/AMF refusal)
+  // also writes no spell row — the gate-refused-phantom-cast-row family law.
   const createConfirmHandler = useCallback((type, applyFn, getTargets, options = {}) => {
     return async (result) => {
       const pending = pendingOpsRef.current[type];
@@ -195,7 +217,8 @@ export function useConfirmableFlow(playerStats, campaignName) {
         castingTime: pending.castingTime,
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useConfirmableFlow:log-error]", e); });
-      if (!options.deferCastLog) stampCastRow();
+      const stampMode = confirmLaneStampMode(options);
+      if (stampMode === 'pre') stampCastRow();
 
       // applyFn is present on every deferCastLog lane (revivify spec); the
       // finally-stamp covers success, refusal (suppressed) and throw alike.
@@ -205,7 +228,7 @@ export function useConfirmableFlow(playerStats, campaignName) {
         // Deferred lanes stamp the cast row only once applyFn has answered;
         // a refused+refunded cast (pending.castRefused) logs nothing. A throw
         // still stamps (the slot WAS paid) — the pre-deferral behaviour.
-        if (options.deferCastLog && !pending.castRefused) stampCastRow();
+        if (stampMode === 'deferred' && !pending.castRefused) stampCastRow();
       }
 
       await fireConfirmLaneRider(pending, playerStats, campaignName);

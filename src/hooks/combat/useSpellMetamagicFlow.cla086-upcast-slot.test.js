@@ -227,12 +227,22 @@ describe('useSpellMetamagicFlow — gated upcast heals resolve at the paid slot 
     const runner = viaOnExecute ? onExecute : triggerHealingWord;
     expect(runner).toHaveBeenCalledTimes(1);
     expect(runner.mock.calls[0][1]).toEqual({ targetName: 'Ally One', slotLevel: 3 });
-    // Cast row stamps the paid level, not the base makePending level.
-    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
-      type: 'spell',
-      spellName,
-      spellLevel: 3,
-    }));
+    if (viaOnExecute) {
+      // 2026-12-04 (bug-animal-friendship-double-spell-cast-row): the runner
+      // hands off to onExecute → executeSpellCast, which owns the canonical
+      // cast row (a8c248a0c one-row law) — the seam must stamp NO twin. The
+      // row bytes (paid level included) are hub-pinned in
+      // execution/attackLane-cast-row-count.test.js; onExecute is a mock here,
+      // so this unit sees zero type:'spell' rows.
+      expect(addEntry).not.toHaveBeenCalledWith('TestCampaign', expect.objectContaining({ type: 'spell' }));
+    } else {
+      // Cast row stamps the paid level, not the base makePending level.
+      expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+        type: 'spell',
+        spellName,
+        spellLevel: 3,
+      }));
+    }
   });
 
   it('skip of a gate-armed paid lv3 upcast refunds the level actually consumed (lv3, not lv1)', async () => {
