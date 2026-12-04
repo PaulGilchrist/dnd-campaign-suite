@@ -100,3 +100,14 @@
 .secondary-target-dist-blocked {
     color: #facc15;
 }
+
+/* Pre-commit heal vacancy chip (2026-12-04 run AO improve): same chip chrome
+   as the distance badges, advisory colour (the .secondary-target-dist-blocked
+   token) — the row and its radio stay fully enabled, this informs only. */
+.secondary-target-full-hp {
+    margin-left: 8px;
+    font-size: 0.8em;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #facc15;
+}

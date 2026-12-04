@@ -3,7 +3,7 @@ import { getRuntimeValue, setRuntimeValue, useRuntimeValue } from '../../../../h
 import utils from '../../../../services/ui/utils.js'
 import { addEntry } from '../../../../services/ui/logService.js'
 import { getCombatSummary } from '../../../../services/encounters/combatData.js'
-import { resolveLiveTargetHp } from '../../../../services/automation/handlers/healing/liveTargetHp.js'
+import { reanchorTargetsToLiveBoard } from '../../../../services/automation/handlers/healing/liveTargetHp.js'
 import SecondaryTargetModal from './SecondaryTargetModal.jsx'
 import '../../CharSheet.css'
 
@@ -67,18 +67,8 @@ function getTargetConditions(targetName, campaignName) {
 // dispatch and is the feature's range law, not display state. Targets with no
 // live row (cache absent, left the board) keep their snapshot values byte-
 // identically, so every snapshot-consumer face renders unchanged.
-function reanchorTargetsToLiveBoard(creatureTargets, campaignName) {
-    let cs = null;
-    try { cs = getCombatSummary(campaignName); } catch { /* no board — snapshot stands */ }
-    const rows = cs?.creatures;
-    if (!Array.isArray(rows)) return creatureTargets;
-    return creatureTargets.map(target => {
-        const row = rows.find(c => utils.getName(c.name) === utils.getName(target.name));
-        if (!row) return target;
-        const { currentHp, maxHp } = resolveLiveTargetHp(row);
-        return { ...target, currentHp: currentHp ?? target.currentHp, maxHp: maxHp ?? target.maxHp };
-    });
-}
+// (Re-anchoring itself now lives in liveTargetHp.js — shared with the spell-
+// picker heal lanes' vacancy cue, 2026-12-04 run AO improve.)
 
 // LC 2026-11-14 (improve hoh-picker-skip-semantics): the shared chooser's
 // `Skip` button is a misread trap here — onSkip does NOT dismiss, it routes

@@ -9,6 +9,8 @@
 // the same precedence the target modal (opened one click later) resolves with,
 // which closes the chooser-vs-modal HP contradiction.
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getCombatSummary } from '../../../encounters/combatData.js';
+import utils from '../../../ui/utils.js';
 
 // '' and non-numeric bucket values are the app's "no data" fingerprint
 // (healingHandler.js selfHealingHpRefusal / massHealUtils resolveStoredCurrentHp
@@ -27,4 +29,25 @@ export function resolveLiveTargetHp(creature) {
         currentHp: storedNumber(getRuntimeValue(creature.name, 'currentHitPoints'), creature.currentHp),
         maxHp: storedNumber(getRuntimeValue(creature.name, 'hitPoints'), creature.maxHp),
     };
+}
+
+// Re-anchor a heal chooser's candidate list onto the LIVE board (moved from
+// HandOfHealingModal, LC 2026-11-14 picker-stage echo law, shared 2026-12-04
+// run AO vacancy-cue improve so the spell-picker heal lanes ride the same
+// leaf): each `{ name, ... }` candidate gains its bucket-first {currentHp,
+// maxHp} pair from the current combatSummary row. Candidates with no live row
+// (cache absent, left the board) keep their snapshot values byte-identically,
+// and a name-only candidate with no row stays name-only — honest degradation
+// to the bare-name face, never a fabricated HP pair.
+export function reanchorTargetsToLiveBoard(creatureTargets, campaignName) {
+    let cs = null;
+    try { cs = getCombatSummary(campaignName); } catch { /* no board — snapshot stands */ }
+    const rows = cs?.creatures;
+    if (!Array.isArray(rows)) return creatureTargets;
+    return creatureTargets.map(target => {
+        const row = rows.find(c => utils.getName(c.name) === utils.getName(target.name));
+        if (!row) return target;
+        const { currentHp, maxHp } = resolveLiveTargetHp(row);
+        return { ...target, currentHp: currentHp ?? target.currentHp, maxHp: maxHp ?? target.maxHp };
+    });
 }

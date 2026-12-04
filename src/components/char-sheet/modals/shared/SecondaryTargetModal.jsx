@@ -33,6 +33,16 @@ function hpPercent(target) {
     return Math.round((target.currentHp / target.maxHp) * 100);
 }
 
+// Vacancy disclosure (2026-12-04 run AO heal-picker improve): a resolved,
+// honest HP pair with nothing missing is a zero-vacancy heal target — the
+// commit will pay the slot/die and heal 0 (`X is already at full HP`). The
+// leaf mirrors the fixed resolveTargetHpBounds capacity gate the commit lanes
+// run, so the cue can never contradict the post-commit disclosure. maxHp <= 0
+// is never "full" (it fails hasHpValues anyway — belt against a 0/0 divide).
+function isAtFullHp(target) {
+    return hasHpValues(target) && target.maxHp > 0 && target.currentHp === target.maxHp;
+}
+
 function rowVisibilityFlags(target, showHp, showSize) {
     const isNpcOrMonster = !target || target.type === 'npc' || target.type === 'monster';
     return {
@@ -45,7 +55,9 @@ function rowVisibilityFlags(target, showHp, showSize) {
 // explicit `Select <Name>` precedent in AllySelectionModal/EncounterMonsterTable.
 // HP shown on the row stays information-complete via a clean separator, so AT row
 // nav no longer announces the mashed concatenation ("Name55/132 HP (4%)").
-function rowAriaLabel(target, shouldShowHp) {
+// showFullHpCue (run AO vacancy-cue improve) rides the same comma-separated
+// segment law as the row's visible chip, so AT hears the vacancy disclosure too.
+function rowAriaLabel(target, shouldShowHp, showFullHpCue) {
     const name = isOptionTarget(target) ? target.label : target.name;
     let label = `Select ${name}`;
     if (!isOptionTarget(target) && hasHpValues(target)) {
@@ -53,10 +65,11 @@ function rowAriaLabel(target, shouldShowHp) {
             ? `, ${target.currentHp} of ${target.maxHp} HP`
             : `, ${hpPercent(target)}% HP`;
     }
+    if (showFullHpCue) label += ', At full HP';
     return label;
 }
 
-function TargetNameContent({ target, shouldShowSize, shouldShowHp }) {
+function TargetNameContent({ target, shouldShowSize, shouldShowHp, showFullHpCue }) {
     return (
         <>
             <strong>{target.name}</strong>
@@ -67,14 +80,27 @@ function TargetNameContent({ target, shouldShowSize, shouldShowHp }) {
             {!shouldShowHp && hasHpValues(target) && <span className="secondary-target-hp">
                 {hpPercent(target)}%
             </span>}
+            {/* Pre-commit vacancy cue (run AO heal-picker improve): the shipped
+                MagicMissileArmedTargetWarning disclosure idiom — honest copy
+                BEFORE the commit CTA can pay, INFORMS ONLY, never gates. The
+                tooltip mirrors the post-commit disclosure face. */}
+            {showFullHpCue && (
+                <span
+                    className="secondary-target-full-hp"
+                    title="This creature is already at full HP — a heal committed here pays its cost and heals 0."
+                >
+                    At full HP
+                </span>
+            )}
         </>
     );
 }
 
-function SecondaryTargetRow({ target, selected, showHp, showSize, handleSelect, mapStatuses }) {
+function SecondaryTargetRow({ target, selected, showHp, showSize, fullHpCue, handleSelect, mapStatuses }) {
     const isSelected = selected === targetKeyOf(target);
     const { shouldShowHp, shouldShowSize } = rowVisibilityFlags(target, showHp, showSize);
     const status = !isOptionTarget(target) && mapStatuses ? mapStatuses[target.name] : null;
+    const showFullHpCue = !!fullHpCue && !isOptionTarget(target) && isAtFullHp(target);
     return (
         <label
             className={`secondary-target-row ${isSelected ? 'secondary-target-selected' : ''}`}
@@ -83,7 +109,7 @@ function SecondaryTargetRow({ target, selected, showHp, showSize, handleSelect, 
             <input
                 type="radio"
                 name="secondaryTarget"
-                aria-label={rowAriaLabel(target, shouldShowHp)}
+                aria-label={rowAriaLabel(target, shouldShowHp, showFullHpCue)}
                 checked={isSelected}
                 onChange={() => handleSelect(targetKeyOf(target))}
             />
@@ -91,7 +117,12 @@ function SecondaryTargetRow({ target, selected, showHp, showSize, handleSelect, 
                 {isOptionTarget(target) ? (
                     <strong>{target.label}</strong>
                 ) : (
-                    <TargetNameContent target={target} shouldShowSize={shouldShowSize} shouldShowHp={shouldShowHp} />
+                    <TargetNameContent
+                        target={target}
+                        shouldShowSize={shouldShowSize}
+                        shouldShowHp={shouldShowHp}
+                        showFullHpCue={showFullHpCue}
+                    />
                 )}
             </span>
             {status && (
@@ -140,7 +171,17 @@ function SelectTargetHint({ text, selected, targetCount }) {
 // choosers' `Label (N)` count face (MassHealModal/CreatureSelectionModal),
 // which is uninformative on a 0/1 radio list. Consumers that omit the prop
 // render the unchanged default face.
-function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSkip, featureDescription, description, confirmLabel, confirmIcon, showHp, showSize, hideConfirm, variantLabel, variantChecked, onVariantChange, variantDisabled, campaignName, attackerName, rangeFt, liveHp, skipLabel, onDismiss, dismissLabel, selectHint }) {
+// fullHpCue is the heal-lane vacancy disclosure (2026-12-04 run AO improve):
+// truthy only for consumers whose commit lane refuses/pays-zero at a full-HP
+// target (Cure Wounds, Healing Word, Heal, Aura of Vitality — the healed
+// spellGates lanes plus the HoH family). Candidates re-anchored onto live
+// board HP (reanchorTargetsToLiveBoard + liveHp) that resolve honestly full
+// gain an `At full HP` chip and aria segment BEFORE the commit CTA — the
+// MagicMissileArmedTargetWarning disclosure idiom (INFORMS ONLY: rows, CTA
+// and slot-payment logic are untouched, the post-commit honest disclosure
+// stays). Consumers that omit the prop, or supply no resolvable HP pair,
+// render byte-identical markup.
+function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSkip, featureDescription, description, confirmLabel, confirmIcon, showHp, showSize, hideConfirm, variantLabel, variantChecked, onVariantChange, variantDisabled, campaignName, attackerName, rangeFt, liveHp, fullHpCue, skipLabel, onDismiss, dismissLabel, selectHint }) {
     const [selected, setSelected] = useState(null);
     const [mapStatuses, setMapStatuses] = useState(null);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
@@ -212,6 +253,7 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
                                     selected={selected}
                                     showHp={showHp}
                                     showSize={showSize}
+                                    fullHpCue={fullHpCue}
                                     handleSelect={handleSelect}
                                     mapStatuses={mapStatuses}
                                     campaignName={campaignName}

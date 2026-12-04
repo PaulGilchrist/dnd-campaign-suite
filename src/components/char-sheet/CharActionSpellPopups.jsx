@@ -10,6 +10,7 @@ import { getTargetFromAttacker } from '../../services/rules/combat/damageUtils.j
 import { rangeToFeet } from '../../services/rules/combat/rangeValidation.js'
 import { getCombatSummary } from '../../services/encounters/combatData.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
+import { reanchorTargetsToLiveBoard } from '../../services/automation/handlers/healing/liveTargetHp.js'
 
 const ALLY_SELECTION_MODAL_SPECS = [
     {
@@ -63,13 +64,18 @@ const TOUCH_TARGET_MODAL_SPECS = [
         description: 'Choose a willing creature within range. Target\'s AC becomes 17.',
     },
     {
+        // Heal lanes (2026-12-04 run AO vacancy-cue improve): fullHpCue arms the
+        // `At full HP` pre-commit row cue; targets re-anchor onto live board HP
+        // in renderTouchTargetModals (cue informs only — commit lane untouched).
         pending: 'actionPendingHeal', onConfirm: 'actionHandleHealConfirm', onSkip: 'actionHandleHealSkip',
         title: 'Heal', confirmLabel: 'Cast Heal', confirmIcon: 'fa-heart', pick: 'object',
+        liveHp: true, fullHpCue: true,
         description: 'A surge of positive energy washes through the creature, causing it to regain 70 hit points. This spell also ends blindness, deafness, and any diseases affecting the target.',
     },
     {
         pending: 'actionPendingCureWounds', onConfirm: 'actionHandleCureWoundsConfirm', onSkip: 'actionHandleCureWoundsSkip',
         title: 'Cure Wounds', confirmLabel: 'Cast Cure Wounds', confirmIcon: 'fa-heart', pick: 'object',
+        liveHp: true, fullHpCue: true,
         description: 'Choose a creature within touch range. The target regains hit points equal to the roll of your dice plus your spellcasting ability modifier.',
     },
     {
@@ -306,12 +312,15 @@ export default function CharActionSpellPopups(props) {
         const selectTarget = pick === 'array'
             ? (targetName) => confirm([targetName])
             : (targetName) => confirm({ targetName });
+        const bareTargets = filterForcecageBlockedTargets(state.creatureTargets).map(name => ({ name, type: 'creature' }));
         return (
             <SecondaryTargetModal
                 key={modalProps.title}
                 {...modalProps}
                 description={typeof modalProps.description === 'function' ? modalProps.description(state) : modalProps.description}
-                targets={filterForcecageBlockedTargets(state.creatureTargets).map(name => ({ name, type: 'creature' }))}
+                // Heal lanes only (fullHpCue): re-anchor onto the live board so the
+                // vacancy cue reflects current HP, not a static name roster.
+                targets={modalProps.fullHpCue ? reanchorTargetsToLiveBoard(bareTargets, campaignName) : bareTargets}
                 onTargetSelected={selectTarget}
                 onSkip={props[onSkip]}
                 campaignName={campaignName}
