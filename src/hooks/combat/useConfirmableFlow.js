@@ -151,7 +151,10 @@ export function useConfirmableFlow(playerStats, campaignName) {
   // hand-offs run the FULL execution pipeline (onExecute → executeSpellCast →
   // logGenericSpellCast, execution/index.js:871) already land the canonical
   // full-description type:'spell' row there — this seam then stamps NOTHING
-  // (Animal Friendship, Cure Wounds, Prismatic Spray). Hex is deliberately
+  // (Animal Friendship, Cure Wounds, Prismatic Spray). The execution row stamps
+  // the picker truth from metaCtx.targetName with the armed-target getTargetInfo
+  // fallback (2026-12-04 run-AO CW disclosure fix), so a radio-picker CW commit
+  // names the healed creature without any seam stamp here. Hex is deliberately
   // UNflagged: logGenericSpellCast early-returns for it (:277), so the seam
   // row is that lane's ONLY row. A mid-execution block (Globe/AMF refusal)
   // also writes no spell row — the gate-refused-phantom-cast-row family law.

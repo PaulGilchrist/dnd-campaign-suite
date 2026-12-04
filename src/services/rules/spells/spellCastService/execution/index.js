@@ -274,7 +274,13 @@ function computeSpellStats(playerStats, cantripSpellAbility) {
 }
 
 // Generic spell cast log
-async function logGenericSpellCast({ spell, fullSpell, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula }) {
+// 2026-12-04 (run-AO disclosure improve): the cast row stamps the PICKER truth
+// (metaCtx.targetName) over the armed-target getTargetInfo fallback — the same
+// precedence the effect resolvers already use (runGenericHealPath :658-659
+// explicitTarget || getTargetInfo; castHex :718), so a Cure-Wounds radio-picker
+// commit no longer logs a target-less row while its hp_change sibling names the
+// healed creature. Armed stamp stays honest when no picker target exists.
+async function logGenericSpellCast({ spell, fullSpell, metaCtx, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula }) {
     if (spell.name === 'Hex') return;
     // SP-079 (§CLA-208 pay-at-open family): Mass Suggestion's cast log is deferred to the
     // chooser's confirm so a Skip/cancel emits no phantom spell log. The open lane
@@ -284,7 +290,7 @@ async function logGenericSpellCast({ spell, fullSpell, playerStats, campaignName
     // confirmShapechangeTransform logs the ability_use instead.
     if (spell._shapechangeFormChange) return;
     const resolvedTarget = await getTargetInfo();
-    const resolvedTargetName = resolvedTarget?.name || null;
+    const resolvedTargetName = metaCtx?.targetName || resolvedTarget?.name || null;
     const spellDescription = fullSpell.description ? fullSpell.description.join(' ') : '';
     addEntry(campaignName, {
         type: 'spell', characterName: playerStats.name, targetName: resolvedTargetName,
@@ -942,7 +948,7 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
     const cantripSpellAbility = spell.spellCastingAbility || playerStats.spellAbilities?.spellCastingAbility;
     const { spellToHit, spellSaveDc, spellCastingMod } = computeSpellStats(playerStats, cantripSpellAbility);
 
-    await logGenericSpellCast({ spell, fullSpell, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula });
+    await logGenericSpellCast({ spell, fullSpell, metaCtx, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula });
 
     // --- Power Word Heal/Kill, modal spells, generic automation (early returns) ---
     const earlyResult = await runTriggerChain([
