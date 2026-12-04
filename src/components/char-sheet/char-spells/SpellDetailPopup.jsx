@@ -9,6 +9,9 @@ import { getConsumedMaterial } from '../../../services/rules/spells/materialComp
 import { hasMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { isSpellBreakerBonusActionSpell } from '../../../services/ui/spellSectionUtils.js';
 import { getPactMagicEffectiveCastCopy } from '../../../services/rules/spells/pactMagicCastCopy.js';
+import { getCastBlockReason } from '../../../services/rules/spells/spellCastService/execution/blockChecks.js';
+import { getTargetFromAttacker } from '../../../services/rules/combat/damageUtils.js';
+import { getCombatSummary } from '../../../services/encounters/combatData.js';
 
 function computeCanCast({ isRaging, isCantrip, quickRitualActive, ritualCastActive, isUpcastable, hasAnySlots, freeCastAuthorized, spell, playerStats, isWarlock, warlockSlotLevel, psionicSorceryAvailable }) {
   if (!isRaging) {
@@ -310,6 +313,60 @@ function PactMagicNotice({ copy }) {
   );
 }
 
+// Improvement 2026-12-04 run AJ backlog — the MM ward warning one seam EARLIER.
+// The distribute picker's pre-commit role=alert (MagicMissileTargetPopup) only
+// mounts AFTER the slot is paid (pay-at-Cast-Spell law), so a doomed pre-assigned
+// (Current) armed target still ate the slot before the GM saw why. This mirrors
+// the SAME side-effect-free gate leaf (blockChecks.getCastBlockReason — branch
+// order Globe → Forcecage → AMF, descriptions verbatim from the execution gates)
+// against the armed target BEFORE the commit. Self-gated to Magic Missile exactly
+// like spellGates' dispatch key ('magic missile'): the pre-assignment IS this
+// spell's picker seam; other casters' wards surface at their own pickers.
+// INFORMS ONLY — the Cast Spell button stays enabled; the execution gates remain
+// the enforcement (criterion 4). The ward read rides the campaign targetEffects
+// runtime lane via useRuntimeValue, so placing/removing a ward flips the warning
+// while the popup is OPEN (run-AA live-adoption idiom), never via a timer.
+function MagicMissileArmedTargetWarning({ spell, effectiveLevel, playerStats, campaignName }) {
+  // Spelled exactly like spellGates' dispatch key (spellGates.js:884).
+  const isMagicMissile = (spell?.name || '').toLowerCase() === 'magic missile';
+  const wardTrigger = useRuntimeValue('campaign', 'targetEffects', campaignName);
+  const casterName = playerStats?.name;
+  const rulesVersion = playerStats?.rules;
+  const armedTargetName = getTargetFromAttacker(getCombatSummary(campaignName), casterName)?.name;
+  const [blockReason, setBlockReason] = useState(null);
+
+  useEffect(() => {
+    if (!isMagicMissile || !armedTargetName || !casterName || !spell?.name) {
+      setBlockReason(null);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      const reason = await getCastBlockReason(
+        { name: spell.name, level: effectiveLevel },
+        casterName,
+        armedTargetName,
+        rulesVersion,
+      );
+      if (!cancelled) setBlockReason(reason);
+    })();
+    return () => { cancelled = true; };
+    // wardTrigger is the live-adoption trigger (useRuntimeValue echo) — its change
+    // must re-run the gate mirror while OPEN (the warning disappears when the ward
+    // is gone). The spell rides its effective-level primitive bytes only (CLA-312
+    // convention: the host rebuilds the object every render).
+  }, [isMagicMissile, spell?.name, effectiveLevel, casterName, rulesVersion, armedTargetName, wardTrigger]);
+
+  if (!isMagicMissile || !blockReason) return null;
+  return (
+    <p className="sp-note sp-note-danger" role="alert" data-testid="mm-armed-target-blocked">
+      <i className="fa-solid fa-triangle-exclamation"></i>{' '}
+      Current target {armedTargetName}: {blockReason.description}{' '}
+      Missiles pre-assigned to it would all be wasted — re-target in the distribute picker or Close before the slot is spent.
+    </p>
+  );
+}
+
 // CLA-312: free-cast authorization is gated on the EFFECTIVE cast level —
 // selecting a higher upcast level must revoke the free-cast affordance
 // (Signature Spells / Spell Mastery / feat grants are fixed to the spell's
@@ -589,6 +646,12 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
             </div>
           );
         })()}
+        <MagicMissileArmedTargetWarning
+          spell={spell}
+          effectiveLevel={gateSpellLevel}
+          playerStats={playerStats}
+          campaignName={campaignName}
+        />
         <div className="spell-detail-actions">
           <button
             className="char-btn ct-btn ct-btn-primary"

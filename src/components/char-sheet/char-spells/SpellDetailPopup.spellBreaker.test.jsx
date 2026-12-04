@@ -32,6 +32,22 @@ vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
   perSpellFreeCastLatchKey: vi.fn(() => null),
 }));
 
+// damageUtils/combatData entered the same graph for the armed-target lookup;
+// this lane pins no picker wiring — silence both seams.
+vi.mock('../../../services/rules/combat/damageUtils.js', () => ({
+  getTargetFromAttacker: vi.fn(() => null),
+}));
+
+vi.mock('../../../services/encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(() => null),
+}));
+
+// blockChecks entered the SpellDetailPopup graph with the pre-pay MM ward warning
+// (2026-12-04 run AJ) — this lane does not exercise it; silence the leaf here.
+vi.mock('../../../services/rules/spells/spellCastService/execution/blockChecks.js', () => ({
+  getCastBlockReason: vi.fn(async () => null),
+}));
+
 vi.mock('../../../services/automation/handlers/class-wizard/overchannelHandler.js', () => ({
   getOverchannelNecroticDamage: vi.fn(() => null),
 }));
