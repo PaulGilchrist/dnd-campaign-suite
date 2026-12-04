@@ -62,6 +62,38 @@ export function rollbackSpellSlot(playerName, spellName, spellLevel, playerStats
   }
 }
 
+// SP-005 unpaid-commit gate (bug-complexspell-sibling-confirms-missing-unpaid-slot-gate,
+// 2026-12-03): every gated chooser lane pays at CONFIRM (this seam — gates arm
+// UNPAID via makePending), so a concurrent tab draining the slot while the picker
+// dwells makes consumeBaseSlot/consumeUpcastSlot honestly report slotConsumed:false.
+// Previously the cast committed anyway (full consequences, zero payment — the AF
+// lane was live-reproduced; the sibling MM dart seam shipped the same gate in
+// 347b25058). Mirrors handleMagicMissileConfirm's resolveUnpaidMagicMissileRefusal
+// and the summon leaf's resolveUnpaidSummonRefusal (summonSpiritHandler.js):
+// free/psionic/quick-ritual casts stay allowed and an UNSTAMPED metaCtx (undefined)
+// never refuses; only an explicit false means the leveled cast could not pay.
+export function resolveUnpaidConfirmRefusal(metaCtx, slotLevel, spellName) {
+  if (metaCtx.freeCastUsed === true || metaCtx.quickRitualUsed === true || metaCtx._psionicUsed === true) return null;
+  if (metaCtx.slotConsumed === false) {
+    return `No spell slot available at level ${slotLevel} — ${spellName} refused.`;
+  }
+  return null;
+}
+
+// Refusal audit row (same shape as the MM magic_missile_refused / summon_refused
+// rows): one `automation` entry, snake_cased "<spell>_refused" type.
+export function addUnpaidCastRefusalRow(campaignName, casterName, spellName, refusal) {
+  const automationType = `${String(spellName || 'spell').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}_refused`;
+  addEntry(campaignName, {
+    type: 'automation',
+    characterName: casterName,
+    automationType,
+    name: spellName,
+    description: `${casterName} — ${refusal}`,
+    timestamp: Date.now(),
+  }).catch((e) => { console.error("[useConfirmableFlow:log-error]", e); });
+}
+
 // CLA-033: the gated confirm lane bypasses executeSpellCast, so the
 // Beguiling Magic post-cast rider never fired here. Fire it centrally
 // (school + slot gated inside). Runners that hand off to onExecute
@@ -106,15 +138,51 @@ export function useConfirmableFlow(playerStats, campaignName) {
       const pending = pendingOpsRef.current[type];
       if (!pending) return;
 
+      // CLA-086: canonical stamp — the level paid by prepareSpellCast below,
+      // carried on pending.metaCtx so applyFn's heal metaCtx resolves at it.
+      stampPaidSlotLevel(pending);
+
+      const isCantrip = (pending.spell?.level === 0);
+      if (!isCantrip && pending.spell) {
+        const upcastLevel = pending.spell.upcastLevel;
+        const isUpcast = upcastLevel != null && upcastLevel !== pending.spell.level;
+        // CLA-312: gate free-cast authorization on the EFFECTIVE cast level.
+        const gateLevel = isUpcast ? upcastLevel : (pending.spell.level ?? pending.spellLevel ?? 0);
+        const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, gateLevel, playerStats, campaignName);
+        const preparedResult = await prepareSpellCast(pending.spell, {}, {
+          playerName: playerStats.name,
+          playerStats,
+          campaignName,
+          isUpcast,
+          upcastLevel,
+          freeCastAuthorized,
+        });
+        // SP-005 (see resolveUnpaidConfirmRefusal): an unpaid leveled cast REFUSES
+        // here — no cast row, no applyFn, no rider, zero slot bytes (consumeBaseSlot's
+        // false branch spends nothing). Pending is deliberately NOT cleared, so the
+        // picker stays open for re-selection or Skip (the unpaid-skip law keeps that
+        // dismiss zero-write); the refusal string is RETURNED so the picker renders
+        // its own sp-note sp-note-danger face (the shipped MM dart-popup transport).
+        const refusal = resolveUnpaidConfirmRefusal(preparedResult.metaCtx, gateLevel, pending.spellName);
+        if (refusal) {
+          addUnpaidCastRefusalRow(campaignName, playerStats.name, pending.spellName, refusal);
+          return refusal;
+        }
+        // 2026-11-15 (bug-revivify-chooser-skip-rollback-inflates-unspent-slot):
+        // canonical PAID stamp — this seam is where the gated chooser lanes actually
+        // consume the slot (gates arm UNPAID via makePending). Mirrors the
+        // pending.castRefused precedent (82b66bdef): money-state flags live on the
+        // pending itself, and the Skip lane reads pending.slotConsumed instead of
+        // assuming pay-at-arm.
+        pending.slotConsumed = true;
+      }
+
+      // Payment (or free-cast/cantrip exemption) settled — dismiss the chooser.
       setPendingOps(prev => {
         const next = { ...prev };
         delete next[type];
         return next;
       });
-
-      // CLA-086: canonical stamp — the level paid by prepareSpellCast below,
-      // carried on pending.metaCtx so applyFn's heal metaCtx resolves at it.
-      stampPaidSlotLevel(pending);
 
       const targets = getTargets ? getTargets(pending, result) : null;
       const stampCastRow = () => addEntry(campaignName, {
@@ -128,30 +196,6 @@ export function useConfirmableFlow(playerStats, campaignName) {
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useConfirmableFlow:log-error]", e); });
       if (!options.deferCastLog) stampCastRow();
-
-      const isCantrip = (pending.spell?.level === 0);
-      if (!isCantrip && pending.spell) {
-        const upcastLevel = pending.spell.upcastLevel;
-        const isUpcast = upcastLevel != null && upcastLevel !== pending.spell.level;
-        // CLA-312: gate free-cast authorization on the EFFECTIVE cast level.
-        const gateLevel = isUpcast ? upcastLevel : (pending.spell.level ?? pending.spellLevel ?? 0);
-        const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, gateLevel, playerStats, campaignName);
-        await prepareSpellCast(pending.spell, {}, {
-          playerName: playerStats.name,
-          playerStats,
-          campaignName,
-          isUpcast,
-          upcastLevel,
-          freeCastAuthorized,
-        });
-        // 2026-11-15 (bug-revivify-chooser-skip-rollback-inflates-unspent-slot):
-        // canonical PAID stamp — this seam is where the gated chooser lanes actually
-        // consume the slot (gates arm UNPAID via makePending). Mirrors the
-        // pending.castRefused precedent (82b66bdef): money-state flags live on the
-        // pending itself, and the Skip lane reads pending.slotConsumed instead of
-        // assuming pay-at-arm.
-        pending.slotConsumed = true;
-      }
 
       // applyFn is present on every deferCastLog lane (revivify spec); the
       // finally-stamp covers success, refusal (suppressed) and throw alike.

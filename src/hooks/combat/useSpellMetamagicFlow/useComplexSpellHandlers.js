@@ -3,6 +3,7 @@ import { addEntry } from '../../../services/ui/logService.js'
 import { getRuntimeValue } from '../../runtime/useRuntimeState.js'
 import { isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js'
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
+import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from '../useConfirmableFlow.js'
 import { triggerHealingWord } from '../../../services/rules/features/healingWordService.js'
 import { triggerHoldMonster } from '../../../services/rules/features/holdMonsterService.js'
 import { triggerCharmPerson } from '../../../services/rules/features/charmPersonService.js'
@@ -138,14 +139,13 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     const pending = getPending('truePolymorph')
     if (!pending) return
     if (path === 'object_into_creature') {
-      cfClearPending('truePolymorph')
       const isCantrip = (pending.spell?.level === 0)
       if (!isCantrip && pending.spell) {
         const upcastLevel = pending.spell.upcastLevel
         const isUpcast = upcastLevel != null && upcastLevel !== pending.spell.level
         const gateLevel = isUpcast ? upcastLevel : (pending.spell.level ?? pending.spellLevel ?? 0)
         const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, gateLevel, playerStats, campaignName)
-        await prepareSpellCast(pending.spell, {}, {
+        const preparedResult = await prepareSpellCast(pending.spell, {}, {
           playerName: playerStats.name,
           playerStats,
           campaignName,
@@ -153,7 +153,18 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
           upcastLevel,
           freeCastAuthorized,
         })
+        // SP-005 (see resolveUnpaidConfirmRefusal): previously this leg DISCARDED
+        // the prepared result entirely, so a slot drained mid-dwell still applied
+        // the leveled cast unpaid. Refuse: one automation row, zero slot bytes,
+        // pending stays armed so the path modal remains open for re-selection/Cancel
+        // (the refusal string is RETURNED for the modal's sp-note face).
+        const refusal = resolveUnpaidConfirmRefusal(preparedResult.metaCtx, gateLevel, pending.spellName)
+        if (refusal) {
+          addUnpaidCastRefusalRow(campaignName, playerStats.name, pending.spellName, refusal)
+          return refusal
+        }
       }
+      cfClearPending('truePolymorph')
       const popup = await applyTruePolymorph(pending.spell, {
         truePolymorphTarget: null,
         truePolymorphPath: path,
@@ -224,18 +235,6 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     }
   }, [playerStats, campaignName, setPopupHtml])
 
-  const handleAnimalFriendshipConfirm = React.useCallback(async (pending, result) => {
-    const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, pending.spellLevel, playerStats, campaignName)
-    const preparedResult = await prepareSpellCast(pending.spell, { targetNames: result }, {
-      playerName: playerStats.name,
-      playerStats,
-      campaignName,
-      isUpcast: false,
-      freeCastAuthorized,
-    })
-    onExecute(preparedResult.modifiedSpell, preparedResult.metaCtx)
-  }, [playerStats, campaignName, onExecute])
-
   const handleMagicMissileConfirm = React.useCallback(async (result) => {
     const pending = getPending('magicMissile')
     if (!pending) return
@@ -260,7 +259,8 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     const slotLevel = isUpcast ? upcastLevel : (spell.level || 1)
     const finalMetaCtx = { magicMissileDistribution: distribution, slotLevel }
     // CLA-389: the magic-missile gate early-returns before gateMetamagic's generic
-    // prepareSpellCast, so the slot was never paid here. Mirror handleAnimalFriendshipConfirm.
+    // prepareSpellCast, so the slot was never paid here. Mirror the gated chooser
+    // lane (useConfirmableFlow.createConfirmHandler).
     const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, spell.name, slotLevel, playerStats, campaignName)
     const preparedResult = await prepareSpellCast(spell, finalMetaCtx, {
       playerName: playerStats.name,
@@ -319,7 +319,6 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     handleBanishmentConfirm,
     handlePrismaticSprayConfirm,
     handleRevivifyConfirm,
-    handleAnimalFriendshipConfirm,
     handleMagicMissileConfirm,
     handleMagicMissileSkip,
   }

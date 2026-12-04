@@ -8,6 +8,23 @@ import { getEffectDefinition } from '../../../../services/combat/conditions/targ
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
+// SP-005 unpaid-commit refusal face (bug-complexspell-sibling-confirms-missing-
+// unpaid-slot-gate): the gated chooser lanes pay at confirm (createConfirmHandler),
+// so a slot drained by a concurrent tab while the picker dwells comes back from
+// onConfirm as a refusal string — the lane keeps pending armed, this picker stays
+// open and renders the copy on its own sp-note sp-note-danger face (the shipped
+// MagicMissileTargetPopup UnpaidRefusalNote transport). A module component (not
+// an inline &&) keeps the picker under the complexity cap.
+function UnpaidRefusalNote({ refusal }) {
+    if (!refusal) return null;
+    return (
+        <p className="sp-note sp-note-danger" role="alert" data-testid="picker-unpaid-refusal">
+            <i className="fa-solid fa-triangle-exclamation"></i>{' '}
+            {refusal} Nothing was spent — Skip, or cast again once slots are available.
+        </p>
+    );
+}
+
 // '' and non-numeric bucket values are the app's "no data" fingerprint
 // (liveTargetHp.js storedNumber idiom) — treat them as absent, never render NaN.
 function bucketNumber(name, key) {
@@ -227,6 +244,8 @@ export default function CreatureSelectionModal({
 }) {
     const [selected, setSelected] = useState(defaultSelected || []);
     const [mapStatuses, setMapStatuses] = useState(null);
+    // Refusal copy returned by an unpaid-gated confirm lane (see UnpaidRefusalNote).
+    const [unpaidRefusal, setUnpaidRefusal] = useState(null);
     // Area-helper state: empty centers = helper unavailable (no active indoor
     // map or no candidate holds a token → today's free pick renders
     // untouched); '' center = armed but no cube placed yet (free pick until
@@ -343,6 +362,7 @@ export default function CreatureSelectionModal({
 
     const toggleTarget = (name) => {
         if (areaStatus && areaStatus[name] === 'outside') return;
+        setUnpaidRefusal(null);
         setSelected(prev =>
             prev.includes(name)
                 ? prev.filter(n => n !== name)
@@ -358,9 +378,14 @@ export default function CreatureSelectionModal({
         }
     };
 
-    const handleConfirm = () => {
+    const handleConfirm = async () => {
         if (selected.length === 0 || confirmDisabled) return;
-        onConfirm(selected);
+        // A refused (unpaid) confirm keeps the picker open (pending stays armed)
+        // and returns its honest refusal copy; a committed one clears pending and
+        // unmounts this host — the transport is refusal-only (MM-popup law).
+        setUnpaidRefusal(null);
+        const refusal = await onConfirm(selected);
+        if (typeof refusal === 'string') setUnpaidRefusal(refusal);
     };
 
     const iconClass = confirmIcon || 'fa-crosshairs';
@@ -376,6 +401,7 @@ export default function CreatureSelectionModal({
                     {description && <p dangerouslySetInnerHTML={{ __html: description }} />}
                     {!description && targets.length > 0 && <p>{description || `Choose ${maxTargets ? `up to ${maxTargets}` : 'multiple'} targets:`}</p>}
                     {note && <p className="sp-note" dangerouslySetInnerHTML={{ __html: note }} />}
+                    <UnpaidRefusalNote refusal={unpaidRefusal} />
                     {areaCenters.length > 0 && (
                         <div className="secondary-target-note">
                             <label>

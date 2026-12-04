@@ -31,6 +31,11 @@ vi.mock('../../../services/ui/logService.js', () => ({
 
 vi.mock('../useConfirmableFlow.js', () => ({
   rollbackSpellSlot: vi.fn(),
+  // 2026-12-03 sibling-gate fix: useComplexSpellHandlers now imports the shared
+  // SP-005 leaf for the True Polymorph path seam — keep the factory complete so
+  // this file loads (the MM lane itself never calls them).
+  resolveUnpaidConfirmRefusal: vi.fn(() => null),
+  addUnpaidCastRefusalRow: vi.fn(),
 }))
 
 // Lane-foreign feature services mocked so this file loads light — the MM
