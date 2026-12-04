@@ -13,7 +13,8 @@ import SidebarShell from './components/sidebar/SidebarShell.jsx';
 import Map from './components/map/Map.jsx';
 import MapUnavailable from './components/map/MapUnavailable.jsx';
 import MapsManager from './components/maps-manager/MapsManager.jsx';
-import { loadCombatSummary, setCombatSummaryCache } from './services/encounters/combatData.js';
+import { loadCombatSummary, getCombatSummary, setCombatSummaryCache } from './services/encounters/combatData.js';
+import { rebakePlayerRowsWithHpTruth } from './services/encounters/initiativeService.js';
 import { beginCampaignChangeDataEntry, readCampaignChangeData, abandonCampaignChangeDataEntry } from './services/campaign/changeDataSnapshot.js';
 import CampaignEnterFailed from './components/campaign-enter-failed/CampaignEnterFailed.jsx';
 import storage from './services/ui/storage.js';
@@ -418,25 +419,42 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
       return;
     }
     if (attempt !== attemptRef.current) return;
-    if (cs) {
-      setCombatSummaryCache(cs, name);
-    } else if (loaded.length > 0) {
-      // No combat data on server yet — initialize from player characters
-      const creatures = loaded.map(c => ({
-        name: c.name,
-        type: 'player',
-        currentHp: c.computedStats?.hp?.current || c.hp?.current || 1,
-        maxHp: c.computedStats?.hp?.max || c.hp?.max || 1,
-      }));
-      const initial = { round: 1, creatures };
-      setCombatSummaryCache(initial, name);
-      storage.set('combatSummary', initial, name);
-    }
     // Ordering law: character buckets are adopted from the entry snapshot
     // BEFORE the gate opens, so no sheet-mount seed can ever flush a
     // partially-hydrated store as a whole-bucket replace (see the helper).
+    // The adoption also PRECEDES the board lanes below (backlog 2026-12-04
+    // heal descent): the skeleton re-bake reads the just-adopted HP buckets,
+    // so a re-select over a skeleton-baked board adopts server truth in ONE
+    // POST instead of re-persisting 1/1 rows.
     await adoptCharBucketsFromEntry(name, loaded);
     if (attempt !== attemptRef.current) return;
+    if (cs) {
+      // A stored board whose player rows still carry the select-baked 1/1
+      // skeleton is re-baked from the ADOPTED BUCKETS (bucket-first) — the
+      // raw roster is deliberately NOT a truth tier here (files can embed
+      // stale computedStats snapshots; initiativeService fingerprint law).
+      // Rows combat already advanced past are never touched. No skeleton ⇒
+      // the helper returns the same object ⇒ no extra POST.
+      const board = rebakePlayerRowsWithHpTruth(cs, [], (n) => n) || cs;
+      setCombatSummaryCache(board, name);
+      if (board !== cs) storage.set('combatSummary', board, name);
+    } else if (loaded.length > 0) {
+      // No combat data on server yet — initialize from player characters.
+      // The historic `c.computedStats?.hp?.current || c.hp?.current || 1`
+      // read a DEAD shape (the rules engine publishes flat `hitPoints` /
+      // `currentHitPoints`, never a `computedStats.hp` object), so every row
+      // stuck at the `|| 1` skeleton (backlog 2026-12-04 root cause). Bake
+      // the skeleton constant and re-bake it in the same statement from the
+      // adopted buckets only; rows with no bucket truth yet keep the `1/1`
+      // last resort until the stats-hydration re-bake lands the engine truth.
+      const skeleton = {
+        round: 1,
+        creatures: loaded.map(c => ({ name: c.name, type: 'player', currentHp: 1, maxHp: 1 })),
+      };
+      const initial = rebakePlayerRowsWithHpTruth(skeleton, [], (n) => n) || skeleton;
+      setCombatSummaryCache(initial, name);
+      storage.set('combatSummary', initial, name);
+    }
     setCombatSummaryLoaded(true);
     if (loaded.length > 0) {
       charMgmtRef.current.setActiveCharacter(cloneDeep(loaded[0]));
@@ -480,6 +498,68 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
   }, [runEnter, campaignRef, charMgmtRef]);
 
   return { enterError, retryEnter, backToCampaigns };
+}
+
+/**
+ * Stats-hydration skeleton re-bake (backlog 2026-12-04 heal descent, owner
+ * ruling: re-bake route). The enter-seam fallback bake runs against the RAW
+ * roster files — the rules engine has not hydrated `computedStats` yet and a
+ * fresh campaign has no HP buckets — so the board it persists carries the
+ * `|| 1` skeleton player rows. Once the roster stats hydrate AND the enter
+ * seam has settled the combatSummary cache (`combatSummaryLoaded`), every
+ * row still holding the skeleton is rewritten bucket-first (`currentHitPoints`
+ * > `hitPoints` > stats > the row's own values) and re-POSTed through the
+ * same runtime-store lane the bake used. One-shot by construction: the
+ * helper returns null when no row matches the skeleton fingerprint, so
+ * settled boards, cleared/new-combat boards (rows carry no HP fields at all
+ * — not the `maxHp === 1` fingerprint), and mid-combat rows the engine
+ * advanced all produce zero writes; no write-storm on re-renders or roster
+ * re-bakes. GM-origin only (the Initiative authoring law — a visitor tab
+ * mirrors the GM's board over SSE, it never authors it). Lives in the seed
+ * hook below (App sits at the statement ceiling — EmptyCampaignStage
+ * precedent).
+ */
+function useCombatSummaryHydrationRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded) {
+  useEffect(() => {
+    if (!campaignName || !isLocalhost || !combatSummaryLoaded || computedCharacters.length === 0) return;
+    const board = getCombatSummary(campaignName);
+    if (!board) return;
+    const rebaked = rebakePlayerRowsWithHpTruth(board, computedCharacters, (n) => n);
+    if (!rebaked) return;
+    // Adopt locally first (skipSync law — this tab authored the write, the
+    // SSE echo re-adopts the same bytes) then ship the full board.
+    setCombatSummaryCache(rebaked, campaignName);
+    storage.set('combatSummary', rebaked, campaignName);
+  }, [campaignName, computedCharacters, isLocalhost, combatSummaryLoaded]);
+}
+
+/**
+ * Runtime data seed + skeleton re-bake seam (App's statement ceiling): seeds
+ * each computed character's runtime store from its tracked resources, then
+ * applies server overrides, arms the level-up celebration only once the seed
+ * has landed, and re-bakes persisted skeleton HP rows once party stats
+ * hydrate (see the rebake law above).
+ */
+function useRuntimeSeedAndRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded) {
+  const seededCampaignRef = useRef('');
+  const [runtimeSeeded, setRuntimeSeeded] = useState(false);
+  useEffect(() => {
+    if (!computedCharacters.length || !campaignName) return;
+    if (seededCampaignRef.current === campaignName && computedCharacters.length > 0) return;
+    seededCampaignRef.current = campaignName;
+    setRuntimeSeeded(false);
+    (async () => {
+      const serverData = await fetchCampaignChangeData(campaignName);
+      // Also seed arbitrary runtime keys (weapon mastery choices, etc.) from server data,
+      // excluding transient prompt keys that should not persist across refreshes
+      for (const char of computedCharacters) {
+        seedCharacterRuntimeData(char, serverData);
+      }
+      setRuntimeSeeded(true);
+    })();
+  }, [computedCharacters, campaignName]);
+  useCombatSummaryHydrationRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded);
+  return runtimeSeeded;
 }
 
 function seedCharServerKeys(storeName, charServerData) {
@@ -805,8 +885,10 @@ function App() {
       return () => { cancelled = true; };
     }, [characters, maneuverSelectionVersion, classes, classes2024, equipment, magicItems, magicItems2024, races, races2024, spells, spells2024]); // eslint-disable-line react-hooks/exhaustive-deps
 
-   // Seed runtime store with computed tracked resources, then apply server overrides
-    const seededCampaignRef = useRef('');
+   // Seed runtime store with computed tracked resources, then apply server
+   // overrides — and re-bake persisted skeleton HP rows once stats hydrate.
+   // The whole seam lives in a module-scope hook (App's statement ceiling —
+   // EmptyCampaignStage precedent; the rebake law rides with it).
     // Campaign-store rescope on every entry + character-store eviction on a
     // campaign CHANGE (bug-campaign-store-ghost-keys-survive-campaign-switch
     // and its character-scope follow-up). The full law lives with the
@@ -822,22 +904,7 @@ function App() {
     // `xp` → runtime `xp` jump on cold boot) can never read as an XP award.
     // The celebration watches runtime values only once armed (per-client UI
     // gate — no game state).
-    const [runtimeSeeded, setRuntimeSeeded] = useState(false);
-    useEffect(() => {
-      if (!computedCharacters.length || !campaignName) return;
-      if (seededCampaignRef.current === campaignName && computedCharacters.length > 0) return;
-      seededCampaignRef.current = campaignName;
-      setRuntimeSeeded(false);
-      (async () => {
-        const serverData = await fetchCampaignChangeData(campaignName);
-        // Also seed arbitrary runtime keys (weapon mastery choices, etc.) from server data,
-        // excluding transient prompt keys that should not persist across refreshes
-        for (const char of computedCharacters) {
-          seedCharacterRuntimeData(char, serverData);
-        }
-        setRuntimeSeeded(true);
-      })();
-    }, [computedCharacters, campaignName]);
+    const runtimeSeeded = useRuntimeSeedAndRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded);
 
   const [mapsView, setMapsView] = useState({ type: 'none' });
   const [activeMapName, setActiveMapName] = useState(null);

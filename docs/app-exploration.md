@@ -58,5 +58,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-04 (heal descent): the select/mount-baked combatSummary player rows STAY `1/1` on the server (`GET /:c/combatSummary` showed all 15 player rows at currentHp 1 while every sheet/picker showed true HP from buckets) — any consumer reading cs-row HP instead of the bucket-first resolver paints near-dead faces (this is the fuel of `bug-heal-picker-interleaved-hp-pair-fakes-wound-row.md`; re-baking row HP when stats hydrate, or documenting rows as display-only-fallback, kills the whole interleave family). Likely: `src/App.jsx` re-seed + `src/components/initiative/` mount-merge.
 - 2026-12-04 (Log view): hp_change row header segments concatenate as `Healed (FixtureLandDruid)Cure Wounds` / `No HP Change (FixtureLandDruid)Cure Wounds` in textContent (source badge glued to spell name, no separator) — AT hears a mashed string; use the established comma/space segment law (rowAriaLabel idiom). Likely `src/components/log/` hp-change entry component.

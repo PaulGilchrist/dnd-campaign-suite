@@ -48,6 +48,7 @@ vi.mock('./services/ui/storage.js', () => ({
 vi.mock('./services/encounters/combatData.js', async () => ({
   loadCombatSummary: vi.fn(() => Promise.resolve(null)),
   setCombatSummaryCache: vi.fn(),
+  getCombatSummary: vi.fn(() => null),
 }));
 
 vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
