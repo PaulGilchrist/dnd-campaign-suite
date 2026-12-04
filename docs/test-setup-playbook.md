@@ -12,7 +12,10 @@ sections below and the raw log frozen into `docs/test-setup-playbook-archive-202
 - When a detail you need is missing here, grep the archive before re-deriving it live.
 - Detailed cut history from the 2026-12-04 compaction lives in
   `docs/test-setup-playbook-archive-2026-12.md` (pre-compaction full snapshot) — grep it, do not re-derive live.
-- Keep this file under ~550 lines. If the whole file outgrows that, condense — don't split by date.
+- Keep this file under ~650 KB (`wc -c`). If the whole file outgrows that, condense — don't split by date.
+  Line count is NOT the metric: condense by cutting provenance sagas (superseded-face narratives, bug
+  chronicles, run-letter attributions, duplicate law statements), never currently-valid locators/copy
+  bytes/rig recipes; splitting mega-bullets into short anchored bullets may legitimately RAISE line count.
 - `(§NNN)` refs inside the ARCHIVE file cite the pre-cleanup line numbering and do not resolve there;
   grep for the claim's text instead, and do not create new numbered refs in either file.
 
