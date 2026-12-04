@@ -41,7 +41,7 @@ describe('Log > HpChangeEntry (damage lane)', () => {
     ['damage with authored sourceName/note — both bytes render (#880 fix, was swallow);'
       + 'fixture is the multi-target-spread shape deleted-multiTargetHandler authored',
       { sourceName: 'Zar', note: 'Burning Hands (multi-target spread)' },
-      'Takes Damage (Zar)Burning Hands (multi-target spread)', 'log-hp-damage', 'fa-heart-crack', '-5 HP 20/25 remaining'],
+      'Takes Damage (Zar), Burning Hands (multi-target spread)', 'log-hp-damage', 'fa-heart-crack', '-5 HP 20/25 remaining'],
     // Downed prefix is TYPE-SPLIT (ZA 2026-11-23 backlog): the same
     // isUnconscious byte reads 'Knocked Unconscious' only beside the canonical
     // isPlayer stamp; a threshold-less monster knockout row reads 'Defeated'.

@@ -57,5 +57,3 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-
-- 2026-12-04 (Log view): hp_change row header segments concatenate as `Healed (FixtureLandDruid)Cure Wounds` / `No HP Change (FixtureLandDruid)Cure Wounds` in textContent (source badge glued to spell name, no separator) — AT hears a mashed string; use the established comma/space segment law (rowAriaLabel idiom). Likely `src/components/log/` hp-change entry component.
