@@ -60,4 +60,4 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- 2026-12-04 (HoH result stage, `HandOfHealingModal.jsx`): the roll breakdown line can't be reconciled with its total — a 2→7 heal rendered `1d12 + 7 + 2: 1 + 9 = 5 HP restored`: the formula lists ONE die + two bonuses but `rolls.join(' + ')` prints two opaque values, and the clamped `actualHeal` (5) bears no visible relation to either. Ledger copy is honest (clamped number is the truth) but the arithmetic face reads broken. Suggest labeling the raw roll and appending the clamp disclosure (e.g. `rolled 18, capped at 5 (target was at 2/7)`).
+

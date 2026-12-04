@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-04
 // Regression pin for bug-hand-of-healing-modal-overstates-restored-hp: the
 // result modal used to render the pre-clamp roll total (payload.healAmount) as
 // "N HP restored" even when its own ability_use audit row said
 // "(Already at full HP)". The modal must mirror the audit row's honesty — the
 // clamped payload.actualHeal is the only "HP restored" number it may show,
 // with the same Already-at-full-HP annotation at zero.
+// 2026-12-04 improve (HoH result stage): the clamped faces now ALSO name the
+// raw operand sum as "N rolled" beside "capped at M HP restored" and the
+// target's pre-heal HP, so the arithmetic reconciles — raw is disclosed as
+// rolled, never as restored; the "HP restored" token stays actualHeal-only.
 // Mock set mirrors HandOfHealingModal.cla159.test.jsx.
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -59,21 +63,26 @@ describe('HandOfHealingModal honest HP-restored copy', () => {
     vi.clearAllMocks();
   });
 
-  it('shows 0 HP restored with the Already-at-full-HP annotation when actualHeal is 0, never the roll sum', () => {
+  it('discloses the raw roll as "rolled", caps to 0 with the Already-at-full-HP annotation, and never names the roll sum restored', () => {
     render(<HandOfHealingModal {...makeResolvedProps()} />);
 
+    expect(totalText()).toBe(' = 16 rolled \u2014 capped at 0 HP restored (Already at full HP)');
     expect(totalText()).toContain('0 HP restored');
     expect(totalText()).toContain('Already at full HP');
     expect(document.querySelector('.healing-total strong').textContent).toBe('0');
-    // The pre-clamp roll sum (16) must never surface as the restored amount.
-    expect(totalText()).not.toContain('16');
+    // The pre-clamp roll sum (16) is now disclosed — but only as the raw roll,
+    // never as the restored amount.
+    expect(totalText()).not.toContain('16 HP restored');
   });
 
-  it('shows the clamped amount (not the roll sum) on a partial heal into maximum', () => {
+  it('shows the clamped amount beside the raw roll and the pre-heal HP on a partial heal into maximum', () => {
     render(<HandOfHealingModal {...makeResolvedProps({ actualHeal: 6, targetCurrentHp: 112, targetMaxHp: 118 })} />);
 
+    // Pre-heal HP is targetCurrentHp (post-heal) minus actualHeal: 112 - 6 = 106.
+    expect(totalText()).toBe(' = 16 rolled \u2014 capped at 6 HP restored (EvasiveFighter was at 106/118 HP)');
     expect(totalText()).toContain('6 HP restored');
-    expect(totalText()).not.toContain('16');
+    expect(document.querySelector('.healing-total strong').textContent).toBe('6');
+    expect(totalText()).not.toContain('16 HP restored');
     expect(totalText()).not.toContain('Already at full HP');
   });
 

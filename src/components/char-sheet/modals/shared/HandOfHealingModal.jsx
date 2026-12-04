@@ -248,8 +248,50 @@ function PhysiciansTouchSection({ targetName, healName, monkName, campaignName, 
     return cureRefusal ? <p className="healing-restriction-note">{cureRefusal}</p> : null;
 }
 
-function HandOfHealingResultStage({ healName, result, monkName, campaignName, hasPhysiciansTouch, onClose }) {
+// Raw rolled total is derived from the exact operands this line prints
+// (dice faces + flat bonus), so the disclosure can never drift from what the
+// player sees: healAmount is rollResult.total + wisModifier + bonusHeal and
+// bonus is wisModifier + bonusHeal (healingHandler.performMonkHeal), i.e.
+// always sum(rolls) + bonus.
+function rollFaceSum(rollValues, bonus) {
+    return rollValues.reduce((sum, r) => sum + Number(r), 0) + bonus;
+}
+
+// 2026-12-04 improve (HoH result stage): when the max-HP clamp bit, the line
+// used to print operands summing to the raw roll beside an unrelated clamped
+// total (`1d12 + 7 + 2: 7 + 9 = 5 HP restored`) — unreconcilable arithmetic.
+// The clamped face now labels the operand sum as the raw roll and discloses
+// the cap plus the target's pre-heal HP (`capped at 5 HP restored (Goblin was
+// at 2/7 HP)`), mirroring the repo's established `capped at N (reason)` idiom
+// (giantAncestryUtils) and the `rolled N — M regained` disclosure
+// (monsterLegendaryUses). Display-only: clamp math, spend and ledger bytes are
+// the handler's; "HP restored" still ONLY ever names actualHeal.
+function HealingRollLine({ result }) {
     const rollValues = Array.isArray(result.rolls) ? result.rolls : [];
+    const rawTotal = rollFaceSum(rollValues, result.bonus);
+    const clamped = rawTotal > result.actualHeal;
+    const preHealHp = result.targetCurrentHp - result.actualHeal;
+    return (
+        <div className="healing-roll-details">
+            <span className="healing-formula">{result.formula}: </span>
+            <span className="healing-dice-rolled">{rollValues.join(' + ')}</span>
+            {result.bonus !== 0 && <span className="healing-bonus"> {result.bonus >= 0 ? '+' : '-'} {Math.abs(result.bonus)}</span>}
+            {clamped ? (
+                <span className="healing-total"> = {rawTotal} rolled{' \u2014'} capped at <strong>{result.actualHeal}</strong> HP restored{result.actualHeal === 0
+                    ? ' (Already at full HP)'
+                    : ` (${result.targetName} was at ${preHealHp}/${result.targetMaxHp} HP)`}</span>
+            ) : (
+                // Ledger honesty (bug-hand-of-healing-modal-overstates-restored-hp):
+                // the clamped actualHeal — HP really restored — is what the audit row
+                // reports via healDesc, so the modal shows it too, never the raw roll.
+                // Unclamped, that number IS the operand sum: the line reconciles plainly.
+                <span className="healing-total"> = <strong>{result.actualHeal}</strong> HP restored{result.actualHeal === 0 && ' (Already at full HP)'}</span>
+            )}
+        </div>
+    );
+}
+
+function HandOfHealingResultStage({ healName, result, monkName, campaignName, hasPhysiciansTouch, onClose }) {
     return (
         // Dialog tier per bc409413d (see picker-stage note): shell = dialog root,
         // labelled by its visible <h3>.
@@ -264,15 +306,7 @@ function HandOfHealingResultStage({ healName, result, monkName, campaignName, ha
 
                 <div className="short-rest-section">
                     <h4>Healing{'\u2014'}{result.targetName} ({result.targetCurrentHp} / {result.targetMaxHp} HP)</h4>
-                    <div className="healing-roll-details">
-                        <span className="healing-formula">{result.formula}: </span>
-                        <span className="healing-dice-rolled">{rollValues.join(' + ')}</span>
-                        {result.bonus !== 0 && <span className="healing-bonus"> {result.bonus >= 0 ? '+' : '-'} {Math.abs(result.bonus)}</span>}
-                        {/* Ledger honesty (bug-hand-of-healing-modal-overstates-restored-hp):
-                            the clamped actualHeal — HP really restored — is what the audit row
-                            reports via healDesc, so the modal shows it too, never the raw roll. */}
-                        <span className="healing-total"> = <strong>{result.actualHeal}</strong> HP restored{result.actualHeal === 0 && ' (Already at full HP)'}</span>
-                    </div>
+                    <HealingRollLine result={result} />
                 </div>
 
                 <PhysiciansTouchSection
