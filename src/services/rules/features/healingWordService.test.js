@@ -7,11 +7,11 @@
  *   (handleHealingWordConfirm), spellCastService/execution/index.js:341.
  *   NOT the greaterRestoration #1370 dead-export pattern — the bonus-action confirm
  *   flow routes through this trigger, so it stays live.
- * Secondary exports resolveCurrentHp / markFortifiedHealthIfApplied have ZERO
- * external importers (the same-named functions in handlePlainDamage.js:396 and
- * automation healingHandler.js:170 are private twins, not imports) — export
- * keyword DROPPED #1371 (demoted to module-locals, rec executed); they stay
- * pinned here only through the triggerHealingWord path.
+ * Module-locals resolveTargetHp / parseHp / markFortifiedHealthIfApplied have ZERO
+ * external importers (the same-named resolveCurrentHp functions in
+ * hooks/combat/handlers/handlePlainDamage.js and automation healingHandler.js
+ * are private twins, not imports) — they stay pinned here only through the
+ * triggerHealingWord path.
  *
  * MOVEMENT-INTERACTION DETERMINATION: the service writes NO movement key and has
  * NO runtime-store reads beyond 'currentHitPoints' (strict fake below throws on any
@@ -281,12 +281,16 @@ describe('triggerHealingWord', () => {
         expect(result.formula).toBe(expectedExpr);
     });
 
+    // Board-law migration (bug-healing-word-fabricates-monster-full-hp): the
+    // csFull 'Ally' row carries NO type, so it is a non-player row — a blank
+    // stored value now falls to the ROW's currentHp (10), never to a
+    // fabricated full-HP ceiling.
     it.each([
-        ['stored full (string) beats summary 10', '30', 8, 0],
-        ['stored full (number) parity', 30, 8, 0],
-        ['stored empty string means full', '', 8, 0],
-        ['stored 20 caps roll of 15 at missing 10', '20', 15, 10],
-    ])('runtime store is canonical: %s → heal %i', async (_label, stored, rollTotal, expectedHeal) => {
+        ['stored full (string) beats the board row 10', '30', 8, 0, 30],
+        ['stored full (number) parity', 30, 8, 0, 30],
+        ['stored blank falls to the board row currentHp', '', 8, 8, 18],
+        ['stored 20 caps roll of 15 at missing 10', '20', 15, 10, 30],
+    ])('runtime store is canonical: %s → heal %i', async (_label, stored, rollTotal, expectedHeal, expectedLogHp) => {
         seedStore('Ally', stored);
         rollExpression.mockReturnValueOnce({ total: rollTotal, rolls: [4], modifier: 3 });
 
@@ -296,7 +300,7 @@ describe('triggerHealingWord', () => {
         expect(result.rawTotal).toBe(rollTotal);
         if (expectedHeal > 0) {
             expect(applyHealingToTarget).toHaveBeenCalledWith(csFull(), 'Ally', expectedHeal, CAMPAIGN);
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: expectedHeal, currentHp: Number(stored) + expectedHeal }));
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: expectedHeal, currentHp: expectedLogHp }));
         } else {
             expect(applyHealingToTarget).not.toHaveBeenCalled();
             expect(addEntry).toHaveBeenCalledTimes(1); // zero-heal still logs a 0-delta entry
@@ -406,5 +410,127 @@ describe('triggerHealingWord', () => {
         await Promise.resolve();
         await Promise.resolve(); // flush the un-awaited .catch registration
         expect(consoleSpy).toHaveBeenCalledWith('[healingWord] Error:', failure); // identical Error instance
+    });
+});
+
+/* ------------------------------------------------------------------ */
+/*  MONSTER combatSummary-row law (bug-healing-word-fabricates-        */
+/*  monster-full-hp-never-heals-board-monsters, 2026-12-04).           */
+/*                                                                     */
+/*  The lane's old resolveCurrentHp read ONLY the runtime              */
+/*  'currentHitPoints' bucket and fell back to maxHp when absent —     */
+/*  but NO production lane stamps a runtime HP bucket for a board      */
+/*  monster (CLA-303: monster HP truth is its own cs row), so every    */
+/*  Healing Word at a wounded monster fabricated it at FULL HP: the     */
+/*  heal clamped to 0, the slot stayed paid, and the ledger logged a   */
+/*  FALSE hp_change row (cur:11/max:11) while the board honestly read  */
+/*  3/11. Regression pins for the shipped tier mirror of               */
+/*  execution/index.js resolveTargetHpBounds: the row's own currentHp  */
+/*  is adopted before the `?? maxHp` full-HP arm for NON-player rows.  */
+/* ------------------------------------------------------------------ */
+describe('triggerHealingWord — monster board-row law', () => {
+    const csWolf = (currentHp, maxHp = 11, type = 'npc') => ({
+        round: 1,
+        creatures: [{ name: 'Wolf', type, currentHp, maxHp }],
+    });
+
+    // Production shape: the monster bucket is ABSENT — getRuntimeValue answers
+    // undefined. The key-legitimacy proof of the strict world fake is kept
+    // (any non-'currentHitPoints' read still throws); only the absent-entity
+    // THROW is relaxed to the real undefined.
+    function allowAbsentBuckets() {
+        getRuntimeValue.mockImplementation((entity, key) => {
+            if (key !== 'currentHitPoints') {
+                throw new Error(`unexpected store key read: ${key} (healingWord reads only currentHitPoints)`);
+            }
+            return store.get(`${entity}|${CAMPAIGN}`);
+        });
+    }
+
+    it('heals a wounded board monster from its own cs row (the reported face)', async () => {
+        allowAbsentBuckets();
+        const cs = csWolf(3);
+        getCombatContext.mockResolvedValueOnce(cs);
+        rollExpression.mockReturnValueOnce({ total: 5, rolls: [2, 3], modifier: 3 });
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
+
+        expect(result).toMatchObject({ targetName: 'Wolf', healAmount: 5, rawTotal: 5 });
+        expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Wolf', 5, CAMPAIGN);
+        // the ledger row matches the board: 3 + 5 = 8 of 11, never 11/11.
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'hp_change',
+            targetName: 'Wolf',
+            delta: 5,
+            currentHp: 8,
+            maxHp: 11,
+            isHealing: true,
+            note: 'Healing Word',
+        }));
+    });
+
+    it("clamps the heal to the row's missing HP (board 9/11, roll 8 → 2)", async () => {
+        allowAbsentBuckets();
+        getCombatContext.mockResolvedValueOnce(csWolf(9));
+        rollExpression.mockReturnValueOnce({ total: 8, rolls: [4, 4], modifier: 3 });
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
+
+        expect(result.healAmount).toBe(2);
+        expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 2, currentHp: 11, maxHp: 11 }));
+    });
+
+    it('full-HP board row is an honest zero (no fabrication needed): zero-delta row at 11/11', async () => {
+        allowAbsentBuckets();
+        getCombatContext.mockResolvedValueOnce(csWolf(11));
+        rollExpression.mockReturnValueOnce({ total: 7, rolls: [3, 1], modifier: 3 });
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
+
+        expect(result.healAmount).toBe(0);
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 0, currentHp: 11, maxHp: 11 }));
+    });
+
+    it('a stamped runtime bucket still beats the board row for a monster', async () => {
+        allowAbsentBuckets();
+        seedStore('Wolf', '5'); // e.g. a healing-block/stash lane stamped it
+        getCombatContext.mockResolvedValueOnce(csWolf(9)); // stale row below the bucket
+        rollExpression.mockReturnValueOnce({ total: 8, rolls: [4, 1], modifier: 3 });
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
+
+        expect(result.healAmount).toBe(6); // 11 − 5, bucket law first tier
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 6, currentHp: 11 }));
+    });
+
+    it('player rows NEVER adopt the board row (1/1 select-baked skeleton trap)', async () => {
+        allowAbsentBuckets();
+        // The null-cs enter fallback bakes 15 PC rows at HP 1 — a player with
+        // no runtime bucket must resolve against the maxHp full-HP arm, never
+        // heal 142 phantom HP off the skeleton's currentHp.
+        getCombatContext.mockResolvedValueOnce({
+            round: 1,
+            creatures: [{ name: 'Cleric', type: 'player', currentHp: 1, maxHp: 143 }],
+        });
+        rollExpression.mockReturnValueOnce({ total: 5, rolls: [2], modifier: 3 });
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Cleric' }, makePlayerStats({ hitPoints: 143 }), CAMPAIGN, 'testMap');
+
+        expect(result.healAmount).toBe(0);
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 0, currentHp: 143, maxHp: 143 }));
+    });
+
+    it('parse-or-null: blank/non-numeric row currentHp never fabricates a value — falls to maxHp', async () => {
+        allowAbsentBuckets();
+        getCombatContext.mockResolvedValueOnce(csWolf(''));
+        rollExpression.mockReturnValueOnce({ total: 6, rolls: [3], modifier: 3 });
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
+
+        expect(result.healAmount).toBe(0); // no row truth → maxHp full-HP arm
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
     });
 });
