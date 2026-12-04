@@ -13,8 +13,13 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
 }));
 
-import { resolveLiveTargetHp } from './liveTargetHp.js';
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(),
+}));
+
+import { resolveLiveTargetHp, reanchorTargetsToLiveBoard } from './liveTargetHp.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getCombatSummary } from '../../../encounters/combatData.js';
 
 const staleRow = { name: 'Fighting_Rogue', type: 'player', currentHp: 100, maxHp: 100 };
 
@@ -47,14 +52,21 @@ describe('resolveLiveTargetHp — bucket-first / row-fallback precedence', () =>
     expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 100 });
   });
 
-  it('non-numeric bucket is refused to the fallback, numeric strings coerce', () => {
+  it('non-numeric current with NO bucket max coerces the row fallback; numeric strings coerce', () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'currentHitPoints') return 'not-hp';
+      return null;
+    });
+
+    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 100 });
+
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'currentHitPoints') return '90';
       if (key === 'hitPoints') return '143';
       return null;
     });
 
-    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 143 });
+    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 90, maxHp: 143 });
   });
 
   it('resolves per-field: bucket current with row max when only the current key exists', () => {
@@ -63,10 +75,73 @@ describe('resolveLiveTargetHp — bucket-first / row-fallback precedence', () =>
     expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 90, maxHp: 100 });
   });
 
+  // bug-heal-picker-interleaved-hp-pair-fakes-wound-row (2026-12-04): the
+  // max-only interleave direction. A bucket holding ONLY `hitPoints` (the
+  // CharSheet mount seed / a thinned whole-bucket POST) over a stale 1/1
+  // skeleton cs row must NOT paint `1 of 143 HP (1%)` on a full-HP character
+  // — no HP fact renders (both halves null → hasHpValues/cue skip to bare
+  // `Select <Name>`).
+  it('max-only bucket (hitPoints without currentHitPoints) suppresses the whole pair', () => {
+    getRuntimeValue.mockImplementation((name, key) => (key === 'hitPoints' ? 143 : null));
+    const skeletonRow = { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 };
+
+    expect(resolveLiveTargetHp(skeletonRow)).toEqual({ currentHp: null, maxHp: null });
+  });
+
+  it('empty-string current over a real bucket max also suppresses (same no-truth class)', () => {
+    getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? '' : 143));
+
+    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: null, maxHp: null });
+  });
+
+  it('non-numeric current over a real bucket max suppresses rather than mixing in the stale row', () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'currentHitPoints') return 'not-hp';
+      if (key === 'hitPoints') return '143';
+      return null;
+    });
+
+    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: null, maxHp: null });
+  });
+
   it('monster row (no runtime HP keys ever) keeps the combatSummary truth', () => {
     getRuntimeValue.mockReturnValue(null);
     const bandit = { name: 'Bandit 1', type: 'monster', currentHp: 1, maxHp: 11 };
 
     expect(resolveLiveTargetHp(bandit)).toEqual({ currentHp: 1, maxHp: 11 });
+  });
+});
+
+describe('reanchorTargetsToLiveBoard — max-only interleave degrades to the bare-name face', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('name-only candidate over a skeleton row with a thin max-only bucket gains NO HP pair', () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [{ name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 }],
+    });
+    getRuntimeValue.mockImplementation((name, key) => (key === 'hitPoints' ? 143 : null));
+
+    expect(reanchorTargetsToLiveBoard([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
+      .toEqual([expect.objectContaining({
+        name: 'AasimarTest',
+        currentHp: undefined,
+        maxHp: undefined,
+      })]);
+  });
+
+  it('control — honest bucket pair still re-anchors the candidate HP', () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [{ name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 }],
+    });
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'currentHitPoints') return 60;
+      if (key === 'hitPoints') return 143;
+      return null;
+    });
+
+    expect(reanchorTargetsToLiveBoard([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
+      .toEqual([{ name: 'AasimarTest', type: 'creature', currentHp: 60, maxHp: 143 }]);
   });
 });

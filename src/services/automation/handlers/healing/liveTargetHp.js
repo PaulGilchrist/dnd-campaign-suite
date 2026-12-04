@@ -14,20 +14,39 @@ import utils from '../../../ui/utils.js';
 
 // '' and non-numeric bucket values are the app's "no data" fingerprint
 // (healingHandler.js selfHealingHpRefusal / massHealUtils resolveStoredCurrentHp
-// idiom) — fall back to the row instead of rendering NaN HP.
-function storedNumber(stored, fallback) {
-    if (stored == null || stored === '') return fallback;
+// idiom) — null means "no bucket truth for this half".
+function storedNumber(stored) {
+    if (stored == null || stored === '') return null;
     const num = Number(stored);
-    return Number.isFinite(num) ? num : fallback;
+    return Number.isFinite(num) ? num : null;
 }
 
 // Returns the display { currentHp, maxHp } pair for a combatSummary creature
 // row: bucket `currentHitPoints`/`hitPoints` when available, row values only
 // as fallback. Keeps the exact 4-key target shape producers already pin.
+// MAX-ONLY INTERLEAVE LAW (bug-heal-picker-interleaved-hp-pair, 2026-12-04):
+// a bucket carrying `hitPoints` WITHOUT `currentHitPoints` (the CharSheet
+// mount seed POSTs max alone before the async party-stats seed lands, and a
+// scoped PATCH or whole-bucket replace can thin one) must NEVER mix its max
+// with the row's `currentHp` — on a campaign-select-baked 1/1 skeleton row a
+// full-HP character painted `1 of 143 HP (1%)`, the `At full HP` vacancy cue
+// suppressed while the commit lane honestly refused. The modal's hasHpValues
+// guard only catches the current>max direction, so a half-baked max bucket
+// suppresses the WHOLE pair here: both halves null, and every consumer (chip,
+// percent lane, aria segment, cue, the hasHpTruth commit gates) degrades to
+// the bare-name face — the same no-facts render the inverted-pair law ships.
+// The reverse direction stays bucket-current + row-max FALLBACK by design
+// (playbook mirror law: thin {currentHitPoints} buckets must tolerate a
+// missing max; the honest `60 of 112` dwell face rides it).
 export function resolveLiveTargetHp(creature) {
+    const bucketCurrentHp = storedNumber(getRuntimeValue(creature.name, 'currentHitPoints'));
+    const bucketMaxHp = storedNumber(getRuntimeValue(creature.name, 'hitPoints'));
+    if (bucketMaxHp !== null && bucketCurrentHp === null) {
+        return { currentHp: null, maxHp: null };
+    }
     return {
-        currentHp: storedNumber(getRuntimeValue(creature.name, 'currentHitPoints'), creature.currentHp),
-        maxHp: storedNumber(getRuntimeValue(creature.name, 'hitPoints'), creature.maxHp),
+        currentHp: bucketCurrentHp ?? creature.currentHp,
+        maxHp: bucketMaxHp ?? creature.maxHp,
     };
 }
 
