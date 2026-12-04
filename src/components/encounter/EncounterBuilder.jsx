@@ -18,7 +18,6 @@ import { addMonstersToInitiative } from '../../services/encounters/encounterToIn
 import { calculateXPThreshold, calculateDifficultyMultiplier } from '../../services/encounters/encounterGenerator.js';
 import { DIFFICULTY_LABELS, calculateDifficultyIndex } from '../../services/encounters/difficultyBands.js';
 import { ENCOUNTER_CONFIG } from '../../config/encounterConfig.js';
-import { addEntry } from '../../services/ui/logService.js';
 // Shared bestiary search/filter/cap helpers (2026-11-19 quick-monster-spawn):
 // moved VERBATIM to services/encounters/monsterBestiarySearch.js so the
 // Initiative tracker's "+ Monster" picker rides the exact same narrowing lane.
@@ -345,7 +344,16 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
     const monsterLabels = selectedMonsters.map(m => `${m.qty || 1}x ${m.name}`);
 
     try {
-      await addMonstersToInitiative(selectedMonsters, characters, campaignName);
+      // The `joined` row rides the join lane's synchronous post-ack fan-out
+      // window (keepalive) — firing it here, after the later activeCreatureName
+      // write, let a tab reload commit the board while the row was still
+      // unissued (bug-quick-spawn-encounter-joined-row-lost-mid-ack-window).
+      await addMonstersToInitiative(selectedMonsters, characters, campaignName, {
+        type: 'encounter',
+        action: 'joined',
+        encounterName: encounterTitle || currentEncounterName || 'Unnamed Encounter',
+        monsters: monsterLabels,
+      });
     } catch (error) {
       // The join never reached the board — say so loudly and log NOTHING:
       // a pre-written `joined` row here left the durable campaign log
@@ -355,14 +363,8 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       return;
     }
 
-    // Board accepted the creatures — only now is the join true.
-    logEntry({
-      type: 'encounter',
-      action: 'joined',
-      encounterName: encounterTitle || currentEncounterName || 'Unnamed Encounter',
-      monsters: monsterLabels,
-    });
-
+    // Board accepted the creatures — the joined row already landed with the
+    // join lane's acked fan-out (see above).
     setSelectedMonsters([]);
     setDescription('');
 
@@ -479,10 +481,6 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       showToast('Failed to load encounter', true);
      }
        };
-
-   const logEntry = async (entry) => {
-     try { await addEntry(campaignName, entry); } catch { /* ignore */ }
-   };
 
   const handleApplySuggestion = (monsters) => {
     // Replacement feedback only when a draft actually existed — an empty draft

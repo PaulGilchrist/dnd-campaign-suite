@@ -60,6 +60,12 @@ function formatInitiativeBonus(bonus) {
 // initiative_while_away disclosure) — initiative rolls have no target, so the
 // row must name itself instead of dangling as a bare `roll | <Monster>` entry
 // in the log API with no description/message/targetName at all.
+// All join-fan-out rows ride `keepalive: true` (torn-window law, bug-quick-
+// spawn-encounter-joined-row-lost-mid-ack-window): these POSTs fire in one
+// synchronous window right after the board ack, and a tab reload can hit
+// between issuing them and their flush — a reload then cancelled the still-
+// pending rows mid-flight and permanently hole-punched the trio in the
+// append-only log. Keepalive carries every issued row across the unload.
 function logRoll(campaignName, name, rollResult) {
     addEntry(campaignName, {
         type: 'roll',
@@ -74,7 +80,7 @@ function logRoll(campaignName, name, rollResult) {
         mode: 'normal',
         isNatural20: rollResult.roll === 20,
         isNatural1: rollResult.roll === 1
-     }).catch((e) => { console.error("[encounterToInitiative] Error:", e); });
+     }, { keepalive: true }).catch((e) => { console.error("[encounterToInitiative] Error:", e); });
 }
 
 // EB join fan-out disclosure (party-alive model): joining an encounter seeds
@@ -98,7 +104,7 @@ function logPartyFanOut(campaignName, combatSummary, characters) {
         characterName: 'Party',
         description: `Party joined initiative (${memberCount} members) — the saved PC party is seeded onto the tracker with the encounter.`,
         timestamp: Date.now(),
-    }).catch((e) => { console.error('[encounterToInitiative] Error:', e); });
+    }, { keepalive: true }).catch((e) => { console.error('[encounterToInitiative] Error:', e); });
 }
 
 export async function expandMonstersToCreatures(selectedMonsters, characters, _campaignName) {
@@ -260,7 +266,15 @@ export function normalizeMonsterSeries(baseName, creatures) {
     return true;
 }
 
-export async function addMonstersToInitiative(selectedMonsters, characters, campaignName) {
+// `joinLogEntry` (optional): the producer's `encounter/joined` disclosure row
+// (Quick spawn / Encounter Builder Join). It is fired INSIDE the post-ack fan-
+// out window below — the same synchronous task as the initiative-roll and
+// party rows — with keepalive, so a tab reload in that window can no longer
+// commit the board while silently losing the joined row (bug-quick-spawn-
+// encounter-joined-row-lost-mid-ack-window). The post-ack law holds: a write
+// the board never accepted throws before this fires, so failure toasts and the
+// durable log still never diverge.
+export async function addMonstersToInitiative(selectedMonsters, characters, campaignName, joinLogEntry = null) {
     // Strict read (bug-eb-join-swallowed-network-fail-phantom-row): a failed
     // READ must surface as an error, never be conflated with "no combat" —
     // otherwise a GET blip + successful POST would silently REPLACE a live
@@ -371,6 +385,14 @@ export async function addMonstersToInitiative(selectedMonsters, characters, camp
 
     // One disclosure row for the silent PC-party fan-out (see helper).
     logPartyFanOut(campaignName, combatSummary, characters);
+
+    // Producer's `joined` row (Quick spawn / EB Join): issued in THIS window,
+    // never after a later await — see the addMonstersToInitiative header for
+    // the torn-unload law this closes. Fire-and-forget like its trio siblings.
+    if (joinLogEntry) {
+        addEntry(campaignName, joinLogEntry, { keepalive: true })
+            .catch((e) => { console.error('[encounterToInitiative] joined log failed:', e); });
+    }
 
     const firstName = combatSummary.creatures[0]?.name;
     await storage.set('activeCreatureName', firstName, campaignName);

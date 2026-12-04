@@ -291,6 +291,9 @@ describe('loadEncounterToInitiative', () => {
 
     await loadEncounterToInitiative([monster], [], 'TestCampaign');
 
+    // Third-arg keepalive (torn-window law, bug-quick-spawn-encounter-joined-
+    // row-lost-mid-ack-window): join/load fan-out roll rows ride the
+    // pagehide-keepalive idiom so a reload cannot cancel an issued row.
     expect(addEntry).toHaveBeenCalledWith('TestCampaign', {
       type: 'roll',
       characterName: 'Goblin',
@@ -300,7 +303,7 @@ describe('loadEncounterToInitiative', () => {
       rolls: [die],
       mode: 'normal',
       ...expectedTail,
-    });
+    }, { keepalive: true });
   });
 
   it('logs every instance of a qty-expanded monster by its numbered name', async () => {

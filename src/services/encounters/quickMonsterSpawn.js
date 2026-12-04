@@ -4,7 +4,6 @@ import {
     normalizeMonsterSeries,
     getNextUniqueMonsterName,
 } from './encounterToInitiative.js';
-import { addEntry } from '../ui/logService.js';
 import { loadCombatSummary } from './combatData.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import * as mapsService from '../maps/mapsService.js';
@@ -28,7 +27,11 @@ import { buildSpawnTokenRows, renumberSeriesToken } from '../maps/spawnTokenPlac
 // Post-ack logging law (bug-eb-join-swallowed-network-fail-phantom-row): the
 // joined row lands only AFTER the board accepted; a rejected write throws
 // here with zero log rows, so the caller's failure toast can never diverge
-// from the durable log.
+// from the durable log. Torn-window law (bug-quick-spawn-encounter-joined-row-
+// lost-mid-ack-window): the joined row is HANDED TO the join lane so it fires
+// in the lane's synchronous post-ack fan-out window with keepalive — a tab
+// reload in that window used to commit the board while cancelling the still-
+// unissued/pending `Encounter Joined` POST, punching a permanent audit hole.
 //
 // Opt-in map-token stamp (2026-11-20 CCC backlog): tokenless quick-spawns
 // degrade the monster's range/cover lane to leniency, so the picker may ask
@@ -93,13 +96,13 @@ export async function quickSpawnMonster(monster, qty, characters, campaignName, 
     // mint. Option OFF performs byte-identical historical traffic.
     const boardBefore = placeToken ? await loadCombatSummary(campaignName) : null;
     const combatSummary = await addMonstersToInitiative(
-        [{ ...monster, qty: count }], characters, campaignName);
-    await addEntry(campaignName, {
-        type: 'encounter',
-        action: 'joined',
-        encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
-        monsters: [`${count}x ${monster.name}`],
-    }).catch((e) => { console.error('[quickMonsterSpawn] joined log failed:', e); });
+        [{ ...monster, qty: count }], characters, campaignName,
+        {
+            type: 'encounter',
+            action: 'joined',
+            encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
+            monsters: [`${count}x ${monster.name}`],
+        });
     if (placeToken) {
         const expected = predictSpawnedNames(monster.name, count, boardBefore?.creatures || []);
         const landed = expected.filter(name => combatSummary.creatures.some(c => c.name === name));
