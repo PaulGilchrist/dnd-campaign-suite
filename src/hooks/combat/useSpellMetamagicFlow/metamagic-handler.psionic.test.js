@@ -133,13 +133,11 @@ describe('useMetamagicHandler — CLA-271 Psionic Sorcery payment (unit seam)', 
       expect.objectContaining({ usePsionicPayment: psionic }),
     );
 
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'spell',
-      characterName: CASTER,
-      spellName: SPELL,
-      metamagic,
-      spCost,
-    }));
+    // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
+    // chooser writes NO `type:'spell'` row of its own — the commit's single
+    // canonical cast row lands via onExecute → executeSpellCast →
+    // logGenericSpellCast. addEntry here would ONLY ever be a duplicate.
+    expect(addEntry).not.toHaveBeenCalled();
 
     if (spCost > 0) {
       expect(logMetamagicUse).toHaveBeenCalledWith(CAMPAIGN, CASTER, SPELL, metamagic, spCost);

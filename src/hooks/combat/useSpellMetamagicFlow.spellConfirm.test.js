@@ -3,9 +3,12 @@
 // CONFIRM-LANE AUTHORITY — the confirm twin of .skip.test.js (skip 19-row table).
 // Owns the gate → pending → CONFIRM contract for the lanes with no chooser spec table:
 //  - metamagic popup lane (useMetamagicHandler): confirm pays SP once at the popup's
-//    totalCost, logs ONE spell entry (metamagic[] + spCost + RAW spellLevel), pays the
-//    slot via prepareSpellCast, executes, clears pending. handleSkip is the mirror:
-//    casts UNMODIFIED (spCost 0, no spend) but still logs — unlike the 'clear' chooser skips.
+//    totalCost, writes NO spell row of its own (one-row law, improve
+//    attack-spell-double-cast-row 2026-12-03 — the commit's single canonical
+//    `spell` row lands via executeSpellCast → logGenericSpellCast; paid
+//    options/SP are disclosed by the dedicated metamagic_use row), pays the
+//    slot via prepareSpellCast, executes, clears pending. handleSkip is the
+//    mirror: casts UNMODIFIED (no spend) and also writes no row.
 //  - multi-target lane (useMultiTargetHandler): confirm/skip both log the full combat
 //    roster at RAW level; only metaCtx.multiTarget differs (confirm {secondTarget} vs {}).
 //  - Magic Missile lv1 baseline (CLA-389 pay-at-confirm): clear + execute threading;
@@ -174,17 +177,11 @@ describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () 
         expect(logMetamagicUse).not.toHaveBeenCalled();
       }
 
-      // One RAW-level cast entry carrying the popup's options and spCost.
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-        type: 'spell',
-        characterName: CASTER,
-        spellName: tc.spell,
-        spellLevel: tc.level,
-        metamagic: tc.options,
-        spCost: tc.cost,
-        timestamp: expect.any(Number),
-      }));
+      // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
+      // chooser writes NO `type:'spell'` row of its own — the commit's single
+      // canonical cast row lands via onExecute → executeSpellCast →
+      // logGenericSpellCast. Paid options/SP are disclosed by logMetamagicUse.
+      expect(addEntry).not.toHaveBeenCalled();
 
       // Slot paid once at the RAW level, then executed with the metamagic flags.
       // (Base lane: prepareMetamagicCast forwards pending.spell.isUpcast verbatim —
@@ -204,7 +201,7 @@ describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () 
     });
   }
 
-  it('handleSkip casts unmodified: no SP spend, still pays, logs metamagic:[], clears', async () => {
+  it('handleSkip casts unmodified: no SP spend, still pays, writes no row, clears', async () => {
     const { result, onExecute } = renderFlow();
     const spell = makeSpell({ name: 'Fireball', level: 3 });
 
@@ -216,13 +213,9 @@ describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () 
     });
 
     expect(spendSorceryPoints).not.toHaveBeenCalled();
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      spellName: 'Fireball',
-      spellLevel: 3,
-      metamagic: [],
-      spCost: 0,
-    }));
+    // One-row law: skip writes no spell row of its own — the canonical cast
+    // row lands via executeSpellCast → logGenericSpellCast downstream.
+    expect(addEntry).not.toHaveBeenCalled();
     expect(prepareSpellCast).toHaveBeenCalledTimes(1);
     expect(prepareSpellCast).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Fireball' }),
@@ -378,10 +371,14 @@ describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration',
 
     expect(spendSorceryPoints).toHaveBeenCalledTimes(1);
     expect(spendSorceryPoints).toHaveBeenCalledWith(CASTER, 1, CAMPAIGN, 10);
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      metamagic: ['Empowered Spell', 'Psionic Sorcery'],
-      spCost: 3,
-    }));
+    // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
+    // folded psionic cost is disclosed by the dedicated `metamagic_use` row
+    // (logMetamagicUse args); the chooser writes NO `spell` row of its own —
+    // the canonical cast row lands via executeSpellCast downstream.
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(logMetamagicUse).toHaveBeenCalledWith(
+      CAMPAIGN, CASTER, 'Suggestion', ['Empowered Spell', 'Psionic Sorcery'], 3,
+    );
     expect(onExecute).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ psionicSpell: true })
@@ -403,10 +400,10 @@ describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration',
       expect.objectContaining({ psionicSpell: true }),
       expect.objectContaining({ usePsionicPayment: true })
     );
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      metamagic: ['Psionic Sorcery'],
-      spCost: 2,
-    }));
+    expect(logMetamagicUse).toHaveBeenCalledWith(
+      CAMPAIGN, CASTER, 'Suggestion', ['Psionic Sorcery'], 2,
+    );
+    expect(addEntry).not.toHaveBeenCalled();
     expect(onExecute).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ psionicSpell: true })
@@ -423,10 +420,10 @@ describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration',
     });
 
     expect(spendSorceryPoints).toHaveBeenCalledWith(CASTER, 1, CAMPAIGN, 10);
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      metamagic: ['Subtle Spell'],
-      spCost: 1,
-    }));
+    expect(logMetamagicUse).toHaveBeenCalledWith(
+      CAMPAIGN, CASTER, 'Suggestion', ['Subtle Spell'], 1,
+    );
+    expect(addEntry).not.toHaveBeenCalled();
     expect(onExecute).toHaveBeenCalledWith(
       expect.any(Object),
       expect.not.objectContaining({ psionicSpell: true })

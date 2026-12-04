@@ -3,7 +3,6 @@ import { assertCanAct } from '../../services/combat/assertCanAct.js'
 import { chargeSlot } from '../../services/combat/chargeEconomy.js'
 import { classifyBucket } from '../../services/combat/automation/classifyBucket.js'
 import { getCurrentSorceryPoints, getMaxSorceryPoints, spendSorceryPoints, logMetamagicUse } from './useMetamagic.js'
-import { addEntry } from '../../services/ui/logService.js'
 import { isPsionicSpell, hasPsionicSorcery } from '../../services/rules/spells/metamagicRules.js'
 import { prepareSpellCast, isFreeCastAuthorized } from '../../services/rules/spells/spellPreparationService.js'
 import { executeSpellCast } from '../../services/rules/spells/spellCastService.js'
@@ -35,19 +34,19 @@ function showSaveAttackAoeModal(attack, playerStats, campaignName, setModalState
     return true
 }
 
-function addMetamagicSpellEntry(campaignName, playerStats, pending, metamagicOptions, totalCost) {
-    addEntry(campaignName, {
-        type: 'spell',
-        characterName: playerStats.name,
-        spellName: pending.spellName,
-        spellLevel: pending.spellLevel || 0,
-        castingTime: pending.castingTime || 'Action',
-        metamagic: metamagicOptions,
-        spCost: totalCost,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[useActionSpellMetamagic:log-error]", e); });
-}
-
+// ONE `spell` chronicle row per commit (improve attack-spell-double-cast-row,
+// 2026-12-03): the Metamagic chooser lanes and the no-spell chip lane below
+// used to stamp their OWN actor `type:'spell'` row and then hand off to
+// executeSpellCast → logGenericSpellCast, which writes the canonical cast row
+// (execution/index.js:276-295) that every other spell lane lands as its single
+// spell row — so one commit stacked two near-identical chronicle entries. The
+// chooser row was zero-information on the Skip face (`metamagic: []`,
+// `spCost: 0`) and fully double-disclosed on a paid face by `logMetamagicUse`'s
+// dedicated `metamagic_use` row (same options + SP cost, plus remaining); the
+// no-spell chip row was a strict subset of the canonical row's bytes. All
+// duplicate producers are deleted here (no-legacy); each commit now lands
+// exactly ONE `spell` row, byte-identical to the non-chooser lanes' canonical
+// row, and paid Metamagic stays disclosed by the `metamagic_use` audit row.
 function computeMetamagicPayment(result, pending) {
     const totalMetamagicCost = result?.totalCost || 0;
     // CLA-271: the Psionic Sorcery cost counts only when its checkbox was selected.
@@ -99,8 +98,9 @@ export function useActionSpellMetamagic({
             logMetamagicUse(campaignName, playerStats.name, pending.spellName, metamagicOptions, totalCost);
         }
 
-        addMetamagicSpellEntry(campaignName, playerStats, pending, metamagicOptions, totalCost);
-
+        // No chooser `spell` row here (one-row law, top of file): the commit's
+        // canonical cast row lands via executeSpellCast → logGenericSpellCast,
+        // and paid options/SP stay disclosed by the `metamagic_use` row above.
         pending.action(buildMetamagicCtx(metamagicOptions, result, psionicCost));
     }, [pendingActionMetamagic, playerStats, campaignName]);
 
@@ -109,19 +109,10 @@ export function useActionSpellMetamagic({
         setPendingActionMetamagic(null);
         if (!pending) return;
 
-        addEntry(campaignName, {
-            type: 'spell',
-            characterName: playerStats.name,
-            spellName: pending.spellName,
-            spellLevel: pending.spellLevel || 0,
-            castingTime: pending.castingTime || 'Action',
-            metamagic: [],
-            spCost: 0,
-            timestamp: Date.now(),
-        });
-
+        // Skip writes NO cast row of its own (one-row law, top of file): the
+        // commit's canonical `spell` row lands via executeSpellCast.
         pending.action({});
-    }, [pendingActionMetamagic, playerStats.name, campaignName]);
+    }, [pendingActionMetamagic]);
 
     // CLA-389: modal-type cast results (Wild Magic Surge chooser etc.) were
     // silently discarded here — the claimed "useSpellCastExecutor pattern" never
@@ -141,16 +132,8 @@ export function useActionSpellMetamagic({
     }
 
     const castNoSpellAttack = async (attack) => {
-        addEntry(campaignName, {
-            type: 'spell',
-            characterName: playerStats.name,
-            spellName: attack.name,
-            spellLevel: attack.spellLevel || 0,
-            castingTime: attack.castingTime || 'Action',
-            metamagic: [],
-            spCost: 0,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[useActionSpellMetamagic:log-error]", e); });
+        // No actor `spell` row here (one-row law, top of file): the canonical
+        // cast row lands via executeSpellCast → logGenericSpellCast.
         const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, attack.name, attack.spellLevel || 0, playerStats, campaignName)
         const metaCtx = {};
         const result = await prepareSpellCast({ name: attack.name, level: attack.spellLevel || 0, baseLevel: 0 }, metaCtx, {

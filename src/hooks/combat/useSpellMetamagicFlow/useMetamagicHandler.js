@@ -1,5 +1,4 @@
 import { getMaxSorceryPoints, spendSorceryPoints, logMetamagicUse } from '../useMetamagic.js'
-import { addEntry } from '../../../services/ui/logService.js'
 import { isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js'
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
 import { getConsumedMaterial, consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
@@ -29,20 +28,19 @@ function resolveGateLevel(spell, spellLevel) {
   return (spell?.isUpcast && spell?.upcastLevel) || (spell?.level ?? spellLevel ?? 0)
 }
 
-function addMetamagicSpellEntry(campaignName, playerStats, pending, metamagicOptions, totalCost) {
-  addEntry(campaignName, {
-    type: 'spell',
-    characterName: playerStats.name,
-    targetName: pending._metaCtx?.multiTarget || null,
-    spellName: pending.spellName,
-    spellLevel: pending.spellLevel || 0,
-    castingTime: pending.castingTime,
-    metamagic: metamagicOptions,
-    spCost: totalCost,
-    timestamp: Date.now(),
-  }).catch((e) => { console.error("[useMetamagicHandler:log-error]", e); })
-}
-
+// ONE `spell` chronicle row per commit (improve attack-spell-double-cast-row,
+// 2026-12-03): this chooser lane used to stamp its OWN `type:'spell'` row and
+// then hand off to onExecute → executeSpellCast → logGenericSpellCast, which
+// writes the canonical cast row (execution/index.js:276-295) that EVERY other
+// spell lane lands as its single spell row — so a sorcerer commit stacked two
+// near-identical rows. The chooser row carried no content the commit does not
+// still disclose: on the Skip face its only bytes were `metamagic: []` /
+// `spCost: 0` (zero unique information); on a PAID face `logMetamagicUse` below
+// writes the dedicated `metamagic_use` row with the same options + SP cost
+// (plus remaining points), rendered by `MetamagicEntry`. Deleting the duplicate
+// producer (both confirm and skip) lands every commit — attack spell or
+// otherwise — on exactly ONE chronicle `spell` row, byte-identical to what the
+// non-sorcerer lanes already write. No legacy dual-write survives (no-legacy).
 async function prepareMetamagicCast(playerStats, campaignName, pending, metaCtx, usePsionicPayment) {
   const isUpcast = pending.spell?.isUpcast
   const upcastLevel = pending.spell?.upcastLevel
@@ -93,8 +91,6 @@ export function useMetamagicHandler(playerStats, campaignName, cfClearPending, g
       logMetamagicUse(campaignName, playerStats.name, pending.spellName, metamagicOptions, totalCost)
     }
 
-    addMetamagicSpellEntry(campaignName, playerStats, pending, metamagicOptions, totalCost)
-
     const metaCtx = buildMetamagicContext(pending, result, usePsionicPayment)
     const result2 = await prepareMetamagicCast(playerStats, campaignName, pending, metaCtx, usePsionicPayment)
     onExecute(result2.modifiedSpell, result2.metaCtx)
@@ -106,17 +102,8 @@ export function useMetamagicHandler(playerStats, campaignName, cfClearPending, g
 
     cfClearPending('metamagic')
 
-    addEntry(campaignName, {
-      type: 'spell',
-      characterName: playerStats.name,
-      spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
-      castingTime: pending.castingTime,
-      metamagic: [],
-      spCost: 0,
-      timestamp: Date.now(),
-    }).catch((e) => { console.error("[useMetamagicHandler:log-error]", e); })
-
+    // Skip writes NO cast row of its own (see the one-row law above): the
+    // commit's single canonical `spell` row comes from executeSpellCast.
     const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, pending.spellLevel, playerStats, campaignName)
     const result = await prepareSpellCast(pending.spell, {}, {
       playerName: playerStats.name,

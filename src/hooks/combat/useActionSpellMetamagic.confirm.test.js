@@ -109,7 +109,7 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
     expect(logMetamagicUse).not.toHaveBeenCalled();
   });
 
-  it('spends sorcery points, logs metamagic use, and adds a spell entry on a paid confirm', async () => {
+  it('spends sorcery points and logs metamagic use on a paid confirm, and writes NO duplicate spell row', async () => {
     const result = await queueSorcererMetamagic(makeSpell(), { psionic: true });
 
     await confirmMetamagic(result, { totalCost: 2, options: ['Quickened Spell'] });
@@ -124,16 +124,12 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
       expect.not.arrayContaining(['Psionic Sorcery']),
       2,
     );
-    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      type: 'spell',
-      characterName: 'TestSorcerer',
-      spellName: 'Fireball',
-      spellLevel: 3,
-      castingTime: '1 Action',
-      metamagic: ['Quickened Spell'],
-      spCost: 2,
-      timestamp: expect.any(Number),
-    }));
+    // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
+    // chooser's own `type:'spell'` actor row (metamagic options + spCost) is
+    // DELETED — those bytes are double-disclosed by the dedicated
+    // `metamagic_use` row above, and the commit's single canonical `spell`
+    // chronicle row lands via executeSpellCast → logGenericSpellCast.
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('adds the psionic cost once when the Psionic Sorcery checkbox is selected (CLA-271)', async () => {

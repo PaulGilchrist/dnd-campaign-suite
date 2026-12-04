@@ -35,9 +35,13 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
   executeSpellCast: vi.fn(() => Promise.resolve(null)),
 }));
 
-// Skip lane: handleActionMetamagicSkip must clear pending, log a free-cast
-// spell entry (metamagic: [], spCost: 0), and fire the pending action with
-// an empty metaCtx. Queuing, confirm payment, AoE guards, and modal routing
+// Skip lane: handleActionMetamagicSkip must clear pending, write NO cast row
+// of its own, and fire the pending action with an empty metaCtx. One-row law
+// (improve attack-spell-double-cast-row, 2026-12-03): the commit's single
+// canonical `spell` chronicle row is owned by executeSpellCast →
+// logGenericSpellCast — the chooser used to stack a duplicate actor row
+// (metamagic: [], spCost: 0) on top of it; that producer is deleted
+// (no-legacy). Queuing, confirm payment, AoE guards, and modal routing
 // are owned by the sibling lanes (castClick / confirm / aoeClick /
 // modalRouting / attackClick).
 describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
@@ -53,7 +57,7 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
       },
     });
 
-  it('clears pending, logs a free-cast spell entry, and casts with empty metaCtx', async () => {
+  it('clears pending, logs nothing, and casts with empty metaCtx', async () => {
     const { addEntry } = await import('../../services/ui/logService.js');
     const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
 
@@ -70,19 +74,7 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
     });
 
     expect(result.current.pendingActionMetamagic).toBeNull();
-    expect(addEntry).toHaveBeenCalledWith(
-      'test-campaign',
-      expect.objectContaining({
-        type: 'spell',
-        characterName: 'TestSorcerer',
-        spellName: 'Fireball',
-        spellLevel: 3,
-        castingTime: '1 Action',
-        metamagic: [],
-        spCost: 0,
-        timestamp: expect.any(Number),
-      }),
-    );
+    expect(addEntry).not.toHaveBeenCalled();
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
     expect(executeSpellCast.mock.calls[0][1]).toEqual({});
   });
@@ -100,31 +92,5 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
     expect(result.current.pendingActionMetamagic).toBeNull();
     expect(addEntry).not.toHaveBeenCalled();
     expect(executeSpellCast).not.toHaveBeenCalled();
-  });
-
-  it('logs fallback spellLevel 0 and castingTime "Action" when pending lacks them', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-
-    const spell = makeSpell({ name: 'Silent Image', level: undefined, casting_time: undefined });
-    const attack = { name: 'Silent Image', spellLevel: undefined, castingTime: undefined };
-
-    const { result } = renderHook(() => useActionSpellMetamagic(sorcererWith(spell)));
-
-    await act(async () => {
-      result.current.handleActionSpellDamageClick(attack);
-    });
-
-    await act(async () => {
-      result.current.handleActionMetamagicSkip();
-    });
-
-    expect(addEntry).toHaveBeenCalledWith(
-      'test-campaign',
-      expect.objectContaining({
-        spellName: 'Silent Image',
-        spellLevel: 0,
-        castingTime: 'Action',
-      }),
-    );
   });
 });
