@@ -9,53 +9,13 @@ import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { isCreatureDead } from '../../../shared/hpModifier.js';
 
-/**
- * Track that Animal Friendship was cast on a target so we can end the spell
- * if the caster or allies deal damage to that target.
- */
-function trackAnimalFriendshipTarget(casterName, targetName, campaignName) {
-    const key = `_animalFriendship_${casterName}_${targetName}`;
-    setRuntimeValue('campaign', key, true, campaignName);
-}
-
-/**
- * Remove the Animal Friendship tracking for a target (spell ends).
- */
-function untrackAnimalFriendshipTarget(casterName, targetName, campaignName) {
-    const key = `_animalFriendship_${casterName}_${targetName}`;
-    setRuntimeValue('campaign', key, null, campaignName);
-}
-
-/**
- * Check if Animal Friendship is active on a target.
- */
-function isAnimalFriendshipActive(casterName, targetName, campaignName) {
-    const key = `_animalFriendship_${casterName}_${targetName}`;
-    return getRuntimeValue('campaign', key, campaignName) === true;
-}
-
-/**
- * End Animal Friendship early for a specific target (e.g., due to damage).
- */
-export function endAnimalFriendshipEarly(casterName, targetName, campaignName) {
-    if (!isAnimalFriendshipActive(casterName, targetName, campaignName)) return;
-
-    // Remove charmed condition
-    const conditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
-    const filtered = conditions.filter(c => String(c).toLowerCase() !== 'charmed');
-    if (filtered.length !== conditions.length) {
-        setRuntimeValue(targetName, 'activeConditions', filtered, campaignName);
-    }
-
-    untrackAnimalFriendshipTarget(casterName, targetName, campaignName);
-
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: casterName,
-        abilityName: 'Animal Friendship',
-        description: `${targetName} knows it was Charmed by ${casterName} as Animal Friendship ends early due to damage.`,
-    }).catch((e) => { console.error("[animalFriendshipHandler:log-error]", e); });
-}
+// The took-damage early-end leg is the GENERIC `removeCombatConditionsOnDamage`
+// lane (applyDamage.js) — it strips `charmed` with an honest `Condition
+// Broken … Charmed` row for every charm, Animal Friendship included. The
+// handler's old per-caster/per-target Animal-Friendship tracking trio
+// (track/untrack/isActive/endEarly) had ZERO production importers and was
+// deleted 2026-12-04 (dead-write hygiene, exact sibling precedent: the
+// blindnessDeafness victim-flag delete 14dcc21cf).
 
 async function applyAnimalFriendshipCharm({ campaignName, casterName, action: _action, targetName, dc, saveResult, affectedTargets }) {
     // Apply charmed condition
@@ -85,15 +45,13 @@ async function applyAnimalFriendshipCharm({ campaignName, casterName, action: _a
     // old until:'combat' blanket wiped it at the next initiative roll —
     // over-conversion vs the textbook). The fix#24-era Infinity sentinel is
     // RETIRED. Counts advance only at round seams — never a wall-clock
-    // (AGENTS.md no-game-timers law). The took-damage early-end leg
-    // (endAnimalFriendshipEarly) stays the engine's RAW "ends if you damage
-    // it" path.
+    // (AGENTS.md no-game-timers law). The took-damage early-end leg is the
+    // generic removeCombatConditionsOnDamage lane in applyDamage.js (see the
+    // module note above).
+
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'charmed', condition: 'charmed' },
     ], campaignName, rounds: 14400, until: 'longRest' });
-
-    // Track for early end on damage
-    trackAnimalFriendshipTarget(casterName, targetName, campaignName);
 
     addEntry(campaignName, {
         type: 'condition',
@@ -262,5 +220,3 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         },
     };
 }
-
-export { isAnimalFriendshipActive };

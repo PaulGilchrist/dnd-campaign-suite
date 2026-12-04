@@ -168,9 +168,7 @@ export function isCampaignKey(key) {
     // twin of the _activeInvisibility_ line (restRules/invisibilityService/
     // buffHandler write it, concentrationService's INVISIBILITY_FLAG_PREFIXES
     // sweep reads it); _fleshToStone_/_prismaticSpray*_ per-target save
-    // tracking rides CreatureCard badges + the concentration/clearAll sweeps;
-    // _animalFriendship_ <caster>_<target> charms are ended from the
-    // damage-dealt lane on whichever client rolls the hit.
+    // tracking rides CreatureCard badges + the concentration/clearAll sweeps.
     // NOTE: the *_prompt-* families (savePrompt-/deathSavePrompt-/
     // concentrationPrompt-/fleshToStonePrompt-) are NOT store-lane keys — each
     // prompt modal subscribes its own change-<c>-<prefix> SSE family directly,
@@ -179,6 +177,5 @@ export function isCampaignKey(key) {
     if (key.startsWith('_fleshToStone_')) return true;
     if (key.startsWith('_prismaticSprayIndigo_')) return true;
     if (key.startsWith('_prismaticSprayViolet_')) return true;
-    if (key.startsWith('_animalFriendship_')) return true;
     return false;
 }

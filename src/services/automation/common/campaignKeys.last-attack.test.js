@@ -54,7 +54,9 @@ describe('campaignKeys — audit sweep 2026-11-24 (same misroute family)', () =>
     expect(isCampaignKey('_fleshToStone_Goblin')).toBe(true);
     expect(isCampaignKey('_prismaticSprayIndigo_Goblin')).toBe(true);
     expect(isCampaignKey('_prismaticSprayViolet_Thug_1')).toBe(true);
-    expect(isCampaignKey('_animalFriendship_ElderPaladin_Wolf')).toBe(true);
+    // The Animal-Friendship per-target tracking prefix rule was DELETED
+    // 2026-12-04 with its zero-reader dead-write trio — the generic
+    // damage-strip lane is the only charm-end path (grep-zero hygiene lock).
   });
 
   it('leaves the prompt families and character buckets unregistered (intentional)', () => {

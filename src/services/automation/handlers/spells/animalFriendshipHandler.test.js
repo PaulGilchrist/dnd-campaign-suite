@@ -11,14 +11,13 @@
 //     owner-approved 2026-11-16 policy T3, AGENTS.md: "Anything ≥1 minute is
 //     combat-scoped — lasts the whole combat, cleared by a new initiative
 //     roll, a short rest, or a long rest" — the retired SP-002 §5 hours×600
-//     14,400-round pin is flipped; the took-damage early-end leg stays the
-//     engine's only sub-combat expiry, exactly as the old clock — which could
-//     only mature at turn boundaries and never at wall-clock 24h — always
-//     was), condition + save_result logs, campaign tracking key),
+//     14,400-round pin is flipped; the took-damage early-end leg is the
+//     generic removeCombatConditionsOnDamage lane in applyDamage.js — the
+//     handler's own Animal-Friendship tracking trio was a zero-reader dead
+//     write, deleted 2026-12-04 (sibling precedent 14dcc21cf)), condition +
+//     save_result logs),
 //     slot-level target cap (lv2 caps at 2 and never touches Snake; lv3 scales to 3),
 //     SP-002 multi-Beast adjudication, all-saved no-side-effect guard.
-//   endEarly — charmed strip preserving others, tracking-key clear, inactive no-op, log.
-//   isActive — exact tracking-key boolean read.
 //   resilience — targeted addEntry rejections (once-queue at real call sites) never block
 //     state writes, later logs, or the popup.
 // Deterministic: all deps mocked, saves resolve via prebuilt promises, no timers.
@@ -75,7 +74,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
   setCombatSummaryCache: vi.fn(),
 }));
 
-import { handle, endAnimalFriendshipEarly, isAnimalFriendshipActive } from './animalFriendshipHandler.js';
+import { handle } from './animalFriendshipHandler.js';
 import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -319,15 +318,15 @@ describe('animalFriendshipHandler', () => {
       );
     });
 
-    it('failed save: tracks target for early end under exact campaign key', async () => {
+    it('failed save: writes NO campaign-level Animal-Friendship tracking key (dead-write resurrection guard)', async () => {
+      // The track/untrack/isActive/endEarly trio was deleted 2026-12-04: it
+      // stamped a campaign key with ZERO production readers — the generic
+      // removeCombatConditionsOnDamage lane strips the charm honestly.
+      // The charm lane performs ZERO campaign-level writes (resurrection
+      // guard: any re-armed campaign tracking producer fails this pin).
       await castFailedSave();
 
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'campaign',
-        '_animalFriendship_TestCaster_Wolf',
-        true,
-        campaignName,
-      );
+      expect(setRuntimeValue.mock.calls.some(c => c[0] === 'campaign')).toBe(false);
     });
 
     it('lv2 slot caps targets at 2 and never processes Snake', async () => {
@@ -503,73 +502,6 @@ describe('animalFriendshipHandler', () => {
     });
   });
 
-  describe('endAnimalFriendshipEarly', () => {
-    it('removes charmed condition when ending early', () => {
-      getRuntimeValue.mockImplementation((store, key) => {
-        if (key === '_animalFriendship_TestCaster_Wolf') return true;
-        if (key === 'activeConditions') return ['charmed', 'poisoned'];
-        return null;
-      });
-
-      endAnimalFriendshipEarly('TestCaster', 'Wolf', campaignName);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Wolf', 'activeConditions', ['poisoned'], campaignName);
-    });
-
-    it('clears tracking key', () => {
-      getRuntimeValue.mockImplementation((store, key) => {
-        if (key === '_animalFriendship_TestCaster_Wolf') return true;
-        return null;
-      });
-
-      endAnimalFriendshipEarly('TestCaster', 'Wolf', campaignName);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_animalFriendship_TestCaster_Wolf', null, campaignName);
-    });
-
-    it('does nothing when spell is not active', () => {
-      getRuntimeValue.mockReturnValue(false);
-
-      endAnimalFriendshipEarly('TestCaster', 'Wolf', campaignName);
-
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('logs ability_use entry when ending early', () => {
-      getRuntimeValue.mockImplementation((store, key) => {
-        if (key === '_animalFriendship_TestCaster_Wolf') return true;
-        return null;
-      });
-
-      endAnimalFriendshipEarly('TestCaster', 'Wolf', campaignName);
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          abilityName: 'Animal Friendship',
-          description: expect.stringContaining('ends early'),
-        }),
-      );
-    });
-  });
-
-  describe('isAnimalFriendshipActive', () => {
-    it('returns true only when the exact tracking key is strictly true', () => {
-      getRuntimeValue.mockReturnValue(true);
-
-      expect(isAnimalFriendshipActive('TestCaster', 'Wolf', campaignName)).toBe(true);
-      expect(getRuntimeValue).toHaveBeenCalledWith('campaign', '_animalFriendship_TestCaster_Wolf', campaignName);
-    });
-
-    it('returns false when tracking key is not strictly true', () => {
-      getRuntimeValue.mockReturnValue(null);
-
-      expect(isAnimalFriendshipActive('TestCaster', 'Wolf', campaignName)).toBe(false);
-    });
-  });
-
   describe('log rejection resilience', () => {
     it('ability_use rejection mid-success-path still returns popup and logs save_result', async () => {
       autoRollWolfSucceeds();
@@ -596,7 +528,6 @@ describe('animalFriendshipHandler', () => {
 
       expect(result.type).toBe('popup');
       expect(setRuntimeValue).toHaveBeenCalledWith('Wolf', 'activeConditions', ['charmed'], campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_animalFriendship_TestCaster_Wolf', true, campaignName);
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({ type: 'save_result', success: false }),
