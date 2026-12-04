@@ -245,7 +245,23 @@ describe('CharSheet stale-body impostor guard', () => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
     });
     expect(screen.getByRole('alert').textContent).toContain('Could not load');
+    // The card honestly carries the caught error's reason text — the console
+    // is not the only witness of WHY the sheet failed to mount.
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Character data invalid: Missing array: inventory.magicItems for QA Minimal Probe'
+    );
     expect(screen.queryByTestId('char-sheet')).toBeNull();
+  });
+
+  it('renders no error card when the character loads cleanly', async () => {
+    const { container } = render(<CharSheet {...createDefaultProps({ playerSummary: healthySummary })} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(container.textContent).not.toContain('Character data invalid');
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it('recovers the normal sheet once a later selection loads cleanly', async () => {
