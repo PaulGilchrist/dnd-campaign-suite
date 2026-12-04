@@ -1698,10 +1698,7 @@
         ],
         "subclasses": [
             "Lore"
-        ],
-        "automation": {
-            "type": "shield"
-        }
+        ]
     },
     {
         "index": "commune-with-nature",
