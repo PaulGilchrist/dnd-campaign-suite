@@ -6,6 +6,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { featureSlug } from '../../common/refusalLog.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await getCombatSummary(campaignName);
@@ -51,6 +52,45 @@ function targetHpValues(creature, targetName, campaignName) {
     return {
         maxHp: isPlayer ? getRuntimeValue(targetName, 'hitPoints') : creature.maxHp,
         currentHp: isPlayer ? getRuntimeValue(targetName, 'currentHitPoints', campaignName) : creature.currentHp,
+    };
+}
+
+// Post-payment refusal face for the two unresolved-HP loud-skips (run AN backlog,
+// 2026-12-04): the W13=A refuse-must-log law with the animalFriendshipHandler
+// dead_target / spellCast unresolved_target_max_hp post-payment idiom (execution/
+// index.js:680-708) — this heal lane sits AFTER the casting payment, so the copy
+// NEVER claims "Nothing spent." Activation casts (slot already expended) and the
+// aura-active free recasts (spellPreparationService.js:379 auraOfVitalityFreeCast)
+// each get their own honest disclosure. Exactly ONE aura_of_vitality_refused
+// automation row (type 'automation', machine reason token, targets named); zero
+// other writes — no heal, no hp_change/ability_use row, no badge, no clock, no
+// concentration stamp. The console.error stays as the data-hole belt BEHIND the
+// user-facing disclosure, mirroring the converted sibling (:557, pinned by
+// index.genericHealFortified.test.js:738).
+function unresolvedHpRefusal({ action, casterName, targetName, campaignName, reason, what, consoleMessage }) {
+    console.error(consoleMessage);
+    const freeRecast = isAuraOfVitalityActive(casterName, campaignName);
+    const paidClause = freeRecast
+        ? 'aura still active, no additional spell slot expended'
+        : 'spell slot expended';
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: `${featureSlug(action.name)}_refused`,
+        reason,
+        characterName: casterName,
+        abilityName: action.name,
+        spellName: action.name,
+        targetName,
+        description: `${action.name} refused: could not resolve ${targetName}'s ${what} (no runtime row or combatSummary row) — ${paidClause}. No healing.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[auraOfVitality] Error:', e); });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} could not heal ${targetName} — the target's ${what} could not be resolved. ${freeRecast ? 'No additional spell slot was expended (the aura stays active);' : 'The spell slot was expended;'} no healing applied.`,
+        },
     };
 }
 
@@ -104,27 +144,27 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
     const { maxHp, currentHp } = targetHpValues(creature, targetName, campaignName);
 
     if (maxHp == null) {
-        console.error(`[auraOfVitality] Cannot determine maxHp for ${targetName} (creature.maxHp=${creature.maxHp}, hitPoints=${getRuntimeValue(targetName, 'hitPoints')})`);
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `Could not determine max HP for ${targetName}.`,
-            },
-        };
+        return unresolvedHpRefusal({
+            action,
+            casterName,
+            targetName,
+            campaignName,
+            reason: 'unresolved_target_max_hp',
+            what: 'Hit Points maximum',
+            consoleMessage: `[auraOfVitality] Cannot determine maxHp for ${targetName} (creature.maxHp=${creature.maxHp}, hitPoints=${getRuntimeValue(targetName, 'hitPoints')})`,
+        });
     }
 
     if (currentHp == null) {
-        console.error(`[auraOfVitality] Cannot determine currentHp for ${targetName} (creature.currentHp=${creature.currentHp}, currentHitPoints=${getRuntimeValue(targetName, 'currentHitPoints', campaignName)})`);
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `Could not determine current HP for ${targetName}.`,
-            },
-        };
+        return unresolvedHpRefusal({
+            action,
+            casterName,
+            targetName,
+            campaignName,
+            reason: 'unresolved_target_current_hp',
+            what: 'current Hit Points',
+            consoleMessage: `[auraOfVitality] Cannot determine currentHp for ${targetName} (creature.currentHp=${creature.currentHp}, currentHitPoints=${getRuntimeValue(targetName, 'currentHitPoints', campaignName)})`,
+        });
     }
 
     const healAmount = Math.min(result.total, Math.max(0, maxHp - currentHp));
