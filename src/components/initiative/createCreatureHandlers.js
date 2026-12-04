@@ -187,6 +187,29 @@ function logTargetArmTransition(campaignName, creatureName, targetName, previous
 }
 
 /**
+ * Audit-row honesty (backlog 2026-12-04 run AN): a Clear Board that evicts real
+ * monsters while ZERO once-per-turn latch stamps exist wrote NO campaign-log row
+ * at all (live: wolf evicted, logLen frozen) — the latch row in
+ * oncePerTurn.clearCombatLatches only fires when the board is dirty. This
+ * fallback names the eviction count in the same copy family and fires ONLY when
+ * the latch lane stayed silent, so a dirty-board clear still logs exactly its
+ * one AM-era row (never a second row for the same event). Zero foes evicted ⇒
+ * no row (a no-op clear stays silent — never print a misleading nonzero count).
+ * Bare "+NPC" placeholders are excluded by the caller: they are bookkeeping
+ * slots, not monsters (victory-bank law, npcPlaceholder.js).
+ */
+function logBoardEviction(campaignName, latchesEvicted, foesEvicted) {
+    if (latchesEvicted > 0 || foesEvicted === 0) return
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'new_combat_board_clear',
+        characterName: 'Campaign',
+        description: `Combat board cleared: ${foesEvicted} monster${foesEvicted === 1 ? '' : 's'} evicted.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[confirmClear:board-eviction-log]', e) })
+}
+
+/**
  * Creates creature operation handlers for the initiative component.
  */
 export function createCreatureHandlers({
@@ -368,7 +391,8 @@ export function createCreatureHandlers({
         // whatever order the same-bucket POSTs arrive in, no stale stamp can
         // resurrect. The reverse order let the Dread Ambush snapshot (still
         // stamped) land last and revive the freshest latch.
-        clearCombatLatches(campaignName, closingSummary.creatures.map(c => c.name))
+        const latchesEvicted = clearCombatLatches(campaignName, closingSummary.creatures.map(c => c.name))
+        logBoardEviction(campaignName, latchesEvicted, foeRows.length)
         // CLA-100: Clear restarts combat (round back to 1) but preserves per-creature
         // runtime stores and dispatches no initiative-rolled event — reset the Dread
         // Ambush Ambusher's Leap once-per-combat latch so round-1 of the new
