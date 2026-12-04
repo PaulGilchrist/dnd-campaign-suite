@@ -2,6 +2,23 @@ import { useState, useEffect, useCallback } from 'react';
 import './MagicMissileTargetPopup.css';
 import { getCastBlockReason } from '../../../services/rules/spells/spellCastService/execution/blockChecks.js';
 
+// SP-005 unpaid-commit refusal face (bug-magic-missile-dart-confirm-commits-
+// unpaid-at-zero-slots): the confirm lane pays HERE (CLA-389), so a slot
+// drained by a concurrent tab mid-dwell comes back from onConfirm as a refusal
+// string (pending stays armed — the popup remains open for re-selection or
+// Cancel). Rendered with the same sp-note blocked-copy vocabulary as the ward
+// warning; a module component (not an inline &&) keeps the picker under the
+// complexity cap.
+function UnpaidRefusalNote({ refusal }) {
+  if (!refusal) return null;
+  return (
+    <p className="sp-note sp-note-danger" role="alert" data-testid="mm-unpaid-refusal">
+      <i className="fa-solid fa-triangle-exclamation"></i>{' '}
+      {refusal} Nothing was spent — Cancel, or cast again once slots are available.
+    </p>
+  );
+}
+
 export default function MagicMissileTargetPopup({ spell, playerStats, campaignName, totalMissiles, missileDamage, creatureTargets, currentTargetName, onConfirm, onSkip }) {
   void campaignName;
 
@@ -24,6 +41,9 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
   const rulesVersion = playerStats?.rules;
   const armedIsCandidate = !!currentTargetName && creatureTargets.includes(currentTargetName);
   const [blockReason, setBlockReason] = useState(null);
+
+  // Refusal copy returned by the unpaid-gated confirm lane (see UnpaidRefusalNote).
+  const [unpaidRefusal, setUnpaidRefusal] = useState(null);
   useEffect(() => {
     if (!armedIsCandidate || !casterName || !spell?.name) {
       setBlockReason(null);
@@ -57,11 +77,16 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
   const handleSetTarget = useCallback((targetName, value) => {
     const num = Math.max(0, Math.min(totalMissiles, parseInt(value) || 0));
     setDistribution(prev => ({ ...prev, [targetName]: num }));
+    setUnpaidRefusal(null);
   }, [totalMissiles]);
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = useCallback(async () => {
     if (needsTargets) return;
-    onConfirm({ distribution });
+    // A refused (unpaid) confirm keeps the popup open and returns its honest
+    // refusal copy; a committed one clears pending and unmounts this host.
+    setUnpaidRefusal(null);
+    const refusal = await onConfirm({ distribution });
+    if (typeof refusal === 'string') setUnpaidRefusal(refusal);
   }, [distribution, needsTargets, onConfirm]);
 
   useEffect(() => {
@@ -90,6 +115,7 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
               Missiles assigned to it would all be wasted — re-distribute them or Cancel before casting.
             </p>
           )}
+          <UnpaidRefusalNote refusal={unpaidRefusal} />
           <div className="magic-missile-distribution">
             {creatureTargets.map(name => {
               const count = distribution[name] || 0;

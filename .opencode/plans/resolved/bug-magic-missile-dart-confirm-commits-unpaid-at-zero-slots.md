@@ -42,3 +42,26 @@ In `handleMagicMissileConfirm`, after `prepareSpellCast`, mirror the sibling idi
 ## Severity
 
 Data integrity risk — a leveled spell commits with full damage and zero resource cost whenever the payment state changes (or is raced) mid-popup; slot accounting silently lies for that cast, and any tab with a stale open popup can fire free volleys.
+
+## Resolution
+
+**FIXED 2026-12-03.** The diagnosis in "Likely location" was confirmed exactly: `handleMagicMissileConfirm` called `prepareSpellCast` and dispatched `onExecute` unconditionally, ignoring the honest `slotConsumed:false` from `consumeBaseSlot`, while every sibling confirm seam carries the SP-005 refuse-on-unpaid obligation.
+
+**Repro (live, pre-fix, 1/1):** test-campaign, fresh pair + empty store; armed `select[aria-label="DivinationWizard target"]` → FeyRanger on the Initiative board; opened Magic Missile → Cast Spell (lv1) → dart popup dwelling with the server slot key still UNWRITTEN (bucket absent = the pay-at-Confirm face; note the fresh-baseline bucket pitfall — the file's mid-dwell `PATCH` 400s on an absent bucket, so the drain rode the wildcard `POST /DivinationWizard {"value":{"spell_slots_level_1":0}}` → 200). CTA stayed ENABLED across the dwell; the stale press committed UNPAID: slot1 stayed 0, `spell` row + dart ROLLUP (`missileCount:3, totalFinalDamage:13`) + `hp_change` (FeyRanger 89→76), zero other tiers touched.
+
+**What changed:**
+
+- `src/hooks/combat/useSpellMetamagicFlow/useComplexSpellHandlers.js` — module helper `resolveUnpaidMagicMissileRefusal(metaCtx, slotLevel, spellName)` mirrors the summon leaf's `resolveUnpaidSummonRefusal` (summonSpiritHandler.js): free/psionic/quick-ritual casts stay allowed and an UNSTAMPED metaCtx (undefined — cantrip early-return, mocked callers) never refuses; only an explicit `slotConsumed === false` does. `handleMagicMissileConfirm` now runs `prepareSpellCast`, and on refusal: does NOT `onExecute` (zero damage), logs exactly one `automation` row (`automationType: 'magic_missile_refused'`, copy `"<caster> — No spell slot available at level N — Magic Missile refused."`), returns the refusal string, and leaves pending ARMED so the dart popup stays open for re-selection or Cancel (the unpaid-skip law keeps that Cancel zero-write). `cfClearPending` moved to AFTER the gate (success + empty-dwell faces unchanged); the refusal itself writes nothing (`consumeBaseSlot`'s false branch spends no byte; MM never touches concentration/material legs).
+- `src/components/char-sheet/popups/MagicMissileTargetPopup.jsx` — `handleConfirm` awaits `onConfirm` and renders a returned refusal string via a new `UnpaidRefusalNote` face using the popup's OWN established blocked-copy vocabulary (`sp-note sp-note-danger role="alert"`, the `58abb0dfe` `mm-current-target-blocked` pattern; kept as a module-level component to stay under the complexity-15 lint cap); cleared on the next press or any distribution change. Committed (paid) confirms unmount the host, so the transport is refusal-only.
+- The optional mid-dwell CTA live-adoption (echo-subscription into the dart popup, the `52e60a1aa` SpellDetailPopup-only law) was NOT implemented — the Expected face is satisfied by the honest refuse-at-commit, and the file itself scoped adoption as optional.
+- Dual-ruleset: this lane is single shared code for 5e and 2024 — no sibling module to mirror.
+- **Sibling lanes checked per the Suggested fix**: `handleAnimalFriendshipConfirm` and the `handleTruePolymorphPathSelect` object-leg carry the SAME missing gate (code-confirmed) — filed as its own tracker `bug-complexspell-sibling-confirms-missing-unpaid-slot-gate.md` (kept out of this fix's scope: the AF refusal UX needs its own keep-popup-open wiring check through `CreatureTargetPopups`).
+
+**Verification:**
+
+- Live re-run of the repro post-fix: drain slot1→0 mid-dwell (server-GET confirmed 0) with an ENABLED CTA → stale press REFUSED: popup still open, `[data-testid="mm-unpaid-refusal"]` alert verbatim, slot1 stayed 0 (s2–s9 untouched/null), FeyRanger bucket frozen (no new `hp_change`), exactly ONE new log row (the `magic_missile_refused` automation row). Refill leg: `PATCH slot1:2` mid-dwell + re-press → popup closed, slot 2→1 paid, FR 76→65, ONE `spell` row + dart ROLLUP (`missileCount:3`) + `hp_change` — the paid path byte-honest.
+- New regression test `src/hooks/combat/useSpellMetamagicFlow/useComplexSpellHandlers.magicMissile-unpaid.test.js` (real `prepareSpellCast`, store-backed runtime mock, the `useTwoStageHandlers.enhanceAbility.pay.test.js` template): unpaid refuse (zero-write, 1 automation row, pending armed), paid twin (single −1, `onExecute` carries distribution+slotLevel), refuse→refill→re-press pays, upcast refuses at the UPCAST level. 4/4 pass.
+- Folder/touched-area suites: `src/hooks/combat/useSpellMetamagicFlow` + `src/hooks/combat` + `src/components/char-sheet/popups` + `char-spells` + `CharActionSpellPopups` — 309+51 files green (existing pins unaffected: the mocked `prepareSpellCast`s return unstamped metaCtx, which the `=== false` gate deliberately ignores).
+- `npm run lint` — zero warnings.
+- Console: zero app errors/warnings across the verification session. Store closed out: browser closed → both Admin clears via API → change-data `{}`, log `[]`, disk store files ABSENT; `git status --porcelain public/` EMPTY.
+
