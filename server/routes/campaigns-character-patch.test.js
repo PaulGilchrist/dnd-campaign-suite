@@ -429,4 +429,183 @@ describe('campaignsCharacter - PATCH /api/campaigns/:campaign/:file', () => {
         expect(res.status).toBe(200);
         expect(res.body.character.spellSlots.level1).toBe(0);
     });
+
+    // ── Char-mirror array-inventory normalization (backlog 2026-12-04 run AJ) ──
+    // The sheet's runtime mirror carries inventory.magicItems: null on 5e
+    // sheets with an empty list (getMagicItems returns null by contract), and
+    // consumeMaterial PATCHes its whole {...playerStats.inventory} mirror
+    // into this lane. The write seam must never persist a null where the 5e
+    // rules reader (rules-magicItems.js) hard-throws on every later mount.
+    describe('array-typed inventory normalization (write seam)', () => {
+        function writtenCharacter(mfs) {
+            expect(mfs.writeFileSync).toHaveBeenCalledTimes(1);
+            return JSON.parse(mfs.writeFileSync.mock.calls[0][1]);
+        }
+
+        it('PATCH mirror with inventory.magicItems: null ⇒ written AND served character carry []', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                inventory: { magicItems: [], backpack: ['Pouch'], gold: 10 }
+            }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({
+                    inventory: {
+                        magicItems: null, // the rules-mutated 5e mirror shape
+                        backpack: [],     // ruby dust consumed
+                        gold: 10,
+                    },
+                });
+
+            expect(res.status).toBe(200);
+            expect(res.body.character.inventory.magicItems).toEqual([]);
+            expect(writtenCharacter(mfs).inventory.magicItems).toEqual([]);
+            // sibling fields still merge honestly
+            expect(res.body.character.inventory.backpack).toEqual([]);
+            expect(res.body.character.inventory.gold).toBe(10);
+        });
+
+        it('a null magicItems already ON DISK is healed by any later PATCH (mount-poisoning cannot linger)', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                inventory: { magicItems: null, backpack: ['Pouch'] }
+            }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({ level: 6 });
+
+            expect(res.status).toBe(200);
+            expect(res.body.character.inventory.magicItems).toEqual([]);
+            expect(writtenCharacter(mfs).inventory.magicItems).toEqual([]);
+        });
+
+        it('null backpack/equipped mirror fields also land as []', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                inventory: { magicItems: ['Wand'], backpack: ['Pouch'], equipped: ['Cloak'] }
+            }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({ inventory: { backpack: null, equipped: null } });
+
+            expect(res.status).toBe(200);
+            expect(res.body.character.inventory.backpack).toEqual([]);
+            expect(res.body.character.inventory.equipped).toEqual([]);
+        });
+
+        it('pass-through: a non-null magicItems array reaches disk byte-unchanged', async () => {
+            const mfs = getMockFs();
+            const realItems = [{ name: 'Ring of Spell Storing', quantity: 1 }, 'Wand of Magic Missiles'];
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                inventory: { magicItems: realItems, backpack: ['Pouch'] }
+            }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({ inventory: { magicItems: realItems, backpack: [] } });
+
+            expect(res.status).toBe(200);
+            expect(res.body.character.inventory.magicItems).toEqual(realItems);
+            expect(writtenCharacter(mfs).inventory.magicItems).toEqual(realItems);
+        });
+
+        it('pass-through: an untouched array inventory on disk is never rewritten', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                inventory: { magicItems: ['Wand'], backpack: ['Pouch'], gold: 3 }
+            }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({ level: 7 });
+
+            expect(res.status).toBe(200);
+            const written = writtenCharacter(mfs);
+            expect(written.inventory.magicItems).toEqual(['Wand']);
+            expect(written.inventory.backpack).toEqual(['Pouch']);
+            expect(written.inventory.gold).toBe(3);
+        });
+
+        it('a top-level array inventory passes through untouched, and an absent inventory is NOT invented', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({ name: 'Thorin', inventory: ['potion'] }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/Thorin.json')
+                .send({ level: 2 });
+
+            expect(res.status).toBe(200);
+            expect(writtenCharacter(mfs).inventory).toEqual(['potion']);
+
+            mfs.writeFileSync.mockClear();
+            mfs.readFileSync.mockReturnValue(JSON.stringify({ name: 'Thorin', level: 1 }));
+            const res2 = await request(app)
+                .patch('/api/campaigns/test-campaign/Thorin.json')
+                .send({ level: 2 });
+
+            expect(res2.status).toBe(200);
+            expect('inventory' in writtenCharacter(mfs)).toBe(false);
+        });
+
+        it('normalization is scoped to inventory: other null fields still set (route contract unchanged)', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                specialAbility: 'hex',
+                inventory: { magicItems: null }
+            }));
+
+            const app = createTestApp();
+            const res = await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({ specialAbility: null });
+
+            expect(res.status).toBe(200);
+            expect(res.body.character.specialAbility).toBeNull();
+            expect(res.body.character.inventory.magicItems).toEqual([]);
+        });
+
+        it('the SSE broadcast carries the normalized ([]) character', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify({
+                name: 'HexWarlock',
+                inventory: { magicItems: [] }
+            }));
+
+            const app = createTestApp();
+            await request(app)
+                .patch('/api/campaigns/test-campaign/HexWarlock.json')
+                .send({ inventory: { magicItems: null } });
+
+            expect(publish).toHaveBeenCalledWith(
+                'character-test-campaign-HexWarlock.json',
+                expect.objectContaining({
+                    inventory: expect.objectContaining({ magicItems: [] }),
+                }),
+                'test-campaign'
+            );
+        });
+    });
 });

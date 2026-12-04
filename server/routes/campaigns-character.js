@@ -96,6 +96,35 @@ function refuseIncompleteCharacter(res, character) {
     return false;
 }
 
+// Char-mirror null hygiene at the ONE character-file merge-write seam (the
+// player PATCH lane below). The sheet's runtime mirror legitimately carries
+// null here: rules.js assigns `playerStats.inventory.magicItems =
+// getMagicItems(...)`, whose 5e contract returns null for an empty list
+// (rules-magicItems.js) — and consumeMaterial PATCHes its WHOLE
+// `{ ...playerStats.inventory }` mirror into this route (material-component
+// consumption), where deepMerge would stamp that null over the file's real
+// array, poisoning every later 5e mount with
+// `Missing array: inventory.magicItems`. The app must never persist a value
+// its own rules reader refuses: coerce a null array-typed inventory field to
+// [] after the merge, before the disk write and broadcast. Real arrays
+// (including empty) pass through untouched; absent fields stay absent (the
+// reader reads via `inventory?.magicItems` — absence is not mirror poisoning,
+// and inventing fields would rewrite unrelated bytes). The full-file PUT/POST
+// wizard lanes cannot leak this: refuseIncompleteCharacter 400s a non-array
+// magicItems there (the sheet-load shape guard above), so this PATCH
+// normalization is the single owner.
+const ARRAY_INVENTORY_FIELDS = ['magicItems', 'backpack', 'equipped'];
+
+function normalizeArrayInventoryFields(character) {
+    const inventory = character.inventory;
+    if (!inventory || typeof inventory !== 'object' || Array.isArray(inventory)) return;
+    for (const field of ARRAY_INVENTORY_FIELDS) {
+        if (field in inventory && inventory[field] == null) {
+            inventory[field] = [];
+        }
+    }
+}
+
 // API endpoint to get a specific character file in a campaign
 // NOTE: This wildcard route must be mounted AFTER all specific resource routes
 // (maps, encounters, notes, npcs, quests, factions) to avoid intercepting them
@@ -271,6 +300,9 @@ router.patch('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => 
     }
 
     deepMerge(character, patch);
+
+    // Mirror-null coercion before the write (see normalizeArrayInventoryFields).
+    normalizeArrayInventoryFields(character);
 
     // Write the updated character data
     fs.writeFileSync(filePath, JSON.stringify(character, null, 2));
