@@ -27,7 +27,10 @@
 // only. UNIQUE here: per-creature activeConditions 'charmed' write (dedup + case-fold + preserve),
 // rollType 'save-compulsion' logs, rollNpcCompulsionSave (creature positional passthrough +
 // no-creature fallback: bare d20, bonus 0, advantage keeps HIGH, >= dc boundary) and
-// dispatchSaveResult (sendSaveResult payload + window 'save-result' CustomEvent detail).
+// the prompt-free NPC lane (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+// after-auto-resolve): createAutoResolvedSave receives (campaignName, saveConfig, roll);
+// createSaveListener/sendSaveResult/window 'save-result' dispatch NEVER fire for an
+// auto-rolled save.
 // Heightened (metaCtx.metamagicHeighten) transports prompt disadvantage ONLY — the NPC auto-roll
 // leg consumes saveAdvantage alone (disadvantage=false positional); asymmetry pinned as-is.
 // DC: buildSaveDc stubbed to 16 (≠ automation.saveDc 15) so every downstream pin proves the DC
@@ -38,6 +41,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -75,7 +79,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 }));
 
 import { handle } from './compulsionHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -115,10 +119,12 @@ function setupBaseMocks(saveResult = { success: true }, isNpc = false) {
     },
   });
   buildSaveDc.mockReturnValue(DC);
-  createSaveListener.mockReturnValue({
+  const lane = {
     promptId: 'test-prompt-id',
     promise: Promise.resolve(saveResult),
-  });
+  };
+  createSaveListener.mockReturnValue(lane);
+  createAutoResolvedSave.mockReturnValue(lane);
 }
 
 describe('compulsionHandler.handle', () => {
@@ -238,8 +244,8 @@ describe('compulsionHandler.handle', () => {
     });
   });
 
-  describe('NPC auto-save (own dispatchSaveResult/rollNpcCompulsionSave lane)', () => {
-    it('creature in combat summary: positional rollSaveForCreature passthrough, exact sendSaveResult payload and CustomEvent detail', async () => {
+  describe('NPC auto-save (prompt-free createAutoResolvedSave lane)', () => {
+    it('creature in combat summary: positional rollSaveForCreature passthrough resolves via the auto lane — no prompt, no booking, no dispatch', async () => {
       setupBaseMocks({ success: false }, true);
       rollSaveForCreature.mockReturnValue({ roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
       const dispatchEventSpy = vi.spyOn(window, 'dispatchEvent');
@@ -251,27 +257,21 @@ describe('compulsionHandler.handle', () => {
         'WIS', DC, false, false,
       );
       expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', {
-        promptId: 'test-prompt-id',
-        success: false,
-        roll: 8,
-        total: 10,
-        saveBonus: 2,
-        rawRolls: [8, 12],
-      });
-      const [event] = dispatchEventSpy.mock.calls[0];
-      expect(event.type).toBe('save-result');
-      expect(event.detail).toEqual({
-        promptId: 'test-prompt-id',
+      // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+      // after-auto-resolve): the auto-rolled save rides the prompt-free lane.
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
+        attackerName: 'TestCaster',
         saveType: 'WIS',
         saveDc: DC,
-        success: false,
-        roll: 8,
-        total: 10,
-        saveBonus: 2,
-        rawRolls: [8, 12],
-      });
+        dcSuccess: 'none',
+        advantage: false,
+        disadvantage: false,
+        condition: 'charmed',
+      }, { roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
+      expect([...dispatchEventSpy.mock.calls].some(([e]) => e.type === 'save-result')).toBe(false);
       dispatchEventSpy.mockRestore();
     });
 
@@ -295,8 +295,8 @@ describe('compulsionHandler.handle', () => {
     ])('fallback roll when creature missing from summary ($label)', async ({ advantage, roll, success }) => {
       resolveTarget.mockResolvedValue({ target: { name: 'Goblin', type: 'npc' }, cs: { creatures: [] } });
       buildSaveDc.mockReturnValue(DC);
-      createSaveListener.mockReturnValue({
-        promptId: 'test-prompt-id',
+      createAutoResolvedSave.mockReturnValue({
+        promptId: null,
         promise: Promise.resolve({ success }),
       });
       rollD20.mockReturnValueOnce(8).mockReturnValueOnce(16);
@@ -304,12 +304,11 @@ describe('compulsionHandler.handle', () => {
       await handle(makeAction({ automation: { advantage } }), makePlayerStats(), campaignName, null);
 
       expect(rollSaveForCreature).not.toHaveBeenCalled();
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', {
-        promptId: 'test-prompt-id',
-        success,
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.anything(), {
         roll,
         total: roll,
-        saveBonus: 0,
+        bonus: 0,
+        success,
         rawRolls: [8, 16],
       });
     });

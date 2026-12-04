@@ -1,4 +1,4 @@
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -6,7 +6,6 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function getImprisonmentEffects() {
@@ -40,31 +39,6 @@ export function isImprisonmentBlocked(attackerName, targetName, _campaignName) {
         return !imprisonmentEffects.some(te => te.target === targetName && attackerSources.includes(te.source));
     }
     return true;
-}
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
 }
 
 function rollNpcImprisonmentSave(targetCreature, dc) {
@@ -205,13 +179,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         attackScope: 'single',
     });
 
-    const { promptId, promise } = createSaveListener(campaignName, {
+    const saveConfig = {
         targetName,
         saveType: 'WIS',
         saveDc: dc,
         dcSuccess: 'none',
         disadvantage: !!action.metaCtx?.metamagicHeighten,
-    });
+    };
+
+    // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
+    // a save this handler rolls itself never arms a prompt.
+    const npcSave = isTargetNpc ? rollNpcImprisonmentSave(targetCreature, dc) : null;
+
+    const { promptId, promise } = isTargetNpc
+        ? createAutoResolvedSave(campaignName, saveConfig, npcSave)
+        : createSaveListener(campaignName, saveConfig);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -220,17 +202,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         description: `${casterName} casts ${action.name} on ${targetName}! ${targetName} must make a WIS save (DC ${dc}) or be imprisoned.`,
         promptId,
     }).catch((e) => { console.error("[imprisonment] Error:", e); });
-
-    if (isTargetNpc) {
-        dispatchSaveResult({
-    campaignName,
-    promptId,
-    targetName,
-    saveType: 'WIS',
-    saveDc: dc,
-    saveResult: rollNpcImprisonmentSave(targetCreature, dc),
-});
-    }
 
     const saveResult = await promise;
 

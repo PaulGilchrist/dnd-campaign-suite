@@ -57,6 +57,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -102,7 +103,7 @@ vi.mock('../../common/targetResolver.js', () => ({
 }));
 
 import { handle } from './banishmentHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
@@ -149,10 +150,12 @@ function primeDefaults() {
   getCombatContext.mockResolvedValue({ creatures: [goblinNpc()] });
   buildSaveDc.mockReturnValue(DC);
   rollSaveForCreature.mockReturnValue(failRoll);
-  createSaveListener.mockReturnValue({
+  const lane = {
     promptId: 'prompt-1',
     promise: Promise.resolve(failSave),
-  });
+  };
+  createSaveListener.mockReturnValue(lane);
+  createAutoResolvedSave.mockReturnValue(lane);
 }
 
 function lastTargetEffectsWrite() {
@@ -184,8 +187,11 @@ describe('banishmentHandler.handle edge cases', () => {
 
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenCalledTimes(2);
-      expect(createSaveListener.mock.calls.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
+      // NPC targets ride the prompt-free auto lane (regression: stale
+      // interactive prompt after cast-time auto-resolve).
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
+      expect(createAutoResolvedSave.mock.calls.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
+      expect(createSaveListener).not.toHaveBeenCalled();
       expect(result.payload.description).toBe('2 creature(s) banished: Goblin, Orc. 0 creature(s) saved: .');
     });
 
@@ -198,10 +204,11 @@ describe('banishmentHandler.handle edge cases', () => {
       await handle(action, makePlayerStats(), campaignName, null);
 
       expect(resolveTarget).not.toHaveBeenCalled();
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', disadvantage: false,
-      });
+      }, expect.anything());
+      expect(createSaveListener).not.toHaveBeenCalled();
     });
 
     it('automation.targetName beats action.targetName', async () => {
@@ -213,8 +220,8 @@ describe('banishmentHandler.handle edge cases', () => {
       await handle(action, makePlayerStats(), campaignName, null);
 
       expect(resolveTarget).not.toHaveBeenCalled();
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(createSaveListener.mock.calls[0][1].targetName).toBe('Goblin');
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+      expect(createAutoResolvedSave.mock.calls[0][1].targetName).toBe('Goblin');
     });
 
     it('falls back to resolveTarget when there is no automation object at all', async () => {
@@ -231,16 +238,16 @@ describe('banishmentHandler.handle edge cases', () => {
   });
 
   describe('save prompt options and NPC/player dispatch gate (L270-292)', () => {
-    it('pins full createSaveListener options and its cast-side side effects', async () => {
+    it('pins full save-lane options (auto lane on the NPC board) and its cast-side side effects', async () => {
       const stats = makePlayerStats();
       const action = makeBanishmentAction({ automation: { targetName: 'Goblin' } });
 
       await handle(action, stats, campaignName, null);
 
       expect(buildSaveDc).toHaveBeenCalledWith(action.automation, stats);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', disadvantage: false,
-      });
+      }, expect.anything());
       expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
         casterName: 'TestCaster', spellName: 'Banishment', saveType: 'CHA', saveDc: DC, attackScope: 'single',
       });
@@ -261,15 +268,19 @@ describe('banishmentHandler.handle edge cases', () => {
 
       await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      // NPC target (primeDefaults boards goblinNpc): the prompt-free auto
+      // lane carries the same config (bug-animal-friendship-npc-saveroll-
+      // prompt-mounts-stale-after-auto-resolve).
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', disadvantage: true,
-      });
+      }, expect.anything());
+      expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('maps NPC auto-roll fields to sendSaveResult and the window save-result detail', async () => {
+    it('resolves the NPC auto-roll via the prompt-free auto lane — no booking, no dispatch', async () => {
       rollSaveForCreature.mockReturnValue({ success: true, roll: 15, total: 16, bonus: 1, rawRolls: [15] });
-      createSaveListener.mockReturnValue({
-        promptId: 'prompt-7',
+      createAutoResolvedSave.mockReturnValue({
+        promptId: null,
         promise: Promise.resolve({ success: true, roll: 15, total: 16, bonus: 1 }),
       });
       const onSaveResult = vi.fn();
@@ -280,15 +291,15 @@ describe('banishmentHandler.handle edge cases', () => {
         await handle(action, makePlayerStats(), campaignName, null);
 
         expect(rollSaveForCreature).toHaveBeenCalledWith(goblinNpc(), 'CHA', DC, false, false);
-        // bonus → saveBonus rename is the seam here (L47-70):
-        expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', {
-          promptId: 'prompt-7', success: true, roll: 15, total: 16, saveBonus: 1, rawRolls: [15],
+        // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+        // after-auto-resolve): the rolled save rides (campaign, config, roll)
+        // into the shared auto lane — nothing is armed or dispatched.
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.anything(), {
+          success: true, roll: 15, total: 16, bonus: 1, rawRolls: [15],
         });
-        expect(onSaveResult).toHaveBeenCalledTimes(1);
-        expect(onSaveResult.mock.calls[0][0].detail).toEqual({
-          promptId: 'prompt-7', targetName: 'Goblin', saveType: 'CHA', saveDc: DC,
-          success: true, roll: 15, total: 16, saveBonus: 1, rawRolls: [15],
-        });
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(sendSaveResult).not.toHaveBeenCalled();
+        expect(onSaveResult).not.toHaveBeenCalled();
       } finally {
         window.removeEventListener('save-result', onSaveResult);
       }
@@ -416,8 +427,8 @@ describe('banishmentHandler.handle edge cases', () => {
 
   describe('save-roll nullish fallbacks (L120-127 / L208-216)', () => {
     it('null roll/total on failure lands as 0 in the addTargetResult payload', async () => {
-      createSaveListener.mockReturnValue({
-        promptId: 'prompt-1',
+      createAutoResolvedSave.mockReturnValue({
+        promptId: null,
         promise: Promise.resolve({ success: false, roll: null, total: null, bonus: 2 }),
       });
 
@@ -430,8 +441,8 @@ describe('banishmentHandler.handle edge cases', () => {
     });
 
     it('undefined roll/total on success lands as 0 in the saved-leg addTargetResult payload', async () => {
-      createSaveListener.mockReturnValue({
-        promptId: 'prompt-1',
+      createAutoResolvedSave.mockReturnValue({
+        promptId: null,
         promise: Promise.resolve({ success: true }),
       });
 
@@ -525,8 +536,8 @@ describe('banishmentHandler.handle edge cases', () => {
 
   describe('summary composition (L307-309)', () => {
     it('all-saved summary is full-string and writes nothing to the runtime store', async () => {
-      createSaveListener.mockReturnValue({
-        promptId: 'prompt-1',
+      createAutoResolvedSave.mockReturnValue({
+        promptId: null,
         promise: Promise.resolve({ success: true, roll: 18, total: 20, bonus: 2 }),
       });
 

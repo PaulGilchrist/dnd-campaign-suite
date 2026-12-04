@@ -1,4 +1,4 @@
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -7,7 +7,6 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
@@ -53,31 +52,6 @@ export function isBanishmentBlocked(attackerName, targetName, _campaignName) {
         return !banishmentEffects.some(te => te.target === targetName && attackerSources.includes(te.source));
     }
     return true;
-}
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
 }
 
 // Creature types that get permanently banished when the spell lasts 1 minute
@@ -205,17 +179,6 @@ function npcBanishmentSaveResult(targetCreature, dc) {
     return { roll, total, bonus: 0, success, rawRolls: [r1, r2] };
 }
 
-function dispatchNpcBanishmentSave({ campaignName, promptId, targetName, dc, targetCreature }) {
-    dispatchSaveResult({
-    campaignName,
-    promptId,
-    targetName,
-    saveType: 'CHA',
-    saveDc: dc,
-    saveResult: npcBanishmentSaveResult(targetCreature, dc),
-});
-}
-
 async function banishmentSavedLeg({ campaignName, casterName, action, targetName, dc, saveResult }) {
     await addTargetResult(campaignName, {
         targetName,
@@ -282,13 +245,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const targetCreature = cs.creatures.find(c => c.name === targetName);
         const isTargetNpc = targetCreature && targetCreature.type !== 'player';
 
-        const { promptId, promise } = createSaveListener(campaignName, {
+        const saveConfig = {
             targetName,
             saveType: 'CHA',
             saveDc: dc,
             dcSuccess: 'none',
             disadvantage: !!action.metaCtx?.metamagicHeighten,
-        });
+        };
+
+        // NPC target auto-resolves at cast time (Blindness/Deafness isNpc
+        // law): a save this handler rolls itself never arms a prompt.
+        const npcSave = isTargetNpc ? npcBanishmentSaveResult(targetCreature, dc) : null;
+
+        const { promptId, promise } = isTargetNpc
+            ? createAutoResolvedSave(campaignName, saveConfig, npcSave)
+            : createSaveListener(campaignName, saveConfig);
 
         addEntry(campaignName, {
             type: 'ability_use',
@@ -297,10 +268,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `${casterName} casts ${action.name} on ${targetName}! ${targetName} must make a CHA save (DC ${dc}) or be banished.`,
             promptId,
         }).catch((e) => { console.error("[banishment] Error:", e); });
-
-        if (isTargetNpc) {
-            dispatchNpcBanishmentSave({ campaignName, promptId, targetName, dc, targetCreature });
-        }
 
         const saveResult = await promise;
 

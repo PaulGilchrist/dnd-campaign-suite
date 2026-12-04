@@ -32,6 +32,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -77,7 +78,7 @@ vi.mock('../../common/targetResolver.js', () => ({
 }));
 
 import { handle } from './banishmentHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -320,11 +321,9 @@ describe('banishmentHandler.handle', () => {
 
     it('mixed outcomes: per-target prompts, exact NPC rolls, ordered branch logs', async () => {
       let callCount = 0;
-      createSaveListener.mockImplementation(() => {
+      createAutoResolvedSave.mockImplementation(() => {
         callCount++;
-        return callCount === 1
-          ? failedListener('prompt-1')
-          : successfulListener('prompt-2');
+        return callCount === 1 ? failedListener(null) : successfulListener(null);
       });
       rollSaveForCreature
         .mockReturnValueOnce({ success: false, roll: 3, total: 5, bonus: 2, rawRolls: [3] })
@@ -338,9 +337,12 @@ describe('banishmentHandler.handle', () => {
       expect(result.payload.description).toContain('1 creature(s) banished: Goblin');
       expect(result.payload.description).toContain('1 creature(s) saved: Orc');
 
-      // One save prompt per target, in target order:
-      expect(createSaveListener).toHaveBeenCalledTimes(2);
-      expect(createSaveListener.mock.calls.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
+      // One prompt-free auto-resolved save per target, in target order —
+      // regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+      // after-auto-resolve): NPC targets never arm a prompt.
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
+      expect(createAutoResolvedSave.mock.calls.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
+      expect(createSaveListener).not.toHaveBeenCalled();
 
       // Both NPC targets auto-roll against the shared DC (exact creature objects):
       expect(rollSaveForCreature).toHaveBeenCalledTimes(2);
@@ -355,14 +357,14 @@ describe('banishmentHandler.handle', () => {
         characterName: 'TestCaster',
         abilityName: 'Banishment',
         description: 'TestCaster casts Banishment on Goblin! Goblin must make a CHA save (DC 15) or be banished.',
-        promptId: 'prompt-1',
+        promptId: null,
       });
       expect(abilityUse[1][1]).toEqual({
         type: 'ability_use',
         characterName: 'TestCaster',
         abilityName: 'Banishment',
         description: 'TestCaster casts Banishment on Orc! Orc must make a CHA save (DC 15) or be banished.',
-        promptId: 'prompt-2',
+        promptId: null,
       });
 
       // One save_result per target, branch per listener outcome:
@@ -388,8 +390,8 @@ describe('banishmentHandler.handle', () => {
     });
 
     it('all targets fail: two banish legs, two expirations in target order', async () => {
-      createSaveListener.mockImplementation((campaign, opts) => ({
-        promptId: `prompt-${opts.targetName}`,
+      createAutoResolvedSave.mockImplementation(() => ({
+        promptId: null,
         promise: Promise.resolve({ success: false, roll: 2, total: 4, bonus: 2 }),
       }));
       rollSaveForCreature.mockReturnValue({ success: false, roll: 2, total: 4, bonus: 2, rawRolls: [2] });

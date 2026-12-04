@@ -29,6 +29,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -78,7 +79,7 @@ vi.mock('../../../ui/storage.js', () => ({
 }));
 
 import { handle } from './crownOfMadnessHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -127,8 +128,8 @@ function setupBaseMocks(saveResult = { success: true }) {
 function setupNpcMocks(saveResult = { success: false }) {
   const goblin = { name: 'Goblin', type: 'npc', saveBonuses: { WIS: 2 } };
   resolveTarget.mockResolvedValue({ target: goblin, cs: { creatures: [goblin] } });
-  createSaveListener.mockReturnValue({
-    promptId: 'test-prompt-id',
+  createAutoResolvedSave.mockReturnValue({
+    promptId: null,
     promise: Promise.resolve(saveResult),
   });
   rollNpcSave.mockReturnValue({ roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
@@ -231,32 +232,27 @@ describe('crownOfMadnessHandler.handle', () => {
   });
 
   describe('NPC auto-save (rollNpcSave delegation — internals owned by pair #1884/#1885)', () => {
-    it('delegates to charmSpellUtils.rollNpcSave(creature, dc, advantage) and dispatches its result byte-identical', async () => {
+    it('delegates to charmSpellUtils.rollNpcSave(creature, dc, advantage) and resolves via the prompt-free auto lane', async () => {
       const goblin = setupNpcMocks();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(rollNpcSave).toHaveBeenCalledWith(goblin, DC, false);
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', {
-        promptId: 'test-prompt-id',
-        success: false,
-        roll: 8,
-        total: 10,
-        saveBonus: 2,
-        rawRolls: [8, 12],
-      });
-      const saved = windowEvents.filter(e => e.type === 'save-result').map(e => e.detail);
-      expect(saved).toEqual([{
-        promptId: 'test-prompt-id',
+      // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+      // after-auto-resolve): no prompt arm, no result booking, no dispatch.
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
+        attackerName: 'TestCaster',
         saveType: 'WIS',
         saveDc: DC,
-        success: false,
-        roll: 8,
-        total: 10,
-        saveBonus: 2,
-        rawRolls: [8, 12],
-      }]);
+        dcSuccess: 'none',
+        advantage: false,
+        disadvantage: false,
+        condition: 'charmed',
+      }, { roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
+      expect(windowEvents.filter(e => e.type === 'save-result').map(e => e.detail)).toEqual([]);
     });
 
     it('advantage is forwarded; missing creature forwards undefined; player targets never delegate', async () => {

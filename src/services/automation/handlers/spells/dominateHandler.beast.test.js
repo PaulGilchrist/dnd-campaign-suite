@@ -52,6 +52,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -92,7 +93,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 }));
 
 import { handle } from './dominateHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -138,10 +139,12 @@ function setupBaseMocks(saveResult = { success: true }, isNpc = false) {
       ],
     },
   });
-  createSaveListener.mockReturnValue({
+  const lane = {
     promptId: 'test-prompt-id',
     promise: Promise.resolve(saveResult),
-  });
+  };
+  createSaveListener.mockReturnValue(lane);
+  createAutoResolvedSave.mockReturnValue(lane);
 }
 
 describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
@@ -249,7 +252,7 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
   });
 
   describe('NPC auto-save (rollNpcSave delegation — internals owned by pair #1884/#1885)', () => {
-    it('delegates to charmSpellUtils.rollNpcSave and dispatches its result byte-identical (sendSaveResult + save-result event)', async () => {
+    it('delegates to charmSpellUtils.rollNpcSave and resolves via the prompt-free auto lane', async () => {
       rollSaveForCreature.mockReturnValue({ roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
       setupBaseMocks({ success: false }, true);
 
@@ -263,25 +266,18 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         false,
         false,
       );
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', {
-        promptId: 'test-prompt-id',
-        success: false,
-        roll: 8,
-        total: 10,
-        saveBonus: 2,
-        rawRolls: [8, 12],
-      });
-      expect(windowEvents.filter(e => e.type === 'save-result').map(e => e.detail)).toEqual([{
-        promptId: 'test-prompt-id',
+      // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+      // after-auto-resolve): the auto-rolled save rides the prompt-free lane.
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         targetName: 'Goblin',
         saveType: 'WIS',
         saveDc: DC,
-        success: false,
-        roll: 8,
-        total: 10,
-        saveBonus: 2,
-        rawRolls: [8, 12],
-      }]);
+        dcSuccess: 'none',
+        condition: 'charmed',
+      }), { roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
+      expect(windowEvents.filter(e => e.type === 'save-result')).toEqual([]);
     });
 
     it('advantage is forwarded on the delegation; player targets never delegate', async () => {
@@ -297,7 +293,11 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
       await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
 
       expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
-      expect(sendSaveResult).toHaveBeenCalledTimes(1);
+      // NPC leg rode the prompt-free auto lane; the player leg armed the
+      // listener; neither books a saveResult any more.
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+      expect(createSaveListener).toHaveBeenCalledTimes(1);
+      expect(sendSaveResult).not.toHaveBeenCalled();
     });
   });
 

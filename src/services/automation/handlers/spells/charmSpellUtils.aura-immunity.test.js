@@ -60,6 +60,7 @@ const FROZEN_TS = 1700000000000;
 vi.mock('../../common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(() => 16),
     createSaveListener: vi.fn(),
+    createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -130,7 +131,7 @@ vi.mock('../../../combat/auras/auraConditionImmunity.js', async (importActual) =
 });
 
 import { handle } from './charmPersonHandler.js';
-import { createSaveListener } from '../../common/savePrompt.js';
+import { createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
@@ -204,6 +205,7 @@ beforeEach(() => {
     // Re-baseline EVERY overridable stub (clearAllMocks keeps mockReturnValue).
     getCombatContext.mockResolvedValue({ creatures: [] });
     createSaveListener.mockReturnValue({ promptId: 'p-1', promise: Promise.resolve(FAILED_SAVE) });
+    createAutoResolvedSave.mockReturnValue({ promptId: 'p-1', promise: Promise.resolve(FAILED_SAVE) });
     dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(FROZEN_TS);
 });
 let dateNowSpy;
@@ -321,15 +323,17 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
 
         // Inline adjudication arg order: rollSaveForCreature(creature, 'WIS', dc, disadvantage, advantage).
         expect(rollSaveForCreature).toHaveBeenCalledWith(gnoll, 'WIS', 16, false, false);
-        // Full-shape dispatch payload: bonus→saveBonus rename + rawRolls transport.
-        expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Gnoll', {
-            promptId: 'p-1',
+        // Prompt-free auto lane (bug-animal-friendship-npc-saveroll-prompt-
+        // mounts-stale-after-auto-resolve): no saveResult booking, no prompt.
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.anything(), {
             success: false,
             roll: 3,
             total: 5,
-            saveBonus: 2,
+            bonus: 2,
             rawRolls: [3],
         });
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(sendSaveResult).not.toHaveBeenCalled();
 
         expect(runtimeStore['Gnoll:activeConditions']).toBeUndefined();
         expect(setCalls).toHaveLength(0);

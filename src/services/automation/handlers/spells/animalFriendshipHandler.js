@@ -1,4 +1,4 @@
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -6,34 +6,8 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { isCreatureDead } from '../../../shared/hpModifier.js';
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
-}
 
 /**
  * Track that Animal Friendship was cast on a target so we can end the spell
@@ -185,6 +159,18 @@ function withRefusalNote(summary, refusedCount) {
         : summary;
 }
 
+// One target's save lane: an NPC beast rolls synchronously at cast time via
+// the prompt-free auto lane (Blindness/Deafness isNpc law — a save this
+// handler rolls itself never arms a prompt), everything else parks the
+// interactive save prompt through createSaveListener.
+function armTargetSave({ campaignName, saveConfig, cs, targetName, dc }) {
+    const creature = cs?.creatures?.find(c => c.name === targetName);
+    if (creature && creature.type === 'npc') {
+        return createAutoResolvedSave(campaignName, saveConfig, rollSaveForCreature(creature, 'WIS', dc, false, false));
+    }
+    return createSaveListener(campaignName, saveConfig);
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
@@ -216,14 +202,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     );
 
     for (const targetName of targets) {
-        const { promptId, promise } = createSaveListener(campaignName, {
+        const saveConfig = {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
             disadvantage: action.metaCtx?.metamagicHeighten,
             condition: 'charmed',
-        });
+        };
+
+        const { promptId, promise } = armTargetSave({ campaignName, saveConfig, cs: csForTracking, targetName, dc });
 
         addEntry(campaignName, {
             type: 'ability_use',
@@ -232,15 +220,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `${casterName} casts Animal Friendship on ${targetName}! ${targetName} must make a WIS save (DC ${dc}) or become Charmed.`,
             promptId,
         }).catch((e) => { console.error("[animalFriendship] Error:", e); });
-
-        // Auto-roll NPC saves
-        if (csForTracking?.creatures) {
-            const creature = csForTracking.creatures.find(c => c.name === targetName);
-            if (creature && creature.type === 'npc') {
-                const saveResult = rollSaveForCreature(creature, 'WIS', dc, false, false);
-                dispatchSaveResult({ campaignName, promptId, targetName, saveType: 'WIS', saveDc: dc, saveResult });
-            }
-        }
 
         const saveResult = await promise;
 

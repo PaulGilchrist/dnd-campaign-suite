@@ -1,6 +1,6 @@
 // Shared WIS-save "charm" spell pipeline for Charm Person / Charm Monster.
 // Both handlers differ only in metaCtx keys, rollType, and refusal text.
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -8,35 +8,9 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { spellNoticePopup } from './areaSpellUtils.js';
 import { getAuraConditionImmunities, auraCoversCondition, logAuraConditionImmunity } from '../../../combat/auras/auraConditionImmunity.js';
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
-}
 
 // Shared WIS NPC save (also used by Crown of Madness).
 // CLA-219: disadvantage (Heightened Spell / Magical Ambush via metaCtx
@@ -189,7 +163,7 @@ async function charmOneTarget({ campaignName, casterName, action, auto, config, 
     // CLA-219: Heightened Spell / Magical Ambush transport rides the charm lane once.
     const targetDisadvantage = !!action.metaCtx?.metamagicHeighten;
 
-    const { promptId, promise } = createSaveListener(campaignName, {
+    const saveConfig = {
         targetName,
         attackerName: casterName,
         saveType: 'WIS',
@@ -199,7 +173,17 @@ async function charmOneTarget({ campaignName, casterName, action, auto, config, 
         disadvantage: targetDisadvantage,
         condition: 'charmed',
         ...(config.saveConditions ? { saveConditions: config.saveConditions } : {}),
-    });
+    };
+
+    // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
+    // a save this lane rolls itself never arms a prompt.
+    const npcSave = isTargetNpc
+        ? rollNpcSave(targetCreature, dc, targetAdvantage, targetDisadvantage)
+        : null;
+
+    const { promptId, promise } = isTargetNpc
+        ? createAutoResolvedSave(campaignName, saveConfig, npcSave)
+        : createSaveListener(campaignName, saveConfig);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -208,17 +192,6 @@ async function charmOneTarget({ campaignName, casterName, action, auto, config, 
         description: `${casterName} casts ${action.name} on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${targetAdvantage ? ' with Advantage' : ''}${targetDisadvantage ? ' with Disadvantage' : ''} or become Charmed.`,
         promptId,
     }).catch((e) => { console.error(config.logPrefix, e); });
-
-    if (isTargetNpc) {
-        dispatchSaveResult({
-    campaignName,
-    promptId,
-    targetName,
-    saveType: 'WIS',
-    saveDc: dc,
-            saveResult: rollNpcSave(targetCreature, dc, targetAdvantage, targetDisadvantage),
-});
-    }
 
     const saveResult = await promise;
 

@@ -350,6 +350,52 @@ export function createSaveListener(campaignName, config) {
     return { promptId, promise: saveResultPromise };
 }
 
+// NPC auto-resolve lane (cast-time producer-rolled saves — Animal Friendship,
+// banishment, compulsion, crown of madness, dominate, imprisonment and the
+// charm lane): mirrors the shipped Blindness/Deafness handleApplyOverride
+// isNpc law (run AG witness: the NPC branch resolves SYNCHRONOUSLY with NO
+// save prompt at all). The previous createSaveListener + immediate local
+// `save-result` dispatch pairing armed the full prompt state (savePrompt
+// arrival key, pendingSavePrompts/pendingSaveListenerPrompts books,
+// saveResult booking) for a save the handler had ALREADY adjudicated: the
+// SSE echo mounted SavePromptModal ~300 ms after the producer's page-local
+// dispatch had resolved the chain, so an adjudicated save dwelled fully
+// interactive with Roll Save/Dismiss — inviting a second, contradictory
+// adjudication contradicting the applied state (bug-animal-friendship-npc-
+// saveroll-prompt-mounts-stale-after-auto-resolve) — and the book's
+// arm→evict→self-echo-reseed interleave raced a DELETE against a vanished
+// key (the per-cast 404 console line). Nothing is armed here: no arrival
+// key, no books, no result booking (every shared state of a prompt is for
+// coordinating a pending answer — this save has none). Only the generic
+// save_result outcome row rides, byte-identical to the one the live chain's
+// saveResultPromise writes. The returned shape matches createSaveListener
+// ({ promptId, promise }) so producers keep one awaited flow.
+export function createAutoResolvedSave(campaignName, config, saveResult) {
+    const detail = {
+        promptId: null,
+        targetName: config.targetName,
+        saveType: config.saveType || 'CON',
+        saveDc: config.saveDc,
+        success: saveResult.success,
+        roll: saveResult.roll,
+        total: saveResult.total,
+        saveBonus: saveResult.bonus,
+        rawRolls: saveResult.rawRolls,
+    };
+    // Resolves on a microtask, and the outcome row logs BEFORE the promise
+    // settles — the same ordering the live chain had: arm-time rows issued
+    // synchronously after createSaveListener (the ability_use cast row) land
+    // BEFORE the generic save_result row, and the consumer's post-await
+    // lane rows land after it.
+    const promise = Promise.resolve().then(async () => {
+        if (config.suppressOutcomeLog !== true) {
+            await logSaveOutcome(campaignName, config, detail);
+        }
+        return detail;
+    });
+    return { promptId: null, promise };
+}
+
 // Dismiss hygiene (backlog 2026-11-03 save-prompt-queue-dismiss-orphan):
 // createSaveListener registers the promptId in the campaign pendingSavePrompts
 // bucket (and pendingSaveListenerPrompts). Those rows are only pruned by the

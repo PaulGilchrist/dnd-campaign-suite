@@ -1,9 +1,8 @@
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
@@ -18,31 +17,6 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 // the primary ender (clearPendingExpirations, concentrationService.js:289,
 // untouched); the repeat-WIS-save lane ends it earlier by RAW; first seam wins.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
-}
 
 async function recordCrownSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult }) {
     await addTargetResult(campaignName, {
@@ -161,7 +135,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const { promptId, promise } = createSaveListener(campaignName, {
+    const saveConfig = {
         targetName,
         attackerName: casterName,
         saveType: 'WIS',
@@ -170,7 +144,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         advantage: saveAdvantage,
         disadvantage: !!action.metaCtx?.metamagicHeighten,
         condition: 'charmed',
-    });
+    };
+
+    // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
+    // a save this handler rolls itself never arms a prompt.
+    const isNpcTarget = targetInfo?.target?.type === 'npc';
+    const npcSave = isNpcTarget
+        ? rollNpcSave(targetInfo.cs?.creatures?.find(c => c.name === targetName), dc, saveAdvantage)
+        : null;
+
+    const { promptId, promise } = isNpcTarget
+        ? createAutoResolvedSave(campaignName, saveConfig, npcSave)
+        : createSaveListener(campaignName, saveConfig);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -179,18 +164,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         description: `${casterName} casts Crown of Madness on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${saveAdvantage ? ' with Advantage' : ''} or become Charmed.`,
         promptId,
     }).catch((e) => { console.error("[crownOfMadness] Error:", e); });
-
-    if (targetInfo?.target?.type === 'npc') {
-        const creature = targetInfo.cs?.creatures?.find(c => c.name === targetName);
-        dispatchSaveResult({
-    campaignName,
-    promptId,
-    targetName,
-    saveType: 'WIS',
-    saveDc: dc,
-    saveResult: rollNpcSave(creature, dc, saveAdvantage),
-});
-    }
 
     const saveResult = await promise;
 

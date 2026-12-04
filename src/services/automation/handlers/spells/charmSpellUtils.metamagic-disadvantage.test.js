@@ -55,6 +55,7 @@ vi.mock('../../../combat/auras/auraConditionImmunity.js', () => ({
 vi.mock('../../common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(() => 14),
     createSaveListener: vi.fn(),
+    createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -100,7 +101,7 @@ import { rollD20 } from '../../../dice/diceRoller.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { createSaveListener } from '../../common/savePrompt.js';
+import { createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { spellNoticePopup } from './areaSpellUtils.js';
@@ -177,6 +178,12 @@ beforeEach(() => {
         callOrder.push(`prompt:${cfg.targetName}`);
         return { promptId: 'p-1', promise: Promise.resolve({ success: false, roll: 5, total: 5, bonus: 0 }) };
     });
+    // Bandit boards are NPC — cast-time saves ride the prompt-free auto
+    // lane (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-after-auto-resolve).
+    createAutoResolvedSave.mockImplementation((campaignName, cfg) => {
+        callOrder.push(`auto:${cfg.targetName}`);
+        return { promptId: null, promise: Promise.resolve({ success: false, roll: 5, total: 5, bonus: 0 }) };
+    });
     storeSpellLastAttack.mockImplementation(() => { callOrder.push('storeSpellLastAttack'); });
     addTargetResult.mockImplementation((campaignName, r) => { addedResults.push(r); return Promise.resolve(); });
     spellNoticePopup.mockImplementation((name, description) => ({ type: 'popup', payload: { type: 'automation_info', name, description } }));
@@ -237,8 +244,8 @@ describe('CLA-219 foldMagicalAmbush — invisibility fold + early-return guard (
         const popup = await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'] } });
 
         expect(getRuntimeValue).toHaveBeenCalledWith(CASTER, 'activeConditions', CAMPAIGN);
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }), expect.anything());
         // Folded flag rides the auto-roll exactly once: disadvantage 4th arg.
         expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, true, false);
@@ -252,8 +259,8 @@ describe('CLA-219 foldMagicalAmbush — invisibility fold + early-return guard (
 
         await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'] } });
 
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'), expect.anything());
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, false);
     });
 
@@ -262,8 +269,8 @@ describe('CLA-219 foldMagicalAmbush — invisibility fold + early-return guard (
 
         await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'] }, playerStats: plainPlayerStats() });
 
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'), expect.anything());
     });
 
     it('early-return guard: pre-set metamagicHeighten + invisible caster leaves action.metaCtx untouched — disadvantage still applied exactly once', async () => {
@@ -278,8 +285,8 @@ describe('CLA-219 foldMagicalAmbush — invisibility fold + early-return guard (
         expect(action.metaCtx).toBe(metaRef);
         expect(getRuntimeValue).not.toHaveBeenCalledWith(CASTER, 'activeConditions', CAMPAIGN);
         // One prompt, disadvantage:true once, one auto-roll with the flag in arg 4.
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }), expect.anything());
         expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, true, false);
     });
@@ -293,8 +300,8 @@ describe('CLA-219 metamagicHeighten direct transport (utils:180, no ambush passi
             playerStats: plainPlayerStats(),
         });
 
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }), expect.anything());
         // Arg-order catcher: disadvantage is the 4th arg (advantage 5th stays false).
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, true, false);
         expect(logEntries.find(e => e.type === 'ability_use').description)
@@ -306,7 +313,7 @@ describe('CLA-219 metamagicHeighten direct transport (utils:180, no ambush passi
     it('control: no flag at all → prompt disadvantage:false and clean auto-roll args', async () => {
         await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'] }, playerStats: plainPlayerStats() });
 
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'));
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'), expect.anything());
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, false);
     });
 });
@@ -321,12 +328,11 @@ describe('resolveCharmTargetNames — metaCtx precedence and no-target refusal (
         });
 
         // Only the metaCtx target is adjudicated; the decoy never enters the pipeline.
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'));
-        expect(sendSaveResult).toHaveBeenCalledTimes(1);
-        expect(sendSaveResult).toHaveBeenCalledWith(CAMPAIGN, 'Bandit 1', expect.objectContaining({ promptId: 'p-1' }));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'), expect.anything());
+        expect(sendSaveResult).not.toHaveBeenCalled();
         expect(logEntries.filter(e => e.type === 'ability_use')).toHaveLength(1);
-        expect(createSaveListener.mock.calls.every(([, cfg]) => cfg.targetName !== 'Bandit 2')).toBe(true);
+        expect(createAutoResolvedSave.mock.calls.every(([, cfg]) => cfg.targetName !== 'Bandit 2')).toBe(true);
         expect(rollSaveForCreature.mock.calls.every(c => c[0].name !== 'Bandit 2')).toBe(true);
     });
 
@@ -337,6 +343,7 @@ describe('resolveCharmTargetNames — metaCtx precedence and no-target refusal (
         expect(popup.payload).toEqual({ type: 'automation_info', name: 'Charm Monster', description: 'No target selected. Charm Monster has no effect.' });
         expect(storeSpellLastAttack).not.toHaveBeenCalled();
         expect(createSaveListener).not.toHaveBeenCalled();
+        expect(createAutoResolvedSave).not.toHaveBeenCalled();
         expect(rollSaveForCreature).not.toHaveBeenCalled();
         expect(setCalls).toHaveLength(0);
         expect(expirationCalls).toHaveLength(0);
@@ -347,9 +354,9 @@ describe('resolveCharmTargetNames — metaCtx precedence and no-target refusal (
 describe('buildCharmSummary — saved-only branch (empty immune tail, full string)', () => {
     it('all targets saved: "No creatures charmed" branch with empty immune tail, zero charm writes', async () => {
         rollD20.mockReturnValue(19); // auto-roll 19 + wis 2 = 21 ≥ 14, consistent with listener success
-        createSaveListener.mockImplementation((campaignName, cfg) => {
-            callOrder.push(`prompt:${cfg.targetName}`);
-            return { promptId: 'p-1', promise: Promise.resolve({ success: true, roll: 19, total: 21, bonus: 2 }) };
+        createAutoResolvedSave.mockImplementation((campaignName, cfg) => {
+            callOrder.push(`auto:${cfg.targetName}`);
+            return { promptId: null, promise: Promise.resolve({ success: true, roll: 19, total: 21, bonus: 2 }) };
         });
 
         const popup = await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'] } });
@@ -368,8 +375,8 @@ describe('charmAdvantages advantage leg (utils:178)', () => {
         // getTargetHealthAdvantage on the multi-target chooser rebuild.
         await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'], charmMonsterAdvantages: { 'Bandit 1': true } } });
 
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { advantage: true }));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { advantage: true }), expect.anything());
         // Arg-order catcher: advantage is the 5th arg (disadvantage 4th stays false).
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, true);
         expect(logEntries.find(e => e.type === 'ability_use').description)
@@ -379,8 +386,8 @@ describe('charmAdvantages advantage leg (utils:178)', () => {
     it('auto.advantage fallback (single-target chooser shape): same advantage:true prompt', async () => {
         await cast({ automationOverrides: { targetName: 'Bandit 1', advantage: true } });
 
-        expect(createSaveListener).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { advantage: true }));
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { advantage: true }), expect.anything());
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, true);
     });
 });
@@ -401,8 +408,8 @@ describe('storeSpellLastAttack — once per cast, before the target loop (utils:
             saveDc: 14,
             attackScope: 'single',
         });
-        expect(callOrder).toEqual(['storeSpellLastAttack', 'prompt:Bandit 1', 'prompt:Bandit 2']);
-        expect(createSaveListener).toHaveBeenCalledTimes(2);
+        expect(callOrder).toEqual(['storeSpellLastAttack', 'auto:Bandit 1', 'auto:Bandit 2']);
+        expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
     });
 });
 

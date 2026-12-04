@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -75,7 +76,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
 }));
 
 import { handle, endAnimalFriendshipEarly, isAnimalFriendshipActive } from './animalFriendshipHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -106,10 +107,12 @@ function makeAction(automation = {}, actionOverrides = {}) {
 
 function setupBaseMocks(saveResult = { success: true }) {
   buildSaveDc.mockReturnValue(15);
-  createSaveListener.mockReturnValue({
+  const lane = {
     promptId: 'test-prompt-id',
     promise: Promise.resolve(saveResult),
-  });
+  };
+  createSaveListener.mockReturnValue(lane);
+  createAutoResolvedSave.mockReturnValue(lane);
 }
 
 // Auto-rolling Beast Wolf that succeeds via the listener promise.
@@ -177,20 +180,25 @@ describe('animalFriendshipHandler', () => {
       );
     });
 
-    it('NPC lane: auto-rolls the save, dispatches the result, logs save_result', async () => {
+    it('NPC lane: auto-rolls the save through the prompt-free auto-resolve lane, logs save_result', async () => {
       autoRollWolfSucceeds();
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(rollSaveForCreature).toHaveBeenCalledWith({ name: 'Wolf', type: 'npc', saveBonuses: { WIS: 2 } }, 'WIS', 15, false, false);
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Wolf', {
-        promptId: 'test-prompt-id',
-        success: true,
-        roll: 15,
-        total: 17,
-        saveBonus: 2,
-        rawRolls: [15],
-      });
+      // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+      // after-auto-resolve): a save this handler rolls itself never arms a
+      // prompt — no arrival key, no books, no result booking.
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Wolf',
+        saveType: 'WIS',
+        saveDc: 15,
+        dcSuccess: 'none',
+        disadvantage: undefined,
+        condition: 'charmed',
+      }, { roll: 15, total: 17, bonus: 2, success: true, rawRolls: [15] });
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
       expect(result.type).toBe('popup');
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
@@ -343,7 +351,8 @@ describe('animalFriendshipHandler', () => {
 
       await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenCalledTimes(2);
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
+      expect(createSaveListener).not.toHaveBeenCalled();
       expect(rollSaveForCreature).toHaveBeenCalledTimes(2);
       expect(addEntry.mock.calls.some(c => c[1]?.targetName === 'Snake')).toBe(false);
     });
@@ -370,7 +379,8 @@ describe('animalFriendshipHandler', () => {
 
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenCalledTimes(3);
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(3);
+      expect(createSaveListener).not.toHaveBeenCalled();
       expect(rollSaveForCreature).toHaveBeenCalledTimes(3);
       expect(result.payload.description).toContain('affects 3 creature');
     });
@@ -396,8 +406,10 @@ describe('animalFriendshipHandler', () => {
 
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      // One save listener + one NPC auto-roll + one ability_use per Beast
-      expect(createSaveListener).toHaveBeenCalledTimes(2);
+      // One auto-resolved save + one NPC auto-roll + one ability_use per
+      // Beast — the prompt-free NPC lane never arms a listener.
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
+      expect(createSaveListener).not.toHaveBeenCalled();
       expect(rollSaveForCreature).toHaveBeenCalledTimes(2);
       const abilityUses = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
       expect(abilityUses.length).toBe(2);
@@ -481,7 +493,8 @@ describe('animalFriendshipHandler', () => {
 
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+      expect(createSaveListener).not.toHaveBeenCalled();
       expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
       expect(setRuntimeValue).toHaveBeenCalledWith('Wolf 2', 'activeConditions', ['charmed'], campaignName);
       expect(setRuntimeValue).not.toHaveBeenCalledWith('Wolf 1', 'activeConditions', expect.anything(), campaignName);

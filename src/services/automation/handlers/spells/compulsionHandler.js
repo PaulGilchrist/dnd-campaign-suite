@@ -1,4 +1,4 @@
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -6,7 +6,6 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
@@ -17,31 +16,6 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 // (clearPendingExpirations, concentrationService.js:289, untouched); whichever
 // seam/clock hits first ends it. Shared recipe with compulsionService.js.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
-}
 
 function rollNpcCompulsionSave(targetInfo, targetName, dc, saveAdvantage) {
     const cs = targetInfo.cs;
@@ -121,7 +95,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const { promptId, promise } = createSaveListener(campaignName, {
+    const saveConfig = {
         targetName,
         attackerName: casterName,
         saveType: 'WIS',
@@ -130,7 +104,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         advantage: saveAdvantage,
         disadvantage: !!action.metaCtx?.metamagicHeighten,
         condition: 'charmed',
-    });
+    };
+
+    // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
+    // a save this handler rolls itself never arms a prompt.
+    const isNpcTarget = targetInfo?.target?.type === 'npc';
+    const npcSave = isNpcTarget ? rollNpcCompulsionSave(targetInfo, targetName, dc, saveAdvantage) : null;
+
+    const { promptId, promise } = isNpcTarget
+        ? createAutoResolvedSave(campaignName, saveConfig, npcSave)
+        : createSaveListener(campaignName, saveConfig);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -139,11 +122,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         description: `${casterName} casts Compulsion on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${saveAdvantage ? ' with Advantage' : ''} or become Charmed.`,
         promptId,
     }).catch((e) => { console.error("[compulsion] Error:", e); });
-
-    if (targetInfo?.target?.type === 'npc') {
-        const saveResult = rollNpcCompulsionSave(targetInfo, targetName, dc, saveAdvantage);
-        dispatchSaveResult({ campaignName, promptId, targetName, saveType: 'WIS', saveDc: dc, saveResult });
-    }
 
     const saveResult = await promise;
 

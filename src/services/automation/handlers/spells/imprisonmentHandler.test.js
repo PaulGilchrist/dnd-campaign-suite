@@ -50,6 +50,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
+  createAutoResolvedSave: vi.fn(),
 }));
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -93,7 +94,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 }));
 
 import { handle } from './imprisonmentHandler.js';
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -133,10 +134,12 @@ function setupBaseMocks(saveResult = { success: true, roll: 12, total: 14, bonus
   getCombatContext.mockResolvedValue({ creatures: [creature] });
   resolveTarget.mockResolvedValue({ target: creature });
   buildSaveDc.mockReturnValue(15);
-  createSaveListener.mockReturnValue({
+  const lane = {
     promptId: 'test-prompt-id',
     promise: Promise.resolve(saveResult),
-  });
+  };
+  createSaveListener.mockReturnValue(lane);
+  createAutoResolvedSave.mockReturnValue(lane);
   return creature;
 }
 
@@ -272,7 +275,7 @@ describe('imprisonmentHandler.handle (live: index.js L591 automation.imprisonmen
     });
   });
 
-  describe('NPC auto-roll lane (rollNpcImprisonmentSave L71-79 → dispatchSaveResult L46-69)', () => {
+  describe('NPC auto-roll lane (rollNpcImprisonmentSave → prompt-free createAutoResolvedSave)', () => {
     it('NPC target: rolls via rollSaveForCreature once with the exact identity creature and (WIS, dc, no disadvantage, no advantage)', async () => {
       const creature = setupBaseMocks({ success: false, roll: 5, total: 7, bonus: 2 }, true);
       rollSaveForCreature.mockReturnValue({ success: false, roll: 5, total: 7, bonus: 2, rawRolls: [5] });
@@ -284,10 +287,10 @@ describe('imprisonmentHandler.handle (live: index.js L591 automation.imprisonmen
       expect(rollSaveForCreature).toHaveBeenCalledWith(creature, 'WIS', 15, false, false);
     });
 
-    it('dispatches the AUTO-ROLL result (not the listener result): bonus→saveBonus mapping + exact window save-result detail', async () => {
+    it('resolves the AUTO-ROLL result via the prompt-free lane — no prompt arm, no booking, no window dispatch', async () => {
       setupBaseMocks({ success: false, roll: 11, total: 13, bonus: 9 }, true);
       // Deliberately distinct from the listener-resolve values so the pin
-      // proves dispatch consumed rollNpcImprisonmentSave's result (L220-221).
+      // proves the auto lane consumed rollNpcImprisonmentSave's result.
       rollSaveForCreature.mockReturnValue({ success: false, roll: 5, total: 7, bonus: 2, rawRolls: [5, 9] });
 
       const events = [];
@@ -299,27 +302,19 @@ describe('imprisonmentHandler.handle (live: index.js L591 automation.imprisonmen
         window.removeEventListener('save-result', listener);
       }
 
-      expect(sendSaveResult).toHaveBeenCalledTimes(1);
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', {
-        promptId: 'test-prompt-id',
-        success: false,
-        roll: 5,
-        total: 7,
-        saveBonus: 2,
-        rawRolls: [5, 9],
-      });
-      expect(events).toHaveLength(1);
-      expect(events[0].detail).toEqual({
-        promptId: 'test-prompt-id',
+      // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
+      // after-auto-resolve): an auto-rolled save never arms shared prompt state.
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
+      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'WIS',
         saveDc: 15,
-        success: false,
-        roll: 5,
-        total: 7,
-        saveBonus: 2,
-        rawRolls: [5, 9],
-      });
+        dcSuccess: 'none',
+        disadvantage: false,
+      }, { success: false, roll: 5, total: 7, bonus: 2, rawRolls: [5, 9] });
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
+      expect(events).toHaveLength(0);
     });
 
     it('player target: never auto-rolls and never dispatches a save-result (player answers the prompt; no double-resolve)', async () => {

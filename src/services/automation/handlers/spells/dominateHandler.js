@@ -1,10 +1,9 @@
-import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollNpcSave } from './charmSpellUtils.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
@@ -54,31 +53,6 @@ function resolveDominateClock(authoredDuration) {
         console.error(`[dominateHandler] Unparseable authored duration "${authoredDuration}" — no backstop clock armed (concentration/repeat-save enders remain)`);
     }
     return clock;
-}
-
-function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
-    sendSaveResult(campaignName, targetName, {
-        promptId,
-        success: saveResult.success,
-        roll: saveResult.roll,
-        total: saveResult.total,
-        saveBonus: saveResult.bonus,
-        rawRolls: saveResult.rawRolls,
-    });
-
-    window.dispatchEvent(new CustomEvent('save-result', {
-        detail: {
-            promptId,
-            targetName,
-            saveType,
-            saveDc,
-            success: saveResult.success,
-            roll: saveResult.roll,
-            total: saveResult.total,
-            saveBonus: saveResult.bonus,
-            rawRolls: saveResult.rawRolls,
-        },
-    }));
 }
 
 async function recordDominateSuccess({ campaignName, casterName, spellName, targetName, dc, saveResult }) {
@@ -200,7 +174,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const { promptId, promise } = createSaveListener(campaignName, {
+    const saveConfig = {
         targetName,
         attackerName: casterName,
         saveType: 'WIS',
@@ -209,7 +183,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         advantage: saveAdvantage,
         disadvantage: !!action.metaCtx?.metamagicHeighten,
         condition: 'charmed',
-    });
+    };
+
+    // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
+    // a save this handler rolls itself never arms a prompt.
+    const isNpcTarget = targetInfo?.target?.type === 'npc';
+    const npcSave = isNpcTarget
+        ? rollNpcSave(targetInfo.cs?.creatures?.find(c => c.name === targetName), dc, saveAdvantage)
+        : null;
+
+    const { promptId, promise } = isNpcTarget
+        ? createAutoResolvedSave(campaignName, saveConfig, npcSave)
+        : createSaveListener(campaignName, saveConfig);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -218,18 +203,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         description: `${casterName} casts ${spellName} on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${saveAdvantage ? ' with Advantage' : ''} or become Charmed.`,
         promptId,
     }).catch((e) => { console.error(`[${spellName}] Error:`, e); });
-
-    if (targetInfo?.target?.type === 'npc') {
-        const creature = targetInfo.cs?.creatures?.find(c => c.name === targetName);
-        dispatchSaveResult({
-    campaignName,
-    promptId,
-    targetName,
-    saveType: 'WIS',
-    saveDc: dc,
-    saveResult: rollNpcSave(creature, dc, saveAdvantage),
-});
-    }
 
     const saveResult = await promise;
 
