@@ -60,3 +60,31 @@ First investigation step: add a temporary log/console in `forcecageService.js` a
 ## Severity
 
 **Data integrity risk** — the persisted te + board-row concentration objects encode false rules semantics for a 5e cage (a subsequent concentration-cast SHOULD break it per 2024 but MUST NOT per 5e RAW; sweep/break lanes will act on the wrong shape). Not rated broken-feature because the cage itself (trap, clocks, material, rows) lands correctly.
+
+## Resolution
+
+**FIXED 2026-12-04 (fix subagent run).** The "Likely location" guess was WRONG and the "Suggested fix"'s second alternative was right: the live lane never reads `playerStats.rules` at all because it never touches `forcecageService.js`.
+
+### What was actually wrong
+
+There are TWO Forcecage envelope producers, and #1365 only fixed one:
+
+- `triggerSpells.js → forcecageService.triggerForcecage` — correctly branch-per-ruleset (#1365). This lane is only reachable for casts the sheet gates do NOT arm.
+- The sheet's actual cast lane: `spellGates.gateForcecage` arms the CreatureSelectionModal area helper → `useAreaEffectHandlers.handleForcecageConfirm` built its own action **with the 2024 diskRow HARDCODED** (`duration:'Concentration, up to 1 hour', concentration:true, ruleset:'2024'`) straight against `executeHandler`, for EVERY ruleset. The `forcecageService.test.js` header even admitted the bypass ("it does NOT route through this service, so it is not this lane's contract") — the rules flip was a red herring: ANY lv7+ 5e caster through the sheet's area helper would land the 2024 envelope. `forcecageHandler.js` is honest — it consumes whatever `action.automation.duration/.concentration` the producer stamps (facets 3), which is why the clock was right while concentration was wrong.
+
+### The fix
+
+- `src/hooks/combat/useSpellMetamagicFlow/useAreaEffectHandlers.js` — `handleForcecageConfirm` now DELEGATES to `triggerForcecage(pending.spell, { creatures: result }, playerStats, campaignName, null)`, the sole #1365-branch producer, mirroring the established gated-confirm-lane idiom (`useComplexSpellHandlers.js:183 handleBanishmentConfirm → triggerBanishment`). One envelope producer, one branch; the hardcoded block is deleted (no-legacy). Payment/material/log rows stay lane-owned, untouched.
+- `src/hooks/combat/useSpellMetamagicFlow/confirm-payloads.test.js` — Forcecage row re-anchored from `automation.executeHandler` to `triggerForcecage` (lane authority moved with the delegation; mock added alongside the other trigger-service rows).
+- `src/services/rules/features/forcecageService.test.js` — header note corrected (the confirm lane is now a passthrough caller).
+- NEW `src/hooks/combat/useSpellMetamagicFlow/useAreaEffectHandlers.forcecage-envelope.test.js` — regression pin at the lane×service seam (real `forcecageService`, mocked `executeHandler` terminal): gate → confirm commits `action.automation` byte-equal to the caster's disk row per host ruleset — `rules:'5e'` ⇒ `{duration:'1 hour', concentration:false, ruleset:'5e'}`, rules-absent ⇒ 5e branch, `rules:'2024'` ⇒ concentrated 2024 block — plus disk-canon precondition and metaCtx/campaign/mapName passthrough.
+
+No data migration needed: no shipped product campaign can hold a bad 5e-forcecage te (the defect required a flipped rig; test-campaign store was cleared at exit).
+
+### Verification
+
+- **Live repro (pre-fix, cold pair + fresh browser, sanctioned AberrantSorcerer 5e-flip rig):** cast centering FeyRanger persisted te `{duration:'concentration', concentration:true}` + board-row `concentration:{spell:'Forcecage',dc:14}` — face reproduced 1/1, matching the filed 2/2.
+- **Live re-verify (post-fix, fresh cold pair + cleared store + battle-arena re-activated):** same rig, same steps → te row `{target:'FeyRanger',effect:'forcecage',source:'AberrantSorcerer',dc:14,saveAbility:'CHA',duration:'1 hour'}` with **no concentration field**; caster combatSummary row `concentration: null`; twin `{remove_target_effect,forcecage}` r600/`until:'rest'` clock byte-unchanged; slot7 paid; log = `material_consumed` + ONE `spell` + ONE `condition` row ending honest `… Dispel Magic. 1 hour.` (no 'Concentration' word). EXACT as Expected. The second cage (EvasiveFighter) was blocked by the rig's own Note-#58 strict-throw chain (app re-persisted `magicItems:null` after commit #1, unmounting the 5e sheet) — target-independent replacement logic is unit-pinned instead.
+- **2024 control leg (adjacent-behavior sanity):** fixture restored to native 2024 (Orc/Aberrant-Sorcery mounts clean) + TEMP Forcecage/dust grant, same cast → popup `Duration: Concentration, up to 1 hour`, te `{duration:'concentration', concentration:true}`, board-row `concentration:{spell:'Forcecage',dc:13}` armed, r600/'rest' clock, slot paid, note ends `Concentration, up to 1 hour.` — 2024 branch untouched and live through the SAME delegated lane.
+- **Tests:** new envelope test 4/4; `useSpellMetamagicFlow/` folder + `forcecageService.test.js` + `forcecageHandler.test.js` = 44 files/560 tests green; `returnValue` + `handler-guards` 129 green; `npm run lint` zero warnings.
+- **Exit ceremony:** Admin-panel both-clears (DeleteConfirmModal) → store `{}` + log `[]` + disk store files ABSENT; AberrantSorcerer restored byte-exact `b4864b73c460e152689e04d5fdd5008c` (server stopped + browser closed); DW pin `e754d3e7…` unchanged; `git status --porcelain public/` EMPTY; dev pair killed, :80+:5173 dark.

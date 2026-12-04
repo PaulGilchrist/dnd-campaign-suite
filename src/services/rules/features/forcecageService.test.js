@@ -5,9 +5,14 @@
  * triggerSpells.js:348-350 handleForcecage (re-gates the same lowercase exact name
  * upstream and passes metaCtx VERBATIM — no spellSaveDc spread; dispatched from
  * execution/index.js:309). Defense-in-depth re-gate inside this service is pinned
- * here anyway. The CharSpells modal-confirm lane (useAreaEffectHandlers.js:37+)
- * builds its own forcecage action straight against executeHandler — it does NOT
- * route through this service, so it is not this lane's contract. Every other
+ * here anyway. The CharSpells modal-confirm lane (useAreaEffectHandlers.js)
+ * DELEGATES here (fix bug-5e-forcecage-stamps-2024-concentration-envelope,
+ * 2026-12-04): it previously built its own forcecage action straight against
+ * executeHandler with the 2024 block HARDCODED — a second, rules-blind envelope
+ * producer the #1365 branch never reached — so 5e casts through the area helper
+ * persisted the 2024 concentration envelope. The confirm lane is now a
+ * passthrough caller of this service; its envelope pin lives in
+ * useAreaEffectHandlers.forcecage-envelope.test.js. Every other
  * forcecage mention in tests vi.mock's this module (caller-evidence grep,
  * 2026-10-20) — this is the sole lane exercising its internals.
  * Downstream owned by forcecageHandler.test.js (dispatch automation/index.js

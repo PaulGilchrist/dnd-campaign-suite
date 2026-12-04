@@ -19,6 +19,7 @@ import { triggerRevivify } from '../../../services/rules/features/revivifyServic
 import { triggerHealingWord } from '../../../services/rules/features/healingWordService.js';
 import { confirmRemoveCurse } from '../../../services/rules/features/removeCurseService.js';
 import { confirmRegenerate } from '../../../services/rules/features/regenerateService.js';
+import { triggerForcecage } from '../../../services/rules/features/forcecageService.js';
 import { applyPolymorph } from '../../../services/automation/handlers/spells/polymorphService.js';
 import { applyTruePolymorph } from '../../../services/automation/handlers/spells/truePolymorphService.js';
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js';
@@ -146,6 +147,9 @@ vi.mock('../../../services/rules/features/removeCurseService.js', () => ({
 vi.mock('../../../services/rules/features/regenerateService.js', () => ({
   confirmRegenerate: vi.fn(),
 }));
+vi.mock('../../../services/rules/features/forcecageService.js', () => ({
+  triggerForcecage: vi.fn(),
+}));
 
 vi.mock('../../../services/automation/handlers/spells/polymorphService.js', () => ({
   applyPolymorph: vi.fn(),
@@ -219,11 +223,13 @@ const POPUP_CASES = [
   { spell: 'Stone Skin', level: 4, range: 'Touch', handler: 'handleStoneSkinConfirm', arg: ['Goblin A'], apply: automation.applyStoneSkinHandler, popup: 'stoneSkin-popup' },
   // string-target lane
   { spell: 'Sanctuary', level: 1, range: '30 feet', handler: 'handleSanctuaryConfirm', arg: ['Goblin A'], apply: automation.handleSanctuary, popup: 'sanctuary-popup' },
-  // executeHandler lanes (runConfusion shows; the globe/forcecage/antimagic twins
-  // route through their own area-handler callbacks which also surface the payload)
+  // executeHandler lanes (runConfusion shows; the globe/antimagic twins route
+  // through their own area-handler callbacks which also surface the payload;
+  // Forcecage rides the #1365 rule-branched service — bug-5e-forcecage-stamps-
+  // 2024-concentration-envelope)
   { spell: 'Confusion', level: 4, range: '90 feet', handler: 'handleConfusionConfirm', arg: ['Goblin A'], apply: automation.executeHandler, popup: 'confusion-popup' },
   { spell: 'Globe of Invulnerability', level: 6, range: 'Self', handler: 'handleGlobeConfirm', arg: ['Goblin A'], apply: automation.executeHandler, popup: 'globe-popup' },
-  { spell: 'Forcecage', level: 7, range: '100 feet', handler: 'handleForcecageConfirm', arg: ['Goblin A'], apply: automation.executeHandler, popup: 'forcecage-popup' },
+  { spell: 'Forcecage', level: 7, range: '100 feet', handler: 'handleForcecageConfirm', arg: ['Goblin A'], apply: triggerForcecage, popup: 'forcecage-popup' },
   { spell: 'Antimagic Field', level: 8, range: 'Self', handler: 'handleAntimagicFieldConfirm', arg: ['Goblin A'], apply: automation.executeHandler, popup: 'antimagic-popup' },
   // healing-word object payload (buildHealingWordPopup shape)
   {

@@ -3,6 +3,7 @@ import { addEntry } from '../../../services/ui/logService.js'
 import { executeHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
 import { isFreeCastAuthorized, prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
+import { triggerForcecage } from '../../../services/rules/features/forcecageService.js'
 
 // Bug (2026-12-01, forcecage/globe/antimagic free casts): these raw confirm
 // lanes bypassed payment entirely. Gates arm pendings UNPAID (spellGates.js
@@ -79,21 +80,18 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useAreaEffectHandlers:log-error]", e); })
 
-    const action = {
-      name: pending.spellName,
-      spell: pending.spell,
-      automation: {
-        type: 'forcecage',
-        saveDc: 'ability',
-        saveAbility: 'CHA',
-        duration: 'Concentration, up to 1 hour',
-        concentration: true,
-        ruleset: '2024',
-        range: pending.range,
-      },
-      metaCtx: { creatures: result },
-    }
-    const popup = await executeHandler(action, playerStats, campaignName, null)
+    // The #1365 ruleset branch owns the Forcecage diskRow envelope SOLELY in
+    // forcecageService.js — this lane previously hardcoded the 2024 block
+    // ('Concentration, up to 1 hour', concentration true, ruleset '2024')
+    // straight against executeHandler, so a 5e host casting through the area
+    // helper persisted the 2024 concentration envelope (te concentration +
+    // board-row addConcentration) that the 5e disk row (spells.json '1 hour',
+    // concentration FALSE) forbids — bug-5e-forcecage-stamps-2024-concentration-
+    // envelope. Delegate to the service exactly like the gated sibling lanes
+    // that call their trigger service (useComplexSpellHandlers.js:183
+    // handleBanishmentConfirm → triggerBanishment): same playerStats the sheet
+    // renders, one branch producer.
+    const popup = await triggerForcecage(pending.spell, { creatures: result }, playerStats, campaignName, null)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
