@@ -8,6 +8,7 @@ import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isCreatureDead } from '../../../shared/hpModifier.js';
 
 function dispatchSaveResult({ campaignName, promptId, targetName, saveType, saveDc, saveResult }) {
     sendSaveResult(campaignName, targetName, {
@@ -144,6 +145,46 @@ async function applyAnimalFriendshipCharm({ campaignName, casterName, action: _a
     affectedTargets.push(`${targetName} is Charmed by Animal Friendship.`);
 }
 
+/**
+ * Death-gate belt (canonical isCreatureDead model, gateRevivify sibling):
+ * resolveBeasts already keeps corpses out of the picker, but a Beast can
+ * still die during the picker dwell — refuse the stale listing with an
+ * honest animal_friendship_refused row (the refuse-must-log law, mage_armor_-
+ * and revivify_refused family) and ZERO other writes: no save listener, no
+ * save roll, no condition, no clock, no tracking key. Returns the living
+ * targets and how many corpses were refused.
+ */
+function refuseDeadTargets(targets, cs, { campaignName, casterName, spellName }) {
+    const livingTargets = [];
+    let refusedCount = 0;
+    for (const targetName of targets) {
+        if (isCreatureDead(cs, targetName)) {
+            refusedCount++;
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'animal_friendship_refused',
+                reason: 'dead_target',
+                characterName: casterName,
+                abilityName: spellName,
+                spellName,
+                targetName,
+                description: `${targetName} is dead — Animal Friendship requires a living Beast. No effect.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error("[animalFriendship] Error:", e); });
+        } else {
+            livingTargets.push(targetName);
+        }
+    }
+    return { livingTargets, refusedCount };
+}
+
+// Honest disclosure of refused corpses in the result popup copy.
+function withRefusalNote(summary, refusedCount) {
+    return refusedCount > 0
+        ? `${summary} ${refusedCount} target(s) refused — Animal Friendship requires a living Beast.`
+        : summary;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
@@ -168,8 +209,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     let savedCount = 0;
     const affectedTargets = [];
 
-    // Limit to maxTargets based on slot level
-    const targets = targetNames.slice(0, maxTargets);
+    // Limit to maxTargets based on slot level; corpses are refused at the belt.
+    const { livingTargets: targets, refusedCount } = refuseDeadTargets(
+        targetNames.slice(0, maxTargets), csForTracking,
+        { campaignName, casterName, spellName: action.name },
+    );
 
     for (const targetName of targets) {
         const { promptId, promise } = createSaveListener(campaignName, {
@@ -235,7 +279,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: summary,
+            description: withRefusalNote(summary, refusedCount),
         },
     };
 }

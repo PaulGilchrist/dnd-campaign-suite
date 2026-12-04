@@ -91,6 +91,39 @@ describe('SP-002 gateAnimalFriendship — beast-only picker + upcast maxTargets 
     expect(pending).toBeUndefined();
   });
 
+  // Regression: bug-animal-friendship-charms-defeated-corpse — resolveBeasts
+  // had NO death filter, so a 0-HP wolf corpse stayed ENABLED in the picker
+  // and the full charm chain (condition/clock/tracking key/log rows) landed
+  // on the .creature-defeated card.
+  it('excludes defeated beasts (0 HP = canonical isCreatureDead) from the picker', async () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [
+        { name: 'Wild_Sage_Druid', type: 'player' },
+        { name: 'Wolf', type: 'npc', currentHp: 0, maxHp: 11 },
+        { name: 'Hawk', type: 'npc', currentHp: 5, maxHp: 5 },
+      ],
+    });
+
+    const { handled, pending } = await gate({ ...AF });
+
+    expect(handled).toBe(true);
+    expect(pending.creatureTargets).toEqual(['Hawk']);
+  });
+
+  it('returns false when the only beast is a corpse (nothing living to charm)', async () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [
+        { name: 'Wild_Sage_Druid', type: 'player' },
+        { name: 'Wolf', type: 'npc', currentHp: 0, maxHp: 11 },
+      ],
+    });
+
+    const { handled, pending } = await gate({ ...AF });
+
+    expect(handled).toBe(false);
+    expect(pending).toBeUndefined();
+  });
+
   it('falls back to a cap of 1 when upcast data is missing (5e data row shape)', async () => {
     const { pending } = await gate({ name: 'Animal Friendship', level: 1, range: '30 feet', casting_time: 'Action' });
 

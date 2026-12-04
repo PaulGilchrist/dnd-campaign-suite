@@ -3,6 +3,7 @@ import { getMonsterData } from '../../services/npcs/monsterUtils.js';
 import { getRuntimeValue } from '../runtime/useRuntimeState.js';
 import { isStable } from '../../services/combat/conditions/deathSaveRules.js';
 import { isCreaturePresent } from '../../services/combat/creaturePresence.js';
+import { isCreatureDead } from '../../services/shared/hpModifier.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -79,16 +80,17 @@ export async function resolveHumanoids(campaignName, casterName) {
 
 export async function resolveBeasts(campaignName) {
   const cs = getCombatSummary(campaignName);
-  const allCreatureNames = cs?.creatures?.map(c => c.name) || [];
   const beastTargets = [];
-  for (const creatureName of allCreatureNames) {
-    const csCheck = getCombatSummary(campaignName);
-    const creature = csCheck?.creatures?.find(c => c.name === creatureName);
-    if (creature?.type === 'player') continue;
+  for (const creature of cs?.creatures || []) {
+    if (creature.type === 'player') continue;
+    // Death gate (SP-100 idiom, gateRevivify sibling): per the canonical
+    // isCreatureDead model a monster at 0 HP is DEAD — a corpse is not a
+    // living Beast, so it never reaches the Animal Friendship picker.
+    if (isCreatureDead(cs, creature.name)) continue;
     try {
-      const monsterData = await getMonsterData(creatureName, null);
+      const monsterData = await getMonsterData(creature.name, null);
       if (monsterData?.type && monsterData.type.toLowerCase() === 'beast') {
-        beastTargets.push(creatureName);
+        beastTargets.push(creature.name);
       }
     } catch { /* Not a known monster, skip */ }
   }

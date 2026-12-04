@@ -425,6 +425,69 @@ describe('animalFriendshipHandler', () => {
         appliedDamage: 0,
       });
     });
+
+    // Regression: bug-animal-friendship-charms-defeated-corpse — the handler had
+    // no death gate, so a target that died mid-picker-dwell (stale listing past
+    // the resolveBeasts gate) auto-rolled its save against the corpse and wrote
+    // charmed + clock + tracking key + log rows onto it.
+    it('death-gate belt: refuses a 0-HP corpse with one animal_friendship_refused row and zero writes', async () => {
+      setupBaseMocks({ success: false });
+      getRuntimeValue.mockReturnValue([]);
+      getCombatContext.mockResolvedValue({
+        creatures: [{ name: 'Wolf', type: 'npc', currentHp: 0, maxHp: 11, saveBonuses: { WIS: 2 } }],
+      });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      // No save listener armed, no auto-roll, no adjudication, no state writes.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(rollSaveForCreature).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(addTargetResult).not.toHaveBeenCalled();
+      // The refusal row is the ONLY log written for the dead target.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'automation',
+          automationType: 'animal_friendship_refused',
+          reason: 'dead_target',
+          characterName: 'TestCaster',
+          targetName: 'Wolf',
+          description: 'Wolf is dead — Animal Friendship requires a living Beast. No effect.',
+        }),
+      );
+      expect(result.payload.description).toContain('No creatures affected');
+      expect(result.payload.description).toContain('1 target(s) refused — Animal Friendship requires a living Beast.');
+    });
+
+    it('death-gate belt: a live Beast beside a corpse still saves and charms normally', async () => {
+      setupBaseMocks({ success: false });
+      getRuntimeValue.mockReturnValue([]);
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'Wolf 1', type: 'npc', currentHp: 0, maxHp: 11, saveBonuses: { WIS: 2 } },
+          { name: 'Wolf 2', type: 'npc', currentHp: 7, maxHp: 7, saveBonuses: { WIS: 1 } },
+        ],
+      });
+      rollSaveForCreature.mockReturnValue({ roll: 2, total: 3, bonus: 1, success: false, rawRolls: [2] });
+
+      const action = makeAction(
+        { targetNames: ['Wolf 1', 'Wolf 2'], saveDc: 17 },
+        { spellSlotLevel: 2 },
+      );
+
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(createSaveListener).toHaveBeenCalledTimes(1);
+      expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Wolf 2', 'activeConditions', ['charmed'], campaignName);
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('Wolf 1', 'activeConditions', expect.anything(), campaignName);
+      expect(result.payload.description).toContain('affects 1 creature');
+      expect(result.payload.description).toContain('1 target(s) refused');
+    });
   });
 
   describe('endAnimalFriendshipEarly', () => {
