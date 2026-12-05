@@ -754,10 +754,12 @@ function EmptyCampaignStage({ activeView, characters, showCharacterWizard, showE
 // Starter-checklist deep links (backlog 2026-11-11 KW): plain steps just
 // switch views exactly like the sidebar handlers; the "Join <wave>" step
 // additionally fires the EncounterBuilder Load-modal signal so the saved-wave
-// list opens automatically (per-client UI intent, never synced).
-function handleChecklistNavigate(view, intent, setActiveView) {
+// list opens automatically (per-client UI intent, never synced). Backlog
+// 2026-12-05 (run AT): the step's named wave rides along so the builder
+// pre-highlights that row in the auto-opened modal.
+function handleChecklistNavigate(view, intent, target, setActiveView) {
   if (view === 'encounter' && intent === 'load') {
-    requestEncounterLoad();
+    requestEncounterLoad(target);
   }
   setActiveView(view);
 }
@@ -1283,10 +1285,11 @@ function App() {
           onHelpClick={() => setHelpOpen(true)}
            />
         <ErrorBoundary resetKey={`${campaignName}|${activeView}`}>
-        {/* onNavigate forwards the step's optional intent (see the wave step
-            in FirstSessionChecklist) — 'load' auto-opens the builder's
-            saved-wave list; every other step navigates as before. */}
-        <FirstSessionChecklist key={checklistEpoch} campaignName={campaignName} onNavigate={(view, intent) => handleChecklistNavigate(view, intent, setActiveView)} onBuildHeroes={handleAddCharacter} isLocalhost={isLocalhost} />
+        {/* onNavigate forwards the step's optional intent + target name (see the
+            wave step in FirstSessionChecklist) — 'load' auto-opens the builder's
+            saved-wave list with the named row pre-highlighted; every other step
+            navigates as before. */}
+        <FirstSessionChecklist key={checklistEpoch} campaignName={campaignName} onNavigate={(view, intent, target) => handleChecklistNavigate(view, intent, target, setActiveView)} onBuildHeroes={handleAddCharacter} isLocalhost={isLocalhost} />
         {/* Playtest session ribbon (playtest plan 2026-11-25): app-level so it
             follows the GM across every view while the server-first `playtest`
             stamp is active — including a tab reloaded mid-test. GM-only. */}

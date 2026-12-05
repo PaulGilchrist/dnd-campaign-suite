@@ -196,15 +196,38 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
   // while it is already mounted. Consumption is single-shot, so a plain
   // sidebar visit never re-opens a stale request and every checklist click
   // re-arms. The row-click load lane is untouched; per-client UI only.
+  // Backlog 2026-12-05 (run AT): the request's wave name becomes the modal's
+  // pre-highlighted row (one click lands the load). Direct auto-load is
+  // deliberately NOT taken — handleLoadEncounter silently replaces the
+  // working draft, so the GM keeps the final confirming click.
+  const [loadHighlight, setLoadHighlight] = useState(null);
   useEffect(() => {
     const honorLoadRequest = () => {
-      if (consumePendingEncounterLoad()) {
+      const request = consumePendingEncounterLoad();
+      if (request) {
+        setLoadHighlight(request.targetName);
         openLoadModal();
       }
     };
     honorLoadRequest();
     return subscribeToEncounterLoad(honorLoadRequest);
   }, [openLoadModal]);
+
+  // Closing the modal retires the deep-link highlight, so the next open is
+  // honest (no bleed). The row-click load lane closes inside the hook; the
+  // toolbar Load below clears explicitly, so every reopen path is covered —
+  // deliberately NOT a `!modalOpen` effect, which would also fire on the
+  // mount seam and clobber the highlight the honor-effect just armed.
+  const handleModalClose = () => {
+    setLoadHighlight(null);
+    closeModal();
+  };
+
+  // The toolbar Load is the generic lane: it never pre-highlights a row.
+  const handleToolbarLoad = () => {
+    setLoadHighlight(null);
+    openLoadModal();
+  };
 
   const [pendingEncounterData, setPendingEncounterData] = useState(null);
   const [showGenerator, setShowGenerator] = useState(false);
@@ -630,7 +653,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
           </button>
           <button
             className="ct-btn"
-            onClick={openLoadModal}
+            onClick={handleToolbarLoad}
             title="Load encounter"
           >
             <i className="fa-solid fa-folder-open" aria-hidden="true" />
@@ -800,7 +823,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       {/* Encounter Save/Load Modal */}
       <EncounterModal
         isOpen={modalOpen}
-        onClose={closeModal}
+        onClose={handleModalClose}
         mode={modalMode}
         onSave={handleModalSave}
         onLoad={handleLoadEncounter}
@@ -808,6 +831,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         onRename={handleRenameEncounter}
         encounters={encounters}
         loading={encounterLoading}
+        highlightName={loadHighlight}
         monsters={monsters}
         playerLevels={filter.playerLevels}
         campaignName={campaignName}

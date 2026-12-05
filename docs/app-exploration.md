@@ -78,4 +78,4 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- 2026-12-05 (run AT): Starter checklist step `Join Dungeon Wave 1 when the party is ready` navigates to Encounters and opens the generic Load-Encounter modal, but does NOT load (or even pre-highlight) the named `Dungeon Wave 1` row — the step knows the exact encounter name, so one click could land the load directly (or auto-select the row in the modal). Deep-link otherwise honest; pure friction, non-blocking. Likely `src/components/campaign-starter/` step handler + `src/components/encounter/EncounterBuilder.jsx` Load-modal open path.
+
