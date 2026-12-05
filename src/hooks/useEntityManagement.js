@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { plainSaveError } from '../services/ui/saveErrorCopy.js';
 
 export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, delete: deleteFn }, options = {}) {
@@ -10,23 +10,45 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
+  // Stale-then-swap (improve 2026-12-05 run-AW backlog): an SSE list-broadcast
+  // re-fetch must never blank an already-rendered list for a beat — the six
+  // planner lanes (Factions/Sessions/Settlements/Notes/Quests/NPCs) all hide
+  // their rows while `loading` is true. Only a load that has NOTHING on
+  // screen yet (first load, or a campaign switch that just cleared the rows)
+  // flips `loading`; a re-fetch with rows already mounted keeps them there
+  // until the fresh data swaps in. itemsRef mirrors items synchronously so
+  // back-to-back loadItems calls see the pending value, not a stale render.
+  const itemsRef = useRef(items);
+  const applyItems = useCallback((next) => {
+    itemsRef.current = next;
+    setItems(next);
+  }, []);
+  // Rows on screen belong to the campaign they were loaded for; switching
+  // campaigns clears them first so the new campaign's load honestly shows
+  // the spinner instead of leaving another campaign's rows mounted.
+  const campaignRef = useRef(campaignName);
+  useEffect(() => {
+    if (campaignRef.current === campaignName) return;
+    campaignRef.current = campaignName;
+    applyItems([]);
+  }, [campaignName, applyItems]);
 
   const loadItems = useCallback(async () => {
     if (!campaignName) {
-      setItems([]);
+      applyItems([]);
       return;
     }
-    setLoading(true);
+    if (itemsRef.current.length === 0) setLoading(true);
     try {
       const response = await loadFn(campaignName);
       const data = responseKey ? (response?.[responseKey] ?? []) : response;
-      setItems(Array.isArray(data) ? data : []);
+      applyItems(Array.isArray(data) ? data : []);
     } catch (error) {
       if (logError) console.error(`Failed to load ${responseKey || 'items'} list:`, error);
     } finally {
       setLoading(false);
     }
-  }, [campaignName, loadFn, responseKey, logError]);
+  }, [campaignName, loadFn, responseKey, logError, applyItems]);
 
   const saveItems = useCallback(async (array) => {
     if (!campaignName) return;

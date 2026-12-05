@@ -104,6 +104,39 @@ describe('useEntityManagement', () => {
       ]);
       expect(result.current.items).toEqual([{ id: 2 }]);
     });
+
+    it('clears the previous campaign’s rows while the new campaign’s load is in flight', async () => {
+      // Stale-then-swap keeps rows mounted across a SAME-campaign re-fetch,
+      // so the campaign switch itself must clear them first — campaign A's
+      // rows must never render under campaign B.
+      const hooks = createHooks();
+      let resolveSecond;
+      hooks.load
+        .mockResolvedValueOnce([{ id: 1 }])
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const { result, rerender } = renderHook(
+        ({ campaign }) => useEntityManagement(campaign, hooks, {}),
+        { initialProps: { campaign: campaignName } }
+      );
+      await flush();
+      expect(result.current.items).toEqual([{ id: 1 }]);
+
+      rerender({ campaign: 'test-campaign-2' });
+      expect(result.current.items).toEqual([]);
+      expect(result.current.loading).toBe(true);
+
+      await act(async () => {
+        resolveSecond([{ id: 2 }]);
+      });
+      expect(result.current.items).toEqual([{ id: 2 }]);
+      expect(result.current.loading).toBe(false);
+    });
   });
 
   describe('loadItems', () => {
@@ -176,6 +209,80 @@ describe('useEntityManagement', () => {
 
       expect(result.current.items).toEqual([{ id: 1 }]);
       expect(result.current.loading).toBe(false);
+    });
+
+    // Stale-then-swap (improve 2026-12-05 run-AW backlog): the SSE list
+    // broadcasts make the planner lanes re-fetch; while that GET is in
+    // flight the previously loaded rows must stay mounted (loading NEVER
+    // flips with rows on screen) and the final state must match the fresh
+    // server data once it resolves.
+    it('keeps previously loaded items mounted while a re-fetch is in flight, then swaps to server truth', async () => {
+      const hooks = createHooks();
+      let resolveRefetch;
+      hooks.load
+        .mockResolvedValueOnce({ entities: [{ id: 1, name: 'Iron Consortium' }] })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveRefetch = resolve;
+            })
+        );
+
+      const { result } = render(hooks, { responseKey: 'entities', loadOnMount: false });
+      await act(async () => {
+        await result.current.loadItems();
+      });
+      expect(result.current.items).toEqual([{ id: 1, name: 'Iron Consortium' }]);
+
+      // Broadcast-triggered re-fetch: in flight with rows already loaded.
+      let refetch;
+      await act(async () => {
+        refetch = result.current.loadItems();
+      });
+      expect(result.current.loading).toBe(false);
+      expect(result.current.items).toEqual([{ id: 1, name: 'Iron Consortium' }]);
+
+      await act(async () => {
+        resolveRefetch({ entities: [{ id: 2, name: 'Cult of the Deep' }] });
+        await refetch;
+      });
+
+      expect(result.current.loading).toBe(false);
+      expect(result.current.items).toEqual([{ id: 2, name: 'Cult of the Deep' }]);
+    });
+
+    it('still shows the loading state on a re-fetch once the list is legitimately empty', async () => {
+      // Deleting the last row means there are no stale rows to keep — the
+      // next load is a from-nothing load and may show the spinner.
+      const hooks = createHooks();
+      let resolveRefetch;
+      hooks.load
+        .mockResolvedValueOnce([])
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveRefetch = resolve;
+            })
+        );
+
+      const { result } = render(hooks);
+      await act(async () => {
+        await result.current.loadItems();
+      });
+      expect(result.current.items).toEqual([]);
+
+      let refetch;
+      await act(async () => {
+        refetch = result.current.loadItems();
+      });
+      expect(result.current.loading).toBe(true);
+
+      await act(async () => {
+        resolveRefetch([{ id: 9 }]);
+        await refetch;
+      });
+      expect(result.current.loading).toBe(false);
+      expect(result.current.items).toEqual([{ id: 9 }]);
     });
   });
 
