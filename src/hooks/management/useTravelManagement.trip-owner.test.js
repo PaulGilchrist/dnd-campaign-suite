@@ -17,7 +17,10 @@
  *   'travel-started-by', null) → server POST {value:null}) — the key parks
  *   on null, it is NEVER added to the per-key DELETE trio (that lane is the
  *   hex-editor null-echo crash path, travel keys only);
- * - cancel still releases (unchanged);
+ * - cancel still releases (since the run-AZ quiet-cancel improve the null
+ *   byte rides cancel's ONE batched bucket write instead of its own POST —
+ *   arrival keeps the releaseTripOwner per-key lane above; useTravelManagement
+ *   .quiet-cancel.test.js owns the cancel exit census);
  * - a fresh trip after arrival re-claims a live owner;
  * - the arrival trip-key DELETE trio (destination/path/pathIndex) is
  *   byte-identical to before the fix.
@@ -191,15 +194,27 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     expect(store.get('travel-dailyBudget')).toBeDefined();
   });
 
-  it('cancelTravel still releases the stamp', () => {
+  it('cancelTravel still releases the stamp (via the batched exit write)', () => {
     const store = seedOwnedTrip();
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
     act(() => { result.current.cancelTravel(); });
 
-    expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(true);
+    // The run-AZ quiet-cancel exit releases the stamp INSIDE its one batched
+    // bucket write (same null byte the releaseTripOwner POST carried), so no
+    // setRuntimeValue call rides the cancel lane anymore…
+    expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(false);
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
-    expect(global.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(0);
+    // …and cancel now converges with arrival: the route trio leaves through
+    // the shared DELETE lane (the seed carries live route keys).
+    const deleted = global.fetch.mock.calls
+      .filter(([, init]) => init?.method === 'DELETE')
+      .map(([url]) => decodeURIComponent(url));
+    expect(deleted).toEqual([
+      '/api/campaigns/test-campaign/travel-destination',
+      '/api/campaigns/test-campaign/travel-path',
+      '/api/campaigns/test-campaign/travel-pathIndex',
+    ]);
   });
 
   it('a fresh trip after arrival re-claims a live owner', () => {

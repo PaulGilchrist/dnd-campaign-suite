@@ -14,8 +14,9 @@
  * - the deferred resets land at the plan commit: setDestinationAndPath writes
  *   the full route in ONE batched write with real values (destination/path/
  *   pathIndex) + the honest lastMessage retire + mode planning;
- * - cancelTravel still fully retires the trip (mode inactive + all route keys
- *   null/[] + owner released);
+ * - cancelTravel still fully retires the trip (one batched exit write: mode
+ *   inactive + prose null + owner released, with the route trio removed by
+ *   arrival's DELETE lane — pinned in useTravelManagement.quiet-cancel.test.js);
  * - advanceOneHex right after a plan commit works OFF THE LOCAL REFS (no
  *   waiting on the echo) — the Advance seam stays unregressed;
  * - proposedBy surfaces the stored stamp's label for the panel attribution.
@@ -241,8 +242,17 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(store.get('travel-destination')).toBeNull();
     expect(store.get('travel-path')).toEqual([]);
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
-    // Cancel retires — it never DELETEs (arrival's removal lane only).
-    expect(global.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(0);
+    // Quiet exit (improve 2026-12-05 run-AZ backlog): Cancel now CONVERGES
+    // with arrival — the route trio leaves through the shared DELETE lane
+    // (useTravelManagement.quiet-cancel.test.js owns the full census).
+    const deleted = global.fetch.mock.calls
+      .filter(([, init]) => init?.method === 'DELETE')
+      .map(([url]) => decodeURIComponent(url));
+    expect(deleted).toEqual([
+      '/api/campaigns/test-campaign/travel-destination',
+      '/api/campaigns/test-campaign/travel-path',
+      '/api/campaigns/test-campaign/travel-pathIndex',
+    ]);
   });
 
   it('proposedBy surfaces the stored stamp label so an auto-opened panel can attribute the press', () => {

@@ -418,7 +418,12 @@ describe('useTravelManagement', () => {
       fetchSpy.mockRestore();
     });
 
-    it('mid-trip cancel never DELETEs change-data keys (clear stays null-write)', () => {
+    it('mid-trip cancel removes the route keys through arrival\'s DELETE trio (converged exits)', () => {
+      // Contract flipped by the run-AZ quiet-cancel improve: Cancel used to
+      // null-POST the trio (leaving `key: null` ghosts), arrival DELETEd.
+      // Both exits now share the removal lane, so the post-exit travel-*
+      // key set on disk matches (useTravelManagement.quiet-cancel.test.js
+      // owns the full census).
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
@@ -427,10 +432,22 @@ describe('useTravelManagement', () => {
 
       act(() => { result.current.cancelTravel(); });
 
-      // Cancel's contract (reload-resume mid-trip depends on the keys'
-      // presence semantics) is untouched by the arrival clearing lane.
-      expect(fetchSpy).not.toHaveBeenCalled();
+      const deleteUrls = fetchSpy.mock.calls
+        .filter(([, opts]) => opts?.method === 'DELETE')
+        .map(([url]) => decodeURIComponent(url));
+      expect(deleteUrls).toEqual([
+        '/api/campaigns/test-campaign/travel-destination',
+        '/api/campaigns/test-campaign/travel-path',
+        '/api/campaigns/test-campaign/travel-pathIndex',
+      ]);
+      // No per-key travel-* POSTs ride the cancel exit anymore (the mode/
+      // prose/owner retirement is the ONE batched bucket write).
+      const perKeyPosts = fetchSpy.mock.calls
+        .filter(([, opts]) => opts?.method === 'POST')
+        .map(([url]) => decodeURIComponent(url));
+      expect(perKeyPosts).toEqual([]);
       expect(result.current.destination).toBeNull();
+      fetchSpy.mockRestore();
     });
 
     it('rejects an advance over budget, flags the day, and moves nothing', () => {

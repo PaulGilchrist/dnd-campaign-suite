@@ -106,7 +106,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-05 (run AZ) — travel Cancel exit still fans the six-POST storm the arming press just retired:** `startPlanning` now writes ONE `batch-change-data` record (verified live), but the Cancel button writes SIX per-key POSTs (`travel-mode`/`-destination`/`-path`/`-pathIndex`/`-lastMessage`/`-started-by`) with six SSE frames and leaves `key:null` ghosts in the store (arrival's exit deletes the trio instead — the two exits are asymmetric). Suggested starting point: `src/hooks/management/useTravelManagement.js` `cancelTravel` — ride the same batch lane for the null/`[]` bytes (and consider matching arrival by routing the whole exit through the batch + the proven DELETE trio).
 - **2026-12-05 (run AZ) — batch-refusal copy suggests a ghost-persisting route for `.json` keys:** refusing `AasimarTest.json` prints `route it on its own endpoint (POST /api/campaigns/<c>/AasimarTest.json)` — but per the wildcard law a POST to a `<Name>.json` key persists a readerless ghost bucket (char-file create is `POST /api/campaigns/:c {character:{…}}`, update is `PUT …/<Name>.json`). Suggested starting point: `server/routes/campaigns-changedata.js` `batchKeyRefusal` — name the char-file lane in the copy when `key.endsWith('.json')`.
 
 
