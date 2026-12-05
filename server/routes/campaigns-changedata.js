@@ -559,10 +559,17 @@ const BATCH_REFUSED_PREFIXES = [
 ];
 
 function batchKeyRefusal(key, campaign) {
+    if (key.endsWith('.json')) {
+        // Character files are NOT change-data keys. A POST to /:campaign/<Name>.json
+        // rides the generic wildcard and persists a readerless ghost bucket, so the
+        // copy names the real character-file lanes: create + update.
+        return `batch-change-data refuses "${key}" — character files are not change-data keys: ` +
+            `create with POST /api/campaigns/${campaign} with a {character:{…}} body, ` +
+            `update with PUT /api/campaigns/${campaign}/${key}`;
+    }
     if (
         BATCH_REFUSED_KEYS.has(key) ||
         key === campaign ||
-        key.endsWith('.json') ||
         BATCH_REFUSED_PREFIXES.some((prefix) => key.startsWith(prefix))
     ) {
         return `batch-change-data refuses "${key}" — lane-guarded key, route it on its own endpoint ` +

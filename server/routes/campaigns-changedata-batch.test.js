@@ -77,18 +77,31 @@ describe('batch-change-data lane', () => {
                 .post('/api/campaigns/test-campaign/batch-change-data')
                 .send({ value: { [key]: { any: true } } });
             expect(res.status, key).toBe(400);
-            expect(res.body.error, key).toContain('lane-guarded');
+            // Non-.json guarded keys keep the exact generic lane-guarded copy,
+            // byte-identical (run-AZ pinned face).
+            expect(res.body.error, key).toBe(
+                `batch-change-data refuses "${key}" — lane-guarded key, route it on its own endpoint ` +
+                `(POST /api/campaigns/test-campaign/${key})`
+            );
         }
         expect(characterChangeData.get('test-campaign')).toEqual({});
         expect(publish).not.toHaveBeenCalled();
     });
 
-    it('refuses .json-suffixed keys (character-file trap stands on the batch lane)', async () => {
+    it('refuses .json-suffixed keys and names the real character-file lanes', async () => {
+        const key = 'War Cleric.json';
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/batch-change-data')
-            .send({ value: { 'War Cleric.json': { hp: 1 } } });
+            .send({ value: { [key]: { hp: 1 } } });
         expect(res.status).toBe(400);
-        expect(res.body.error).toContain('lane-guarded');
+        // Copy names create + update char-file lanes and NEVER suggests a
+        // ghost-persisting POST to the .json wildcard.
+        expect(res.body.error).toBe(
+            `batch-change-data refuses "${key}" — character files are not change-data keys: ` +
+            `create with POST /api/campaigns/test-campaign with a {character:{…}} body, ` +
+            `update with PUT /api/campaigns/test-campaign/${key}`
+        );
+        expect(res.body.error).not.toContain(`POST /api/campaigns/test-campaign/${key}`);
     });
 
     it('rejects malformed bodies: non-object, empty, unwrapped-empty', async () => {
