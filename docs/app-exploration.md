@@ -84,5 +84,5 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-05 (run AU): Factions `Reload list` discards the preserved draft with no toll — quests tolls.** The dwell-409 loser face keeps the draft and offers `Reload list`; on QUESTS that button raises the second-stage toll `Reload the quest list and discard your unsaved edits?` / `Yes, Discard`, but on FACTIONS it silently closes the modal and drops the unsaved edit (witnessed: name + influence-1 draft erased, row re-adopted influence 7). Same affordance, different destructiveness between sibling planners. Fix start: reuse the quests toll pattern in `src/components/factions/` (check whether the Notes lane's `.notes-error-reload-btn` shares the ungated behavior).
+(No open items.)
 
