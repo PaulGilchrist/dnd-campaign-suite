@@ -127,7 +127,7 @@ describe('Settlements - form fields (behavioral)', () => {
       },
     );
 
-    it('preserves the user-typed name, replaces prior auto-filled values on size change, and re-fills the same size on re-select', async () => {
+    it('preserves the user-typed name and non-empty values on size change, re-fills blanks on re-select', async () => {
       await openNewModal();
 
       // Threat field is hidden while empty (default village form).
@@ -143,12 +143,18 @@ describe('Settlements - form fields (behavioral)', () => {
       expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue('A quiet village');
       expect(screen.getByLabelText('Population')).toHaveValue('50-100 souls');
 
-      // Switching size replaces all auto-filled values but keeps the typed name.
+      // Switching size KEEPS every non-empty value byte-identical (run AV
+      // 2026-12-05 law: procedural refill only touches blank fields) but
+      // still fills a field the user cleared first.
+      fireEvent.change(screen.getByPlaceholderText(/mood and ambiance/i), { target: { value: '' } });
       changeSize('metropolis');
       expect(screen.getByLabelText(/name/i)).toHaveValue('My Village');
-      expect(screen.getByLabelText('Population')).toHaveValue('50,000-100,000 souls');
-      expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue('A vast metropolis');
-      expect(screen.getByPlaceholderText(THREAT_PLACEHOLDER)).toHaveValue('Political intrigue');
+      expect(screen.getByRole('combobox', { name: /size/i })).toHaveValue('metropolis');
+      expect(screen.getByLabelText('Population')).toHaveValue('50-100 souls');
+      expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue('A quiet village');
+      expect(screen.getByPlaceholderText(/mood and ambiance/i)).toHaveValue('Diverse');
+      expect(screen.getByPlaceholderText(/how is this settlement governed/i)).toHaveValue('Village council');
+      expect(screen.getByPlaceholderText(THREAT_PLACEHOLDER)).toHaveValue('Wild animals');
     });
   });
 

@@ -44,6 +44,10 @@ const POPULATION_RANGES = {
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// A size-change refill only counts a field as unfilled when it holds no
+// hand-written text (missing, null, or whitespace-only) — see handleFormChange.
+const isBlankField = (value) => !value || !String(value).trim();
+
 // Named-delete confirm over the shared DeleteConfirmModal role="dialog" tier
 // (backlog 2026-11-16 XD: retires the native `Delete Settlement "X"?`
 // window.confirm and mirrors the MapsManager row-delete chrome). Renders null
@@ -668,25 +672,34 @@ function Settlements({ campaignName }) {
   // Handle form field changes. Name edits also clear a sticky duplicate-name
   // error surfaced by a server 400 (the derived guard below only re-evaluates
   // against the locally-loaded list); unrelated errors stay until Save/Close.
+  //
+  // A size change only REFILLS BLANK fields with procedural picks (backlog run
+  // AV 2026-12-05): hand-written GM prose in population/description/atmosphere/
+  // government/threat is kept byte-identical, so toggling town↔city never
+  // silently overwrites lore. Fields the GM has cleared count as blank and are
+  // re-filled (this keeps the new-draft and Generate paths, which open with
+  // empty fields, landing full procedural content).
   const handleFormChange = (field, value) => {
     if (field === 'name' && error === DUPLICATE_NAME_ERROR) showError(null);
     if (field === 'size') {
       const descs = descDataRef.current;
       const sizeDescs = (descs && descs[value]) || {};
-      const newPopulation = pick(POPULATION_RANGES[value] || POPULATION_RANGES.village);
-      const newDescription = pick(sizeDescs.descriptions || []);
-      const newAtmosphere = pick(sizeDescs.atmospheres || []);
-      const newGovernment = pick(sizeDescs.governments || '');
-      const newThreat = pick(sizeDescs.threats || []);
-      setFormData((prev) => ({
-        ...prev,
-        size: value,
-        population: newPopulation,
-        description: newDescription,
-        atmosphere: newAtmosphere,
-        government: newGovernment,
-        threat: newThreat,
-      }));
+      const procedural = {
+        population: pick(POPULATION_RANGES[value] || POPULATION_RANGES.village),
+        description: pick(sizeDescs.descriptions || []),
+        atmosphere: pick(sizeDescs.atmospheres || []),
+        government: pick(sizeDescs.governments || ''),
+        threat: pick(sizeDescs.threats || []),
+      };
+      setFormData((prev) => {
+        const next = { ...prev, size: value };
+        for (const key of Object.keys(procedural)) {
+          if (isBlankField(prev[key])) {
+            next[key] = procedural[key];
+          }
+        }
+        return next;
+      });
     } else {
       setFormData((prev) => ({ ...prev, [field]: value }));
     }

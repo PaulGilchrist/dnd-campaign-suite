@@ -92,6 +92,5 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-05 (run AV): Settlements editor — changing `size` silently OVERWRITES the GM's typed prose.** `handleFormChange('size')` (`src/components/settlements/Settlements.jsx:673-689`) replaces population/description/atmosphere/government/threat with random procedural picks EVEN WHEN the fields already hold hand-written text (live witness: a typed description vanished when the size select fired; a same-value re-select also fires — a GM toggling town↔city loses their lore with zero feedback). Suggested start: only refill EMPTY fields (keep non-empty GM text), or raise the named-confirm toll before wiping, or gate the procedural picks to NEW drafts only.
 - **2026-12-05 (run AV): per-row planner save-failure console still double-logs on Settlements/Sessions (and per the 2026-12-05 audit, NPCs).** Aborted PUT census: service `Error saving settlement:` + component `Failed to save settlement:` = TWO reds where notes/quests now ship ONE service-owned line (dedupe precedent `7e7e872ac`/`e27e96aaa`, rig `Notes.save-error-single-log.test.jsx`). Extending `logError:false` + silent component catch to the per-row PUT lanes would finish the family; the delete lanes' double-log (all planners) rides the same precedent decision.
 
