@@ -468,6 +468,7 @@ function NPCs({ campaignName, onViewInitiative }) {
           onReloadList={handleReloadList}
           onSave={handleSave}
           onDelete={handleDelete}
+          stackedDialogs={[pendingDelete, discardDialog]}
           onSaveAndAddToInitiative={handleSaveAndAddToInitiative}
         />
       )}

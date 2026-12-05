@@ -141,7 +141,7 @@ describe('Quests', () => {
     expect(screen.queryByText(/No quests found matching/)).not.toBeInTheDocument();
   });
 
-  it('opens and closes the new-quest modal via Cancel or Close (X) on a clean draft, but not via overlay click', async () => {
+  it('opens and closes the new-quest modal via Cancel, Close (X), or a pure backdrop click on a clean draft', async () => {
     renderWithQuests([]);
 
     openNewModal();
@@ -161,9 +161,16 @@ describe('Quests', () => {
       expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument()
     );
 
+    // Backdrop close (2026-12-05 planner-dismiss backlog): a full
+    // mousedown+click outside the panel is the third pure alias of ×.
     openNewModal();
-    fireEvent.click(document.querySelector('.ct-modal-overlay'));
-    expect(screen.getByRole('heading', { name: 'New Quest' })).toBeInTheDocument();
+    const overlay = document.querySelector('.ct-modal-overlay');
+    fireEvent.mouseDown(overlay);
+    fireEvent.click(overlay);
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument()
+    );
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
   });
 
   it('disables the save button until the name is non-blank', () => {

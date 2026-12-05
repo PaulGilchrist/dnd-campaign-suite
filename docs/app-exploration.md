@@ -96,6 +96,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-05 (run AW): planner `.ct-modal` editors (Quests/Factions/Sessions — 3-modal control, same shape) ignore BOTH Escape and backdrop clicks; the only close affordances are the in-modal ×/Cancel buttons. This contradicts the app's own `useModalDismiss` convention (campaign quick-create + handout-preview + `.pi-modal` families all honor Escape/pure-backdrop). Keyboard users get no Escape exit from every planner form; consider wiring `useModalDismiss` (with its drag-guard + dirty-draft toll integration) into the shared `.ct-modal` shell. Not filed as a bug — the controls that exist work honestly; it's a missing affordance.
-
 

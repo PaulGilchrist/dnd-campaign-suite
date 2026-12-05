@@ -14,8 +14,11 @@ import './PreviewToggle.css';
  *   label (string) - Optional label text displayed above
  *   rows (number) - Number of rows for the textarea (default 4)
  *   minHeight (string) - CSS min-height for textarea (e.g. '80px')
+ *   autoFocus (boolean) - Focus the textarea on mount (the Notes editor's
+ *     first field; sibling planner lanes focus their name input so the
+ *     useModalDismiss Escape lanes have an in-panel target on open)
  */
-function PreviewToggle({ value, onChange, id, className = '', placeholder = '', label = '', rows = 4, minHeight }) {
+function PreviewToggle({ value, onChange, id, className = '', placeholder = '', label = '', rows = 4, minHeight, autoFocus = false }) {
     const [previewing, setPreviewing] = useState(false);
 
     const toggleLabel = previewing ? 'Edit' : 'Preview';
@@ -40,6 +43,7 @@ function PreviewToggle({ value, onChange, id, className = '', placeholder = '', 
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
                 rows={rows}
+                autoFocus={autoFocus}
                 style={minHeight ? { minHeight } : undefined}
             />
             <div className={`preview-toggle-preview${!previewing ? ' preview-toggle-preview--hidden' : ''}`} style={minHeight ? { minHeight } : undefined}>

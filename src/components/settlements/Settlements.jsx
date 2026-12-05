@@ -195,22 +195,29 @@ function SettlementModal({
   stackedDialogOpen,
 }) {
   // Escape is a PURE ALIAS of the × lane (QA backlog 2026-12-02 run Q): the
-  // shared hook's two listeners route it to the SAME onClose → handleRequestClose
-  // (clean draft silent close, dirty draft the named discard toll). Only the
-  // keydown lanes are wired — unlike the quick-create family, this ct-modal
-  // backdrop has never been a dismiss path, and it stays that way (no
-  // handleOverlayMouseDown/handleOverlayClick). `stackedDialogOpen` rides the
-  // hook's disabled gate: while a role="dialog" tier (delete-confirm or the
-  // discard toll itself) sits above the editor,
-  // Escape answers ONLY that dialog — the editor's rescue lane goes inert.
-  // Mid-save is NOT gated: Escape mirrors the live × button exactly, which
-  // routes through the toll and lets clearDraft answer a still-armed ask KEEP.
+  // shared hook's listeners route it to the SAME onClose → handleRequestClose
+  // (clean draft silent close, dirty draft the named discard toll). The
+  // PURE-BACKDROP lanes joined (2026-12-05 planner-dismiss backlog): a
+  // mousedown+click fully on the overlay closes the clean editor the same
+  // way — the family now honors the full useModalDismiss convention (the
+  // drag guard keeps a selection released over the backdrop from dismissing),
+  // matching quick-create/.pi-modal. `stackedDialogOpen` rides the hook's
+  // disabled gate: while a role="dialog" tier (delete-confirm or the
+  // discard toll itself) sits above the editor, dismiss answers ONLY that
+  // dialog — the editor's lanes go inert. Mid-save is NOT gated: Escape
+  // mirrors the live × button exactly, which routes through the toll and lets
+  // clearDraft answer a still-armed ask KEEP.
   const dismiss = useModalDismiss(onClose, {
     disabled: stackedDialogOpen,
     panelSelector: '.settlements-modal',
   });
   return (
-    <div className="ct-modal-overlay" onKeyDown={dismiss.handleKeyDown}>
+    <div
+      className="ct-modal-overlay"
+      onKeyDown={dismiss.handleKeyDown}
+      onMouseDown={dismiss.handleOverlayMouseDown}
+      onClick={dismiss.handleOverlayClick}
+    >
       <div className="ct-modal settlements-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingSettlement ? 'Edit Settlement' : 'New Settlement'}</h3>

@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
+import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import useDeleteRequest from '../common/useDeleteRequest.js';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -86,9 +87,23 @@ function QuestEmptyState({ searchQuery }) {
   );
 }
 
-function QuestFormModal({ editingQuest, formData, setFormData, campaignName, saving, deleting, error, errorConflict, saveDisabled, onChange, onClose, onReloadList, onSave, onDelete }) {
+function QuestFormModal({ editingQuest, formData, setFormData, campaignName, saving, deleting, error, errorConflict, saveDisabled, onChange, onClose, onReloadList, onSave, onDelete, stackedDialogs }) {
+  // Escape + pure-backdrop close (2026-12-05 planner-dismiss backlog): PURE
+  // ALIAS of the × lane via the shared planner dismiss hook (useModalDismiss
+  // lanes + stacked-dialog gate). onClose is the host's handleRequestClose,
+  // so a clean draft closes silently and a dirty draft pays the SAME named
+  // discard toll ×/Cancel pay.
+  const dismiss = useCtModalDismiss(onClose, {
+    panelSelector: '.quests-modal',
+    stackedDialogs,
+  });
   return (
-    <div className="ct-modal-overlay">
+    <div
+      className="ct-modal-overlay"
+      onKeyDown={dismiss.handleKeyDown}
+      onMouseDown={dismiss.handleOverlayMouseDown}
+      onClick={dismiss.handleOverlayClick}
+    >
       <div className="ct-modal quests-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingQuest ? 'Edit Quest' : 'New Quest'}</h3>
@@ -559,6 +574,7 @@ function Quests({ campaignName, isLocalhost }) {
           onReloadList={handleReloadList}
           onSave={handleSave}
           onDelete={handleDelete}
+          stackedDialogs={[pendingDelete, discardDialog]}
         />
       )}
 

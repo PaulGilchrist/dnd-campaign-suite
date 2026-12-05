@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { npcHasStatBlock } from '../../services/encounters/npcStatBlockUtils.js';
 import { projectNPCForRefine } from '../../services/npcs/npcFormUtils.js';
+import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import AvatarImage from '../common/AvatarImage.jsx';
 import AvatarModal from '../common/AvatarModal.jsx';
 import AiRefineButton from '../common/AiRefineButton.jsx';
@@ -94,9 +95,22 @@ function NPCFormModal({
   onSave,
   onDelete,
   onSaveAndAddToInitiative,
+  stackedDialogs,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [showNpcAvatarModal, setShowNpcAvatarModal] = useState(false);
+
+  // Escape + pure-backdrop close (2026-12-05 planner-dismiss backlog): PURE
+  // ALIAS of the × lane via the shared planner dismiss hook. onClose is the
+  // host's handleRequestClose, so a clean draft closes silently and a dirty
+  // draft pays the SAME named discard toll ×/Cancel pay. The stacked gate
+  // adds this modal's own avatar viewer: while it is open, dismiss answers
+  // ONLY the avatar dialog (the host supplies delete-confirm/toll entries).
+  const dismiss = useCtModalDismiss(onClose, {
+    panelSelector: '.npcs-modal',
+    stackedDialogs,
+    localStacked: [showNpcAvatarModal],
+  });
 
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
@@ -129,7 +143,12 @@ function NPCFormModal({
 
   return (
     <>
-      <div className="ct-modal-overlay">
+      <div
+        className="ct-modal-overlay"
+        onKeyDown={dismiss.handleKeyDown}
+        onMouseDown={dismiss.handleOverlayMouseDown}
+        onClick={dismiss.handleOverlayClick}
+      >
         <div className="ct-modal npcs-modal">
           <div className="ct-modal-header no-print">
             <h3>{editingNPC ? 'Edit NPC' : 'New NPC'}</h3>

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
+import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { loadFactions, saveFactions, deleteFaction } from '../../services/campaign/factionsService.js';
 import utils from '../../services/ui/utils.js';
@@ -200,6 +201,17 @@ function Factions({ campaignName }) {
     handleCloseModal();
   };
 
+  // Escape + pure-backdrop close (2026-12-05 planner-dismiss backlog): PURE
+  // ALIAS of the × lane via the shared planner dismiss hook. This modal
+  // renders INLINE in the persistent Factions host, so `modalOpen` gates the
+  // window Escape-rescue while the panel is unmounted, and the delete-
+  // confirm/discard toll silence the lanes while stacked above the editor.
+  const dismiss = useCtModalDismiss(handleRequestClose, {
+    panelSelector: '.factions-modal',
+    modalOpen,
+    stackedDialogs: [pendingDelete, discardDialog],
+  });
+
   // Handle form field changes. Name edits also clear a sticky duplicate-name
   // error surfaced by a server 400 (the derived guard above only re-evaluates
   // against the locally-loaded list); unrelated errors stay until Save/Close.
@@ -371,7 +383,12 @@ function Factions({ campaignName }) {
 
       {/* Create/Edit Modal */}
       {modalOpen && formData && (
-        <div className="ct-modal-overlay">
+        <div
+          className="ct-modal-overlay"
+          onKeyDown={dismiss.handleKeyDown}
+          onMouseDown={dismiss.handleOverlayMouseDown}
+          onClick={dismiss.handleOverlayClick}
+        >
           <div className="ct-modal factions-modal">
             <div className="ct-modal-header no-print">
               <h3>{editingFaction ? 'Edit Faction' : 'New Faction'}</h3>

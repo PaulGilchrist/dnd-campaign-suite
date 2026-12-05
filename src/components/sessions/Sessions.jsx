@@ -758,6 +758,7 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
           onSetActiveSession={activeSessionHandlerFor(isLocalhost, handleSetActiveSession)}
           recapBusy={recapBusy}
           onWriteRecap={activeSessionHandlerFor(isLocalhost, handleWriteRecap)}
+          stackedDialogs={[pendingDelete, discardDialog, pendingPlayedSession, pendingUnarmedNpc]}
         />
       )}
 

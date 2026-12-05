@@ -30,8 +30,27 @@ function AiInstructionModal({ title, closeLabel, busy = false, onClose, overlayC
         return () => document.removeEventListener('keydown', onKey);
     }, [busy, onClose]);
 
+    // Stacked-dialog precedence (2026-12-05 planner dismiss backlog): the
+    // refine surface renders INSIDE the host editor's footer, so while it is
+    // open its overlay sits in the .ct-modal panel subtree — and those editor
+    // overlays now carry ancestor Escape listeners (useModalDismiss lanes).
+    // An Escape aimed inside this dialog must answer ONLY the dialog: stop
+    // propagation so the host's overlay keydown never sees it, and close
+    // directly here — the native stop also stops the document rescue lane
+    // below from double-answering (the React root sits below document in the
+    // bubble chain). The document listener stays for the stranded-focus face
+    // (target <body>, whose keydown never traverses this overlay at all).
+    const handleOverlayKeyDown = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        if (!busy) onClose();
+    };
+
     return (
-        <div className={`ai-instruction-overlay${overlayClassName ? ` ${overlayClassName}` : ''}`}>
+        <div
+            className={`ai-instruction-overlay${overlayClassName ? ` ${overlayClassName}` : ''}`}
+            onKeyDown={handleOverlayKeyDown}
+        >
             <div className="ai-instruction-modal" role="dialog" aria-modal="true" aria-label={title}>
                 <div className="ai-instruction-header">
                     <h3>{title}</h3>
