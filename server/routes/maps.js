@@ -5,6 +5,7 @@ import lodash from 'lodash';
 import { publish, activeMaps, characterChangeData, markDirty, warnIfNewTopLevelKey } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { campaignMapsDir, campaignImagesDir, normalizeMapFile } from '../utils/campaignPaths.js';
+import { addEntry as addLogEntry } from './log.js';
 // Shared with the client hex editor (hex-map/hooks/useMapLoader.js seeds the
 // same centre when a stored document carries no partyPosition) so the create
 // stamp and the editor fallback can never drift (backlog JT 2026-11-11).
@@ -56,6 +57,31 @@ function resolveMapFileName(mapsDir, mapname) {
 // outdoorEditorDelta below and bug-lan-player-terrain-paint-persists.
 const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '127.0.0.1';
 
+// Audit seam for refused whole-doc map PUT writes (backlog 2026-12-05 run BA):
+// mirrors the write_rejected pattern in campaigns-changedata.js — same addEntry
+// log pipeline, same {origin, key, reason, description} shape — so a refused
+// map save lands in the campaign log (visible via GET /log and the Log view's
+// write-rejected Type filter) instead of leaving only a transient strip on the
+// mounted tab. `audit` is the refusal's {campaign, mapName} target, `key`
+// names the map lane, the description carries the map name beside the verbatim
+// refusal copy. ONE canonical helper: every refusal branch stamps through
+// here, once, at the refusal itself. Fire-safe by contract: an audit append
+// must never change or delay the refusal response, so any failure is
+// console.error'd, never thrown.
+function auditWriteRejected({ campaign, mapName }, reason, origin = 'server-validator') {
+  try {
+    addLogEntry(campaign, {
+      type: 'write_rejected',
+      origin,
+      key: `maps/${mapName}`,
+      reason,
+      description: `Server rejected map save to "${mapName}": ${reason}`,
+    });
+  } catch (e) {
+    console.error(`[maps] write_rejected audit append failed for "${mapName}":`, e);
+  }
+}
+
 function refuseUnlessGm(req, res) {
   if (isLocalhost(req)) return true;
   console.log(`[maps] BLOCKED non-localhost ${req.method} ${req.originalUrl} — GM-only`);
@@ -91,10 +117,22 @@ function refuseOutdoorEditorWriteUnlessGm(req, res) {
 // it was extracted from): indoor docs are wholly GM-only; outdoor docs keep
 // the narrow all-tab party-travel lane and 403 only editor-scope deltas
 // (see outdoorEditorDelta). Returns true when the response was refused.
-function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor) {
-  if (!isOutdoor) return !refuseUnlessGm(req, res);
+// Both 403 legs stamp one write_rejected audit row (gm-guard origin — an
+// authority refusal) naming the map; the refusal only ever fires from the
+// whole-doc PUT, so the row can never misattribute a read or a parse failure.
+function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit) {
+  if (!isOutdoor) {
+    if (refuseUnlessGm(req, res)) return false;
+    auditWriteRejected(audit, 'Access denied: GM-only feature', 'gm-guard');
+    return true;
+  }
   if (isLocalhost(req) || !outdoorEditorDelta(storedData, req.body)) return false;
   refuseOutdoorEditorWriteUnlessGm(req, res);
+  auditWriteRejected(
+    audit,
+    'Access denied: GM-only feature — outdoor editor fields (terrain/rivers/roads/pois/gridSize) are GM-only',
+    'gm-guard'
+  );
   return true;
 }
 
@@ -104,11 +142,12 @@ function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor) {
 // (outdoorEditorDelta above answers any terrain delta with the GM-only 403),
 // so its legitimate party-travel echo of an EXISTING stored doc must not gain
 // a refusal the editor never asked for.
-function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc) {
+function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc, audit) {
   if (!isOutdoor || !isLocalhost(req)) return false;
   const error = outdoorTerrainBoundsError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
+  auditWriteRejected(audit, error);
   res.status(400).json({ error });
   return true;
 }
@@ -120,11 +159,12 @@ function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc) {
 // docs skip the check — the hex builder never stores walls, and their
 // party-travel echo lane must not gain a refusal the editor never asked for
 // (the terrain doctrine).
-function refuseIndoorWallsBounds(req, res, isOutdoor, doc) {
+function refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit) {
   if (isOutdoor) return false;
   const error = indoorWallsBoundsError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
+  auditWriteRejected(audit, error);
   res.status(400).json({ error });
   return true;
 }
@@ -1055,7 +1095,10 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // unreadable file falls back to the claimed body type (deny-safe on unknown).
   const storedData = readStoredMapDocument(filePath);
   const isOutdoor = storedData ? storedData.type === 'outdoor' : req.body?.type === 'outdoor';
-  if (refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor)) return;
+  // Audit target naming the map (fileName minus .json) every write_rejected
+  // row this refusal lane stamps below carries.
+  const audit = { campaign, mapName: slugFromFileName(fileName) };
+  if (refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit)) return;
 
   // Unknown-field guard (owner ruling 2026-11-30): AFTER the authority gates
   // (so the GM-only 403s above stay byte-identical) and BEFORE every write
@@ -1065,6 +1108,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const unknownFieldError = wholeMapUnknownFieldError(req.body);
   if (unknownFieldError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${unknownFieldError}`);
+    auditWriteRejected(audit, unknownFieldError);
     return res.status(400).json({ error: unknownFieldError });
   }
 
@@ -1077,12 +1121,14 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const erasureError = wholeMapErasureError(storedData, req.body, isOutdoor);
   if (erasureError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — body without required stored fields would flatten the map document`);
+    auditWriteRejected(audit, erasureError);
     return res.status(400).json({ error: erasureError });
   }
 
   const rowsError = outdoorRowsShapeError(req.body);
   if (rowsError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${rowsError}`);
+    auditWriteRejected(audit, rowsError);
     return res.status(400).json({ error: rowsError });
   }
 
@@ -1092,6 +1138,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const normalizedPlayers = normalizePlayerIds(req.body);
   if (normalizedPlayers.error) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${normalizedPlayers.error}`);
+    auditWriteRejected(audit, normalizedPlayers.error);
     return res.status(400).json({ error: normalizedPlayers.error });
   }
 
@@ -1115,8 +1162,8 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // the sibling gate (refuseIndoorWallsBounds), the indoor twin — fed by the
   // walls hygiene pass first (dedupe + shrink-prune, see sanitizeIndoorWalls).
   const wallsDoc = sanitizeIndoorWalls(isOutdoor, clampedDoc, storedData);
-  if (refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, wallsDoc)) return;
-  if (refuseIndoorWallsBounds(req, res, isOutdoor, wallsDoc)) return;
+  if (refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, wallsDoc, audit)) return;
+  if (refuseIndoorWallsBounds(req, res, isOutdoor, wallsDoc, audit)) return;
 
   const mapData = preserveAuthoredNames(
     storedData,

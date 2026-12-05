@@ -109,7 +109,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-05, run BA) Map-route refusals are audit-invisible: a whole-doc PUT rejected 400 (`Map save rejected: unknown map field(s)…`) writes NO log row — contrast the change-data lane where validator refusals stamp a `write_rejected` row visible in Log/Chronicle filters. A GM's silently-failing saves leave only a transient strip on the mounted tab; consider one `write_rejected`-class row (or a maps-specific audit type) naming the map + refusal copy. `server/routes/maps.js` refusal branches vs `server/routes/campaigns-changedata.js` audit call.
 - (2026-12-05, run BA) The `1b5dd29ae` retry ladder burns all 6 rungs (one red `Error saving map data:` per rung — witnessed climbing to 14 console errors) against DETERMINISTIC 4xx validation refusals that can never succeed on the same payload. On a shape/whitelist 400, fail-fast: drop the poisoned queue (or keep it visible but stop re-PUTting) and name the rejected fields in the strip copy, instead of exponential re-knocks. `src/components/map/hooks/useMapLoader.js` `requeueFailedSave`.
 - (2026-12-05, run BA) Travel arming is only HALF quiet: alongside the one batch POST it still pays a per-key `POST /travel-dailyBudget {value:4}` when no budget key pre-exists (witnessed run BA). Folding the day-pool stamp into the same batch write would make arm/plan/cancel uniformly one-batch and simplify request censuses. `src/hooks/management/useTravelManagement.js` startPlanning lane.
 
