@@ -1,11 +1,11 @@
 // @maintained-by-ai 2026-12-05
-// Per-row save lane transport-failure pin (improve 2026-12-05 run AR):
-// Settlements saves through saveSettlement directly (NOT the
-// useEntityManagement saveItems funnel), so its own catch mirrors the
+// Per-row save lane transport-failure pin (improve 2026-12-05 run AR, log
+// census updated run AV): Settlements saves through saveSettlement directly
+// (NOT the useEntityManagement saveItems funnel), so its own catch mirrors the
 // funnel pattern — plainSaveError swaps an aborted/failed fetch for the
-// shared plain-English copy before the strip renders it, while the
-// component's console.error keeps the ORIGINAL error. Server-copy pass-
-// through and the rejected-save modal posture are pinned in
+// shared plain-English copy before the strip renders it, while the ONE
+// console line lives at the service (the component catch is silent). Server-
+// copy pass-through and the rejected-save modal posture are pinned in
 // Settlements.saveDelete.test.jsx; only the transport swap lives here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -86,11 +86,12 @@ describe('Settlements transport-failure banner — plain-English copy', () => {
     expect(screen.getByRole('heading', { name: 'New Settlement' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /name\s?\*/i })).toHaveValue('My Settlement');
 
-    // Raw transport error preserved console-side.
-    expect(errorSpy).toHaveBeenCalledWith(
-      'Failed to save settlement:',
-      expect.any(TypeError)
-    );
+    // Raw transport error is NOT logged here (improve 2026-12-05 run AV,
+    // mirrors the notes/quests lanes 7e7e872ac/e27e96aaa): the component
+    // catch is silent — settlementsService owns the ONE red line (service
+    // mocked here; the end-to-end census lives in
+    // Settlements.save-error-single-log.test.jsx).
+    expect(errorSpy).not.toHaveBeenCalled();
     await waitFor(() => expect(mockSaveSettlement).toHaveBeenCalled());
   });
 });

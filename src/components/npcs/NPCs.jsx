@@ -235,18 +235,19 @@ function NPCs({ campaignName, onViewInitiative }) {
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save NPC:', err);
-      }
+      // Zero console lines here (improve 2026-12-05 run AV, mirrors the
+      // quests/notes lanes e27e96aaa/7e7e872ac): npcsService owns the ONE
+      // log per failed save leg — console.error for genuine failures
+      // ("Error saving NPC:"), console.warn for handled 409 conflicts
+      // (improve 2026-10-27-J). This lane calls the service directly (it
+      // bypasses the saveItems funnel), so no logError:false is needed. The
+      // banner below owns user feedback.
       // A rejected save means the server row moved on without us — the list
       // is stale; closing refreshes it (see handleCloseModal).
       missedListBroadcast.current = true;
       // Per-row save lane (bypasses the useEntityManagement saveItems
       // funnel): swap a raw transport string for the shared plain-English
-      // copy; the original error stays console-side above (AR 2026-12-05).
+      // copy; the original error stays console-side, at the service (AR/AV).
       showError(plainSaveError(err).message || 'Failed to save NPC', err.conflict === true);
     } finally {
       setSaving(false);
@@ -315,12 +316,12 @@ function NPCs({ campaignName, onViewInitiative }) {
       }
       handleCloseModal();
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save NPC:', err);
-      }
+      // Zero console lines here (improve 2026-12-05 run AV, mirrors the
+      // quests/notes lanes e27e96aaa/7e7e872ac): npcsService owns the ONE
+      // log per failed save leg — console.error for genuine failures,
+      // console.warn for handled 409 conflicts (improve 2026-10-27-J) —
+      // same law as handleSave's catch above. The banner below owns
+      // user feedback.
       missedListBroadcast.current = true;
       // Per-row save lane (bypasses the useEntityManagement saveItems
       // funnel): swap a raw transport string for the shared plain-English
