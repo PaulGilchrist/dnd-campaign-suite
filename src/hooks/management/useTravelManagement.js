@@ -367,34 +367,6 @@ export default function useTravelManagement({
     return applyExhaustionSpeedPenaltyToBudget(weatherAdjusted, hours);
   }, []);
 
-  // Budget-at-mount weather seed (improve 2026-10-26-E): a FRESH mount (no
-  // travel-dailyBudget key in change-data — the authority probe is the budget
-  // key itself) baked the un-modded lazy base (4) into travel-dailyBudget
-  // before the async map load could surface the file's persisted weather, so
-  // a storm-seeded map showed base 4 until the first pace/camp/reroll seam
-  // re-derived it. Seed the weather-modded effective budget ONCE via the SAME
-  // helper the seams use. Gates, in order: one-shot ref; weather arrived (the
-  // loaded file carries one, or the FIRST TRAVEL auto-roll lands one — the
-  // quiet-arming press writes only travel-mode + the proposer stamp (never a
-  // budget key), so by the time that roll lands travel-mode is already in
-  // change-data: the
-  // former hasRuntimeValue('travel-mode') gate silently killed the seed on
-  // this lane all day, bug-hex-first-roll-unseeded-budget — dropped; the
-  // budget-key guard covers the resume authority it used to double-cover);
-  // change-data already holds a budget = live/resume day (store-first
-  // authority, navigation-restore + AC2); an in-flight file trip belongs to
-  // the adoption lane, which already carries its stamped budget. Clear
-  // weather (budgetMod 1) writes the same 4 the default baked (valuesEqual
-  // short-circuits the POST). Rides the mount/load effect — no game timers.
-  const weatherBudgetSeedRef = useRef(false);
-  useEffect(() => {
-    if (weatherBudgetSeedRef.current || !weather || !campaignName) return;
-    weatherBudgetSeedRef.current = true;
-    if (hasRuntimeValue('campaign', 'travel-dailyBudget')) return;
-    if (initialTravelState) return;
-    setDailyBudget(effectiveBudgetForPace(travelPace, weather, 0));
-  }, [weather, initialTravelState, campaignName, travelPace, effectiveBudgetForPace]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Move-COST domain (budget units), NOT hours: accruedCost pairs with
   // getDailyHexBudget (floor(hexesPerHour × 8h)), so 1 unit = one cost-1 hex
   // = the pace's hoursPerHex hours — same pace-table law getHexTravelTime
@@ -473,28 +445,50 @@ export default function useTravelManagement({
     };
   }, [monsters, playerLevels]);
 
-  // Quiet arming (improve 2026-12-05 run-AY backlog): the press writes ONE
-  // batched campaign-bucket record carrying only REAL state — the planning
-  // mode plus this tab's proposer stamp { token, label }. The null/[] resets
-  // of destination/path/pathIndex/lastMessage are DEFERRED to the plan commit
+  // Quiet arming (improve 2026-12-05 run-AY backlog; day-pool fold improve
+  // 2026-12-05 run-BA backlog): the press writes ONE batched campaign-bucket
+  // record carrying only REAL state — the planning mode, this tab's proposer
+  // stamp { token, label }, and the fresh day-pool budget WHEN NO
+  // travel-dailyBudget KEY PRE-EXISTS in change-data. The budget byte used to
+  // leave through the per-key weather-seed effect (improve 2026-10-26-E,
+  // bug-hex-first-roll-unseeded-budget) one render behind the batch — half the
+  // press still a solo POST; folding it in makes arm/plan/cancel uniformly
+  // one-batch and the arm census quiet end to end. Value law UNCHANGED: the
+  // SAME effectiveBudgetForPace helper the pace/camp/FM seams use
+  // (weather-modded base, exhaustion hours 0). It takes the FIRST-TRAVEL
+  // auto-roll EXPLICITLY (same idiom as forceCamp's weatherOverride): the
+  // press rolls weather through HexMap's setWeather, which is invisible to
+  // this tick's weather closure — passing the roll keeps the stamp on the
+  // weather the panel will show (roll-before-arm in useTravelToolSync). The
+  // budget-key probe is store-first authority: a carried budget (spent day,
+  // resume, navigation-restore) rides NO arm byte at all — the pre-fold seed
+  // guard's law, unchanged. Clear weather (budgetMod 1) stamps the same base
+  // the lazy default displayed, so the batch is byte-identical to what the
+  // seed lane committed before the fold. The null/[] resets of
+  // destination/path/pathIndex/lastMessage stay DEFERRED to the plan commit
   // (setDestinationAndPath), where real route bytes replace them anyway; every
   // trip exit (cancelTravel and arrival both ride the shared key-removal
   // trio below) already retires those keys, so a fresh arm never inherits a
   // previous session's route (and the panel suppresses a surviving arrival
-  // sentence). The mode byte lands via the batch lane's per-key SSE frames,
+  // sentence). The bytes land via the batch lane's per-key SSE frames,
   // byte-identical to the old per-key POST storm; the §10.1 seam stays
   // untouched because PLANNING never moves the session phase (only
   // TRAVELING/INACTIVE do).
-  const startPlanning = useCallback(() => {
-    setRuntimeObject('campaign', {
+  const startPlanning = useCallback((rolledWeather) => {
+    const arm = {
       'travel-mode': MODES.PLANNING,
       // Provenance claim (bug-hex-trip-clobbered-by-second-client): the tab
       // that STARTS a trip stamps itself as owner in the shared store, so a
       // second client's toggle interactions can adopt-but-never-destroy it —
       // and every other client's auto-opened panel can name the proposer.
       [TRIP_OWNER_KEY]: tripOwnerStamp(),
-    }, campaignName);
-  }, [campaignName]);
+    };
+    if (!hasRuntimeValue('campaign', 'travel-dailyBudget')) {
+      arm['travel-dailyBudget'] = effectiveBudgetForPace(
+        travelPace, rolledWeather ?? weather, 0);
+    }
+    setRuntimeObject('campaign', arm, campaignName);
+  }, [campaignName, travelPace, weather, effectiveBudgetForPace]);
 
   // Quiet exit (improve 2026-12-05 run-AZ backlog): Cancel used to fire the
   // six-POST storm the arming press had just retired — one wildcard POST

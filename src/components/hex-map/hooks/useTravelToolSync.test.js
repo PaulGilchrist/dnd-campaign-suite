@@ -66,7 +66,13 @@ describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
 
     it('starts planning and generates weather exactly once when the travel tool activates while inactive', () => {
         const travelMgmt = createTravelMgmt('inactive');
-        const handleGenerateWeather = vi.fn();
+        // Day-pool fold (improve 2026-12-05 run-BA backlog): the press rolls
+        // FIRST and hands the fresh roll to startPlanning EXPLICITLY — the
+        // arm batch stamps travel-dailyBudget from the same weather the
+        // panel will show (setWeather is invisible to the hook's closure
+        // this tick). Pin the hand-off byte, not just the counts.
+        const ROLLED = { condition: 'storm', label: 'Storm', budgetMod: 0.75 };
+        const handleGenerateWeather = vi.fn(() => ROLLED);
         const setTool = vi.fn();
 
         const { rerender } = renderSync({ tool: TOOL_PAINT, travelMgmt, handleGenerateWeather, setTool });
@@ -74,6 +80,7 @@ describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
         rerender({ tool: TOOL_TRAVEL });
 
         expect(travelMgmt.startPlanning).toHaveBeenCalledTimes(1);
+        expect(travelMgmt.startPlanning).toHaveBeenCalledWith(ROLLED);
         expect(handleGenerateWeather).toHaveBeenCalledTimes(1);
         expect(travelMgmt.cancelTravel).not.toHaveBeenCalled();
         expect(setTool).not.toHaveBeenCalled();
@@ -94,6 +101,9 @@ describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
 
         rerender({ tool: TOOL_TRAVEL });
         expect(travelMgmt.startPlanning).toHaveBeenCalledTimes(1);
+        // Persisted weather: no roll, so the arm takes the hook's closure
+        // weather (null override) — the fold never re-rolls the GM's bytes.
+        expect(travelMgmt.startPlanning).toHaveBeenCalledWith(null);
         expect(handleGenerateWeather).not.toHaveBeenCalled();
         expect(travelMgmt.cancelTravel).not.toHaveBeenCalled();
         expect(setTool).not.toHaveBeenCalled();

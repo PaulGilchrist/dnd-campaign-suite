@@ -1,32 +1,29 @@
-// @maintained-by-ai 2026-10-26
+// @maintained-by-ai 2026-12-05
 /*
- * useTravelManagement — budget-at-mount weather seed (improve 2026-10-26-E).
+ * useTravelManagement — persisted (map-file) weather under the day-pool fold
+ * (improve 2026-10-26-E, reforged by the run-BA fold of 2026-12-05).
  *
- * Live quirk (run E, twice-bit explorer finding): opening the travel tool on
- * a storm-seeded map showed the UN-MODDED base budget 4 until the first
- * pace/camp/reroll seam re-derived it, because the mount-time default baked
- * lazyDailyBudget() before the async map load surfaced the file's persisted
- * weather. The seed effect re-derives dailyBudget ONCE via the SAME
- * effectiveBudgetForPace helper the seams use, gated by the change-data
- * authority probe (hasRuntimeValue) so a live/resumed day is never clobbered.
+ * History: a storm-seeded map used to show the un-modded base 4 until the
+ * first pace/camp/reroll seam re-derived it, so a mount weather-seed effect
+ * POSTed the modified budget per-key. The fold retires that effect (no-
+ * legacy): a mount now writes NOTHING (a quiet board open is fully silent),
+ * and the persisted weather modulates the ARM stamp instead — the press's
+ * ONE batch carries effectiveBudgetForPace(travelPace, closureWeather, 0),
+ * the same helper the seams use. The panel only ever displays the budget
+ * while a trip is armed, so arming is the first moment the value is read —
+ * modified from the press onward, identical bytes to the retired seed.
  *
  * Pinned contract:
- * - fresh mount + persisted storm weather (budgetMod 0.75) → budget 3
- *   (= floor(4×0.75)) immediately, written through the synced lane;
- * - wind (budgetMod 0.8) → floor(4×0.8) = 3;
- * - clear weather (budgetMod 1.0) → base 4 (no regression, no downgrade);
- * - late weather arrival (async file load lands after mount) seeds too;
- * - one-shot: later weather churn never re-seeds (camp / manual re-roll /
- *   pace seams own re-derivation from their own rolls — ff52b0907);
- * - change-data authority: a stored travel-dailyBudget (LIVE mid-day trip)
- *   survives the mount untouched, even under a storm-weather file (AC2 —
- *   the navigation-restore lane from 9f7114eff depends on this);
- * - a file trip (initialTravelState) belongs to the adoption lane — the
- *   seed stays silent.
- *
- * Lane map: seam re-derivation is pinned by forced-march-budget.test.js;
- * file-init derivation by useMapLoader.travelState.test.js; THIS file owns
- * the mount/adoption weather seed itself.
+ * - fresh mount under persisted storm/wind/clear weather: ZERO writes of any
+ *   lane (no per-key POST, no batch) — the lazy base shows while idle;
+ * - the press under that weather folds the MODDED budget into the single
+ *   arm batch: storm floor(4×0.75)=3, wind floor(4×0.8)=3, clear base 4;
+ * - change-data authority (AC2 of the original): a stored travel-dailyBudget
+ *   (live/resumed day) survives mount AND the press untouched — no write
+ *   rides either lane (the navigation-restore lane from 9f7114eff stands);
+ * - a file trip (initialTravelState) is the adoption lane (pinned in
+ *   first-roll-budget.test.js);
+ * - the pace-chip seam still re-derives per-key exactly as before.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -99,7 +96,7 @@ vi.mock('../runtime/useRuntimeState.js', () => {
   };
 });
 
-const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
+const { setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
 
 // Canonical storm / wind / clear rows from weatherService.js WEATHER_EFFECTS
 // (TRUST SOURCE TABLE: storm 0.75, wind 0.8, clear 1.0).
@@ -126,66 +123,52 @@ const budgetWrites = () => setRuntimeValue.mock.calls.filter(
   ([who, key]) => who === 'campaign' && key === 'travel-dailyBudget',
 );
 
-describe('useTravelManagement — budget-at-mount weather seed', () => {
+const armWrites = () => setRuntimeObject.mock.calls.filter(
+  ([who]) => who === 'campaign',
+);
+
+describe('useTravelManagement — persisted weather under the day-pool fold', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
   });
 
-  it('fresh mount under persisted storm weather seeds floor(4×0.75)=3 immediately', () => {
+  it('mount under persisted storm weather writes NOTHING (seed lane retired; quiet open stays quiet)', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: STORM })));
-
-    // AC1: weather-modded truth at mount — no pace/camp/reroll seam needed.
-    expect(result.current.dailyBudget).toBe(3);
-    // Server-first: the seed rides the synced setDailyBudget lane.
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 3, 'test-campaign-wx-seed']]);
-    expect(getStore('campaign').get('travel-dailyBudget')).toBe(3);
-  });
-
-  it('wind weather seeds floor(4×0.8)=3 (same helper, other sub-1.0 mod)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: WIND })));
-    expect(result.current.dailyBudget).toBe(3);
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 3, 'test-campaign-wx-seed']]);
-  });
-
-  it('clear-weather mount keeps the base budget 4 (AC3, no downgrade)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: CLEAR })));
+    expect(budgetWrites()).toEqual([]);
+    expect(armWrites()).toHaveLength(0);
+    // Lazy base while idle — the panel never shows a budget before arming.
     expect(result.current.dailyBudget).toBe(4);
-    expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 4, 'test-campaign-wx-seed']]);
+    expect(getStore('campaign').has('travel-dailyBudget')).toBe(false);
   });
 
-  it('weather arriving AFTER mount (async file load) seeds on arrival', () => {
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: null } },
-    );
-    expect(result.current.dailyBudget).toBe(4); // lazy base while weather unknown
+  it('the press under persisted storm weather folds floor(4×0.75)=3 into the one arm batch', () => {
+    const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: STORM })));
+    act(() => { result.current.startPlanning(); });
+    expect(armWrites()).toHaveLength(1);
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
     expect(budgetWrites()).toEqual([]);
-
-    act(() => { rerender({ w: STORM }); });
+    // AC5: the armed panel reads the modded budget with no reload.
     expect(result.current.dailyBudget).toBe(3);
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 3, 'test-campaign-wx-seed']]);
   });
 
-  it('seed is one-shot: later weather churn never re-derives (seams own it)', () => {
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: STORM } },
-    );
-    expect(result.current.dailyBudget).toBe(3);
-    setRuntimeValue.mockClear();
+  it('persisted wind folds floor(4×0.8)=3; persisted clear keeps the base 4 (no downgrade)', () => {
+    const windy = renderHook(() => useTravelManagement(baseArgs({ weather: WIND })));
+    act(() => { windy.result.current.startPlanning(); });
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
+    expect(windy.result.current.dailyBudget).toBe(3);
 
-    // Weather later re-rolls to clear (e.g. an SSE echo of another tab's
-    // camp) — the mount seed must NOT chase it; camp/re-roll writes the
-    // budget from its own roll (ff52b0907 lane).
-    act(() => { rerender({ w: CLEAR }); });
-    expect(result.current.dailyBudget).toBe(3);
+    _stores.clear();
+    setRuntimeObject.mockClear();
+    const calm = renderHook(() => useTravelManagement(baseArgs({ weather: CLEAR })));
+    act(() => { calm.result.current.startPlanning(); });
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(4);
+    expect(calm.result.current.dailyBudget).toBe(4);
     expect(budgetWrites()).toEqual([]);
   });
 
-  it('AC2: a stored travel-dailyBudget (live mid-day trip) survives a storm mount untouched', () => {
+  it('AC2: a stored travel-dailyBudget (live mid-day trip) survives a storm mount AND the press untouched', () => {
     // Reload-resume shape: change-data hydration put the LIVE day bytes into
     // the store before the map editor mounts (App.jsx campaign-select seed).
     const store = getStore('campaign');
@@ -198,32 +181,43 @@ describe('useTravelManagement — budget-at-mount weather seed', () => {
     expect(result.current.dailyBudget).toBe(7);
     expect(store.get('travel-dailyBudget')).toBe(7);
     expect(budgetWrites()).toEqual([]);
+    expect(armWrites()).toHaveLength(0);
+
+    // A re-press must not touch it either — the batch omits the key.
+    act(() => { result.current.startPlanning(STORM); });
+    if (armWrites().length) {
+      expect(armWrites()[0][1]).not.toHaveProperty('travel-dailyBudget');
+    }
+    expect(store.get('travel-dailyBudget')).toBe(7);
+    expect(budgetWrites()).toEqual([]);
   });
 
-  it('a file trip (initialTravelState) is the adoption lane — the seed stays silent', () => {
-    const trip = {
-      travelMode: 'traveling', travelPace: 'normal', destination: { q: 2, r: 0 },
-      path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }],
-      pathIndex: 1, accruedCost: 1, dailyBudget: 6, dayExhausted: false, forcedMarchHours: 0,
-    };
-    const { result } = renderHook(() =>
-      useTravelManagement(baseArgs({ weather: STORM, initialTravelState: trip }))
+  it('late weather arrival (async file load) never writes on its own — only a press stamps', () => {
+    const { rerender, result } = renderHook(
+      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
+      { initialProps: { w: null } },
     );
+    expect(result.current.dailyBudget).toBe(4); // lazy base while weather unknown
+    expect(budgetWrites()).toEqual([]);
 
-    // Adoption stamped the file's budget (6); the seed did NOT overwrite 6
-    // with the weather-derived 3.
-    expect(result.current.dailyBudget).toBe(6);
-    expect(getStore('campaign').get('travel-dailyBudget')).toBe(6);
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 6, 'test-campaign-wx-seed']]);
+    act(() => { rerender({ w: STORM }); });
+    expect(budgetWrites()).toEqual([]);
+    expect(armWrites()).toHaveLength(0);
+
+    act(() => { result.current.startPlanning(); });
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
+    expect(result.current.dailyBudget).toBe(3);
   });
 
-  it('pace-chip toggle under storm still recomputes exactly as before (AC3)', () => {
+  it('pace-chip toggle under storm still recomputes per-key exactly as before', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: STORM })));
-    expect(result.current.dailyBudget).toBe(3); // seeded normal
+    act(() => { result.current.startPlanning(); });
+    expect(result.current.dailyBudget).toBe(3); // folded arm stamp
 
     setRuntimeValue.mockClear();
     act(() => { result.current.changePace('slow'); });
     expect(result.current.dailyBudget).toBe(1); // floor(2×0.75), seam unchanged
+    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 1, 'test-campaign-wx-seed']]);
 
     act(() => { result.current.changePace('normal'); });
     expect(result.current.dailyBudget).toBe(3);

@@ -10,7 +10,9 @@
  * Pinned contract (owner ruling Paul, this run):
  * - startPlanning issues EXACTLY ONE campaign-bucket write containing only
  *   REAL state: travel-mode 'planning' + this tab's { token, label } proposer
- *   stamp. No null/[] resets, no setRuntimeValue per-key writes;
+ *   stamp (+ the day-pool travel-dailyBudget fold when the key is absent,
+ *   improve 2026-12-05 run-BA — arm-budget.test.js owns that leg). No
+ *   null/[] resets, no setRuntimeValue per-key writes;
  * - the deferred resets land at the plan commit: setDestinationAndPath writes
  *   the full route in ONE batched write with real values (destination/path/
  *   pathIndex) + the honest lastMessage retire + mode planning;
@@ -141,11 +143,16 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     const [who, properties, campaign] = setRuntimeObject.mock.calls[0];
     expect(who).toBe('campaign');
     expect(campaign).toBe('test-campaign');
-    // …carrying ONLY the mode + the proposer identity.
-    expect(Object.keys(properties).sort()).toEqual(['travel-mode', TRIP_OWNER_KEY].sort());
+    // …carrying ONLY the mode + the proposer identity + the day-pool budget
+    // fold (improve 2026-12-05 run-BA: budget key absent ⇒ it rides the arm
+    // batch; useTravelManagement.arm-budget.test.js owns the value law).
+    expect(Object.keys(properties).sort()).toEqual(
+      ['travel-dailyBudget', 'travel-mode', TRIP_OWNER_KEY].sort(),
+    );
     expect(properties['travel-mode']).toBe('planning');
     expect(properties[TRIP_OWNER_KEY]).toEqual(tripOwnerStamp());
     expect(properties[TRIP_OWNER_KEY].label).toBe('GM'); // jsdom = localhost origin
+    expect(properties['travel-dailyBudget']).toBe(6); // mocked base budget
     // …and ZERO per-key setRuntimeValue writes (no claim/reset storm).
     expect(setRuntimeValue).not.toHaveBeenCalled();
     // The deferred reset keys are NEVER TOUCHED — not even parked on null:

@@ -109,6 +109,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-05, run BA) Travel arming is only HALF quiet: alongside the one batch POST it still pays a per-key `POST /travel-dailyBudget {value:4}` when no budget key pre-exists (witnessed run BA). Folding the day-pool stamp into the same batch write would make arm/plan/cancel uniformly one-batch and simplify request censuses. `src/hooks/management/useTravelManagement.js` startPlanning lane.
-
 
