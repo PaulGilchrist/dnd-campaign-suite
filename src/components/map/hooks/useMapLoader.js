@@ -7,6 +7,26 @@ import { isWallRow } from '../../../services/maps/effectiveWalls.js';
 
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 
+// Failed-write retry ladder (bug-map-autosave-silent-write-loss): the whole-doc
+// autosave PUT used to be popped off the queue and CLAIMED as saved before the
+// network settled, so a rejected save (dropped network, server restart, lock/
+// 403) was never re-attempted — and the settled-compare mistook the unsaved
+// document for a saved one while the board kept rendering the optimistic edit.
+// A failure now keeps the document queued and retries it with a bounded
+// backoff; past the cap the visible save-failure strip (and its Retry control)
+// own the recovery, so an offline tab never floods the console with one
+// service line per second. Authored timers = permitted network/save-debounce
+// category (AGENTS.md "No Game Timers") — they move no game state.
+const SAVE_RETRY_BASE_MS = 2000;
+const SAVE_RETRY_MAX_DELAY_MS = 30000;
+const SAVE_RETRY_MAX_ATTEMPTS = 6;
+
+const retryDelayMs = (attempt) =>
+    Math.min(SAVE_RETRY_BASE_MS * 2 ** (attempt - 1), SAVE_RETRY_MAX_DELAY_MS);
+
+// Queue/in-flight key for one document's authoring target.
+const docKey = (campaignName, mapName) => `${campaignName}\u0000${mapName}`;
+
 // Drop undefined-valued keys so the payload byte-matches what the server
 // stores and echoes back (JSON.stringify omits them). Without this, a fresh
 // drop's `rotation: undefined` (useMapDrops.js:83) made the own-write SSE
@@ -83,6 +103,26 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
     // autosave effect compares each candidate payload against it and skips
     // zero-edit writes (mount re-save #800 + SSE-echo re-post churn).
     const lastSavedRef = useRef(null);
+    // Documents currently on the wire, keyed by (campaign, map). Held apart
+    // from pendingSaveRef so a mid-flight re-render never double-sends the
+    // SAME document (that is what absorbs the own-write SSE echo landing
+    // before the ack), while a different map's document — a map-switch or
+    // unmount flush — is never blocked behind it.
+    const inFlightRef = useRef(new Map());
+    // Live (campaign, map) target, read by the settle handlers so a flush that
+    // lands after a map switch never rewrites the new map's baseline.
+    const targetRef = useRef({ campaignName, mapName });
+    targetRef.current = { campaignName, mapName };
+    // Consecutive failed flushes for the queued document (retry ladder above);
+    // reset by every success and by every genuinely new edit.
+    const saveRetryRef = useRef(0);
+    const unmountedRef = useRef(false);
+    // Latest flushSave, read through a ref so armQueuedFlush keeps a stable
+    // identity (the same idiom as onLoadRejectedRef above).
+    const flushSaveRef = useRef(null);
+    // Visible unsaved-changes state (bug-map-autosave-silent-write-loss): the
+    // board's only honest signal that the disk does NOT hold what it renders.
+    const [saveFailed, setSaveFailed] = useState(false);
 
     const clearSaveTimer = () => {
         if (saveTimerRef.current) {
@@ -91,9 +131,30 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
         }
     };
 
+    // Arms the save timer for whatever document is currently queued. Inert once
+    // unmounted or with nothing pending, so the settle handlers below can hand
+    // the lane back to the queue without a second branch each.
+    const armQueuedFlush = useCallback((delay) => {
+        clearSaveTimer();
+        if (unmountedRef.current || !pendingSaveRef.current) return;
+        saveTimerRef.current = setTimeout(() => flushSaveRef.current(), delay);
+    }, []);
+
+    // A rejected document stays queued (unless a newer edit already superseded
+    // it — whole-doc PUTs are last-write-wins by design) and the lane shows the
+    // shared plain-English failure strip until a flush succeeds.
+    const requeueFailedSave = useCallback((pending) => {
+        if (!pendingSaveRef.current) pendingSaveRef.current = pending;
+        saveRetryRef.current += 1;
+        setSaveFailed(true);
+        if (saveRetryRef.current > SAVE_RETRY_MAX_ATTEMPTS) return;
+        armQueuedFlush(retryDelayMs(saveRetryRef.current));
+    }, [armQueuedFlush]);
+
     // options.keepalive routes the pending document through the unload-twin
-    // PUT lane (pagehide only — see the flush effect below). Every other
-    // caller (pointer-up, map-switch, unmount, debounce) omits it.
+    // PUT lane (pagehide only — see the flush effect below). options.force
+    // skips the in-flight guard (unmount only). Every other caller
+    // (pointer-up, map-switch, debounce) omits both.
     const flushSave = useCallback((options) => {
         // Read-only (network) clients never author the map document — flushSave
         // is the sole save chokepoint (autosave debounce + pointer-up/leave +
@@ -109,16 +170,57 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
         }
         clearSaveTimer();
         const pending = pendingSaveRef.current;
+        const inFlight = !options?.force && pending
+            && inFlightRef.current.get(docKey(pending.campaignName, pending.mapName));
+        if (inFlight) {
+            // This document is already on the wire for this (campaign, map).
+            // A newer queued copy gets its own debounce; an identical one is
+            // answered by the in-flight leg's settle handler.
+            if (inFlight !== pending) armQueuedFlush(AUTOSAVE_DEBOUNCE_MS);
+            return;
+        }
         if (!pending) return;
         pendingSaveRef.current = null;
-        lastSavedRef.current = pending.dataToSave;
         if (options?.keepalive) {
+            // The page is leaving: nothing on a dying tab awaits this PUT, so
+            // there is no result to reconcile — claim the bytes and fire.
+            lastSavedRef.current = pending.dataToSave;
             mapsService.saveMapDataKeepalive(pending.campaignName, pending.mapName, pending.dataToSave);
             return;
         }
+        const key = docKey(pending.campaignName, pending.mapName);
+        inFlightRef.current.set(key, pending);
+        // The baseline moves ONLY once the server actually has the bytes:
+        // claiming an unsaved document as saved is what let the settled-compare
+        // read a lost write as a clean board (bug-map-autosave-silent-write-loss).
         mapsService.saveMapData(pending.campaignName, pending.mapName, pending.dataToSave)
-            .catch(err => console.error('Failed to save map data:', err));
-    }, [isLocalhost]);
+            .then(() => {
+                // A flush that lands after a map switch must not move the newly
+                // loaded document's baseline (the target's own load seeds it).
+                const target = targetRef.current;
+                if (target.campaignName === pending.campaignName && target.mapName === pending.mapName) {
+                    lastSavedRef.current = pending.dataToSave;
+                }
+                saveRetryRef.current = 0;
+                setSaveFailed(false);
+            })
+            // Silent by design: mapsService owns the ONE console line per failed
+            // leg ("Error saving map data:") — planner dedupe law (7e7e872ac /
+            // 0ed1f5bb8). The old second line here made every lost save two red.
+            .catch(() => requeueFailedSave(pending))
+            .finally(() => {
+                inFlightRef.current.delete(key);
+                if (saveRetryRef.current === 0) armQueuedFlush(AUTOSAVE_DEBOUNCE_MS);
+            });
+    }, [isLocalhost, armQueuedFlush, requeueFailedSave]);
+    flushSaveRef.current = flushSave;
+
+    // The failure strip's Retry control: clears the backoff cap and pushes the
+    // queued document out immediately (no-ops on a clean board).
+    const retrySave = useCallback(() => {
+        saveRetryRef.current = 0;
+        flushSave();
+    }, [flushSave]);
 
     useEffect(() => {
         if (loadedMapNameRef.current === mapName) return;
@@ -192,7 +294,11 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
                 // of re-PUTting a Set-vs-array-mismatched twin document.
                 const dataToSave = buildSavePayload(newData, gridSize, []);
                 lastSavedRef.current = dataToSave;
-                mapsService.saveMapData(campaignName, mapName, dataToSave).catch(err => console.error('Failed to save initial map data:', err));
+                // A failed create loses the document outright, so it re-queues
+                // into the retry ladder + visible strip instead of a second
+                // console line (mapsService owns the one service line).
+                mapsService.saveMapData(campaignName, mapName, dataToSave)
+                    .catch(() => requeueFailedSave({ campaignName, mapName, dataToSave }));
             }
             // Read-only (network) clients render the empty grid locally but must
             // not create/overwrite the document (that authorship belongs to the
@@ -210,9 +316,13 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
         if (!mapData) return;
         if (svgLoadInProgressRef.current) return;
         const dataToSave = buildSavePayload(mapData, gridSize, placedItems);
-        const queued = pendingSaveRef.current;
-        if (queued && queued.mapName === mapName && queued.campaignName === campaignName
-            && isEqual(queued.dataToSave, dataToSave)) {
+        // A document already queued OR already on the wire for this
+        // (campaign, map) needs no second copy: the in-flight leg is what
+        // absorbs the own-write SSE echo landing before the PUT's ack, which
+        // would otherwise arm a byte-identical replay PUT.
+        const scheduled = pendingSaveRef.current || inFlightRef.current.get(docKey(campaignName, mapName));
+        if (scheduled && scheduled.mapName === mapName && scheduled.campaignName === campaignName
+            && isEqual(scheduled.dataToSave, dataToSave)) {
             return; // identical document already scheduled (e.g. SSE echo of own
                     // write re-set state) — let the existing debounce fire once
         }
@@ -225,11 +335,21 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
             return;
         }
         pendingSaveRef.current = { campaignName, mapName, dataToSave };
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = setTimeout(flushSave, AUTOSAVE_DEBOUNCE_MS);
-    }, [mapData, campaignName, gridSize, placedItems, mapName, flushSave]);
+        // A genuinely new document restarts the retry ladder (the stroke is
+        // also the author's own retry intent).
+        saveRetryRef.current = 0;
+        armQueuedFlush(AUTOSAVE_DEBOUNCE_MS);
+    }, [mapData, campaignName, gridSize, placedItems, mapName, flushSave, armQueuedFlush]);
 
-    useEffect(() => flushSave, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // Unmount: flush the last document once (SPA navigation) and stop the
+    // retry ladder — a timer must never fire into a dead editor. `force`
+    // because there is no later seam: the newest bytes must reach the server
+    // even if an earlier flush of the same document is still on the wire.
+    useEffect(() => () => {
+        unmountedRef.current = true;
+        flushSave({ force: true });
+        clearSaveTimer();
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Hard-reload/tab-close safety net (backlog 2026-11-24 QE): the only
     // flush points were pointer-up, SPA unmount and the 1s debounce, so a
@@ -250,7 +370,10 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
         return () => window.removeEventListener('pagehide', flushOnPageHide);
     }, [flushSave]);
 
-    return { mapData, setMapData, placedItems, setPlacedItems, loadInProgressRef: svgLoadInProgressRef, flushSave };
+    return {
+        mapData, setMapData, placedItems, setPlacedItems,
+        loadInProgressRef: svgLoadInProgressRef, flushSave, saveFailed, retrySave,
+    };
 }
 
 export default useMapLoader;

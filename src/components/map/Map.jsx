@@ -62,6 +62,7 @@ import RulerOverlay from './RulerOverlay.jsx';
 import CoordinateLegend from './CoordinateLegend.jsx';
 import MapSnapToast from './MapSnapToast.jsx';
 import MapNoticeToast from './MapNoticeToast.jsx';
+import MapSaveStatus from './MapSaveStatus.jsx';
 import { OverlayShape, DEFAULTS } from '../../models/SpellOverlay.js';
 import HexMap from '../hex-map/HexMap';
 import '../hex-map/HexMap.css';
@@ -208,7 +209,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         dismiss: dismissMapNotice,
     } = useEphemeralToast(4000);
 
-    const { mapData, setMapData, placedItems, setPlacedItems, flushSave } = useMapLoader({
+    const {
+        mapData, setMapData, placedItems, setPlacedItems, flushSave,
+        saveFailed, retrySave,
+    } = useMapLoader({
         campaignName, characters, mapName, mapDisplayName, gridSize, setGridSize, isLocalhost,
         onLoadRejected: showMapNotice,
         onTokensEvicted: showMapNotice,
@@ -1061,6 +1065,11 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 three move lanes' setPopupHtml sink (enforcement advisories
                 arrive sticky — dismiss ×, no auto-hide). */}
             <MapNoticeToast message={mapNotice} sticky={mapNoticeSticky} onDismiss={dismissMapNotice} />
+            {/* Unsaved-changes strip (bug-map-autosave-silent-write-loss): the
+                board's honest flag that a whole-doc autosave was REFUSED — the
+                loader keeps the document queued and retries, and this clears
+                itself the moment a flush succeeds. */}
+            <MapSaveStatus saveFailed={saveFailed} onRetry={retrySave} />
         </div>
     );
 }
