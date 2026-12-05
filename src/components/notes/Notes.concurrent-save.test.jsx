@@ -181,8 +181,10 @@ describe('Notes — concurrent-save conflict surfacing', () => {
     openEditorWithStaleEdit(screen);
     await waitFor(() => expect(document.querySelector('.notes-form-error')).not.toBeNull());
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // Genuine failures still log red; warn channel untouched.
-    expect(errorSpy).toHaveBeenCalledWith('Failed to save note:', expect.any(Error));
+    // The component catch logs NOTHING (improve 2026-12-05, mirrors the
+    // quests lane e27e96aaa): notesService owns the ONE red line per failed
+    // save (end-to-end census pinned in Notes.save-error-single-log.test.jsx).
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });

@@ -256,8 +256,13 @@ function NoteModal({
 }
 
 function Notes({ campaignName, characters, isLocalhost }) {
+  // logError: false — notesService logs every failed leg once itself with
+  // lane-honest copy ("Error saving notes:" / 409 warn / "Error loading
+  // notes:" / "Error deleting note:"), so the shared funnel stays silent
+  // here (improve 2026-12-05, mirrors the quests lane e27e96aaa: a failed
+  // save used to log three lines, the funnel one with near-duplicate copy).
   const { items: notes, loading, loadItems: loadNotesList, saveItems: saveNotesList, deleteItem: deleteNoteAction } =
-    useEntityManagement(campaignName, { load: loadNotes, save: saveNotes, delete: deleteNote }, { responseKey: 'notes', loadOnMount: false });
+    useEntityManagement(campaignName, { load: loadNotes, save: saveNotes, delete: deleteNote }, { responseKey: 'notes', loadOnMount: false, logError: false });
 
   const {
     searchQuery, setSearchQuery, filteredItems: filteredNotes,
@@ -430,12 +435,11 @@ function Notes({ campaignName, characters, isLocalhost }) {
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (error) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!error.conflict) {
-        console.error('Failed to save note:', error);
-      }
+      // Zero console lines here (improve 2026-12-05, mirrors the quests lane
+      // e27e96aaa): notesService owns the ONE log per failed save —
+      // console.error for genuine failures, console.warn for handled 409
+      // conflicts (improve 2026-10-27-J) — and the funnel is silenced via
+      // logError:false. The banner below owns user feedback.
       // Server-side conflicts (409 "changed elsewhere") and failures surface
       // verbatim in the modal so a stale tab never silently loses its edit.
       missedListBroadcast.current = true;

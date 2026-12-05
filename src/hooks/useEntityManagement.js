@@ -45,8 +45,8 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
       // A raw transport string ("Failed to fetch") must never reach the
       // visible banner — the lanes render err.message verbatim (improve
       // 2026-12-05 run AR). The original error was just logged above — or,
-      // on lanes passing logError:false (quests, improve 2026-12-05 run AS),
-      // by their service layer instead.
+      // on lanes passing logError:false (quests, notes), by their service
+      // layer instead.
       throw plainSaveError(error);
     }
   }, [campaignName, saveFn, loadItems, responseKey, logError]);
