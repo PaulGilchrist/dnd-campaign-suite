@@ -710,6 +710,47 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         flushSave();
     }, [flushSave]);
 
+    // bug-hex-map-field-lanes-two-tab-lost-update: hex twin of the indoor
+    // mergeUnflushedPlayers (bdbdb850d). A foreign full-document snapshot
+    // adopted on the map-data SSE echo wholesale-REPLACED `marchingOrder`, so
+    // a flip still inside the 1s autosave debounce (or already flushed but
+    // whose ack has not advanced the baseline yet) was stomped — the panel
+    // snapped the name back and this tab's echo-chase flush replayed the
+    // winner's bytes (acknowledged edit silently lost, zero feedback). The
+    // whole-doc lane stays last-write-wins by design (see requeueFailedSave);
+    // on ADOPTION this tab's unflushed delta is re-applied by NAME: names this
+    // tab moved or added since the last-saved baseline win at their local
+    // index, locally-removed names are never resurrected, and every other
+    // name adopts the snapshot's position — disjoint two-tab flips then both
+    // reach the next flush. The baseline lives here with the save lane, so the
+    // merge is owned by this hook and useHexMapSSESync just routes present
+    // `marchingOrder` snapshots through it.
+    const mergeUnflushedMarchingOrder = useCallback((snapshotOrder, localOrder) => {
+        const baselineOrder = lastSavedRef.current?.marchingOrder;
+        if (!Array.isArray(snapshotOrder) || !Array.isArray(localOrder)
+            || !Array.isArray(baselineOrder)) {
+            return snapshotOrder;
+        }
+        // Clean board (no unflushed marching-order edits): pure snapshot
+        // replace, the pre-fix bytes for the echo-suppression and adopt paths.
+        if (isEqual(localOrder, baselineOrder)) return snapshotOrder;
+        // Locally-removed names (in the baseline, gone locally) must never be
+        // resurrected by the snapshot; foreign adds the baseline never saw land.
+        const baselineNames = new Set(baselineOrder);
+        const localNames = new Set(localOrder);
+        const merged = snapshotOrder.filter(name => !baselineNames.has(name) || localNames.has(name));
+        // Names this tab MOVED or ADDED since the baseline (local index
+        // differs) win, re-inserted at their local index in ascending local
+        // order; everything else keeps the snapshot's position.
+        localOrder.forEach((name, localIdx) => {
+            if (baselineOrder.indexOf(name) === localIdx) return;
+            const current = merged.indexOf(name);
+            if (current !== -1) merged.splice(current, 1);
+            merged.splice(Math.min(localIdx, merged.length), 0, name);
+        });
+        return merged;
+    }, []);
+
     useEffect(() => {
         // Reload whenever the live mapName differs from the name whose bytes
         // we hold (#801). isInitialized alone never re-armed, so an in-place
@@ -921,6 +962,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         hexMapNameRef,
         hexMapDisplayNameRef,
         saveFailed, saveFailureCopy, retrySave,
+        mergeUnflushedMarchingOrder,
     };
 }
 

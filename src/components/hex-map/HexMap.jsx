@@ -275,6 +275,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         panY, setPanY,
         heldFitVersion, claimMountFitStamp,
         needsResetViewRef, storedViewRef,
+        mergeUnflushedMarchingOrder,
     } = mapLoader;
 
     const hexCols = gridSize * GRID_COLS_MULTIPLIER;
@@ -531,6 +532,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois,
         setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData,
         setWeather,
+        mergeUnflushedMarchingOrder,
         onTravelStateChange: (ts) => {
             if (ts) {
                 setTravelInit(ts);
