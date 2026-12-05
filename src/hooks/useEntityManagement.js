@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
+import { plainSaveError } from '../services/ui/saveErrorCopy.js';
 
 export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, delete: deleteFn }, options = {}) {
   const {
@@ -41,7 +42,10 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
       if (logError && !error.conflict) {
         console.error(`Failed to save ${responseKey || 'items'}:`, error);
       }
-      throw error;
+      // A raw transport string ("Failed to fetch") must never reach the
+      // visible banner — the lanes render err.message verbatim (improve
+      // 2026-12-05 run AR). The original error was just logged above.
+      throw plainSaveError(error);
     }
   }, [campaignName, saveFn, loadItems, responseKey, logError]);
 

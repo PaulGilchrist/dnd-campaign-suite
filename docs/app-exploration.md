@@ -69,5 +69,3 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-
-- 2026-12-05 (run AR): Planner save-failure strips show the RAW transport string — an aborted/failed Factions save renders visible copy `Failed to fetch` (plus console pair `Error saving Factions: TypeError …` from `factionsService.js:19` → `useEntityManagement.js:30` → `Factions.jsx:251` handleSave catch). Sibling planner lanes likely share the funnel; surface plain-English copy like the inventory reconcile doctrine ("Save failed — nothing was saved. Try again."), keep the raw error console-side. Non-blocking UX polish.
