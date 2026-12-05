@@ -257,4 +257,48 @@ describe('maps whole-doc PUT — unknown top-level field guard', () => {
             expect(JSON.parse(mockFsState.files.get(HEX_FILE)).panX).toBe(-40);
         });
     });
+
+    // bug-veil-toggles-poison-map-doc-save-lane: the indoor toolbar's Torchlight
+    // and Last Seen presses spread `lighting`/`lastKnownMode` into mapData by
+    // design (Map.jsx — "the GM press rides the ~1s autosave"), but the two
+    // document flags never joined MAP_DOC_TOP_LEVEL_KEYS, so every save from a
+    // mounted board 400-ed until reload. The flags are legitimate top-level
+    // document fields: the PUT must accept, persist and echo them.
+    describe('veil-toggle document flags (lighting / lastKnownMode)', () => {
+        it('PUT carrying both flags 200s, persists them, and echoes them on the map-data frame', async () => {
+            const res = await putIndoor({ ...STORED_INDOOR, lighting: true, lastKnownMode: true });
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(INDOOR_FILE));
+            expect(saved.lighting).toBe(true);
+            expect(saved.lastKnownMode).toBe(true);
+            expect(publishedEvents).toHaveLength(1);
+            expect(publishedEvents[0].key).toBe('map-data-test-campaign-test-map');
+            expect(publishedEvents[0].data.lighting).toBe(true);
+            expect(publishedEvents[0].data.lastKnownMode).toBe(true);
+        });
+
+        it('GET→PUT echo of a stored doc carrying the flags (toggle OFF writes false, key survives)', async () => {
+            mockFsState.files.set(INDOOR_FILE, JSON.stringify({ ...STORED_INDOOR, lighting: true, lastKnownMode: true }));
+            const res = await putIndoor({ ...STORED_INDOOR, lighting: false, lastKnownMode: false });
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(INDOOR_FILE));
+            expect(saved.lighting).toBe(false);
+            expect(saved.lastKnownMode).toBe(false);
+        });
+
+        it('a plain token-drag save on a doc already carrying the flags 200s (no poisoned lane)', async () => {
+            mockFsState.files.set(INDOOR_FILE, JSON.stringify({ ...STORED_INDOOR, lighting: true }));
+            const res = await putIndoor({
+                ...STORED_INDOOR,
+                lighting: true,
+                players: [{ id: 'herow', name: 'HeroW', gridX: 9, gridY: 9 }],
+            });
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(INDOOR_FILE));
+            expect(saved.players[0]).toMatchObject({ gridX: 9, gridY: 9 });
+        });
+    });
 });

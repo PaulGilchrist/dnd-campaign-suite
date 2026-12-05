@@ -407,7 +407,10 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //     paintCells, items, players, fog, parentHex, parentTerrain, bgFill,
 //     and rooms — the dungeon layout room list legacy stored docs carry and
 //     the whole-doc spread echoes (no current consumer strips it, so a
-//     GET→PUT round-trip must not 400 on it);
+//     GET→PUT round-trip must not 400 on it) + the two veil-toggle document
+//     flags lighting / lastKnownMode (Map.jsx toolbar presses spread them
+//     into mapData so they ride the autosave PUT by design — a GM-authored
+//     boolean, absent-means-OFF);
 //   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
 //     roads, marchingOrder, partyPosition, weather, travelState + the
 //     mount-fit stamp fitVersion (hexViewMath.js).
@@ -417,6 +420,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'zoom', 'panX', 'panY',
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
   'parentHex', 'parentTerrain', 'bgFill', 'rooms',
+  'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion',
 ]));

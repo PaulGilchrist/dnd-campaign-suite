@@ -61,12 +61,19 @@ function useSSESync({ campaignName, mapName, setGridSize, setMapData, setPlacedI
             // carried, so documents without those lanes keep their shape.
             ...(data.items !== undefined ? { items: data.items ?? [] } : {}),
             ...(data.pois !== undefined ? { pois: data.pois ?? [] } : {}),
-            // Last-known-position mode (roadmap Item 7): a GM-authored boolean
-            // flag on the document — same present-lands law, normalized to a
-            // strict boolean; an absent key preserves the client's current
-            // rule (documents predating a toggle press are honestly OFF via
-            // the mapData default).
+            // Last-known-position mode (roadmap Item 7) and the dynamic
+            // lighting veil (deferred plan C): GM-authored boolean flags on
+            // the document — same present-lands law, normalized to a strict
+            // boolean; an absent key preserves the client's current rule
+            // (documents predating a toggle press are honestly OFF via the
+            // mapData default). Both must merge: a flag left out of this
+            // seam keeps a stale value in the mounted tab's mapData, which
+            // its next autosave PUT would write back over the GM's press
+            // (the items/pois stomp class above), and the veil never
+            // reaches that tab live (Map.jsx "players adopt on the
+            // map-data SSE echo").
             ...(data.lastKnownMode !== undefined ? { lastKnownMode: !!data.lastKnownMode } : {}),
+            ...(data.lighting !== undefined ? { lighting: !!data.lighting } : {}),
           }));
         if (data.placedItems !== undefined) {
             setPlacedItemsGuarded(data.placedItems);

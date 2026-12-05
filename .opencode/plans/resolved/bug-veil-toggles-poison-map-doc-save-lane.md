@@ -39,3 +39,28 @@ Add `'lastKnownMode'` and `'lighting'` to `MAP_DOC_TOP_LEVEL_KEYS` in `server/ro
 ## Severity
 
 Broken feature + data integrity risk — two shipped GM controls are silently non-persistent, and pressing either kills the entire map save lane for the mounted board until reload (every later edit 400s; only the `1b5dd29ae` failure strip hints at it, and it reads as an unexplained "Save failed" for unrelated work).
+
+## Resolution
+
+**FIXED 2026-12-05 (fixer subagent, dev pair `CAMPAIGN_LOCK=test-campaign`).** The black-box diagnosis was correct: `Map.jsx:705-708` deliberately spreads `lighting`/`lastKnownMode` into `mapData` (document-flag design, "the GM press rides the ~1s autosave"), but the two flags landed after the `MAP_DOC_TOP_LEVEL_KEYS` audit, so the whole-doc PUT guard refused them and the poisoned key stayed in the client doc, 400-ing every later save from the mounted board.
+
+**What was actually wrong (one addition beyond the suggested fix):**
+
+1. `server/routes/maps.js` — `MAP_DOC_TOP_LEVEL_KEYS` did not contain `'lighting'` or `'lastKnownMode'`. Added both (indoor-editor bullet of the inventory comment updated). The PUT lane already publishes the body verbatim on `map-data-<campaign>-<map>`, so no other server change was needed.
+2. `src/components/map/hooks/useSSESync.js` — the echo merge landed `lastKnownMode` but **not** `lighting`, contradicting the Map.jsx design comment ("players adopt on the map-data SSE echo"). Left out, a mounted tab kept a stale `lighting`, never showed the veil live, AND its next autosave PUT would have written the stale value back over the GM's press — the exact items/pois stomp class the file already documents. Added the twin present-lands strict-boolean line `...(data.lighting !== undefined ? { lighting: !!data.lighting } : {})`. (With the whitelist fix alone, this would have become a live lost-update on multi-GM boards.)
+
+**Files changed:**
+- `server/routes/maps.js` (whitelist + comment)
+- `src/components/map/hooks/useSSESync.js` (lighting present-lands merge)
+- `server/routes/maps.put-unknown-field-guard.test.js` (new `veil-toggle document flags` block: both flags 200 + persist + echo on `map-data-*`; toggle-OFF `false` round-trip; plain token-drag save on a flag-carrying doc 200s — the exact poisoned-lane repro as a pin)
+- `src/components/map/hooks/useSSESync.test.js` (new lighting lands-strict-boolean/absence-preserves test, mirroring the lastKnownMode law)
+
+**Live repro (before fix, :5173, test-campaign, sandbox `BA2 Veil Sandbox`):** control drag PUT 200 + landed; both veil presses → 400 + `Error saving map data: … unknown map field(s): "lighting", "lastKnownMode"` × retry ladder + `.map-save-status[role=alert]` strip; toggling OFF then dragging → PUT 400, drag never landed (disk frozen at `FeyRanger (3,2)`); disk carried neither flag.
+
+**Live re-verification (after fix):** route changes need a fresh server process (no watcher in dev `node server.js`), so the fixed server ran on the sanctioned throwaway lane (`PORT=8123 CAMPAIGN_LOCK=test-campaign node server.js`, :80 pair untouched) and the full repro sequence re-ran in the browser: toggle presses PUT **200**, no failure strip; **control drag after presses PUTs 200 and lands** (disk `FeyRanger (4,2)`); flags persist to disk (`lighting:true, lastKnownMode:true`); after a hard reload + re-open, both buttons `aria-pressed=true` and the veil layer mounts (80 `.light-cell-ring`). Guard sanity: a `view:{zoom}` PUT still 400s naming `"view"`.
+
+**Tests/lint:** `npx vitest run` on both touched test files 25/25 green; touched areas `server/routes` + `src/components/map/hooks` 165 files / 2435 tests green; `src/components/map` 128 files / 1111 tests green; `npm run lint` clean (zero warnings). No pre-existing failures met.
+
+**Cleanup:** sandbox map deleted (ghost GET 404), Admin panel both clears rode the in-app DeleteConfirmModal (`Yes, Clear Change Data` / `Yes, Clear Log`), closed-browser curl sweep GET-verified `change-data {}` + `log []` + disk stores absent; maps dir back to the four baseline docs; throwaway :8123 killed.
+
+**Not added:** the bug file's optional producer-enumeration guard test — the codebase has no such enumeration seam to assert against without inventing new machinery; the round-trip pins above cover both current flags.
