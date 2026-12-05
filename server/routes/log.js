@@ -325,6 +325,22 @@ function validateClientPostableType(req, body) {
   return null;
 }
 
+// One canonical gate for every lane that appends client-supplied rows to the
+// campaign log: composes the shape gate, the server-only/ai_* type gates, and
+// the manual-author gate. POST /log below and the combatSummary companion
+// lane (campaigns-changedata.js — the join trio commits atomically with the
+// board, bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows) share
+// this single chokepoint, so a row can never be legal on one lane and
+// malformed on the other. Returns { status, error } on refusal, null when the
+// row may be appended.
+export function validateLogEntryRequest(campaign, req, body) {
+  const shapeError = validateLogEntryBody(body);
+  if (shapeError) return { status: 400, error: shapeError };
+  const typeRefusal = validateClientPostableType(req, body);
+  if (typeRefusal) return typeRefusal;
+  return validateManualAuthor(campaign, req, body);
+}
+
 // GET /api/campaigns/:campaign/log - returns full log (last 500 entries)
 router.get('/api/campaigns/:campaign/log', asyncHandler((req, res) => {
   const log = loadLog(req.params.campaign);
@@ -338,17 +354,9 @@ router.get('/api/campaigns/:campaign/log', asyncHandler((req, res) => {
 // POSTs only, compose-lane notes/narrative do not, recap rows are never
 // client-posted at all)
 router.post('/api/campaigns/:campaign/log', asyncHandler((req, res) => {
-  const rejection = validateLogEntryBody(req.body);
+  const rejection = validateLogEntryRequest(req.params.campaign, req, req.body);
   if (rejection) {
-    return res.status(400).json({ error: rejection });
-  }
-  const serverOnlyRejection = validateClientPostableType(req, req.body);
-  if (serverOnlyRejection) {
-    return res.status(serverOnlyRejection.status).json({ error: serverOnlyRejection.error });
-  }
-  const authorRejection = validateManualAuthor(req.params.campaign, req, req.body);
-  if (authorRejection) {
-    return res.status(authorRejection.status).json({ error: authorRejection.error });
+    return res.status(rejection.status).json({ error: rejection.error });
   }
   const entry = addEntry(req.params.campaign, req.body);
   res.json(entry);

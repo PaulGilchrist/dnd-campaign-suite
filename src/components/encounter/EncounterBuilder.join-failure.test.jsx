@@ -127,10 +127,10 @@ describe('EncounterBuilder — Join Encounter failure honesty', () => {
 
     await checkGoblinAndJoin();
 
-    // Row rides the join lane (post-ack ordering + keepalive are owned by
-    // encounterToInitiative.joined-row-ack-window.test.jsx; here pin the
-    // no-regression pair: the exact entry is handed to the acked lane and the
-    // component never writes it itself).
+    // Row rides the join lane (the board-write { logEntries } companion
+    // commit is owned by encounterToInitiative.joined-row-ack-window.test.js;
+    // here pin the no-regression pair: the exact entry is handed to the join
+    // lane and the component never writes it itself).
     expect(addMonstersToInitiative).toHaveBeenCalledWith(
       expect.any(Array),
       expect.any(Array),

@@ -165,8 +165,9 @@ describe('EncounterBuilder - additional interactions', () => {
 
     // Exact initiative dispatch: full selected monster objects, party,
     // campaign + the exact `joined` log payload (qty propagated) HANDED to
-    // the ack-gated join lane, which fires it inside its post-ack fan-out
-    // window (bug-quick-spawn-encounter-joined-row-lost-mid-ack-window).
+    // the join lane, which rides it as the board write's { logEntries }
+    // companion (bugs-quick-spawn-encounter-joined-row-lost-mid-ack-window +
+    // preack-tear-board-commits-with-zero-log-rows).
     expect(addMonstersToInitiative).toHaveBeenCalledTimes(1);
     expect(addMonstersToInitiative).toHaveBeenCalledWith(
       [{ index: 'goblin', name: 'Goblin', xp: 50, challenge_rating: 0.25, type: 'humanoid', environments: ['forest'], qty: 2 }],
@@ -182,9 +183,8 @@ describe('EncounterBuilder - additional interactions', () => {
 
     // Join-order contract (moved with the row; join-failure.test.jsx defers
     // the full ordering to this lane): the component NEVER writes the joined
-    // row itself — only the join lane, AFTER the board acked, may (the
-    // post-ack + keepalive window is pinned in
-    // encounterToInitiative.joined-row-ack-window.test.js).
+    // row itself — only the join lane commits it, atomically with the board
+    // (pinned in encounterToInitiative.joined-row-ack-window.test.js).
     expect(addEntry).not.toHaveBeenCalled();
 
     // Selection cleared and app notified.

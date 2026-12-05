@@ -344,10 +344,11 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
     const monsterLabels = selectedMonsters.map(m => `${m.qty || 1}x ${m.name}`);
 
     try {
-      // The `joined` row rides the join lane's synchronous post-ack fan-out
-      // window (keepalive) — firing it here, after the later activeCreatureName
-      // write, let a tab reload commit the board while the row was still
-      // unissued (bug-quick-spawn-encounter-joined-row-lost-mid-ack-window).
+      // The `joined` row rides the join lane's board write as a companion
+      // logEntry — the server commits board + audit trio in one synchronous
+      // tick, so no tab tear can split the row from the board it audits
+      // (bugs-quick-spawn-encounter-joined-row-lost-mid-ack-window +
+      // preack-tear-board-commits-with-zero-log-rows).
       await addMonstersToInitiative(selectedMonsters, characters, campaignName, {
         type: 'encounter',
         action: 'joined',

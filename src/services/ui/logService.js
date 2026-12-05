@@ -291,17 +291,11 @@ export async function getLog(campaignName) {
    return response.json();
 }
 
-// `options.keepalive: true` rides the pagehide-keepalive idiom already used by
-// the savePrompt lapsed strip and the map-loader flush: a POST issued but not
-// yet flushed when the tab unloads (reload/navigation/close) still reaches the
-// server, so an ack-window audit row cannot be cancelled mid-flight. Omitted
-// (the default) leaves the historical fetch init bytes untouched.
-export async function addEntry(campaignName, entry, options = {}) {
+export async function addEntry(campaignName, entry) {
   const response = await fetch(`${BASE_URL}/${encodeURIComponent(campaignName)}/log`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(stampAuditText(entry)),
-    ...(options.keepalive === true ? { keepalive: true } : null)
    });
    if (!response.ok) throw new Error('Failed to add log entry');
     return response.json();

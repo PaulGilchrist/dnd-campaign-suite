@@ -24,7 +24,13 @@ vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }))
 
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+// stampAuditText passthrough mock: the companion lanes stamp their own rows
+// through the real funnel (pinned in logService's own suite); here it must not
+// rewrite bytes the pins below assert verbatim.
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 // Graph note: zoneDurationClock + expirationQueue (real, unmocked) import these too.
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -247,10 +253,13 @@ describe('loadEncounterToInitiative', () => {
   it('threads the campaign into both storage writes (#934)', async () => {
     await loadEncounterToInitiative([createInitMonster('Goblin')], [], 'TestCampaign');
 
+    // Roll rows ride the board write's { logEntries } companion (torn-window
+    // law, bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows).
     expect(storage.set).toHaveBeenCalledWith(
       'combatSummary',
       expect.objectContaining({ round: 1, creatures: expect.any(Array) }),
-      'TestCampaign');
+      'TestCampaign',
+      expect.objectContaining({ logEntries: expect.any(Array) }));
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Goblin', 'TestCampaign');
   });
 
@@ -274,7 +283,10 @@ describe('loadEncounterToInitiative', () => {
     expect(result.firstName).toBe(expectedNames[0]);
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', expectedNames[0], 'TestCampaign');
     expect(rollD20).toHaveBeenCalledTimes(monsters.length);
-    expect(addEntry).toHaveBeenCalledTimes(monsters.length);
+    // One companion roll row per NPC (rows ride the board POST, never a
+    // separate addEntry call).
+    expect(loadLaneRollEntries()).toHaveLength(monsters.length);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   // Entry byte: total is the raw die and bonus is logged separately (the UI adds
@@ -291,10 +303,10 @@ describe('loadEncounterToInitiative', () => {
 
     await loadEncounterToInitiative([monster], [], 'TestCampaign');
 
-    // Third-arg keepalive (torn-window law, bug-quick-spawn-encounter-joined-
-    // row-lost-mid-ack-window): join/load fan-out roll rows ride the
-    // pagehide-keepalive idiom so a reload cannot cancel an issued row.
-    expect(addEntry).toHaveBeenCalledWith('TestCampaign', {
+    // The roll row rides the board write's companion (torn-window law, bug-
+    // quick-spawn-preack-tear-board-commits-with-zero-log-rows): byte shape
+    // unchanged, transport changed from a per-row POST to the ONE board POST.
+    expect(loadLaneRollEntries()).toEqual([{
       type: 'roll',
       characterName: 'Goblin',
       rollType: 'initiative',
@@ -303,15 +315,22 @@ describe('loadEncounterToInitiative', () => {
       rolls: [die],
       mode: 'normal',
       ...expectedTail,
-    }, { keepalive: true });
+    }]);
   });
 
   it('logs every instance of a qty-expanded monster by its numbered name', async () => {
     await loadEncounterToInitiative([createInitMonster('Wolf', undefined, 2)], [], 'TestCampaign');
 
-    expect(addEntry.mock.calls.map(([, e]) => e.characterName)).toEqual(['Wolf 1', 'Wolf 2']);
+    expect(loadLaneRollEntries().map((e) => e.characterName)).toEqual(['Wolf 1', 'Wolf 2']);
   });
 });
+
+// Companion rows carried by the most recent combatSummary write (torn-window
+// law: rows ride the board POST body, never a separate addEntry call).
+const loadLaneRollEntries = () => {
+  const call = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1);
+  return (call?.[3]?.logEntries || []).filter((e) => e.rollType === 'initiative');
+};
 
 function createInitMonster(name, initiativeDetails, qty = 1) {
   const monster = { name, qty, hit_points: 10, armor_class: 13 };
@@ -354,7 +373,10 @@ describe('addMonstersToInitiative', () => {
       .toEqual(expectedNew);
     expect(result.creatures).toHaveLength(existingNames.length + qty);
     expect(result.round).toBe(existing === null ? 1 : 4); // existing summary survives, else fresh round 1
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.anything(), 'TestCampaign');
+    // The trio companion rides the same write (torn-window law).
+    expect(storage.set).toHaveBeenCalledWith(
+      'combatSummary', expect.anything(), 'TestCampaign',
+      expect.objectContaining({ logEntries: expect.any(Array) }));
   });
 
   it('joins byte-exact: monsterIndex, carrier type, size, ac fallback, IRV, sorted with existing (#1014/CLA-173)', async () => {
@@ -404,7 +426,8 @@ describe('addMonstersToInitiative', () => {
     expect(storage.set).toHaveBeenCalledWith(
       'combatSummary',
       expect.objectContaining({ creatures: expect.arrayContaining([expect.objectContaining({ name: 'Shadow 2', vulnerabilities: ['Radiant'] })]) }),
-      'TestCampaign');
+      'TestCampaign',
+      expect.objectContaining({ logEntries: expect.any(Array) }));
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Shadow 2', 'TestCampaign');
   });
 });

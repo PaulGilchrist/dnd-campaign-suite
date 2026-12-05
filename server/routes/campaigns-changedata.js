@@ -6,7 +6,7 @@ import { resolveOverrideTitles } from '../utils/resolveTrackTitles.js';
 import { pruneUnreferencedAudio, LOCAL_TRACK_SRC_PATTERN, BUNDLED_TRACK_SRC_PATTERN } from '../utils/campaignAudio.js';
 import { validateRuntimeWrite } from '../validation/keyValidators.js';
 import { isInvalidCampaignName } from '../utils/campaignReadGuard.js';
-import { addEntry as addLogEntry } from './log.js';
+import { addEntry as addLogEntry, validateLogEntryRequest } from './log.js';
 // Built-in mood catalogue: same shared-module pattern as maps.js importing
 // src/config/outdoorConfig.js — one source of truth, the server reads the
 // client's MOODS keys directly (musicConfig.js is pure ESM, browser-free).
@@ -449,6 +449,63 @@ function releaseSaveAdjudicationClaim(campaign, key, propertyValue) {
     }
 }
 
+// Companion logEntries ceiling (join-trio lane, see the POST handler): the
+// trio is bounded by the spawn quantity (≤50 monsters is generous for every
+// authored join UI); a bigger body is a client defect or an attack, not a
+// join. Refused whole, like every other malformed companion row.
+export const MAX_COMPANION_LOG_ENTRIES = 50;
+
+/**
+ * Companion logEntries validation (bug-quick-spawn-preack-tear-board-commits-
+ * with-zero-log-rows): the join lane must commit the board AND its audit trio
+ * in ONE request, because a tab torn between the board ack and the client-side
+ * row fan-out used to leave the board durable while the trio was never even
+ * issued (keepalive can only carry POSTs that were already built). The client
+ * therefore rides `{ value, logEntries: [ …stamped rows… ] }` on the board's
+ * own POST. ALL rows are validated up-front through the one canonical /log
+ * gate (log.js validateLogEntryRequest — shape + server-only/ai_* + manual-
+ * author), and ANY refusal 400s the WHOLE request before the board is stored,
+ * published, or logged: the join stays all-or-nothing and the post-ack law
+ * (failure toasts never diverge from the durable log) holds untouched.
+ * The companion is honored ONLY on combatSummary; on any other key it is
+ * refused loudly (dotted-key-trap doctrine) so it can never ghost-bucket
+ * another key nor be silently dropped.
+ * Returns { status, error } on refusal, or the validated entry array.
+ */
+function validateCompanionLogEntries(campaign, key, req) {
+    if (!Object.prototype.hasOwnProperty.call(req.body || {}, 'logEntries')) return [];
+    if (key !== 'combatSummary') {
+        return {
+            status: 400,
+            error: 'The logEntries companion field is only honored on POST to combatSummary ' +
+                '(atomic board + audit-row commit) — it is not a stored field and will not be accepted on other keys.',
+        };
+    }
+    const entries = req.body.logEntries;
+    if (!Array.isArray(entries) || entries.length > MAX_COMPANION_LOG_ENTRIES) {
+        return { status: 400, error: `logEntries must be an array of at most ${MAX_COMPANION_LOG_ENTRIES} log-entry objects` };
+    }
+    for (let i = 0; i < entries.length; i += 1) {
+        const rejection = validateLogEntryRequest(campaign, req, entries[i]);
+        if (rejection) {
+            return {
+                status: rejection.status,
+                error: `logEntries[${i}] refused — the whole join write was rejected, nothing was committed: ${rejection.error}`,
+            };
+        }
+    }
+    return entries;
+}
+
+// Appends every validated companion row through the one canonical /log
+// addEntry (it stamps id/timestamp/session and broadcasts `log-<c>`), in the
+// same synchronous tick as the board store + publish above.
+function commitCompanionLogEntries(campaign, entries) {
+    for (const entry of entries) {
+        addLogEntry(campaign, entry);
+    }
+}
+
 // POST /api/campaigns/:campaign/:key - Generic POST to in-memory change data store
 router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     const { campaign, key } = req.params;
@@ -500,6 +557,15 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
             conflict: true,
             boardVersion: staleBase,
         });
+    }
+
+    // Companion-row gate up-front (see validateCompanionLogEntries): a
+    // malformed trio 400s BEFORE the board is touched — the join commits
+    // board + audit rows together or not at all.
+    const companionEntries = validateCompanionLogEntries(campaign, key, req);
+    if (!Array.isArray(companionEntries)) {
+        console.log(`[${key}] BLOCKED POST ${campaign} — companion logEntries refused: ${companionEntries.error}`);
+        return res.status(companionEntries.status).json({ error: companionEntries.error });
     }
 
     warnDeprecatedLastAttack(campaign, key, value);
@@ -564,13 +630,25 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     // Broadcast change
     publish(`change-${campaign}-${key}`, storedValue, campaign);
 
+    // Atomic commit half 2 (companion logEntries, see validateCompanionLogEntries):
+    // the board is stored + published, so every validated row now lands in the
+    // same synchronous tick, before the ack the client resumes on. A torn tab
+    // can no longer split board from audit: the ONE POST either reaches the
+    // server (board + trio commit together) or is aborted in flight (nothing
+    // commits).
+    commitCompanionLogEntries(campaign, companionEntries);
+
     if (adjudicationClaim) {
         addAdjudicationClaim(campaign, adjudicationClaim);
     } else {
         releaseSaveAdjudicationClaim(campaign, key, propertyValue);
     }
 
-    res.json({ message: 'Data saved successfully' });
+    res.json(
+        companionEntries.length > 0
+            ? { message: 'Data saved successfully', logEntriesWritten: companionEntries.length }
+            : { message: 'Data saved successfully' }
+    );
 }));
 
 /**

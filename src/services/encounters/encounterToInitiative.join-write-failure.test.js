@@ -20,7 +20,10 @@ vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }))
 
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -104,10 +107,17 @@ describe('addMonstersToInitiative — swallowed network-failure phantom join', (
     // the plain row is renamed 'Goblin 1' and the join lands as 'Goblin 2';
     // creatures sort initiative-desc (Thorin 18, Goblin 1 = 12, Goblin 2 = 10).
     expect(result.creatures.map((c) => c.name)).toEqual(['Thorin', 'Goblin 1', 'Goblin 2']);
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.objectContaining({ round: 3 }), 'TestCampaign');
+    expect(storage.set).toHaveBeenCalledWith(
+      'combatSummary', expect.objectContaining({ round: 3 }), 'TestCampaign',
+      expect.objectContaining({ logEntries: expect.any(Array) }));
     expect(setCombatSummaryCache).toHaveBeenCalledWith(
       expect.objectContaining({ creatures: expect.any(Array) }), 'TestCampaign');
-    expect(addEntry).toHaveBeenCalledTimes(1); // roll row lands only post-ack
+    // The roll row rode the board POST's companion (atomic-commit law) — the
+    // server appends it ONLY because the board commit succeeded, and no
+    // separate per-row POST exists to diverge.
+    const joinCall = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1);
+    expect(joinCall[3].logEntries.filter((e) => e.rollType === 'initiative')).toHaveLength(1);
+    expect(addEntry).not.toHaveBeenCalled();
     expect(rolledListener).toHaveBeenCalledTimes(1);
 
     window.removeEventListener('initiative-rolled', rolledListener);

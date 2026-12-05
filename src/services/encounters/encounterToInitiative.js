@@ -2,7 +2,7 @@ import utils from '../ui/utils.js'
 import storage from '../ui/storage.js';
 import { cloneDeep } from 'lodash';
 import { rollD20 } from '../dice/diceRoller.js';
-import { addEntry } from '../ui/logService.js';
+import { stampAuditText } from '../ui/logService.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { loadCombatSummary, setCombatSummaryCache } from './combatData.js';
 import { resolveMonsterIRV } from '../npcs/monsterIrvUtils.js';
@@ -60,14 +60,18 @@ function formatInitiativeBonus(bonus) {
 // initiative_while_away disclosure) — initiative rolls have no target, so the
 // row must name itself instead of dangling as a bare `roll | <Monster>` entry
 // in the log API with no description/message/targetName at all.
-// All join-fan-out rows ride `keepalive: true` (torn-window law, bug-quick-
-// spawn-encounter-joined-row-lost-mid-ack-window): these POSTs fire in one
-// synchronous window right after the board ack, and a tab reload can hit
-// between issuing them and their flush — a reload then cancelled the still-
-// pending rows mid-flight and permanently hole-punched the trio in the
-// append-only log. Keepalive carries every issued row across the unload.
-function logRoll(campaignName, name, rollResult) {
-    addEntry(campaignName, {
+// Torn-window law (bug-quick-spawn-preack-tear-board-commits-with-zero-log-
+// rows): these builders only BUILD the row — the trio no longer rides separate
+// post-ack POSTs. `addMonstersToInitiative`/`loadEncounterToInitiative` hand
+// the stamped array to the board write's `{ logEntries }` companion, and the
+// SERVER commits board + rows in one synchronous tick. A tab torn after the
+// board POST flushes used to leave the board durable while the trio was never
+// even issued (keepalive can only carry POSTs that were already built); now
+// the single request either reaches the server (all land) or is aborted
+// (nothing lands). Each row still passes through the client `stampAuditText`
+// funnel so its stored bytes match the historical per-row POST shape exactly.
+function buildRollEntry(name, rollResult) {
+    return {
         type: 'roll',
         characterName: name,
         rollType: 'initiative',
@@ -79,32 +83,32 @@ function logRoll(campaignName, name, rollResult) {
         bonus: rollResult.bonus,
         mode: 'normal',
         isNatural20: rollResult.roll === 20,
-        isNatural1: rollResult.roll === 1
-     }, { keepalive: true }).catch((e) => { console.error("[encounterToInitiative] Error:", e); });
+        isNatural1: rollResult.roll === 1,
+    };
 }
 
 // EB join fan-out disclosure (party-alive model): joining an encounter seeds
 // EVERY saved PC onto the initiative board as a type:player combatant (the
 // campaign-select seed plus the Initiative mount merge keep the whole party
 // present). The board silently growing by a dozen rows confused GMs — write
-// ONE automation row naming the fan-out and its size. Counted off the
-// accepted board (PC entries matching a saved character), so a failed join
-// logs nothing (same post-ack contract as the initiative-roll rows) and a
-// join with no saved party writes no row at all.
-function logPartyFanOut(campaignName, combatSummary, characters) {
+// ONE automation row naming the fan-out and its size. Counted off the board
+// being committed (PC entries matching a saved character), so a join whose
+// write the server refused logs nothing (the companion rows commit only when
+// the board does) and a join with no saved party ships no row at all.
+function buildPartyFanOutEntry(combatSummary, characters) {
     const boardPlayers = new Set(
         combatSummary.creatures.filter(c => c.type === 'player').map(c => c.name));
     const memberCount = characters.reduce(
         (count, character) => count + (boardPlayers.has(utils.getName(character.name)) ? 1 : 0),
         0);
-    if (memberCount === 0) return;
-    addEntry(campaignName, {
+    if (memberCount === 0) return null;
+    return {
         type: 'automation',
         automationType: 'party_joined_initiative',
         characterName: 'Party',
         description: `Party joined initiative (${memberCount} members) — the saved PC party is seeded onto the tracker with the encounter.`,
         timestamp: Date.now(),
-    }, { keepalive: true }).catch((e) => { console.error('[encounterToInitiative] Error:', e); });
+    };
 }
 
 export async function expandMonstersToCreatures(selectedMonsters, characters, _campaignName) {
@@ -178,13 +182,21 @@ export async function loadEncounterToInitiative(selectedMonsters, characters, ca
     const { creatures, npcRollResults } = await expandMonstersToCreatures(selectedMonsters, characters, campaignName);
     creatures.sort((a, b) => b.initiative - a.initiative);
 
-    for (const { name, rollResult } of npcRollResults) {
-        logRoll(campaignName, name, rollResult);
-     }
-
     const combatSummary = { round: 1, creatures };
 
-    storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
+    // Roll rows ride the board write's companion (see the builder header): the
+    // server commits board + rows in one tick, so this lane can no longer log
+    // rolls for a board the server never accepted either. (This lane keeps
+    // roll rows only — the party disclosure belongs to the join lane, matching
+    // the historical byte contract.)
+    const logEntries = npcRollResults
+        .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
+    // The companion rides a direct POST (not logService.addEntry), so it pays
+    // the same stampAuditText funnel the per-row lane applied (log POST
+    // schema-gate law: every direct /log-shaped writer stamps its own rows).
+    const stampedEntries = logEntries.map(stampAuditText);
+
+    storage.set('combatSummary', cloneDeep(combatSummary), campaignName, { logEntries: stampedEntries });
 
     // Per-creature seam law (owner ruling 2026-11-10): loading/joining an
     // encounter is NOT a board-wide new-combat seam — the joining monsters
@@ -267,13 +279,14 @@ export function normalizeMonsterSeries(baseName, creatures) {
 }
 
 // `joinLogEntry` (optional): the producer's `encounter/joined` disclosure row
-// (Quick spawn / Encounter Builder Join). It is fired INSIDE the post-ack fan-
-// out window below — the same synchronous task as the initiative-roll and
-// party rows — with keepalive, so a tab reload in that window can no longer
-// commit the board while silently losing the joined row (bug-quick-spawn-
-// encounter-joined-row-lost-mid-ack-window). The post-ack law holds: a write
-// the board never accepted throws before this fires, so failure toasts and the
-// durable log still never diverge.
+// (Quick spawn / Encounter Builder Join). Together with the initiative-roll
+// rows and the party-fan-out disclosure it rides the board write's
+// `{ logEntries }` companion (see the builder header): the server commits the
+// board and every row in one synchronous tick, so no tear — pre-ack or
+// post-ack — can ever split the trio from the board. The post-ack law holds
+// stronger than before: a write the server refuses (409/400/validation) stores
+// board AND rows nowhere, so failure toasts and the durable log cannot
+// diverge even if the refusal response itself never reaches the torn client.
 export async function addMonstersToInitiative(selectedMonsters, characters, campaignName, joinLogEntry = null) {
     // Strict read (bug-eb-join-swallowed-network-fail-phantom-row): a failed
     // READ must surface as an error, never be conflated with "no combat" —
@@ -364,35 +377,36 @@ export async function addMonstersToInitiative(selectedMonsters, characters, camp
 
     // Authoritative board write (bug-eb-join-swallowed-network-fail-phantom-row):
     // storage.set('combatSummary') resolves TRUE only when the server acked.
-    // A rejected write must THROW before the rolls/event below, so
-    // handleJoinEncounter's catch shows the failure toast, suppresses the
-    // `joined` log row, and keeps the draft — no log/board divergence.
+    // A rejected write must THROW before the event below, so
+    // handleJoinEncounter's catch shows the failure toast and keeps the draft
+    // — no log/board divergence. The audit trio rides the write's
+    // `{ logEntries }` companion: the server validates every row up-front
+    // (one malformed row 400s the whole request, board untouched) and, on
+    // success, stores the board and appends the rows in the SAME synchronous
+    // tick — the join is now atomic across a torn tab (see the builder header
+    // for the pre-ack tear law).
     // (`false` is the honest-failure signal; legacy mocks resolving
     // undefined keep the historical success semantics.)
-    const saved = await storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
+    const logEntries = npcRollResults
+        .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
+    const partyEntry = buildPartyFanOutEntry(combatSummary, characters);
+    if (partyEntry) logEntries.push(partyEntry);
+    if (joinLogEntry) logEntries.push(joinLogEntry);
+    // The companion rides a direct POST (not logService.addEntry), so it pays
+    // the same stampAuditText funnel the per-row lane applied (log POST
+    // schema-gate law: every direct /log-shaped writer stamps its own rows).
+    const stampedEntries = logEntries.map(stampAuditText);
+
+    const saved = await storage.set(
+        'combatSummary', cloneDeep(combatSummary), campaignName,
+        { logEntries: stampedEntries });
     if (saved === false) {
         throw new Error('combatSummary board write failed — the server never received the joined creatures');
     }
-    // Board accepted — publish the joined truth to sync cache readers.
+    // Board (and, server-side, its companion rows) accepted — publish the
+    // joined truth to sync cache readers.
+
     setCombatSummaryCache(combatSummary, campaignName);
-
-    // Initiative rolls join the durable log only AFTER the board accepted
-    // (same contract as the `joined` row above — a failed join must leave
-    // zero phantom rows behind).
-    for (const { name, rollResult } of npcRollResults) {
-        logRoll(campaignName, name, rollResult);
-    }
-
-    // One disclosure row for the silent PC-party fan-out (see helper).
-    logPartyFanOut(campaignName, combatSummary, characters);
-
-    // Producer's `joined` row (Quick spawn / EB Join): issued in THIS window,
-    // never after a later await — see the addMonstersToInitiative header for
-    // the torn-unload law this closes. Fire-and-forget like its trio siblings.
-    if (joinLogEntry) {
-        addEntry(campaignName, joinLogEntry, { keepalive: true })
-            .catch((e) => { console.error('[encounterToInitiative] joined log failed:', e); });
-    }
 
     const firstName = combatSummary.creatures[0]?.name;
     await storage.set('activeCreatureName', firstName, campaignName);
