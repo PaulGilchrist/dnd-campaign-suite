@@ -120,10 +120,12 @@ function useTravelToolSync(tool, travelMgmt, handleGenerateWeather, setTool, { h
     // stamp even on lanes that never touch the server (unit harnesses).
     const startedHereRef = useRef(false);
 
-    // Tool pressed while the LOCAL mirror reads inactive: Leg 1 guard — reset
-    // planning stands only over a trip this session owns (its own cancel→
+    // Tool pressed while the LOCAL mirror reads inactive: Leg 1 guard — the
+    // quiet arming (travel-mode + proposer stamp only, improve 2026-12-05
+    // run-AY) stands only over a trip this session owns (its own cancel→
     // re-press cycle); over a foreign trip the press ADOPTS it (startPlanning
-    // clears travel-destination/-path for every client and is never called).
+    // is never called, and the route bytes a plan commit would batch —
+    // destination/path/pathIndex/lastMessage — stay untouched).
     // Defined inline (not useCallback) — referenced ONLY by the effect below,
     // which re-runs on every value churn anyway; exhaustive-deps is silenced
     // for the call rather than churning the identity into the deps array.

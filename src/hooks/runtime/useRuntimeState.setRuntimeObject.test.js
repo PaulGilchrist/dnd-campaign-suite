@@ -181,4 +181,46 @@ describe('useRuntimeState — setRuntimeObject', () => {
     expect(getRuntimeValue('char-b', 'hp')).toBe(25);
     expect(getRuntimeValue('test-char', 'hp')).toBeNull();
   });
+
+  // Campaign-bucket batch lane (improve 2026-12-05 run-AY quiet arming): the
+  // server 400s the deprecated `campaign` wildcard key, so a non-skipSync
+  // campaign-bucket write rides POST /batch-change-data carrying JUST the
+  // changed partial — one request for the whole arming/plan-commit batch.
+  describe('campaign-bucket writes ride the batch lane', () => {
+    it('POSTs the changed partial (not the full bucket) to /batch-change-data', () => {
+      setRuntimeObject('campaign', { hp: 1 }, 'test-campaign');
+      setRuntimeObject('campaign', { 'travel-mode': 'planning', 'travel-started-by': { token: 't', label: 'GM' } }, 'test-campaign');
+      const callArgs = getFetchCall(1);
+      expect(callArgs[0]).toBe('/api/campaigns/test-campaign/batch-change-data');
+      expect(callArgs[1].method).toBe('POST');
+      const body = JSON.parse(callArgs[1].body);
+      expect(body.value).toEqual({
+        'travel-mode': 'planning',
+        'travel-started-by': { token: 't', label: 'GM' },
+      });
+      // Local bucket still accumulates (the untouched key survives).
+      expect(getRuntimeValue('campaign', 'hp')).toBe(1);
+    });
+
+    it('posts nothing when every campaign-bucket key is already equal', () => {
+      setRuntimeObject('campaign', { 'travel-mode': 'planning' }, 'test-campaign');
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      setRuntimeObject('campaign', { 'travel-mode': 'planning' }, 'test-campaign');
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('skipSync campaign writes never hit the network (music/arrival lanes unchanged)', () => {
+      setRuntimeObject('campaign', { music: { playing: false } }, 'test-campaign', true);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(getRuntimeValue('campaign', 'music')).toEqual({ playing: false });
+    });
+
+    it('character buckets keep the full-store POST to their own key', () => {
+      setRuntimeObject('Hero', { hp: 10 }, 'test-campaign');
+      setRuntimeObject('Hero', { sp: 5 }, 'test-campaign');
+      const body = JSON.parse(getFetchCall(1)[1].body);
+      expect(body.value).toEqual({ hp: 10, sp: 5 });
+      expect(getFetchCall(1)[0]).toBe('/api/campaigns/test-campaign/Hero');
+    });
+  });
 });

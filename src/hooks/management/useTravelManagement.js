@@ -20,7 +20,7 @@ import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject } f
 import { hexNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
-import { claimTripOwner, releaseTripOwner, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
 
 const MODES = {
   INACTIVE: 'inactive',
@@ -145,6 +145,14 @@ export default function useTravelManagement({
   const [eventFrequency, setEventFrequency] = useSyncedState('campaign', 'travel-eventFrequency', 'normal', campaignName);
   const [rerollsRemaining, setRerollsRemaining] = useSyncedState('campaign', 'travel-rerollsRemaining', 3, campaignName);
   const [horseback, setHorseback] = useSyncedState('campaign', 'travel-horseback', false, campaignName);
+
+  // Proposer attribution (improve 2026-12-05 run-AY): the shared trip-owner
+  // stamp { token, label } written at arming. Read-only here — startPlanning
+  // is the only claim writer (via the batched bucket write below), cancel/
+  // arrival release through the shared releaseTripOwner lane. The label is
+  // surfaced as `proposedBy` so every auto-opened panel can attribute the
+  // press (see TravelPanel).
+  const [tripOwnerStampValue] = useSyncedState('campaign', TRIP_OWNER_KEY, null, campaignName);
 
   // Seeded from the mount-time SYNCED path (change-data resume): advanceOneHex
   // drives off these refs, so a trip restored into the store (reload resume)
@@ -316,8 +324,9 @@ export default function useTravelManagement({
   // re-derived it. Seed the weather-modded effective budget ONCE via the SAME
   // helper the seams use. Gates, in order: one-shot ref; weather arrived (the
   // loaded file carries one, or the FIRST TRAVEL auto-roll lands one — the
-  // press that starts a trip clears the day keys but never a budget key, so
-  // by the time that roll lands travel-mode is already in change-data: the
+  // quiet-arming press writes only travel-mode + the proposer stamp (never a
+  // budget key), so by the time that roll lands travel-mode is already in
+  // change-data: the
   // former hasRuntimeValue('travel-mode') gate silently killed the seed on
   // this lane all day, bug-hex-first-roll-unseeded-budget — dropped; the
   // budget-key guard covers the resume authority it used to double-cover);
@@ -413,17 +422,27 @@ export default function useTravelManagement({
     };
   }, [monsters, playerLevels]);
 
+  // Quiet arming (improve 2026-12-05 run-AY backlog): the press writes ONE
+  // batched campaign-bucket record carrying only REAL state — the planning
+  // mode plus this tab's proposer stamp { token, label }. The null/[] resets
+  // of destination/path/pathIndex/lastMessage are DEFERRED to the plan commit
+  // (setDestinationAndPath), where real route bytes replace them anyway; every
+  // trip exit (cancelTravel's null writes, arrival's key-removal trio) already
+  // retires those keys, so a fresh arm never inherits a previous session's
+  // route (and the panel suppresses a surviving arrival sentence). The mode
+  // byte lands via the batch lane's per-key SSE frames, byte-identical to the
+  // old per-key POST storm; the §10.1 wrapper stays untouched because
+  // PLANNING never moves the session phase (only TRAVELING/INACTIVE do).
   const startPlanning = useCallback(() => {
-    setTravelMode(MODES.PLANNING);
-    setDestination(null);
-    setPath([]);
-    setPathIndex(0);
-    setLastMessage(null);
-    // Provenance claim (bug-hex-trip-clobbered-by-second-client): the tab
-    // that STARTS a trip stamps itself as owner in the shared store, so a
-    // second client's toggle interactions can adopt-but-never-destroy it.
-    claimTripOwner(campaignName);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    setRuntimeObject('campaign', {
+      'travel-mode': MODES.PLANNING,
+      // Provenance claim (bug-hex-trip-clobbered-by-second-client): the tab
+      // that STARTS a trip stamps itself as owner in the shared store, so a
+      // second client's toggle interactions can adopt-but-never-destroy it —
+      // and every other client's auto-opened panel can name the proposer.
+      [TRIP_OWNER_KEY]: tripOwnerStamp(),
+    }, campaignName);
+  }, [campaignName]);
 
   const cancelTravel = useCallback(() => {
     setTravelMode(MODES.INACTIVE);
@@ -477,18 +496,31 @@ export default function useTravelManagement({
     });
   }, [campaignName]);
 
+  // Plan commit (improve 2026-12-05 run-AY backlog): the full route lands in
+  // ONE batched campaign-bucket write with real values — this is where the
+  // null resets quiet-arming deferred finally ride, retired by the route
+  // bytes they precede (lastMessage nulls the previous session's prose before
+  // a fresh route; destination/path/pathIndex carry the real plan). Mode is
+  // included even when the tool already armed PLANNING: a mid-trip re-plan
+  // flips a paused/traveling mode back to planning through the SAME single
+  // write (the §10.1 wrapper has no PLANNING side-effect to lose).
   const setDestinationAndPath = useCallback((to) => {
     if (!partyPosition) return;
     const newPath = calculatePath(partyPosition, to, { hexCols, hexRows, terrain, roads });
     if (newPath.length === 0) return;
-    setDestination(to);
-    setPath(newPath);
+    setRuntimeObject('campaign', {
+      'travel-destination': to,
+      'travel-path': newPath,
+      'travel-pathIndex': 0,
+      'travel-lastMessage': null,
+      'travel-mode': MODES.PLANNING,
+    }, campaignName);
+    // advanceOneHex drives off the REFS — update them with the same bytes the
+    // batch write just parked in the store (a local press must not wait on
+    // its own echo).
     pathRef.current = newPath;
-    setPathIndex(0);
     pathIndexRef.current = 0;
-    setLastMessage(null);
-    setTravelMode(MODES.PLANNING);
-  }, [partyPosition, hexCols, hexRows, terrain, roads]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [partyPosition, hexCols, hexRows, terrain, roads, campaignName]);
 
   // Takes the post-regen weather EXPLICITLY (same idiom as the hours param
   // above): the weather-regen seams (camp / manual re-roll / weatherChange
@@ -644,17 +676,14 @@ export default function useTravelManagement({
   const hexesRemaining = Math.max(0, safePath.length - 1 - safePathIndex);
 
   // Max-EX display gate (backlog 2026-10-30-AN): one render-time read feeds
-  // both the panel flag and the stale-march-copy swap. The press that LANDS
-  // max is covered without write-time ordering: addExhaustionToAll's
-  // setRuntimeValue updates the store synchronously, so the re-render this
-  // press triggers already reads 6 and the header shows honest copy instead
-  // of "Forced march — 1 exhaustion added…". Other messages (arrival, camp,
-  // events) are honest at max and pass through untouched.
+  // both the panel flag and the stale-march-copy swap (the in-RETURN swap
+  // below). The press that LANDS max is covered without write-time ordering:
+  // addExhaustionToAll's setRuntimeValue updates the store synchronously, so
+  // the re-render this press triggers already reads 6 and the panel shows
+  // honest copy instead of "Forced march — 1 exhaustion added…". Other
+  // messages (arrival, camp, events) are honest at max and pass through
+  // untouched.
   const partyAtMax = partyHasMaxExhaustion();
-  const visibleLastMessage =
-    partyAtMax && typeof lastMessage === 'string' && lastMessage.startsWith(FM_SUCCESS_COPY_PREFIX)
-      ? FM_MAX_EXHAUSTION_MESSAGE
-      : lastMessage;
 
   // resumePausedMode: the SKIP leg re-joins the in-progress route, so it
   // restores the mode the event interrupted (traveling mid-route, planning on
@@ -708,7 +737,9 @@ export default function useTravelManagement({
     dailyBudget,
     dayExhausted,
     travelLog,
-    lastMessage: visibleLastMessage,
+    lastMessage: partyAtMax && typeof lastMessage === 'string' && lastMessage.startsWith(FM_SUCCESS_COPY_PREFIX)
+      ? FM_MAX_EXHAUSTION_MESSAGE
+      : lastMessage,
     pendingEvent,
     eventFrequency,
     rerollsRemaining,
@@ -721,6 +752,7 @@ export default function useTravelManagement({
     exhaustionMultiplier: getExhaustionMultiplierPercent(forcedMarchHours),
     partyHasMaxExhaustion: partyAtMax,
     isTravelActive,
+    proposedBy: tripStampLabel(tripOwnerStampValue),
     MODES,
     startPlanning,
     cancelTravel,

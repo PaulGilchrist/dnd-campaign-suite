@@ -103,7 +103,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-05 (run AY) TRAVEL-MODE arming is chatty + preemptive: a single toolbar `Travel mode` press immediately POSTs SIX change-data keys (`travel-mode`/`travel-destination`/`travel-path`/`travel-pathIndex`/`travel-lastMessage`/`travel-started-by` — five of them null/[] resets) BEFORE any destination exists, and any client (incl. a LAN visitor) arming it auto-opens the panel for EVERY mounted board. Suggest: defer the null-reset writes until a destination is actually planned (or batch them into one store write), and consider a "travel proposed by <client>" affordance so the shared panel opening doesn't feel like a hijack. Low-risk; keys/SSE law unchanged. `src/components/hex-map/` travel hooks + `TravelPanel.jsx`.
 - 2026-12-05 (run AY) MARCHING-ORDER row buttons are title-only and anonymous to assistive tech: all 13 rows render the identical `Insert before`/`Move up`/`Move down`/`Remove from order` title set with NO `aria-label` and no row context (a screen reader hears the same four names 52 times). Suggest: row-differentiated aria labels matching the app's established idiom (`Move up FeyRanger` style — same pattern as `Increase quantity of <item>` / `Delete "<name>"` on Inventory/planner rows). `src/components/hex-map/` marching-order panel.
 
 

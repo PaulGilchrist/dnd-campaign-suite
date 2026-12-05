@@ -529,6 +529,95 @@ function commitCompanionLogEntries(campaign, entries) {
     }
 }
 
+/**
+ * POST /api/campaigns/:campaign/batch-change-data — ONE request writing
+ * several TOP-LEVEL change-data keys (improve 2026-12-05 run-AY, quiet travel
+ * arming): the toolbar Travel press used to fire one wildcard POST per
+ * travel-* byte — six change-data writes + six SSE frames fanned across the
+ * table from a single click. The batch lane carries { value: { <key>:
+ * <value>, … } } (the PATCH-style wrapper), validates EVERY key BEFORE any
+ * byte lands (all-or-nothing, companion-trio doctrine), then stores and
+ * publishes the exact per-key `change-<campaign>-<key>` frames the equivalent
+ * POST sequence would have broadcast — the key set and the SSE law are
+ * unchanged, only the request count drops.
+ *
+ * Lane-guarded keys are refused by NAME so a batch can never bypass a
+ * key-specific transaction: positioning/music/spell-overlay/log have dedicated
+ * transports, combatSummary carries the stale-base + companion + version-chain
+ * ceremony, the adjudicated saveResult/prompt families answer only on their
+ * own POST, and the deprecated `campaign` key + the .json-suffix trap 400
+ * exactly as on the wildcard. Everything else pays the SAME L5 per-key
+ * validator (with its denied-* SSE + write_rejected audit on refusal) before
+ * the whole request commits.
+ */
+const BATCH_REFUSED_KEYS = new Set([
+    'campaign', 'log', 'positioning', 'music', 'combatSummary', 'spell-overlay',
+]);
+const BATCH_REFUSED_PREFIXES = [
+    ...SAVE_RESULT_KEY_PREFIXES,
+    ...SAVE_PROMPT_RESULT_PAIRS.map(([promptPrefix]) => promptPrefix),
+];
+
+function batchKeyRefusal(key, campaign) {
+    if (
+        BATCH_REFUSED_KEYS.has(key) ||
+        key === campaign ||
+        key.endsWith('.json') ||
+        BATCH_REFUSED_PREFIXES.some((prefix) => key.startsWith(prefix))
+    ) {
+        return `batch-change-data refuses "${key}" — lane-guarded key, route it on its own endpoint ` +
+            `(POST /api/campaigns/${campaign}/${key})`;
+    }
+    return null;
+}
+
+router.post('/api/campaigns/:campaign/batch-change-data', asyncHandler((req, res) => {
+    const { campaign } = req.params;
+    const partial = ('value' in (req.body || {})) ? req.body.value : req.body;
+    if (!isPlainRecord(partial) || Object.keys(partial).length === 0) {
+        return res.status(400).json({
+            error: 'batch-change-data expects { value: { <key>: <value>, … } } with at least one key',
+        });
+    }
+    const entries = Object.entries(partial);
+
+    // Gate pass: refusals + validators run over ALL keys before ANY store or
+    // publish, so a half-applied batch is structurally impossible.
+    const accepted = [];
+    for (const [key, value] of entries) {
+        const refusal = batchKeyRefusal(key, campaign);
+        if (refusal) return res.status(400).json({ error: refusal });
+        const validation = validateRuntimeWrite(key, value, { req, campaign, current: characterChangeData.get(campaign) });
+        if (!validation.ok) {
+            console.log(`[batch-change-data] BLOCKED ${campaign} — ${key}: ${validation.reason}`);
+            publish(`denied-${campaign}-${key}`, { key, reason: validation.reason }, campaign);
+            addLogEntry(campaign, {
+                type: 'write_rejected',
+                origin: 'server-validator',
+                key,
+                reason: validation.reason,
+                description: `Server rejected write to ${key}: ${validation.reason}`,
+            });
+            return res.status(400).json({ error: validation.reason });
+        }
+        // Validators may canonicalize the accepted payload (the wildcard
+        // stores validation.value when present) — keep that face per key.
+        accepted.push([key, 'value' in validation ? validation.value : value]);
+    }
+
+    if (!characterChangeData.has(campaign)) {
+        characterChangeData.set(campaign, {});
+    }
+    const data = characterChangeData.get(campaign);
+    for (const [key, value] of accepted) {
+        warnIfNewTopLevelKey(campaign, key);
+        data[key] = value;
+        publish(`change-${campaign}-${key}`, value, campaign);
+    }
+    markDirty(campaign);
+    res.json({ applied: accepted.map(([key]) => key), message: 'Batched change-data write applied' });
+}));
+
 // POST /api/campaigns/:campaign/:key - Generic POST to in-memory change data store
 router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     const { campaign, key } = req.params;

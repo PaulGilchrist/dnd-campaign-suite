@@ -217,22 +217,42 @@ describe('useTravelManagement', () => {
     });
   });
 
-  // startPlanning and cancelTravel are the two trip-entry/exit resets: identical
-  // observable effect except the mode they park on (claim/release provenance is
-  // owned by the trip-owner sibling).
-  it.each([
-    ['startPlanning', 'planning'],
-    ['cancelTravel', 'inactive'],
-  ])('%s parks an in-progress plan on idle bytes with mode %s', (action, mode) => {
+  // cancelTravel is the trip-exit reset: it parks an in-progress plan on
+  // idle bytes (claim/release provenance is owned by the trip-owner sibling).
+  // The trip-ENTRY side changed with quiet arming (improve 2026-12-05
+  // run-AY): startPlanning no longer resets anything — the sibling
+  // useTravelManagement.quiet-arming.test.js pins that contract.
+  it('cancelTravel parks an in-progress plan on idle bytes with mode inactive', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    act(() => { result.current[action](); });
+    act(() => { result.current.cancelTravel(); });
 
-    expect(result.current.travelMode).toBe(mode);
+    expect(result.current.travelMode).toBe('inactive');
     expect(result.current.destination).toBeNull();
     expect(result.current.path).toEqual([]);
     expect(result.current.pathIndex).toBe(0);
     expect(result.current.lastMessage).toBeNull();
+  });
+
+  it('startPlanning is quiet: it never touches an existing route (the tool-sync guards live trips in production)', () => {
+    // Legacy pin retired: startPlanning used to null destination/path/
+    // pathIndex/lastMessage; the deferred-reset law keeps those bytes owned
+    // by the plan commit and the trip exits alone.
+    const { result } = renderHook(() => useTravelManagement(baseArgs));
+    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    setRuntimeObject.mockClear();
+    act(() => { result.current.startPlanning(); });
+
+    expect(result.current.travelMode).toBe('planning');
+    expect(result.current.destination).toEqual({ q: 2, r: 0 });
+    expect(result.current.path).toEqual(defaultPath);
+    expect(result.current.lastMessage).toBeNull();
+    setRuntimeObject.mock.calls.forEach(([, properties]) => {
+      expect(properties).not.toHaveProperty('travel-destination');
+      expect(properties).not.toHaveProperty('travel-path');
+      expect(properties).not.toHaveProperty('travel-pathIndex');
+      expect(properties).not.toHaveProperty('travel-lastMessage');
+    });
   });
 
   describe('setDestinationAndPath', () => {

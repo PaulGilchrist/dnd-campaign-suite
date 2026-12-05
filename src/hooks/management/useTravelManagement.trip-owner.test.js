@@ -9,7 +9,9 @@
  * re-stamped it (live read 27-L: key still holds the owner uuid post-arrival).
  *
  * Pinned contract:
- * - startPlanning claims: the store carries this tab's session id;
+ * - startPlanning claims: the store carries this tab's { token, label }
+ *   proposer stamp (quiet arming, improve 2026-12-05 run-AY — the claim
+ *   rides the ONE batched travel-mode write);
  * - ARRIVAL (final-hex advance) releases through cancel's EXACT lane: the
  *   shared releaseTripOwner null-write (setRuntimeValue('campaign',
  *   'travel-started-by', null) → server POST {value:null}) — the key parks
@@ -27,7 +29,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
-import { getSessionId, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
+import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 // Real anchors: cost 1 per hex, budget 6 (same shape as the null-echo
 // harness) so the 1-hex trip advances cleanly to arrival.
@@ -132,7 +134,7 @@ const seedOwnedTrip = () => {
   store.set('travel-pathIndex', 0);
   store.set('travel-accruedCost', 0);
   store.set('travel-dailyBudget', 6);
-  store.set(TRIP_OWNER_KEY, getSessionId());
+  store.set(TRIP_OWNER_KEY, tripOwnerStamp());
   return store;
 };
 
@@ -148,11 +150,13 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     delete global.fetch;
   });
 
-  it('startPlanning claims ownership with this tab\'s live session id', () => {
+  it('startPlanning claims ownership with this tab\'s live session stamp', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
 
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBe(getSessionId());
+    // Quiet-arming batches the claim into the ONE travel-mode write; the
+    // stored value is the { token, label } record the panel attributes from.
+    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toEqual(tripOwnerStamp());
   });
 
   it('arrival (final-hex advance) releases the stamp via cancel\'s null-write lane', () => {
@@ -206,6 +210,6 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBeNull();
 
     act(() => { result.current.startPlanning(); });
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBe(getSessionId());
+    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toEqual(tripOwnerStamp());
   });
 });

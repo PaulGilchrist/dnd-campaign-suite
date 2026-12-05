@@ -981,6 +981,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     dailyBudget={travelMgmt.dailyBudget}
                     dayExhausted={travelMgmt.dayExhausted}
                     lastMessage={travelMgmt.lastMessage}
+                    proposedBy={travelMgmt.proposedBy}
                     paceInfo={travelMgmt.paceInfo}
                     hexesRemaining={travelMgmt.hexesRemaining}
                     // One committed state (improve JT 2026-11-11 parity): the

@@ -210,11 +210,27 @@ export function setRuntimeObject(characterKey, fullObject, campaignName, skipSyn
     }
     if (changed) {
         if (campaignName && !skipSync) {
-            fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
+            // The campaign bucket has NO wildcard POST lane — the server 400s
+            // the deprecated `campaign` key (campaigns-changedata.js), which is
+            // why every existing skipSync=false caller here used to be a
+            // character bucket. A multi-key campaign write (quiet travel
+            // arming, improve 2026-12-05 run-AY) rides the batch lane carrying
+            // JUST the changed partial; the server merges the named top-level
+            // keys and publishes the same per-key change-<c>-<key> frames the
+            // equivalent POST sequence would have broadcast. Character buckets
+            // keep the full-store replace POST byte-identically.
+            const isCampaignBucket = characterKey === 'campaign';
+            const url = isCampaignBucket
+                ? `/api/campaigns/${encodeURIComponent(campaignName)}/batch-change-data`
+                : `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
+            const body = isCampaignBucket
+                ? { value: Object.fromEntries(changedKeys.map((key) => [key, store.get(key)])) }
+                : { value: Object.fromEntries(store) };
+            fetch(url, {
                 method: 'POST',
                 mode: 'cors',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ value: Object.fromEntries(store) })
+                body: JSON.stringify(body)
             }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
         }
 
