@@ -70,6 +70,7 @@ Read-only inspection only: `git log`, `git show`, `git diff`, `git status`, `git
 ## Repo Tooling
 
 - `eslint.config.js` — Flat config (ESM) with custom `server-first` plugin enforcing no localStorage game state, no `window.__state`, and requiring `useSyncedState` for game data
+- **No formatter** — there is no Prettier/Biome/dprint (not installed, no config, no `format` script) and `eslint.config.js` contains zero formatting rules. Match the surrounding file's style by hand, and never run `npx prettier`/auto-format: with no config it would reformat whole files and swamp a diff. Adding a formatter requires an owner ruling.
 - `vitest.config.js` — jsdom environment, globals enabled, setup in `src/test/setup.js` (mocks localStorage, auto-cleans DOM)
 - `src/test/setup.js` — Auto-cleans DOM and area effect modal instances after each test
 - `.opencode/agents/` and `.opencode/commands/` — Custom OpenCode agents and slash commands
