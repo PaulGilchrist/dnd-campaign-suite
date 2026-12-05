@@ -7,12 +7,11 @@
  * config defaults (DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM,
  * DEFAULT_TERRAIN — not fixture-pinned numbers) and saves the exact create
  * payload; exposed state matches that payload byte-for-byte and an unmount
- * of the clean fresh document writes nothing; a rejected initial save logs
- * the exact console bytes, leaves the fresh map intact, and the loading-flip
- * pass re-PUTs the full envelope — retry riding the 1000ms HEX autosave
- * debounce, flushed deterministically under fake timers (nothing before the
- * boundary, exactly the envelope at it, nothing after: the flush consumes
- * the pending save).
+ * of the clean fresh document writes nothing; a rejected initial save stays
+ * SILENT in the loader (mapsService owns the one line), raises the failure
+ * strip, and requeues the full envelope onto the bounded retry ladder —
+ * the first rung rides the 2 s backoff (not the 1000ms autosave debounce),
+ * flushed deterministically under fake timers.
  * A load that THROWS (404/abort/corrupt) no longer creates-and-saves — that
  * render-only fallback lane is owned by useMapLoader.rejected-load.test.js.
  *
@@ -159,7 +158,7 @@ describe('useMapLoader - creating new map', () => {
         expect(result.current.partyPosition).toBeNull();
     });
 
-    it('logs and keeps the fresh map when the initial save rejects; the flip pass re-PUTs the envelope once, on the debounce', async () => {
+    it('requeues onto the retry ladder when the initial save rejects — no loader console line, strip flag up, retry lands', async () => {
         vi.useFakeTimers();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         // First (create) save rejects; the retry uses the factory default
@@ -170,22 +169,28 @@ describe('useMapLoader - creating new map', () => {
         await act(async () => {}); // load miss + rejected create-save settle, loading flips
 
         expect(result.current.loading).toBe(false);
-        expect(errorSpy).toHaveBeenCalledTimes(1);
-        expect(errorSpy).toHaveBeenCalledWith('Failed to save initial hex map data:', expect.any(Error));
-        // Failed create leaves the baseline null, so the loading-flip pass
-        // QUEUES the full envelope — but nothing hits disk before the
-        // 1000ms debounce boundary.
+        // Single-service-line dedupe law (indoor twin, bug-map-autosave-
+        // silent-write-loss): mapsService owns the one console line per failed
+        // leg; the loader logs NOTHING (the old "Failed to save initial hex
+        // map data:" line is dead) and the board shows the failure strip.
+        expect(errorSpy).not.toHaveBeenCalled();
+        expect(result.current.saveFailed).toBe(true);
+        // Failed create queues the full envelope onto the ladder — nothing
+        // hits disk before the first backoff rung (2 s, not the 1 s debounce).
         const calls = mapsService.saveMapData.mock.calls;
         expect(calls).toHaveLength(1);
         expect(calls[0]).toEqual([CAMPAIGN, MAP, freshPayload()]);
         expect(result.current.mapData).toEqual(freshPayload());
         expect(result.current.marchingOrder).toEqual(['Thorin', 'Gandalf']);
 
-        // At the boundary the retry PUTs the full envelope — no silent data
-        // loss.
-        await act(async () => { vi.advanceTimersByTime(1000); });
+        await act(async () => { vi.advanceTimersByTime(1999); });
+        expect(calls).toHaveLength(1);
+        await act(async () => { vi.advanceTimersByTime(1); });
+        // At the rung the retry PUTs the full envelope — no silent data loss —
+        // and the success branch clears the strip.
         expect(calls).toHaveLength(2);
         expect(calls[1]).toEqual([CAMPAIGN, MAP, freshEnvelope()]);
+        expect(result.current.saveFailed).toBe(false);
 
         // The flush consumed the pending save: dwelling past the window adds
         // nothing.

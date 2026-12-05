@@ -22,3 +22,62 @@
     gap: 6px;
     padding: 2px 8px;
 }
+
+/* Outdoor hex twin (bug-hex-map-unload-drops-pending-autosave): the same
+   MapSaveStatus strip mounted under `.hex-map`, where the indoor `.map`-scoped
+   .map-toast tokens (Map.css) are out of selector range. Self-contained rule
+   set mirroring the .map-toast shape + the red failure coat + the
+   dismiss-button tokens — the .travel-toast mirroring precedent. bottom 104px
+   keeps it clear of the 24px travel-toast slot, and pointer-events:auto is the
+   .map-toast-sticky variant the Retry control needs. */
+.hex-map .map-save-status {
+    position: fixed;
+    bottom: 104px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(229, 57, 53, 0.18);
+    border: 1px solid #e53935;
+    color: #ffb3ae;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    pointer-events: auto;
+    z-index: 30;
+}
+
+[data-theme="light"] .hex-map .map-save-status {
+    background: #ffebee;
+    border-color: #c62828;
+    color: #8e1b12;
+}
+
+.hex-map .map-save-status-retry {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    background: transparent;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #999;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.hex-map .map-save-status-retry:hover {
+    border-color: #888;
+    color: #ccc;
+}
+
+[data-theme="light"] .hex-map .map-save-status-retry {
+    border-color: #b9945a;
+    color: #7a5200;
+}
+
+[data-theme="light"] .hex-map .map-save-status-retry:hover {
+    border-color: #8a6a30;
+    color: #4a3000;
+}

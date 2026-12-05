@@ -52,6 +52,7 @@ import useTravelToolSync from './hooks/useTravelToolSync.js';
 import useArrivalEchoNotice from './hooks/useArrivalEchoNotice.js';
 import { TRIP_ARRIVAL_TOAST_MESSAGE } from '../../services/maps/travelSession.js';
 import useEncounterGeneration from './hooks/useEncounterGeneration.js';
+import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import './HexMap.css';
 
 function HexHoverPreview({ hoveredHex, tool, rivers }) {
@@ -1025,6 +1026,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             <div className="no-print">
                 <TravelToast message={mapToast} />
             </div>
+            {/* Unsaved-changes strip (hex twin of bug-map-autosave-silent-
+                write-loss): the board's honest flag that a whole-doc autosave
+                was REFUSED — the loader keeps the document queued and retries
+                on the bounded ladder, and this clears itself the moment a
+                flush succeeds. Shared indoor component; hex-scoped CSS twin in
+                MapSaveStatus.css. */}
+            <MapSaveStatus saveFailed={mapLoader.saveFailed} onRetry={mapLoader.retrySave} />
         </div>
     );
 }
