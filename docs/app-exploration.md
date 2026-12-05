@@ -74,4 +74,3 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- 2026-12-05 (run AS): after a two-tab join race each mounted Initiative tab re-POSTs the same per-creature buckets (`Goblin`, `Goblin 2`, `__initiative__`, `_Vex_appliedTarget` seen from BOTH tabs in one interleave) — write amplification grows with mounted-tab count; per-tab mount-merge authoring is by design (playbook §Initiative mount-merge) but the loser's post-re-apply bucket sweep may be redundant. Candidate: gate bucket authoring on the board-winner or adopt-first-write-once. Non-blocking, chatty-pattern only.
