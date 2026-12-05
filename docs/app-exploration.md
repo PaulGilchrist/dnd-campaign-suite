@@ -65,4 +65,3 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- 2026-12-04 (run AQ): Initiative footer wipe button renders bare `Clear` while its confirm modal titles `Clear Initiative Board` — every sibling footer control (`+ NPC`, `+ Monster`, `Split Party`, `← Prev`, `Next →`) names its lane; a scan-only reader can't tell `Clear` from a turn-advance. Suggest restoring the longer label (or an aria-label) in the Initiative footer (`src/components/initiative/`), keeping the `Yes, Clear Board` confirm copy.
