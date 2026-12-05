@@ -203,5 +203,16 @@ describe('mapsService', () => {
 
       await expect(invoke()).rejects.toThrow('Failed to fetch');
     });
+
+    // 4xx fail-fast (backlog 2026-12-05 run BA): the loaders tell a
+    // deterministic validator refusal from a transient leg off the thrown
+    // error's HTTP status (mapSaveFailure.js), so saveMapData must stamp it.
+    // Network rejects carry no status above — they keep the retry ladder.
+    it('saveMapData stamps the HTTP status on a refused save for the loader fail-fast', async () => {
+      global.fetch.mockResolvedValueOnce(http(400, { error: 'Map save rejected: unknown map field(s): bogusField' }));
+
+      await expect(saveMapData('testCampaign', 'Dungeon', MAP_DATA))
+        .rejects.toMatchObject({ message: 'Map save rejected: unknown map field(s): bogusField', status: 400 });
+    });
   });
 });

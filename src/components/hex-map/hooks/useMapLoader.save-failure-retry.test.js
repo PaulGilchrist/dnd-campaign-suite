@@ -199,4 +199,76 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         expect(saveMapDataSpy.mock.calls.at(-1)[2].marchingOrder).toEqual(['Gandalf', 'Vax']);
         expect(result.current.saveFailed).toBe(false);
     });
+
+    // ─── 4xx fail-fast (backlog 2026-12-05 run BA, indoor twin) ─────────────
+    // The ladder above exists for TRANSIENT legs. A deterministic 4xx
+    // validator refusal (400 shape/whitelist, 403 GM-guard) can never pass on
+    // the same bytes, so every rung was a wasted red "Error saving map data:"
+    // line (witnessed climbing past 14). Shared decision:
+    // services/maps/mapSaveFailure.js.
+    const REJECTION_400 = 'Map save rejected: unknown map field(s): bogusField — a map document may only carry known fields.';
+
+    const rejectSavesWith4xx = () =>
+        saveMapDataSpy.mockRejectedValue(Object.assign(new Error(REJECTION_400), { status: 400 }));
+
+    it('fail-fasts a deterministic 4xx refusal: zero ladder re-knocks, strip names the server refusal', async () => {
+        const { result } = renderHexLoader();
+        await loadQuiet();
+        rejectSavesWith4xx();
+
+        reorder(result, ['Gandalf', 'Thorin']);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+        // The strip stays visible and says WHY: the server copy naming the
+        // rejected field, not the generic transient-failure string.
+        expect(result.current.saveFailed).toBe(true);
+        expect(result.current.saveFailureCopy).toBe(REJECTION_400);
+
+        // No ladder: walk far past all six backoff windows — the queued doc is
+        // never re-PUT on its own.
+        await walkTimers(120000);
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('the 4xx strip’s Retry re-PUTs exactly once and keeps the fail-fast face', async () => {
+        const { result } = renderHexLoader();
+        await loadQuiet();
+        rejectSavesWith4xx();
+
+        reorder(result, ['Gandalf', 'Thorin']);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+
+        result.current.retrySave();
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+        // Still refused (same mapSaveFailureCopy face), and the refusal did
+        // NOT restart the ladder — walking past every rung window adds nothing.
+        expect(result.current.saveFailed).toBe(true);
+        expect(result.current.saveFailureCopy).toBe(REJECTION_400);
+        await walkTimers(120000);
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('a 4xx fail-fast never wedges the lane — the next real edit flushes the latest bytes and clears the strip', async () => {
+        const { result } = renderHexLoader();
+        await loadQuiet();
+        rejectSavesWith4xx();
+
+        reorder(result, ['Gandalf', 'Thorin']);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+
+        // The refusal stands, but the author's next mutation supersedes the
+        // poisoned queue: one debounced PUT carrying the NEW bytes lands, and
+        // the failure state (flag + copy) clears with it.
+        saveMapDataSpy.mockResolvedValue({});
+        reorder(result, ['Gandalf', 'Vax']);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+        expect(saveMapDataSpy.mock.calls[1][2].marchingOrder).toEqual(['Gandalf', 'Vax']);
+        expect(result.current.saveFailed).toBe(false);
+        expect(result.current.saveFailureCopy).toBeNull();
+        await walkTimers(30000);
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+    });
 });

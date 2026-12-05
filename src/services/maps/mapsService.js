@@ -170,7 +170,12 @@ export const saveMapData = async (campaignName, mapName, data) => {
     });
     if (!response.ok) {
       const { error } = await response.json();
-      throw new Error(error || 'Failed to save map data');
+      // Stamp the HTTP status so the map loaders can tell a DETERMINISTIC 4xx
+      // validator refusal (fail-fast: no retry-ladder re-knocks — see
+      // services/maps/mapSaveFailure.js) from a transient 5xx/network leg.
+      const err = new Error(error || 'Failed to save map data');
+      err.status = response.status;
+      throw err;
     }
     return await response.json();
   } catch (error) {

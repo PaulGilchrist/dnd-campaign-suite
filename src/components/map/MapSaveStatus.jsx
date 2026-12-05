@@ -16,11 +16,17 @@
 import { SAVE_FAILED_COPY } from '../../services/ui/saveErrorCopy.js';
 import './MapSaveStatus.css';
 
-const MapSaveStatus = ({ saveFailed, onRetry }) => {
+// `failureCopy` lets a loader name the server's refusal reason when the PUT
+// died on a deterministic 4xx (e.g. "Map save rejected: unknown map field(s):
+// bogusField — …") — re-knocking those bytes can never succeed, so the strip
+// says WHY and waits for the author's fix + Retry instead of a silent ladder.
+// Transient legs (network abort, 5xx) pass no copy and keep the generic
+// SAVE_FAILED_COPY while their ladder self-heals behind the scenes.
+const MapSaveStatus = ({ saveFailed, failureCopy, onRetry }) => {
     if (!saveFailed) return null;
     return (
         <div className="map-toast map-toast-sticky map-save-status" role="alert">
-            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" /> {SAVE_FAILED_COPY}
+            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" /> {failureCopy || SAVE_FAILED_COPY}
             <button
                 type="button"
                 className="map-toast-dismiss map-save-status-retry"

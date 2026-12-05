@@ -37,4 +37,25 @@ describe('MapSaveStatus', () => {
         fireEvent.click(retry);
         expect(onRetry).toHaveBeenCalledTimes(1);
     });
+
+    // 4xx fail-fast (backlog 2026-12-05 run BA): a deterministic validator
+    // refusal never re-knocks the ladder, so the strip must say WHY — the
+    // loader hands over the server's own refusal copy naming the rejected
+    // fields. Without a copy (transient leg) the generic law still prints.
+    it('a named failureCopy replaces the generic copy with the server refusal reason', () => {
+        const refusal = 'Map save rejected: unknown map field(s): bogusField — a map document may only carry known fields.';
+        const { container } = render(
+            <MapSaveStatus saveFailed failureCopy={refusal} onRetry={() => {}} />
+        );
+        const strip = container.querySelector('.map-save-status');
+        expect(strip).toHaveTextContent('unknown map field(s): bogusField');
+        expect(strip.textContent).not.toContain(SAVE_FAILED_COPY);
+    });
+
+    it('an unnamed failure still shows the shared generic transient copy', () => {
+        const { container } = render(
+            <MapSaveStatus saveFailed failureCopy={null} onRetry={() => {}} />
+        );
+        expect(container.querySelector('.map-save-status')).toHaveTextContent(SAVE_FAILED_COPY);
+    });
 });

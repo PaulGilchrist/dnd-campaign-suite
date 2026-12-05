@@ -1033,7 +1033,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 on the bounded ladder, and this clears itself the moment a
                 flush succeeds. Shared indoor component; hex-scoped CSS twin in
                 MapSaveStatus.css. */}
-            <MapSaveStatus saveFailed={mapLoader.saveFailed} onRetry={mapLoader.retrySave} />
+            <MapSaveStatus saveFailed={mapLoader.saveFailed} failureCopy={mapLoader.saveFailureCopy} onRetry={mapLoader.retrySave} />
         </div>
     );
 }

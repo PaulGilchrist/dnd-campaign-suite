@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { isEqual } from 'lodash';
 import * as mapsService from '../../../services/maps/mapsService';
 import { buildMapLoadRejectedNotice, buildTokenEvictionNotice } from '../../../services/maps/mapLoadNotice';
+import { isDeterministicSaveRejection, mapSaveFailureCopy } from '../../../services/maps/mapSaveFailure.js';
 import { DEFAULT_GRID_SIZE } from '../../../config/mapConfig';
 import { isWallRow } from '../../../services/maps/effectiveWalls.js';
 
@@ -123,6 +124,9 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
     // Visible unsaved-changes state (bug-map-autosave-silent-write-loss): the
     // board's only honest signal that the disk does NOT hold what it renders.
     const [saveFailed, setSaveFailed] = useState(false);
+    // Strip copy for the failed leg (4xx server refusal naming the rejected
+    // fields vs the generic transient copy) — see mapSaveFailure.js.
+    const [saveFailureCopy, setSaveFailureCopy] = useState(null);
 
     const clearSaveTimer = () => {
         if (saveTimerRef.current) {
@@ -142,11 +146,17 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
 
     // A rejected document stays queued (unless a newer edit already superseded
     // it — whole-doc PUTs are last-write-wins by design) and the lane shows the
-    // shared plain-English failure strip until a flush succeeds.
-    const requeueFailedSave = useCallback((pending) => {
+    // shared plain-English failure strip until a flush succeeds. A deterministic
+    // 4xx refusal (shape/whitelist 400, GM-guard 403) fails FAST: the same
+    // bytes can never pass, so no ladder timer arms — the strip names the
+    // server's refusal reason and the visible Retry control owns recovery
+    // (one PUT per click, same fail-fast face on repeat refusal).
+    const requeueFailedSave = useCallback((pending, error) => {
         if (!pendingSaveRef.current) pendingSaveRef.current = pending;
         saveRetryRef.current += 1;
         setSaveFailed(true);
+        setSaveFailureCopy(mapSaveFailureCopy(error));
+        if (isDeterministicSaveRejection(error)) return;
         if (saveRetryRef.current > SAVE_RETRY_MAX_ATTEMPTS) return;
         armQueuedFlush(retryDelayMs(saveRetryRef.current));
     }, [armQueuedFlush]);
@@ -203,11 +213,12 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
                 }
                 saveRetryRef.current = 0;
                 setSaveFailed(false);
+                setSaveFailureCopy(null);
             })
             // Silent by design: mapsService owns the ONE console line per failed
             // leg ("Error saving map data:") — planner dedupe law (7e7e872ac /
             // 0ed1f5bb8). The old second line here made every lost save two red.
-            .catch(() => requeueFailedSave(pending))
+            .catch(error => requeueFailedSave(pending, error))
             .finally(() => {
                 inFlightRef.current.delete(key);
                 if (saveRetryRef.current === 0) armQueuedFlush(AUTOSAVE_DEBOUNCE_MS);
@@ -342,7 +353,7 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
                 // into the retry ladder + visible strip instead of a second
                 // console line (mapsService owns the one service line).
                 mapsService.saveMapData(campaignName, mapName, dataToSave)
-                    .catch(() => requeueFailedSave({ campaignName, mapName, dataToSave }));
+                    .catch(error => requeueFailedSave({ campaignName, mapName, dataToSave }, error));
             }
             // Read-only (network) clients render the empty grid locally but must
             // not create/overwrite the document (that authorship belongs to the
@@ -416,7 +427,7 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
 
     return {
         mapData, setMapData, placedItems, setPlacedItems,
-        loadInProgressRef: svgLoadInProgressRef, flushSave, saveFailed, retrySave,
+        loadInProgressRef: svgLoadInProgressRef, flushSave, saveFailed, saveFailureCopy, retrySave,
         mergeUnflushedPlayers,
     };
 }

@@ -6,6 +6,7 @@ import { hexKey } from '../../../services/maps/hexMapUtils.js';
 import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
 import { getDailyHexBudget } from '../../../services/campaign/travelService.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { isDeterministicSaveRejection, mapSaveFailureCopy } from '../../../services/maps/mapSaveFailure.js';
 import { DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
 
 // Coalescing window for the autosave chokepoint (mirrors the indoor lane's
@@ -419,7 +420,7 @@ async function createAndSaveNewMap(campaignName, mapName, characters, ctx) {
         // (backlog 2026-10-26). Envelope extras (displayName/pan/weather/
         // travelState) ride along with the next real edit.
         ctx.lastSavedRef.current = buildEnvelope();
-    } catch {
+    } catch (err) {
         // Create failed — keep the baseline null so the loading-flip
         // persistence pass retries the full envelope (no silent data loss),
         // AND re-queue the document straight onto the retry ladder + visible
@@ -427,7 +428,7 @@ async function createAndSaveNewMap(campaignName, mapName, characters, ctx) {
         // initial hex map data:") is dead — mapsService owns the ONE service
         // line per failed leg (planner dedupe law 7e7e872ac / 0ed1f5bb8).
         ctx.lastSavedRef.current = null;
-        ctx.requeueFailedSave({ campaignName, mapName, dataToSave: buildEnvelope() });
+        ctx.requeueFailedSave({ campaignName, mapName, dataToSave: buildEnvelope() }, err);
     }
 
     // Flipping `loading` here is the ONLY post-load signal the persistence
@@ -571,6 +572,9 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     // the board's only honest signal that the disk does NOT hold what it
     // renders (HexMap mounts the shared MapSaveStatus strip from this).
     const [saveFailed, setSaveFailed] = useState(false);
+    // Strip copy for the failed leg (4xx server refusal naming the rejected
+    // fields vs the generic transient copy) — see mapSaveFailure.js.
+    const [saveFailureCopy, setSaveFailureCopy] = useState(null);
     // Rejected-load fallback gate (backlog map-fresh-fallback-silent): armed
     // only by applyRejectedFreshMap, disarmed by the first real (non-view)
     // edit or after one view-normalize adoption. The persistence effect
@@ -626,11 +630,17 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
 
     // A rejected document stays queued (unless a newer edit already superseded
     // it — whole-doc PUTs are last-write-wins by design) and the lane shows the
-    // shared plain-English failure strip until a flush succeeds.
-    const requeueFailedSave = useCallback((pending) => {
+    // shared plain-English failure strip until a flush succeeds. A deterministic
+    // 4xx refusal (shape/whitelist 400, GM-guard 403) fails FAST (shared
+    // decision, services/maps/mapSaveFailure.js): the same bytes can never
+    // pass, so no ladder timer arms — the strip names the server's refusal
+    // reason and the visible Retry control owns recovery.
+    const requeueFailedSave = useCallback((pending, error) => {
         if (!pendingSaveRef.current) pendingSaveRef.current = pending;
         saveRetryRef.current += 1;
         setSaveFailed(true);
+        setSaveFailureCopy(mapSaveFailureCopy(error));
+        if (isDeterministicSaveRejection(error)) return;
         if (saveRetryRef.current > SAVE_RETRY_MAX_ATTEMPTS) return;
         armQueuedFlush(retryDelayMs(saveRetryRef.current));
     }, [armQueuedFlush]);
@@ -680,11 +690,12 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
                 }
                 saveRetryRef.current = 0;
                 setSaveFailed(false);
+                setSaveFailureCopy(null);
             })
             // Silent by design: mapsService owns the ONE console line per failed
             // leg ("Error saving map data:") — planner dedupe law (7e7e872ac /
             // 0ed1f5bb8). The old second line here made every lost save two red.
-            .catch(() => requeueFailedSave(pending))
+            .catch(error => requeueFailedSave(pending, error))
             .finally(() => {
                 inFlightRef.current.delete(key);
                 if (saveRetryRef.current === 0) armQueuedFlush(HEX_AUTOSAVE_DEBOUNCE_MS);
@@ -909,7 +920,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         needsResetViewRef, storedViewRef,
         hexMapNameRef,
         hexMapDisplayNameRef,
-        saveFailed, retrySave,
+        saveFailed, saveFailureCopy, retrySave,
     };
 }
 
