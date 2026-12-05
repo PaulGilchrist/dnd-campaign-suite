@@ -222,6 +222,50 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
         flushSave();
     }, [flushSave]);
 
+    // bug-two-gm-tabs-map-doc-edit-silently-reverted: a foreign full-document
+    // snapshot adopted on the map-data SSE echo wholesale-REPLACED `players`,
+    // so a drag still sitting inside the 1s autosave debounce was stomped —
+    // the board snapped the token back and the tab's next flush replayed the
+    // winner's bytes (edit silently lost, zero feedback). The whole-doc lane
+    // stays last-write-wins by design (see requeueFailedSave), but on ADOPTION
+    // locally-modified tokens are re-applied by token id: tokens whose live
+    // rows differ from the last-saved baseline (moved/added) win over the
+    // snapshot's rows, locally-deleted tokens are never resurrected, and
+    // untouched tokens adopt the snapshot version — disjoint two-tab edits
+    // then both reach the next flush. The baseline lives here with the save
+    // lane, so the merge is owned by this hook and useSSESync just routes
+    // present `players` snapshots through it.
+    const mergeUnflushedPlayers = useCallback((snapshotPlayers, localPlayers) => {
+        const baselinePlayers = lastSavedRef.current?.players;
+        if (!Array.isArray(snapshotPlayers) || !Array.isArray(localPlayers)
+            || !Array.isArray(baselinePlayers)) {
+            return snapshotPlayers;
+        }
+        // Clean board (no unflushed token edits): pure snapshot replace, the
+        // pre-fix bytes for the echo-suppression and adopt paths.
+        if (isEqual(localPlayers, baselinePlayers)) return snapshotPlayers;
+        const localById = new Map(localPlayers.map(p => [p.id, p]));
+        const baselineById = new Map(baselinePlayers.map(p => [p.id, p]));
+        const merged = [];
+        for (const token of snapshotPlayers) {
+            const local = localById.get(token.id);
+            if (local === undefined) {
+                // Absent locally: a local DELETE (row was in the baseline) must
+                // not be resurrected by the snapshot; a foreign add lands.
+                if (!baselineById.has(token.id)) merged.push(token);
+                continue;
+            }
+            const base = baselineById.get(token.id);
+            merged.push(base && isEqual(local, base) ? token : local);
+        }
+        // Local ADDITIONS the snapshot never saw land on top.
+        const snapshotIds = new Set(snapshotPlayers.map(t => t.id));
+        for (const [id, local] of localById) {
+            if (!snapshotIds.has(id) && !baselineById.has(id)) merged.push(local);
+        }
+        return merged;
+    }, []);
+
     useEffect(() => {
         if (loadedMapNameRef.current === mapName) return;
         loadedMapNameRef.current = mapName;
@@ -373,6 +417,7 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
     return {
         mapData, setMapData, placedItems, setPlacedItems,
         loadInProgressRef: svgLoadInProgressRef, flushSave, saveFailed, retrySave,
+        mergeUnflushedPlayers,
     };
 }
 

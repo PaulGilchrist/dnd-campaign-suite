@@ -211,7 +211,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     const {
         mapData, setMapData, placedItems, setPlacedItems, flushSave,
-        saveFailed, retrySave,
+        saveFailed, retrySave, mergeUnflushedPlayers,
     } = useMapLoader({
         campaignName, characters, mapName, mapDisplayName, gridSize, setGridSize, isLocalhost,
         onLoadRejected: showMapNotice,
@@ -337,6 +337,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     const { handleSSEEvent: handleMapSSEEvent } = useSSESync({
         campaignName, mapName, setGridSize, setMapData, setPlacedItems,
+        mergeUnflushedPlayers,
     });
 
     const handleSSEEvent = useCallback((event) => {
