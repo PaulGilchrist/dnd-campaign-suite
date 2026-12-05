@@ -113,8 +113,11 @@ describe('Quests 409 banner — Reload list recovery action', () => {
 
     await screen.findByText(/Failed to save quests/);
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // Genuine failures still log red; warn channel untouched.
-    expect(errorSpy).toHaveBeenCalledWith('Failed to save quest:', saveError);
+    // improve 2026-12-05 run AS: the component and the (silenced,
+    // logError:false) funnel add NO console lines — questsService owns the
+    // single red "Error saving quests:" line (pinned in questsService.test.js;
+    // the service is mocked here). Warn channel untouched.
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
   });
 

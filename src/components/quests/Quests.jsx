@@ -289,7 +289,13 @@ function QuestListRow({ quest, onEdit }) {
 }
 
 function Quests({ campaignName, isLocalhost }) {
-  const { items: quests, loading, loadItems: loadQuestsList, saveItems: saveQuestsList, deleteItem: deleteQuestAction } = useEntityManagement(campaignName, { load: loadQuests, save: saveQuests, delete: deleteQuest });
+  // logError: false — questsService logs every failed leg once itself with
+  // lane-honest copy ("Error saving quests:" / 409 warn), so the shared
+  // funnel stays silent here (improve 2026-12-05 run AS: a failed save used
+  // to log three lines, the funnel one mislabeled "items"). responseKey is
+  // NOT usable as the single-site lever: loadQuests unwraps the envelope to
+  // a bare array, which the funnel would re-unwrap to [].
+  const { items: quests, loading, loadItems: loadQuestsList, saveItems: saveQuestsList, deleteItem: deleteQuestAction } = useEntityManagement(campaignName, { load: loadQuests, save: saveQuests, delete: deleteQuest }, { logError: false });
   const {
     searchQuery, setSearchQuery, filteredItems: filteredQuests,
     modalOpen, editingItem: editingQuest, formData, setFormData,
@@ -428,12 +434,11 @@ function Quests({ campaignName, isLocalhost }) {
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save quest:', err);
-      }
+      // Zero console lines here (improve 2026-12-05 run AS): questsService
+      // owns the ONE log per failed save — console.error for genuine
+      // failures, console.warn for handled 409 conflicts (improve
+      // 2026-10-27-J) — and the funnel is silenced via logError:false. The
+      // banner below owns user feedback.
       missedListBroadcast.current = true;
       showError(err.message || 'Failed to save quests', err.conflict === true);
     } finally {

@@ -51,6 +51,9 @@ export async function saveQuests(campaignName, quests) {
     // sanctioned discriminator) is a benign rejected edit: the editor banner +
     // "Reload list" affordance already tell the user, so keep it off the red
     // ERROR channel. Genuine failures (network, 4xx/5xx) still log at error.
+    // This service line is the ONE console line per failed quests save leg —
+    // the Quests lane silences the funnel (logError:false) and the component
+    // catch (improve 2026-12-05 run AS; copy must stay lane-honest).
     if (error.conflict) {
       console.warn('Concurrent-edit conflict saving quests:', error.message);
     } else {
