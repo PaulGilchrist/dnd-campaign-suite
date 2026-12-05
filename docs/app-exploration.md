@@ -114,6 +114,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-05 (run BB) Map-delete leaves dangling POI `linkedMap` refs in other docs, un-surfaced:** deleting a map live-hides its Enter badges on MOUNTED boards (fresh validity probe), but every stored outdoor doc keeps the stale `pois[i].linkedMap` value until a GM happens to click the (already-hidden) badge — the POI panel renders no broken-link warning either. A proactive sweep (clear `linkedMap` across the campaign's docs at DELETE time, or a `Map "…" no longer exists` hint in the POI panel/context menu) would retire the dangling-reference class instead of leaving lazy-cleanup as the only repair. `server/routes/maps.js` (DELETE branch), `src/components/hex-map/usePoiManagement.js`, `POIContextMenu.jsx`.
-
 

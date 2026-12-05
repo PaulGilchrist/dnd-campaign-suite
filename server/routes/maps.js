@@ -1195,6 +1195,72 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   res.json(saveResponse(bodyDoc, mapData));
 }));
 
+// Dangling portal-link resolution (backlog 2026-12-05 run BB): mirrors the
+// two-face routing resolveMapFileName above uses (and the client probe in
+// HexMap.jsx, `m.slug === toKebabCase(linkedMap) || m.name === linkedMap`) —
+// a POI link written as a slug ('bb-indoor-sbx') or a display name
+// ('BB Indoor Sbx') both resolve to the same file, so both are dangling once
+// that file is gone. Only non-empty strings can ever be links (baseline docs
+// carry `linkedMap: null` — those rows stay byte-identical).
+const poiLinkTargetsFile = (linkedMap, deletedFileName) =>
+  typeof linkedMap === 'string' && linkedMap.trim() !== '' && (
+    normalizeMapFile(linkedMap.trim()) === deletedFileName ||
+    normalizeMapFile(sanitizeMapName(linkedMap.trim())) === deletedFileName
+  );
+
+// DELETE-seam dangling POI-link sweep (backlog 2026-12-05 run BB): before this
+// sweep existed, deleting a linked map only LIVE-HID the Enter badge (fresh
+// validity probe) while every stored doc kept the stale `pois[i].linkedMap`
+// until a GM happened to click the hidden badge and the client's lazy clear
+// fired — and a mounted hex tab could even RESURRECT the dangling link by
+// autosaving its stale pois (party-marker/travel PUTs). Sweep every OTHER map
+// document in the campaign at delete time: clear the `linkedMap` key (the POI
+// shape carries no other link field — display-name caches don't exist) on POIs
+// that resolve to the just-deleted file, leave every other field and every
+// valid link untouched, and publish each swept document over its `map-data-`
+// SSE lane so mounted tabs adopt the honest doc instead of replaying stale
+// pois. Same fail-safe doctrine as pruneStrandedTokenArt: no disk condition
+// ever fails the delete; every error is console.error'd, never silent.
+function sweepDanglingPoiLinks(mapsDir, deletedFileName, campaign) {
+  if (!fs.existsSync(mapsDir)) return;
+  let names;
+  try {
+    // Same plain-readdir idiom as pruneStrandedTokenArt: a stray *.json
+    // DIRECTORY simply fails the parse below and is skipped with a warning.
+    names = fs.readdirSync(mapsDir);
+  } catch (e) {
+    console.error('[maps] dangling POI-link sweep could not read the maps directory:', e);
+    return;
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json') || name === deletedFileName) continue;
+    const filePath = path.join(mapsDir, name);
+    let doc;
+    try {
+      doc = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    } catch (e) {
+      console.error(`[maps] dangling POI-link sweep skipped unreadable map document ${name}:`, e);
+      continue;
+    }
+    if (!Array.isArray(doc.pois)) continue;
+    const sweptPois = doc.pois.map(poi => {
+      if (!poi || !poiLinkTargetsFile(poi.linkedMap, deletedFileName)) return poi;
+      const cleared = { ...poi };
+      delete cleared.linkedMap;
+      return cleared;
+    });
+    if (sweptPois.every((poi, i) => poi === doc.pois[i])) continue;
+    doc.pois = sweptPois;
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(doc, null, 2));
+    } catch (e) {
+      console.error(`[maps] dangling POI-link sweep failed to save ${name}:`, e);
+      continue;
+    }
+    publish(`map-data-${campaign}-${slugFromFileName(name)}`, doc, campaign);
+  }
+}
+
 // DELETE /api/campaigns/:campaign/maps/:mapname - Delete a map
 router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => {
   const { campaign, mapname } = req.params;
@@ -1214,6 +1280,12 @@ router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) 
   // (Admin Regenerate inherits this through the same route). Never fails the
   // delete; see pruneStrandedTokenArt.
   pruneStrandedTokenArt(campaign);
+
+  // Proactive dangling-link sweep (run BB backlog): clear every surviving
+  // document's POIs that still portal into the just-deleted file before any
+  // tab can lazy-repair or resurrect them. Runs AFTER the unlink so the
+  // deleted document is out of the keep set; never fails the delete.
+  sweepDanglingPoiLinks(mapsDir, fileName, campaign);
 
   // If this was the active map, clear it. Reconcile BOTH sources of truth:
   // the in-memory activeMaps (written by /activate) AND the persisted '__map__'
