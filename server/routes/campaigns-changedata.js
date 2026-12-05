@@ -339,19 +339,42 @@ function warnDeprecatedLastAttack(campaign, key, value) {
  * combatSummary concurrent-write guard (bug-initiative-concurrent-npc-spawn-lost-update):
  * the board is a full-replace store — a read-modify-write off a stale mirror used to
  * silently drop another GM tab's accepted mutation (last write wins, zero feedback).
- * Guarded writers (the +NPC lane) POST a boardVersion stamp alongside the board: the
- * version their copy was built from. If the stored board has moved on, refuse with 409
+ * Guarded writers (the +NPC lane, the EB-join/quick-spawn join lane, and the
+ * encounter-load replace lane — bug-two-tab-quick-spawn-lost-update-audit-divergence)
+ * POST a boardVersion stamp alongside the board: the version their copy was built
+ * from. If the stored board has moved on, refuse with 409
  * (the .ct-* entity lanes' jsonEntityCrud doctrine) — the client re-reads, re-applies
  * its single mutation once, or surfaces an honest toast. Writers without baseVersion
- * (HP edits, Next/Prev, EB join) keep the exact pass-through behaviour of today; the
- * stamp rides inside the stored value, so it travels/clears with every board write and
- * the check always compares the sender's base against the CURRENT stored truth.
+ * (HP edits, Next/Prev, mount-merge authoring, scripted seeds) keep pass-through
+ * behaviour, but the stamp itself CARRIES through their writes (see
+ * carryCombatSummaryBoardVersion) so an unguarded write can never erase the chain and
+ * quietly disarm this guard. The stamp rides inside the stored value, so the check
+ * always compares the sender's base against the CURRENT stored truth.
  * Returns the live version when the sender's base is stale, null when the write is safe.
  */
 function staleCombatSummaryBase(campaign, req) {
     if (req.params.key !== 'combatSummary' || !req.body || !('baseVersion' in req.body)) return null;
     const currentVersion = Number(characterChangeData.get(campaign)?.combatSummary?.boardVersion) || 0;
     return (Number(req.body.baseVersion) || 0) !== currentVersion ? currentVersion : null;
+}
+
+/**
+ * boardVersion stamp carry (bug-two-tab-quick-spawn-lost-update-audit-divergence):
+ * guarded writers stamp their own successor (baseVersion + 1) into the board value.
+ * An unguarded full-board write that carries no numeric stamp (legacy 3-arg callers,
+ * mount-merge authoring off an unversioned mirror, scripted seeds) used to STORE a
+ * board with the stamp erased — witnessed `boardVersion: ABSENT` after two unguarded
+ * join POSTs — which silently disarmed staleCombatSummaryBase for every later race
+ * (both sides then read version 0). An incoming board without its own numeric stamp
+ * inherits the CURRENT stamp so the chain survives every whole-board write; a board
+ * that carries its own numeric stamp owns it (the value is mutated before store +
+ * publish so the echo carries the same bytes that persist).
+ */
+function carryCombatSummaryBoardVersion(campaign, key, storedValue) {
+    if (key !== 'combatSummary' || !storedValue || typeof storedValue !== 'object' || Array.isArray(storedValue)) return;
+    if (typeof storedValue.boardVersion === 'number') return;
+    const currentStamp = characterChangeData.get(campaign)?.combatSummary?.boardVersion;
+    if (typeof currentStamp === 'number') storedValue.boardVersion = currentStamp;
 }
 
 /**
@@ -622,6 +645,10 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     // persist the full flag blob, backlog 2026-10-25 subset-clobber); keys
     // without a normalized value store the raw payload exactly as before.
     const storedValue = 'value' in validation ? validation.value : propertyValue;
+
+    // Unguarded full-board writes must never erase the combatSummary version
+    // chain (see carryCombatSummaryBoardVersion).
+    carryCombatSummaryBoardVersion(campaign, key, storedValue);
 
     warnIfNewTopLevelKey(campaign, key);
     characterChangeData.get(campaign)[key] = storedValue;

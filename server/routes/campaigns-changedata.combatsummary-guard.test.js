@@ -6,8 +6,10 @@
 // full-replace store): a POST carrying baseVersion commits ONLY when the stamp
 // matches the CURRENT stored board's boardVersion; a stale base 409s with the
 // live version so the client can re-read and re-apply once. Writers without
-// baseVersion (HP edits, Next/Prev, EB join, scripted seeds) keep byte-exact
-// pass-through behaviour. Mock strategy mirrors campaigns-changedata.test.js.
+// baseVersion (HP edits, Next/Prev, mount-merge authoring, scripted seeds) keep
+// pass-through behaviour; bug-two-tab-quick-spawn-lost-update-audit-divergence
+// added the join/load guarded writers and the boardVersion stamp-carry below.
+// Mock strategy mirrors campaigns-changedata.test.js.
 import { request } from '../test-utils/localhostSupertest.js';
 import express from 'express';
 
@@ -124,5 +126,58 @@ describe('combatSummary legacy (unguarded) POST passthrough', () => {
 
         expect(res.status).toBe(200);
         expect(characterChangeData.get(CAMPAIGN).activeCreatureName).toBe('Bob');
+    });
+});
+
+// Regression: bug-two-tab-quick-spawn-lost-update-audit-divergence — the join
+// producers now send baseVersion themselves, but an UNGUARDED full-board write
+// (mount-merge authoring, legacy 3-arg callers, scripted seeds) used to STORE a
+// stamp-less board, ERASING the chain (witnessed `boardVersion: ABSENT` after two
+// unguarded join POSTs) and quietly disarming the guard for every later race —
+// both sides read version 0 and both silent-LWW mutations passed.
+describe('combatSummary boardVersion stamp carry across unguarded writes', () => {
+    it('an unguarded stamp-less board inherits the CURRENT stamp — the chain survives pass-through writes', async () => {
+        characterChangeData.set(CAMPAIGN, { combatSummary: board(5, 'Goblin 1') });
+        const app = createTestApp();
+
+        const res = await request(app).post(url).send({ value: board(null, 'Goblin 2') });
+
+        expect(res.status).toBe(200);
+        expect(characterChangeData.get(CAMPAIGN).combatSummary.boardVersion).toBe(5);
+    });
+
+    it('a stale guard writer still 409s AFTER unguarded stamp-less writes cycled through the board (guard never disarmed)', async () => {
+        // Fresh unversioned board → a guarded join commits its stamped successor.
+        characterChangeData.set(CAMPAIGN, { combatSummary: board(null, 'Alice') });
+        const app = createTestApp();
+        await request(app).post(url).send({ value: board(1, 'Goblin'), baseVersion: 0 });
+        // Unguarded legacy write WITHOUT a stamp — pre-fix this erased the v1
+        // stamp (stored board read `boardVersion: ABSENT`).
+        await request(app).post(url).send({ value: board(null, 'Goblin edited on a legacy mirror') });
+        expect(characterChangeData.get(CAMPAIGN).combatSummary.boardVersion).toBe(1);
+
+        const stale = await request(app).post(url).send({ value: board(1, 'Stale NPC'), baseVersion: 0 });
+
+        expect(stale.status).toBe(409);
+        expect(stale.body.boardVersion).toBe(1);
+    });
+
+    it('an unguarded write carrying its OWN numeric stamp keeps it (the writer owns its stamp)', async () => {
+        characterChangeData.set(CAMPAIGN, { combatSummary: board(7, 'NPC 1') });
+        const app = createTestApp();
+
+        const res = await request(app).post(url).send({ value: board(3, 'Mirrored stale board') });
+
+        expect(res.status).toBe(200);
+        expect(characterChangeData.get(CAMPAIGN).combatSummary.boardVersion).toBe(3);
+    });
+
+    it('a never-stamped campaign stays unstamped — carry invents no version', async () => {
+        const app = createTestApp();
+
+        const res = await request(app).post(url).send({ value: board(null, 'Fresh Seed') });
+
+        expect(res.status).toBe(200);
+        expect('boardVersion' in characterChangeData.get(CAMPAIGN).combatSummary).toBe(false);
     });
 });

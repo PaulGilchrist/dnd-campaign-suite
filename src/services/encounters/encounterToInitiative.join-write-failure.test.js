@@ -34,13 +34,14 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 import { addMonstersToInitiative } from './encounterToInitiative.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
 import { addEntry } from '../ui/logService.js';
-import { loadCombatSummary, setCombatSummaryCache } from './combatData.js';
+import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from './combatData.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -87,7 +88,7 @@ describe('addMonstersToInitiative — swallowed network-failure phantom join', (
     expect(addEntry).not.toHaveBeenCalled(); // initiative rolls never reach the log
     expect(storage.set).not.toHaveBeenCalledWith('activeCreatureName', expect.anything(), expect.anything());
     expect(rolledListener).not.toHaveBeenCalled(); // handleJoinEncounter never navigates
-    expect(setCombatSummaryCache).not.toHaveBeenCalled();
+    expect(setCombatSummaryCacheIfCurrent).not.toHaveBeenCalled();
     // The object loadCombatSummary cached is shared with sync readers — the
     // join mutates a COPY, so a failed write leaves zero phantom rows client-side.
     expect(board.creatures.map((c) => c.name)).toEqual(['Thorin', 'Goblin']);
@@ -110,7 +111,7 @@ describe('addMonstersToInitiative — swallowed network-failure phantom join', (
     expect(storage.set).toHaveBeenCalledWith(
       'combatSummary', expect.objectContaining({ round: 3 }), 'TestCampaign',
       expect.objectContaining({ logEntries: expect.any(Array) }));
-    expect(setCombatSummaryCache).toHaveBeenCalledWith(
+    expect(setCombatSummaryCacheIfCurrent).toHaveBeenCalledWith(
       expect.objectContaining({ creatures: expect.any(Array) }), 'TestCampaign');
     // The roll row rode the board POST's companion (atomic-commit law) — the
     // server appends it ONLY because the board commit succeeded, and no

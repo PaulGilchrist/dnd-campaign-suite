@@ -39,6 +39,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     getActiveCreatureName: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
+    setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 // REAL addNpc numbering + mergeCombatSummaryWithCharacters semantics (the
 // naming-from-fresh-board hardening is exactly what this lane locks).

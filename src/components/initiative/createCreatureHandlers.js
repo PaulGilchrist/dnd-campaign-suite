@@ -8,7 +8,7 @@ import utils from '../../services/ui/utils.js'
 import { clearCombat, setInitiative, renameNpc, setTarget, removeNpc, addNpc, mergeCombatSummaryWithCharacters } from '../../services/encounters/initiativeService.js'
 import { isBareNpcPlaceholder } from '../../services/combat/npcPlaceholder.js'
 import { applyPresenceChanges, isCreaturePresent } from '../../services/combat/creaturePresence.js'
-import { loadCombatSummary, setCombatSummaryCache } from '../../services/encounters/combatData.js'
+import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js'
 import { setSessionPhase } from '../../services/combat/sessionService.js'
 import { autoAwardCombatRewards } from '../../services/items/autoRewardService.js'
 import { maybeGrantThiefsReflexesSecondTurn } from '../../services/combat/thiefsReflexesService.js'
@@ -758,9 +758,13 @@ export function createCreatureHandlers({
             return
         }
         // Board accepted — publish the spawned truth to sync cache readers and React
-        // state (same ack-then-publish order as addMonstersToInitiative).
-        setCombatSummaryCache(base, campaignName)
-        setCombatSummary(cloneDeep(base))
+        // state (same ack-then-publish order as addMonstersToInitiative), version-
+        // gated: when a fresher echo (e.g. another tab's 409 re-apply) was adopted
+        // mid-resume, this tab's now-stale commit never rewinds cache or UI
+        // (bug-two-tab-quick-spawn-lost-update-audit-divergence).
+        if (setCombatSummaryCacheIfCurrent(base, campaignName)) {
+            setCombatSummary(cloneDeep(base))
+        }
     }
 
     const handleAddNpc = function handleAddNpc() {
@@ -796,12 +800,18 @@ export function createCreatureHandlers({
             showToast(`Failed to spawn ${count}× ${monster.name}`, true)
             return false
         }
-        setCombatSummary(cloneDeep(summary))
-        // The join lane re-anchored activeCreatureName to the top row server-side;
-        // mirror the pointer immediately so the local card highlight matches the
-        // board the server just accepted (the SSE echo converges other tabs).
-        const firstName = summary.creatures[0]?.name
-        if (firstName) setActiveCreatureName(firstName)
+        // Version-gated ack publish (same law as spawnNpc above): if the
+        // raced pair's newer board was already echoed + adopted while this
+        // tab's ack-resume chain ran, never rewind state to this tab's
+        // now-stale clone — the adopted truth stays on screen.
+        if (setCombatSummaryCacheIfCurrent(summary, campaignName)) {
+            setCombatSummary(cloneDeep(summary))
+            // The join lane re-anchored activeCreatureName to the top row server-side;
+            // mirror the pointer immediately so the local card highlight matches the
+            // board the server just accepted (the SSE echo converges other tabs).
+            const firstName = summary.creatures[0]?.name
+            if (firstName) setActiveCreatureName(firstName)
+        }
         // Art census: the mount image loader runs once, so freshly joined rows
         // resolve here (stripTrailingNumber inside getMonsterImageUrl makes
         // 'Goblin 3' pull the Goblin bestiary art; a series-renumbered plain

@@ -51,6 +51,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     getActiveCreatureName: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
+    setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 // Real initiativeService stays REAL (clearCombat/setupCreatures are this lane's
 // subject); only its rng + bestiary seams are mocked to keep the load offline.
