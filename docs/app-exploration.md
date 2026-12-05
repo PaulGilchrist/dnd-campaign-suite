@@ -103,6 +103,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-05 (run AY) MARCHING-ORDER row buttons are title-only and anonymous to assistive tech: all 13 rows render the identical `Insert before`/`Move up`/`Move down`/`Remove from order` title set with NO `aria-label` and no row context (a screen reader hears the same four names 52 times). Suggest: row-differentiated aria labels matching the app's established idiom (`Move up FeyRanger` style — same pattern as `Increase quantity of <item>` / `Delete "<name>"` on Inventory/planner rows). `src/components/hex-map/` marching-order panel.
-
 

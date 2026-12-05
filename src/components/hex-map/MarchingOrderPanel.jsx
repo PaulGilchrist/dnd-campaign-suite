@@ -129,18 +129,19 @@ function MarchingOrderPanel({ marchingOrder, setMarchingOrder, characters, onClo
                                         <button
                                             onClick={() => setInsertAt(insertAt === i ? null : i)}
                                             title="Insert before"
+                                            aria-label={`Insert before ${name}`}
                                             className={insertAt === i ? 'marching-order-insert-active' : undefined}
                                         >
                                             <i className="fa-solid fa-arrow-down-to-line"></i>
                                         </button>
                                     )}
-                                    <button onClick={() => moveUp(i)} disabled={i === 0} title="Move up">
+                                    <button onClick={() => moveUp(i)} disabled={i === 0} title="Move up" aria-label={`Move up ${name}`}>
                                         <i className="fa-solid fa-chevron-up"></i>
                                     </button>
-                                    <button onClick={() => moveDown(i)} disabled={i === marchingOrder.length - 1} title="Move down">
+                                    <button onClick={() => moveDown(i)} disabled={i === marchingOrder.length - 1} title="Move down" aria-label={`Move down ${name}`}>
                                         <i className="fa-solid fa-chevron-down"></i>
                                     </button>
-                                    <button onClick={() => removeFromOrder(name)} title="Remove from order" className="marching-order-remove">
+                                    <button onClick={() => removeFromOrder(name)} title="Remove from order" aria-label={`Remove from order ${name}`} className="marching-order-remove">
                                         <i className="fa-solid fa-xmark"></i>
                                     </button>
                                 </div>
