@@ -117,21 +117,93 @@ export function setRuntimeValue(characterKey, propertyName, value, campaignName)
       }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
     }
 
-   const obj = Object.fromEntries(store);
-
    // When characterKey === propertyName, the server would extract the wrong value
    // from the full store object (it would get value[characterKey] instead of value[propertyName]).
    // Send the value directly in this case.
-   const bodyValue = characterKey === propertyName ? { value } : { value: obj };
-
+   if (characterKey === propertyName) {
      fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
        method: 'POST',
        mode: 'cors',
        headers: { 'Content-Type': 'application/json' },
-       body: JSON.stringify(bodyValue)
+       body: JSON.stringify({ value })
      }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
+     notify(characterKey);
+     return;
+   }
+
+    // An `undefined` value drops out of JSON, so only the whole-mirror REPLACE
+    // POST can express "key gone" through this writer (the PATCH lane would
+    // silently keep the stored field). Rare face — keep the legacy lane for it.
+    if (value === undefined) {
+      postCharacterBucketMirror(characterKey, store, campaignName)
+        .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+      notify(characterKey);
+      return;
+    }
+
+    patchCharacterBucket(characterKey, store, { [propertyName]: value }, campaignName);
 
     notify(characterKey);
+}
+
+/**
+ * Whole-mirror REPLACE POST to a character bucket. Since the two-tab field-merge
+ * fix this is only the CREATION / undefined-value lane (see patchCharacterBucket);
+ * setRuntimeObject's character-bucket batch still owns the full-store replace POST.
+ */
+function postCharacterBucketMirror(characterKey, store, campaignName) {
+  return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
+    method: 'POST',
+    mode: 'cors',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: Object.fromEntries(store) })
+  });
+}
+
+/**
+ * Two-tab same-character field-merge protection (bug-two-tab-char-bucket-post-
+ * reverts-acked-field-edit, owner ruling: player↔player own-character keys on
+ * the shared runtime store are the supported multi-writer class where merge
+ * protection belongs). Character-bucket commits from setRuntimeValue /
+ * setRuntimeBatch ride the EXISTING scoped PATCH lane (/api/campaigns/:c/<Name>)
+ * carrying ONLY the changed slice: the server merges it into its own current
+ * truth and the SSE echo carries the FULL merged bucket, so every mounted tab —
+ * the writer included — adopts byte-true merged state (adoption + skipSync laws
+ * unchanged). Before this, every commit POSTed the WRITING TAB'S WHOLE LOCAL
+ * MIRROR as a bucket REPLACE: two tabs playing the same character that committed
+ * DIFFERENT fields inside the echo window last-writer-won, silently reverting
+ * the earlier already-ACKed edit to the winner's stale bytes (a lost HP commit
+ * also left a ghost hp_change ledger row for a transition that never persisted).
+ *
+ * Array-carrying writes (deathSaves, activeBuffs, selectedAllies) ride this same
+ * lane: the PATCH merge REPLACES non-named-record array fields wholesale — the
+ * exact per-field semantics these writers ask for (pinned general-lane doctrine
+ * in server/routes/campaigns-changedata.combatsummary-patch.test.js). Only
+ * STRUCTURAL eviction of a nested key ("key gone") cannot ride PATCH — that
+ * stays on the mirror POST above.
+ *
+ * A bucket the server does not hold yet refuses PATCH with 404 ("no object
+ * stored under this key") — the creation case (fresh campaign whose bucket the
+ * select-bake never wrote, post-admin-clear resurrection, popup lanes writing
+ * the paid key pre-creation) then rides the whole-mirror POST exactly once,
+ * landing the same bytes the old lane did. Success is still ONE request per
+ * commit.
+ */
+function patchCharacterBucket(characterKey, store, changed, campaignName) {
+  const url = `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
+  return fetch(url, {
+    method: 'PATCH',
+    mode: 'cors',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: changed })
+  })
+    .then((res) => {
+      if (res && res.status === 404) {
+        return postCharacterBucketMirror(characterKey, store, campaignName);
+      }
+      return res;
+    })
+    .catch((e) => { console.error("[useRuntimeState] Error:", e); });
 }
 
 /**
@@ -317,25 +389,35 @@ export function setRuntimeBatch(characterKey, properties, campaignName) {
     if (!properties || typeof properties !== 'object') return;
     const store = getStore(characterKey);
     let changed = false;
+    const changedSlice = {};
+    let hasUndefined = false;
     for (const [key, value] of Object.entries(properties)) {
         if (!valuesEqual(store.get(key), value)) {
             store.set(key, value);
             changed = true;
+            changedSlice[key] = value;
+            if (value === undefined) hasUndefined = true;
         }
     }
     if (!changed) return;
 
-    const obj = Object.fromEntries(store);
     if (!campaignName) {
         console.error('setRuntimeBatch called with undefined campaignName', { characterKey, properties, stack: new Error().stack });
     }
 
-    fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
-        method: 'POST',
-        mode: 'cors',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value: obj })
-    }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
+    // See patchCharacterBucket (two-tab field-merge law): a multi-key commit
+    // ships ONLY the changed keys as one scoped PATCH — still exactly ONE
+    // request (the single-write law that killed the old sequential-bucket-post
+    // churn is preserved), and unchanged mirror siblings no longer ride the
+    // wire to stomp a fresher value another tab just committed. An `undefined`
+    // in the batch needs whole-mirror REPLACE semantics (JSON drops the key),
+    // so that rare face keeps the legacy POST.
+    if (hasUndefined) {
+        postCharacterBucketMirror(characterKey, store, campaignName)
+            .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+    } else {
+        patchCharacterBucket(characterKey, store, changedSlice, campaignName);
+    }
 
     notify(characterKey);
 }

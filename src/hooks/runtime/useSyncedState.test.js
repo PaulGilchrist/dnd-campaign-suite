@@ -224,7 +224,7 @@ describe('useSyncedState', () => {
   });
 
   describe('server persistence', () => {
-    it('POSTs the store payload to the character endpoint when setValue is called', () => {
+    it('PATCHes the changed field to the character endpoint when setValue is called', () => {
       seedTrackedResources('test-char', { hp: 15 });
 
       const { result } = renderHook(() =>
@@ -235,16 +235,19 @@ describe('useSyncedState', () => {
         result.current[1](25);
       });
 
+      // Two-tab field-merge lane (bug-two-tab-char-bucket-post-reverts-acked-field-edit):
+      // the scoped PATCH ships only the changed slice; the server merges and
+      // echoes the full bucket.
       expect(global.fetch).toHaveBeenCalledWith(
         '/api/campaigns/test-campaign/test-char',
         expect.objectContaining({
-          method: 'POST',
+          method: 'PATCH',
           mode: 'cors',
           headers: { 'Content-Type': 'application/json' },
         }),
       );
       const body = JSON.parse(global.fetch.mock.calls.at(-1)[1].body);
-      expect(body.value).toHaveProperty('hp', 25);
+      expect(body).toEqual({ value: { hp: 25 } });
     });
   });
 });

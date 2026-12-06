@@ -75,7 +75,10 @@ function makeComputed(level, features = SENTINEL) {
 }
 
 const charPosts = () =>
-  requests.filter((r) => r.method === 'POST' && r.url === CHAR_URL);
+  // Lane amended 2026-12-06 (two-tab field-merge fix): the merged batch is
+  // ONE scoped PATCH whose body is exactly the changed slice — untouched
+  // neighbours (hitPoints, tempHp) stay server-side, never re-shipped.
+  requests.filter((r) => r.method === 'PATCH' && r.url === CHAR_URL);
 const charWrites = (spy) =>
   spy.mock.calls.filter(([key]) => key === NAME);
 
@@ -124,20 +127,22 @@ describe('undyingSentinelService — merged intercept write (one batch POST)', (
     // …and ZERO residual per-key writes for this character.
     expect(charWrites(setRuntimeValue)).toHaveLength(0);
 
-    // Network census (real setRuntimeBatch): ONE full-bucket POST whose
-    // body.value carries every merged byte plus the untouched neighbours.
+    // Network census (real setRuntimeBatch): ONE scoped PATCH whose
+    // body.value carries every merged byte — and NOTHING else.
     const posts = charPosts();
     expect(posts).toHaveLength(1);
-    expect(posts[0].body.value).toMatchObject({
+    expect(posts[0].body.value).toEqual({
       currentHitPoints: 46,
       undyingSentinelUsed: true,
       deathSaves: [false, false, false],
       deathFailures: [false, false, false],
       isDead: 0,
       activeConditions: ['blinded'],
-      hitPoints: 150,
-      tempHp: 3,
     });
+    // Unchanged neighbours never ride the wire — they survive untouched
+    // server-side via the merge.
+    expect(posts[0].body.value).not.toHaveProperty('hitPoints');
+    expect(posts[0].body.value).not.toHaveProperty('tempHp');
 
     // Audit row unchanged (AC4): the hp_change heal-family rescue leg stays.
     expect(addEntry).toHaveBeenCalledTimes(1);

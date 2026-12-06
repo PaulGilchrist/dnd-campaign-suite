@@ -30,7 +30,10 @@ const CAMPAIGN = 'test-campaign';
 let fetchCalls;
 
 function postsTo(creatureName) {
-    return fetchCalls.filter((c) => c.url === `/api/campaigns/${CAMPAIGN}/${creatureName}` && c.method === 'POST');
+    // Lane amended 2026-12-06 (two-tab field-merge fix): the per-creature
+    // eviction is ONE scoped PATCH whose changed-slice body nulls every
+    // matched key — still one request, still nothing to interleave.
+    return fetchCalls.filter((c) => c.url === `/api/campaigns/${CAMPAIGN}/${creatureName}` && c.method === 'PATCH');
 }
 
 beforeEach(() => {
@@ -74,11 +77,12 @@ describe('clearCombatLatches — one write per creature (no latch resurrection)'
         clearCombatLatches(CAMPAIGN, ['EvasiveFighter']);
 
         expect(getRuntimeValue('EvasiveFighter', '_Shield_Bash_usedRound')).toBeNull();
-        // Any LATER write from this tab's whole-bucket snapshot therefore
-        // already carries the null — resurrection becomes impossible.
+        // Any LATER write from this tab ships ONLY its own changed key on the
+        // merge lane — a resurrectable whole-bucket snapshot is structurally
+        // impossible now (the server already holds the evicted null).
         setRuntimeValue('EvasiveFighter', 'lastAttack', { name: 'Glaive' }, CAMPAIGN);
         const later = JSON.parse(postsTo('EvasiveFighter').at(-1).body).value;
-        expect(later._Shield_Bash_usedRound).toBeNull();
+        expect(later).not.toHaveProperty('_Shield_Bash_usedRound');
     });
 
     it('ships one batched POST per creature (players AND monsters), never one per key', () => {

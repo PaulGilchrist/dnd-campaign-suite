@@ -15,9 +15,12 @@
 // roll (modal = sole char-bucket writer) and an hpWritten flag on the event
 // detail so the listeners skip their own currentHitPoints POST. These pins run
 // the REAL useRuntimeState + REAL savePromptService modules against a fetch
-// spy — a terminal roll is exactly ONE char-bucket POST whose single body
+// spy — a terminal roll is exactly ONE char-bucket request whose single body
 // carries EVERY mutated field, and with the CharHitPoints listener mounted
-// live the NAT 20 still lands exactly ONE char-bucket POST (HP written once).
+// live the NAT 20 still lands exactly ONE char-bucket write (HP written once).
+// Lane amended 2026-12-06 by the two-tab field-merge fix (bug-two-tab-char-
+// bucket-post-reverts-acked-field-edit): the merged batch rides the scoped
+// PATCH lane as a changed-field slice — still ONE request per roll.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
@@ -82,7 +85,11 @@ let dispatchedResults;
 const collectResults = (e) => dispatchedResults.push(e.detail);
 
 function charBucketPosts() {
-  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'POST');
+  // Two-tab field-merge lane (bug-two-tab-char-bucket-post-reverts-acked-field-edit):
+  // char-bucket commits are scoped PATCHes carrying only the changed slice. The
+  // ONE-REQUEST-PER-ROLL law below is unchanged — the old stomp vector was the
+  // whole-mirror REPLACE POST, this lane re-ships no stale siblings at all.
+  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'PATCH');
 }
 
 function setupEventSource() {
@@ -144,7 +151,7 @@ afterEach(() => {
 });
 
 describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
-  it('a fatal roll lands isDead + both tracks in exactly ONE whole-bucket POST (no isDead:0 intermediate)', async () => {
+  it('a fatal roll lands isDead + both tracks in exactly ONE whole-outcome PATCH (no isDead:0 intermediate)', async () => {
     seedBucket({ currentHitPoints: 0, deathSaves: EMPTY_TRACK, deathFailures: [true, true, false], isDead: 0 });
     deathSaveRules.rollDeathSave.mockReturnValue({
       roll: 5, result: 'dead', isNat20: false, isNat1: false,
@@ -156,15 +163,17 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
 
     // THE pin: pre-fix this leg shipped TWO bucket snapshots (failures-first
     // with isDead still 0, then isDead:1) — reordered, a 3/3-failure corpse
-    // stayed alive on the server. Now one body carries the whole outcome.
+    // stayed alive on the server. Now one PATCH body carries the whole outcome.
     const rollPosts = charBucketPosts();
     expect(rollPosts).toHaveLength(1);
     const value = JSON.parse(rollPosts[0].body).value;
     expect(value.isDead).toBe(1);
-    expect(value.deathSaves).toEqual(EMPTY_TRACK);
     expect(value.deathFailures).toEqual([true, true, true]);
-    // Other bucket fields ride through byte-untouched (RAW: death never heals).
-    expect(value.currentHitPoints).toBe(0);
+    // Other bucket fields stay server-side byte-untouched (RAW: death never
+    // heals) — on the merge lane "untouched" means ABSENT from the slice, not
+    // re-shipped from the mirror: nothing stale can ride along and stomp.
+    expect(value).not.toHaveProperty('currentHitPoints');
+    expect(value).not.toHaveProperty('deathSaves'); // track unchanged → not re-shipped
 
     // Roll row (page-singleton listener, outside this file) aside, the modal's
     // own lanes keep their shape: result POST then the mirror-gated prompt
@@ -178,7 +187,7 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
     expect(dispatchedResults[0]).toMatchObject({ targetName: TARGET, roll: 5, result: 'dead', restoredToHp: null });
   });
 
-  it('a NAT 20 lands currentHitPoints + both reset tracks in ONE POST, and the CharHitPoints listener does NOT write HP a second time', async () => {
+  it('a NAT 20 lands currentHitPoints + both reset tracks in ONE PATCH, and the CharHitPoints listener does NOT write HP a second time', async () => {
     seedBucket({ currentHitPoints: 0, deathSaves: [true, false, false], deathFailures: [true, false, false], isDead: 0 });
     deathSaveRules.rollDeathSave.mockReturnValue({
       roll: 20, result: 'nat20', isNat20: true, isNat1: false,
@@ -203,7 +212,8 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
     expect(value.currentHitPoints).toBe(1);
     expect(value.deathSaves).toEqual(EMPTY_TRACK);
     expect(value.deathFailures).toEqual(EMPTY_TRACK);
-    expect(value.isDead).toBe(0);
+    // isDead stays 0 server-side — unchanged byte, absent from the slice.
+    expect(value).not.toHaveProperty('isDead');
 
     // The event still carries the restore fields for every other consumer,
     // and declares hpWritten so the listeners stay out of the char bucket.
@@ -218,7 +228,7 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
     expect(chip).toHaveTextContent('(20)');
   });
 
-  it('a non-terminal roll is exactly ONE char-bucket POST carrying the mutated tracks only', async () => {
+  it('a non-terminal roll is exactly ONE char-bucket PATCH carrying the mutated tracks only', async () => {
     seedBucket({ currentHitPoints: 0, deathSaves: EMPTY_TRACK, deathFailures: [true, false, false], isDead: 0 });
     deathSaveRules.rollDeathSave.mockReturnValue({
       roll: 14, result: 'success', isNat20: false, isNat1: false,
@@ -232,8 +242,10 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
     expect(rollPosts).toHaveLength(1);
     const value = JSON.parse(rollPosts[0].body).value;
     expect(value.deathSaves).toEqual([true, false, false]);
-    expect(value.deathFailures).toEqual([true, false, false]);
-    expect(value.isDead).toBe(0);
-    expect(value.currentHitPoints).toBe(0);
+    // Literally "mutated tracks only": the unchanged failure track, isDead and
+    // HP never enter the slice — a stale mirror byte cannot ride along.
+    expect(value).not.toHaveProperty('deathFailures');
+    expect(value).not.toHaveProperty('isDead');
+    expect(value).not.toHaveProperty('currentHitPoints');
   });
 });

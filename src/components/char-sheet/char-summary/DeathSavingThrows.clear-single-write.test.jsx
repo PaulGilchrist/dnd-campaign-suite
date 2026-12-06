@@ -50,7 +50,10 @@ const BUCKET_URL = `/api/campaigns/${CAMPAIGN}/${CHARACTER}`;
 let fetchCalls;
 
 function postsToBucket() {
-  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'POST');
+  // Lane amended 2026-12-06 (two-tab field-merge fix): the single clear write
+  // is now ONE scoped PATCH carrying the changed keys only — still exactly one
+  // request, and a later write can no longer replay a resurrectable snapshot.
+  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'PATCH');
 }
 
 function loggedEntries() {
@@ -101,20 +104,22 @@ describe('DeathSavingThrows — clear death state is one write (no badge resurre
     expect(clearPosts.length).toBe(1);
     const value = JSON.parse(clearPosts[0].body).value;
     expect(value.isDead).toBe(0);
-    expect(value.deathSaves).toEqual(EMPTY_TRACK);
     expect(value.deathFailures).toEqual(EMPTY_TRACK);
-    // Other bucket fields ride through byte-untouched (never restored, never
-    // stripped by the clear).
-    expect(value.currentHitPoints).toBe(0);
+    // deathSaves already read [false,false,false] — unchanged, not re-shipped.
+    expect(value).not.toHaveProperty('deathSaves');
+    // Other bucket fields stay server-side byte-untouched (never restored,
+    // never stripped by the clear): unchanged bytes are absent from the slice.
+    expect(value).not.toHaveProperty('currentHitPoints');
 
-    // The mirrored local store matches the POST body (setRuntimeBatch is
-    // synchronous), so any LATER write from this tab's whole-bucket snapshot
-    // already carries the clear — resurrection becomes impossible there too.
+    // The mirrored local store matches the PATCH (setRuntimeBatch is
+    // synchronous), and on the merge lane any LATER write from this tab ships
+    // ONLY its own changed key — a resurrectable whole-bucket snapshot is
+    // structurally impossible on this lane now.
     setRuntimeValue(CHARACTER, 'lastAttack', { name: 'Glaive' }, CAMPAIGN);
     const later = JSON.parse(postsToBucket().at(-1).body).value;
-    expect(later.isDead).toBe(0);
-    expect(later.deathSaves).toEqual(EMPTY_TRACK);
-    expect(later.deathFailures).toEqual(EMPTY_TRACK);
+    expect(later).not.toHaveProperty('isDead');
+    expect(later).not.toHaveProperty('deathSaves');
+    expect(later).not.toHaveProperty('deathFailures');
 
     // Exactly one removal row per click.
     const removedRows = loggedEntries().filter((entry) => entry.result === 'removed');
@@ -146,10 +151,10 @@ describe('DeathSavingThrows — clear death state is one write (no badge resurre
 
     expect(screen.queryByText(/DEAD/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /roll/i })).toBeInTheDocument();
-    // HP untouched: the only POST is the dying-track clear and the body still
-    // says 0 — the character stays unconscious.
+    // HP untouched: the only write is the dying-track clear PATCH, and HP is
+    // ABSENT from its slice — the server byte stays 0, character unconscious.
     const clearPosts = postsToBucket();
     expect(clearPosts.length).toBe(1);
-    expect(JSON.parse(clearPosts[0].body).value.currentHitPoints).toBe(0);
+    expect(JSON.parse(clearPosts[0].body).value).not.toHaveProperty('currentHitPoints');
   });
 });
