@@ -127,6 +127,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-05 (run BE): QMS bestiary rows carry their accessible name glued from three spans (`"GoblinCR 0.25 · humanoid"` — no `Select Goblin`-style aria-label, unlike the EB lane's `role=checkbox aria-label="Select Goblin"` face); selection state rides `aria-pressed` on `.qms-row` but the spoken/queried name doesn't announce the action, and test locators must regex the glued string. A `aria-label={"Select " + monster.name}` on the row button would align the two bestiary pickers. `src/components/initiative/QuickMonsterSpawn.jsx:171-176`.
-
 

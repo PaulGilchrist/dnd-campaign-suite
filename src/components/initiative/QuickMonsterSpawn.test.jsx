@@ -102,6 +102,37 @@ describe('QuickMonsterSpawn button + modal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onSpawn).not.toHaveBeenCalled();
   });
+
+  // Bestiary row a11y (2026-12-05 BE backlog): every row button carries the
+  // EB lane's `Select <Name>` accessible name (EncounterMonsterTable's
+  // checkbox pattern) so role+exact-name queries resolve without regexing
+  // the glued visible text ("GoblinCR 0.25 · humanoid"). The visible spans
+  // and the aria-pressed selection law are unchanged.
+  it('every bestiary row is named "Select <Name>" and resolves via role+exact name', () => {
+    mount();
+    openPicker();
+    MONSTERS.forEach(m => {
+      expect(screen.getByRole('button', { name: `Select ${m.name}`, exact: true })).toBeInTheDocument();
+    });
+    // Unique resolution for the criterion example — no regex on the glued text.
+    expect(screen.getAllByRole('button', { name: 'Select Goblin', exact: true })).toHaveLength(1);
+    // Visible row text unchanged (name + CR/type spans still render).
+    const goblinRow = screen.getByRole('button', { name: 'Select Goblin', exact: true });
+    expect(goblinRow).toHaveClass('qms-row');
+    expect(goblinRow.querySelector('.qms-row-name')).toHaveTextContent('Goblin');
+    expect(goblinRow.querySelector('.qms-row-meta')).toHaveTextContent('CR 0.25 · humanoid');
+  });
+
+  it('selection still rides aria-pressed on .qms-row while the label stays "Select <Name>"', () => {
+    mount();
+    openPicker();
+    const row = screen.getByRole('button', { name: 'Select Goblin', exact: true });
+    expect(row).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(row);
+    expect(screen.getByRole('button', { name: 'Select Goblin', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Select Kobold', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  });
 });
 
 describe('QuickMonsterSpawn selection + spawn', () => {
