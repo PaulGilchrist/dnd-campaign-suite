@@ -88,11 +88,14 @@ afterEach(() => {
 });
 
 describe('PartyInventory row-scoped accessible names', () => {
-  it('each To Party button is titled/labelled with its own confirm copy and resolves by exact name', async () => {
+  it('each To Party button is titled/labelled with its own row + destination and resolves by exact name', async () => {
     await selectPlayer('War Cleric');
     for (const copy of [
-      'Move 1 cp from War Cleric to party inventory',
-      'Move 10 gp from War Cleric to party inventory',
+      // Improve 2026-12-05 run BD: the currency button opens an amount modal, so
+      // its honest label names coin + source + destination WITHOUT a purse amount;
+      // item rows keep their exact-quantity confirm copy.
+      'Move Copper from War Cleric to party inventory',
+      'Move Gold from War Cleric to party inventory',
       'Move 2 × Hempen Rope from War Cleric to party inventory',
     ]) {
       const button = screen.getByRole('button', { name: copy, exact: true });
@@ -102,25 +105,30 @@ describe('PartyInventory row-scoped accessible names', () => {
     }
   });
 
-  it('confirm copy is unchanged (label + "?") and the scoped click still moves only that coin row', async () => {
-    // QA backlog 2026-11-24: the native confirm retired — the exact same copy
-    // now rides the shared role="dialog" tier before the single POST.
+  it('the currency confirm names the ENTERED sum and moves only that amount', async () => {
+    // QA backlog 2026-11-24: the native confirm retired — the copy rides the
+    // shared role="dialog" tier before the single POST. 2026-12-05 run BD: that
+    // copy now names the modal-entered amount (2 of 10 gp), never the whole purse.
     confirmSpy.mockImplementation(() => {
       throw new Error('native window.confirm fired on the To Party path');
     });
     await selectPlayer('War Cleric');
     fireEvent.click(screen.getByRole('button', {
-      name: 'Move 1 cp from War Cleric to party inventory', exact: true,
+      name: 'Move Gold from War Cleric to party inventory', exact: true,
     }));
+    const modal = screen.getByText('Move Currency to Party').closest('.pi-modal');
+    const gpInput = modal.querySelectorAll('.pi-currency-give-row input')[1];
+    fireEvent.change(gpInput, { target: { value: '2' } });
+    fireEvent.click(within(modal).getByRole('button', { name: /Move to Party/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Move to Party' });
-    expect(dialog).toHaveTextContent('Move 1 cp from War Cleric to party inventory?');
+    expect(dialog).toHaveTextContent('Move 2 gp from War Cleric to party inventory?');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Move' }));
     expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
         direction: 'player-to-party',
         playerName: 'War Cleric',
-        currency: { cp: 1 },
+        currency: { gp: 2 },
       });
     });
   });

@@ -123,6 +123,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **From-Players currency `To Party` moves the WHOLE purse (2026-12-05, run BD)** — the currency button is fixed-amount (`Move 60 gp from <char> to party inventory`), unlike the per-quantity item lanes; contributing a fixed sum from a rich purse is impossible without first splitting gold elsewhere. Minor authoring gap; consider an amount field mirroring the Give modal. `src/components/party-inventory/PartyInventory.jsx`.
-
 

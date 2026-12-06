@@ -389,6 +389,77 @@ function GiveCurrencyModal({ currency, characters, giveState, onChange, onClose,
   );
 }
 
+// The From Players currency return modal (improve 2026-12-05 run BD): the exact
+// mirror of GiveCurrencyModal in the player→party direction — one amount input
+// per coin defaulting to 0, clamped to the CHARACTER's purse by the same
+// max + Math.min idiom the Give modal applies to the PARTY balance (over-balance
+// is therefore un-enterable — the server-side "has only N <coin>" 409 stays a
+// backstop, never a face). The CTA stays disabled until any amount > 0, and its
+// click only ARMS the shared Move-to-Party confirm; Escape/backdrop/Cancel ride
+// useModalDismiss with zero writes. Mounted persistently (renders null while the
+// draft is closed, dismiss lanes `disabled` meanwhile) per the CampaignSelection
+// persistent-host precedent — hooks must not sit behind an early return, and it
+// keeps the host mount a single expression inside the complexity cap.
+function MoveCurrencyToPartyModal({ characters, moveState, onChange, onClose, onTransfer }) {
+  const character = moveState ? characters.find(c => c.name === moveState.playerName) : null;
+
+  const { handleKeyDown, handleOverlayMouseDown, handleOverlayClick } =
+    useModalDismiss(onClose, { disabled: !moveState || !character, panelSelector: '.pi-modal' });
+
+  if (!moveState || !character) return null;
+  const purse = characterCurrency(character);
+  const entries = CURRENCIES
+    .map(({ key }) => [key, Math.floor(Number(moveState.amounts[key]))])
+    .filter(([, n]) => Number.isFinite(n) && n > 0);
+
+  return (
+    <div
+      className="pi-modal-overlay"
+      role="presentation"
+      onMouseDown={handleOverlayMouseDown}
+      onClick={handleOverlayClick}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="ct-modal pi-modal" role="dialog" aria-modal="true" aria-labelledby="pi-move-currency-title">
+        <div className="ct-modal-header">
+          <h3 id="pi-move-currency-title">Move Currency to Party</h3>
+          <button className="ct-modal-close" onClick={onClose} aria-label="Close">&times;</button>
+        </div>
+        <div className="ct-modal-body">
+          {CURRENCIES.map(({ key, label }) => (
+            <div key={key} className="pi-currency-give-row">
+              <span className="pi-currency-label">{label} ({character.name} has {purse[key]})</span>
+              <input
+                type="number"
+                className="ct-input pi-qty-input"
+                min="0"
+                max={purse[key]}
+                value={moveState.amounts[key] ?? 0}
+                onChange={(e) => onChange(prev => ({
+                  ...prev,
+                  amounts: { ...prev.amounts, [key]: Math.max(0, Math.min(purse[key], parseInt(e.target.value, 10) || 0)) },
+                }))}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="ct-modal-footer">
+          <div className="ct-modal-buttons">
+            <button className="ct-btn" onClick={onClose}>Cancel</button>
+            <button
+              className="ct-btn ct-btn-primary"
+              onClick={() => entries.length > 0 && onTransfer(moveState.playerName, Object.fromEntries(entries))}
+              disabled={entries.length === 0}
+            >
+              <i className="fa-solid fa-box-open" /> Move to Party
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ItemEditModal({ form, equipmentData, isNew, saving, error, onChange, onClose, onSave }) {
   const { handleKeyDown, handleOverlayMouseDown, handleOverlayClick } =
     useModalDismiss(onClose, { disabled: saving, panelSelector: '.pi-modal' });
@@ -513,8 +584,26 @@ function MoveToPlayerModal({ item, characters, quantity, onQuantityChange, playe
 // text. Each button now carries the exact copy its native confirm computes (minus the
 // "?") as title/aria-label, and the confirm reuses these builders so label and dialog
 // copy can never drift apart.
+// QA backlog 2026-12-05 (run BD): the currency `To Party` button no longer
+// force-moves the ENTIRE purse — it opens an amount modal mirroring the sibling
+// Give modal, so the row-scoped label names coin + source + destination WITHOUT
+// the purse amount (the amount lives in the draft; the confirm names the entered
+// sum verbatim). Item rows keep their exact-quantity copy.
 function currencyMoveCopy(coin, characterName) {
-  return `Move ${coin.amount} ${coin.key} from ${characterName} to party inventory`;
+  return `Move ${coin.label} from ${characterName} to party inventory`;
+}
+
+// Shared by BOTH atomic /transfer confirm lanes (Give party→player and the
+// From-Players move player→party): positive whole-coin entries in CURRENCIES
+// order → "50 gp, 20 sp". The confirm sentence and the POST payload are built
+// from the same draft in the same order, so dialog copy and wire shape can
+// never drift apart.
+function currencyTransferParts(amounts) {
+  return CURRENCIES
+    .map(({ key }) => [key, Math.floor(Number(amounts?.[key]))])
+    .filter(([, n]) => Number.isFinite(n) && n > 0)
+    .map(([key, n]) => `${n} ${key}`)
+    .join(', ');
 }
 
 function playerItemMoveCopy(entry, characterName) {
@@ -541,7 +630,7 @@ function itemDeleteCopy(item) {
   return `Delete "${item.name}" from party inventory`;
 }
 
-function PlayersPanel({ characters, campaignName, onMoved, beforeTransfer, requestConfirm, onActionError }) {
+function PlayersPanel({ characters, campaignName, onMoved, beforeTransfer, requestConfirm, onCurrencyOpen, onActionError }) {
   const [selected, setSelected] = useState(null);
   const [moving, setMoving] = useState(null);
 
@@ -614,40 +703,11 @@ function PlayersPanel({ characters, campaignName, onMoved, beforeTransfer, reque
     }
   };
 
-  // Currency return lane — the exact reverse of GiveCurrencyModal's party-to-player
-  // transfer: same in-app confirm naming coin + source player + party destination
-  // (QA backlog 2026-11-24), same atomic player-to-party POST (the server debits the
-  // character file and credits the pool, 409 when short); the server writes the
-  // directional audit row for every accepted transfer.
-  const handleCurrencyMove = (coin) => {
-    if (!character) return;
-    requestConfirm({
-      title: 'Move to Party',
-      confirmLabel: 'Yes, Move',
-      message: `${currencyMoveCopy(coin, character.name)}?`,
-      confirm: () => runCurrencyMove(coin),
-    });
-  };
-
-  const runCurrencyMove = async (coin) => {
-    if (!character) return;
-    const stateKey = `currency:${coin.key}`;
-    if (beforeTransfer) beforeTransfer();
-    setMoving(stateKey);
-    try {
-      await transferInventory(campaignName, {
-        direction: 'player-to-party',
-        playerName: character.name,
-        currency: { [coin.key]: coin.amount },
-      });
-      await onMoved();
-    } catch (error) {
-      console.error('[PartyInventory] player-to-party currency move failed:', error);
-      onActionError(`Move failed: ${error.message}`);
-    } finally {
-      setMoving(null);
-    }
-  };
+  // Currency return lane (improve 2026-12-05 run BD): the fixed-amount whole-purse
+  // move is retired — the `To Party` button now opens the host-mounted
+  // MoveCurrencyToPartyModal (sibling of the Give modal) where the GM enters a
+  // per-coin amount clamped to this character's purse. The commit rides the SAME
+  // atomic player-to-party /transfer lane as before.
 
   return (
     <div className="pi-players-panel">
@@ -675,9 +735,9 @@ function PlayersPanel({ characters, campaignName, onMoved, beforeTransfer, reque
               title={currencyMoveCopy(coin, character.name)}
               aria-label={currencyMoveCopy(coin, character.name)}
               disabled={moving !== null}
-              onClick={() => handleCurrencyMove(coin)}
+              onClick={() => onCurrencyOpen(character)}
             >
-              <i className="fa-solid fa-box-open" /> {moving === `currency:${coin.key}` ? 'Moving…' : 'To Party'}
+              <i className="fa-solid fa-box-open" /> To Party
             </button>
           </li>
         ))}
@@ -718,6 +778,10 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
   // `disabled` on the currency chips and the `inert` veil on every background section,
   // making the open modal obvious instead of silently swallowing clicks.
   const [giveState, setGiveState] = useState(null);
+  // From-Players currency amount draft (improve 2026-12-05 run BD), same shape as
+  // giveState — one flag owns the MoveCurrencyToPartyModal mount and feeds the
+  // shared modal-open inert veil below.
+  const [moveCurrency, setMoveCurrency] = useState(null);
   // Shared pendingDelete staging for the five in-app confirms (Give, Move to
   // player, To Party item/currency, Delete item) — QA backlog 2026-11-24
   // retires the lane's native window.confirms onto the shared
@@ -1032,30 +1096,75 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
       .finally(() => setSaving(false));
   };
 
+  // Shared confirm-staging gate for both currency /transfer lanes: the sentence is
+  // built from the SAME positive whole-coin entries the POST will carry (an empty
+  // draft arms nothing — the modals' CTAs are already disabled, this is the belt).
+  const requestTransferConfirm = ({ title, confirmLabel, message, amounts, run, close }) => {
+    const parts = currencyTransferParts(amounts);
+    if (!parts) return;
+    requestDelete({
+      title,
+      confirmLabel,
+      message: message(parts),
+      confirm: () => {
+        run();
+        close();
+      },
+    });
+  };
+
   // Give to player (QA backlog 2026-11-24): the Give modal's submit click now
   // ARMS the shared in-app PartyInventoryConfirmModal with the exact retired
   // native copy (parts named in CURRENCIES order, same as before). Cancel =
   // zero POST and the Give draft stays open behind the dialog; `Yes, Give`
   // executes the SAME atomic party-to-player /transfer and closes the modal.
-  const requestGiveConfirm = (playerName, amounts) => {
-    const parts = CURRENCIES
-      .map(({ key }) => [key, Math.floor(Number(amounts[key]))])
-      .filter(([, n]) => Number.isFinite(n) && n > 0)
-      .map(([key, n]) => `${n} ${key}`)
-      .join(', ');
-    if (!parts) return;
-    requestDelete({
-      // Title differs from the Give modal's own dialog name ('Give Currency
-      // to Player') so role queries never match two dialogs at once.
-      title: 'Give Currency',
-      confirmLabel: 'Yes, Give',
-      message: `Give ${parts} to ${playerName}?`,
-      confirm: () => {
-        handleCurrencyTransfer(playerName, amounts);
-        setGiveState(null);
-      },
-    });
+  const requestGiveConfirm = (playerName, amounts) => requestTransferConfirm({
+    // Title differs from the Give modal's own dialog name ('Give Currency
+    // to Player') so role queries never match two dialogs at once.
+    title: 'Give Currency',
+    confirmLabel: 'Yes, Give',
+    message: parts => `Give ${parts} to ${playerName}?`,
+    amounts,
+    run: () => handleCurrencyTransfer(playerName, amounts),
+    close: () => setGiveState(null),
+  });
+
+  // From Players currency move (improve 2026-12-05 run BD): the exact reverse
+  // lane of Give — same confirm tier, same atomic player-to-party /transfer
+  // shape, same server-stamped audit row (contributedBy sanitization law lives
+  // server-side, untouched). The message names the ENTERED sum verbatim —
+  // never the whole purse.
+  const requestMoveCurrencyConfirm = (playerName, amounts) => requestTransferConfirm({
+    // The confirm tier's existing To Party name/label (QA backlog 2026-11-24),
+    // distinct from the amount modal's own 'Move Currency to Party' dialog name.
+    title: 'Move to Party',
+    confirmLabel: 'Yes, Move',
+    message: parts => `Move ${parts} from ${playerName} to party inventory?`,
+    amounts,
+    run: () => runCurrencyMoveToParty(playerName, amounts),
+    close: () => setMoveCurrency(null),
+  });
+
+  const runCurrencyMoveToParty = (playerName, amounts) => {
+    // Drain any debounced currency-chip deltas first (handleConfirmMove idiom) so
+    // the pool credits in click order and the transfer lands on top of the batch.
+    flushCurrencyPersist();
+    setSaving(true);
+    transferInventory(campaignName, { direction: 'player-to-party', playerName, currency: amounts })
+      .then(result => {
+        // The accepted /transfer appended the `<parts> moved from <player> to
+        // party inventory` audit row server-side — no client duplicate.
+        if (!persistQueueRef.current.saving) serverSnapshotRef.current = result.inventory;
+        applyInventory(result.inventory);
+      })
+      .catch(error => {
+        console.error('[PartyInventory] player-to-party currency move failed:', error);
+        setActionError(`Move failed: ${error.message}`);
+      })
+      .finally(() => setSaving(false));
   };
+
+  const openMoveCurrencyModal = (character) => setMoveCurrency({ playerName: character.name, amounts: {} });
 
   const handleAddItem = () => openEditForm({ ...EMPTY_FORM });
 
@@ -1222,7 +1331,7 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
   // One flag owns "a Party-Inventory modal is open" (branch-free to stay inside the
   // complexity cap): drives the `inert` veil on every background section. The
   // shared confirm dialog (QA backlog 2026-11-24) counts as one too.
-  const modalOpen = [giveState, editForm, moveTarget, pendingDelete].some(Boolean);
+  const modalOpen = [giveState, moveCurrency, editForm, moveTarget, pendingDelete].some(Boolean);
 
   return (
     <div className="ct-container pi-container">
@@ -1378,6 +1487,7 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
           onMoved={refresh}
           beforeTransfer={flushCurrencyPersist}
           requestConfirm={requestDelete}
+          onCurrencyOpen={openMoveCurrencyModal}
           onActionError={setActionError}
         />
       </div>
@@ -1394,6 +1504,16 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
           onTransfer={requestGiveConfirm}
         />
       )}
+
+      {/* Persistent host mount (see the component's comment): renders null while the
+          draft is closed, so no `&&` branch is spent in the already cap-bound host. */}
+      <MoveCurrencyToPartyModal
+        characters={characters}
+        moveState={moveCurrency}
+        onChange={setMoveCurrency}
+        onClose={() => setMoveCurrency(null)}
+        onTransfer={requestMoveCurrencyConfirm}
+      />
 
       {editForm && (
         <ItemEditModal
