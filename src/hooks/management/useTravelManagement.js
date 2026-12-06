@@ -16,6 +16,7 @@ import {
   generateRandomEvent,
 } from '../../services/campaign/randomEventService.js';
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
+import { buildCombatEventProse } from '../../services/campaign/travelEventProse.js';
 import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject } from '../runtime/useRuntimeState.js';
 import { hexNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
@@ -435,10 +436,23 @@ export default function useTravelManagement({
     if (suggestions.length === 0) return event;
 
     const enc = suggestions[0];
+    const roster = enc.monsters.map(m => ({ index: m.index, name: m.name, qty: m.qty }));
+    // Prose follows the roster (owner ruling 2026-12-06): the static table
+    // title/description named flavor species that the party-matched
+    // substitution routinely contradicted ("a lone hill giant" over 4×
+    // cockatrice). Regenerate title+description from the ACTUAL chosen
+    // monsters at this one seam so every downstream consumer — the event
+    // dialog, travel-lastMessage, the stored travel-pendingEvent bytes, the
+    // advance_with_event / event_reroll / event_accept rows' eventTitle, the
+    // session-phase reason, and the auto-encounter audit — tells the same
+    // true story. When the suggestion carries no countable roster the
+    // seeded prose stays (the dialog then shows no roster rows either).
+    const prose = buildCombatEventProse(terrainType, enc.monsters);
     return {
       ...event,
+      ...(prose ? { title: prose.title, description: prose.description } : {}),
       encounter: {
-        monsters: enc.monsters.map(m => ({ index: m.index, name: m.name, qty: m.qty })),
+        monsters: roster,
         difficultyLabel: enc.difficultyLabel,
         totalXP: enc.totalXP,
       },

@@ -650,9 +650,9 @@ describe('useTravelManagement', () => {
       expect(generateRandomEvent).toHaveBeenCalledTimes(4);
     });
 
-    it('enriches combat events with encounter suggestions when monsters are available', () => {
+    it('enriches combat events with encounter suggestions and rewrites the prose from the chosen roster', () => {
       shouldTriggerEvent.mockReturnValue(true);
-      generateRandomEvent.mockReturnValue({ type: 'combat', title: 'Ambush' });
+      generateRandomEvent.mockReturnValue({ type: 'combat', title: 'Hill Giant', description: 'A lone hill giant lumbers over a ridge.' });
       generateEncounterSuggestions.mockReturnValue([{
         monsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
         difficultyLabel: 'Easy',
@@ -669,6 +669,14 @@ describe('useTravelManagement', () => {
         difficultyLabel: 'Easy',
         totalXP: 50,
       });
+      // Owner ruling 2026-12-06: prose is GENERATED from the roster — the
+      // seeded "lone hill giant" caption must never survive over a 2× goblin
+      // substitution (bug-travel-wander-event-roster-ignores-description).
+      expect(res.event.title).toBe('Pack of Goblins');
+      expect(res.event.description).toBe(
+        "Two goblins emerge from the tall grass, cutting off the party's path.");
+      expect(res.event.title).not.toMatch(/hill giant/i);
+      expect(res.event.description).not.toMatch(/hill giant/i);
       // Seam contract: plains terrain at { q: 1, r: 0 } maps to
       // grassland/desert environments for the generator.
       expect(generateEncounterSuggestions).toHaveBeenCalledWith(expect.objectContaining({
