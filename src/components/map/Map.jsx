@@ -293,7 +293,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         cancelOverlayAction,
         confirmOverlayAction,
         handleSSEEvent: handleSpellOverlayEvent,
-    } = useSpellOverlay(campaignName, mapName);
+        // Named-refusal surface (bug-overlay-falsy-param-placement-silent-
+        // ghost): a refused overlay write rolls back its optimistic row and
+        // the server's plain-English 400 copy shows on the shared
+        // map-notice toast (same producer pattern as useMapLoader's
+        // onLoadRejected/onTokensEvicted above).
+    } = useSpellOverlay(campaignName, mapName, { onWriteRejected: showMapNotice });
 
     const {
         spellDraft,

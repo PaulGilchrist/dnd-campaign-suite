@@ -42,7 +42,7 @@ const parseOverlayEvent = (data) => {
     return { action, overlayId, newOverlays: Array.isArray(overlays) ? skipNullRows(overlays, 'SSE') : overlays };
 };
 
-function useSpellOverlay(campaignName, _mapName) {
+function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
     const [overlays, setOverlays] = useState([]);
     const setOverlaysG = useSSEEqualityGuard(setOverlays);
     const [pendingOverlay, setPendingOverlay] = useState(null);
@@ -71,22 +71,48 @@ function useSpellOverlay(campaignName, _mapName) {
         return () => { cancelled = true; };
     }, [campaignName]);
 
+    // Returns the server's plain-English refusal copy when the write was
+    // NAMED-refused (a non-OK response — the server fail-closes, persists
+    // nothing, and publishes no SSE frame, so the writer's optimistic row
+    // is a ghost only it ever saw), or null when accepted. Transport
+    // failure stays null: whether the request landed is unknown, and the
+    // pinned law keeps optimistic rows there (useSpellOverlay.test.js
+    // "logs and keeps optimistic state when the transport fails").
     const sendAction = useCallback(async (action, data = {}) => {
         try {
-            await fetch(`/spell-overlay?campaign=${encodeURIComponent(campaignName)}`, {
+            const res = await fetch(`/spell-overlay?campaign=${encodeURIComponent(campaignName)}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action, ...data }),
             });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                const refusal = (typeof body?.error === 'string' && body.error)
+                    || `Spell overlay ${action} refused (${res.status}) — nothing was saved.`;
+                console.error(`Spell overlay ${action} refused (${res.status}):`, refusal);
+                return refusal;
+            }
+            return null;
         } catch (err) {
             console.error('Spell overlay API error:', err);
+            return null;
         }
     }, [campaignName]);
 
+    // Named-refusal rollback (bug-overlay-falsy-param-placement-silent-ghost):
+    // a refused add used to leave its optimistic row in local store forever —
+    // never rendered, never in the panel count, zero visible feedback. The
+    // fail-fast-4xx posture every other write lane carries: roll the ghost
+    // back by id and surface the server's own copy on the shared map-notice
+    // toast (Map.jsx wires showMapNotice as onWriteRejected).
     const addOverlay = useCallback((overlay) => {
         setOverlays(prev => [...prev, overlay]);
-        sendAction('add', { overlays: [overlay] });
-    }, [sendAction]);
+        sendAction('add', { overlays: [overlay] }).then(refusal => {
+            if (!refusal) return;
+            setOverlays(prev => prev.filter(o => o.id !== overlay.id));
+            onWriteRejected?.(refusal);
+        });
+    }, [sendAction, onWriteRejected]);
 
     const updateOverlay = useCallback((overlay) => {
         setOverlays(prev => prev.map(o => o.id === overlay.id ? overlay : o));

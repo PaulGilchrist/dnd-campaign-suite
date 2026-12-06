@@ -22,6 +22,12 @@ const PARAM_FIELDS = {
 
 const DRAG_HINT_SHAPES = [OverlayShape.CONE, OverlayShape.LINE, OverlayShape.CUBE];
 
+// The face must mirror the state: a falsy param used to store 0 while the
+// input re-displayed the fallback (bug-overlay-falsy-param-placement-silent-
+// ghost), so a placement click committed a zero-size ghost row that only the
+// server's named 400 ever refused — silently. `??` (never `||`) keeps 0 a
+// visible value, and handleParamChange below makes falsy/below-min input
+// unreachable: the declared `min` is enforced at the input lane.
 const ShapeParamField = ({ field, value, onChange, disabled }) => (
     <label>
         {field.label}&nbsp;
@@ -30,7 +36,7 @@ const ShapeParamField = ({ field, value, onChange, disabled }) => (
             min={field.min}
             step={field.step}
             max={field.max}
-            value={value || field.fallback}
+            value={value ?? field.fallback}
             onChange={(e) => onChange(field.param, e.target.value)}
             disabled={disabled}
         />
@@ -110,9 +116,17 @@ const SpellOverlayControls = ({
     onCancelMode,
     isActive,
 }) => {
+    // Enforce each field's declared floor at the input lane: `0`, negatives
+    // and unparseable text used to land in state (and then in the placed
+    // row) while the input kept showing the fallback, so the next click
+    // POSTed a size the server refuses with a named 400.
     const handleParamChange = (param, value) => {
-        const numValue = parseFloat(value) || 0;
-        setShapeParams(prev => ({ ...prev, [param]: numValue }));
+        const field = (PARAM_FIELDS[selectedShape] || []).find(f => f.param === param);
+        const fallback = field ? field.fallback : 0;
+        const numValue = parseFloat(value);
+        const floor = field ? parseFloat(field.min) : 0;
+        const safeValue = Number.isFinite(numValue) ? Math.max(floor, numValue) : fallback;
+        setShapeParams(prev => ({ ...prev, [param]: safeValue }));
     };
 
     const handleShapeChange = (e) => {
