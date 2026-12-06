@@ -107,6 +107,7 @@ describe('wildcard POST /:campaign/spell-overlay — reject leg (malformed docs)
         ['a row with an unknown shape', [{ shape: 'blob', startGridX: 1, startGridY: 1 }]],
         ['a row without color', [{ shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 20 }]],
         ['a valid-shape row without mapName (per-map scope law, 2026-12-06)', [{ shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 20, color: 'red' }]],
+        ['a valid-shape row without id (row-identity law, 2026-12-06 BJ)', [{ shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 20, color: 'red', mapName: 'test-map' }]],
     ])('400s %s under the reserved key', async (_label, value) => {
         const res = await postKey('spell-overlay', { value });
         expect(res.status).toBe(400);
@@ -118,7 +119,7 @@ describe('wildcard POST /:campaign/spell-overlay — reject leg (malformed docs)
         const res = await putKey('spell-overlay', JUNK_DOC);
 
         expect(res.status).toBe(400);
-        expect(res.body.error).toMatch(/Overlay save rejected: every overlay needs a known shape/);
+        expect(res.body.error).toMatch(/Overlay save rejected: every overlay needs an id, a known shape/);
         expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[spell-overlay] BLOCKED PUT test-campaign'));
         expect(characterChangeData.get('test-campaign')).not.toHaveProperty('spell-overlay');
         expect(markDirty).not.toHaveBeenCalled();

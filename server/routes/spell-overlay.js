@@ -2,7 +2,7 @@ import express from 'express';
 import { publish, spellOverlayData, markDirty } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getCampaignLock, activeCampaignLockAllows, blockRequest } from '../utils/campaignLock.js';
-import { PARAM_BOUNDS, isParamInBounds, isValidMapName } from '../../src/models/SpellOverlay.js';
+import { PARAM_BOUNDS, isParamInBounds, isValidMapName, isValidOverlayId } from '../../src/models/SpellOverlay.js';
 
 const router = express.Router();
 
@@ -81,11 +81,47 @@ function paramBoundsProblem(overlay, sizeKeys) {
     return `${key} must be ${limit} for a ${overlay.shape} (got ${overlay[key]})`;
 }
 
+// Tail presentation guards (color + per-active-map scope law, owner ruling
+// 2026-12-06, run BH): every row names the map (slug) it was placed on — a
+// mapless row belongs to no board, so it is invalid. Factored out to keep
+// overlayShapeProblem inside the lint complexity budget; same named-400 copy,
+// same order — the GET/boot screens drop pre-existing offenders through this
+// same guard.
+function presentationProblem(overlay) {
+    if (typeof overlay.color !== 'string' || overlay.color.trim() === '') {
+        return 'color must be a color string';
+    }
+    if (!isValidMapName(overlay.mapName)) {
+        return 'mapName must be a non-empty string naming the map the overlay is placed on';
+    }
+    return null;
+}
+
+// The stored payload lane carries overlay OBJECTS — anything else (null,
+// arrays, scalars) is named before the per-field clauses run.
+function entryTypeProblem(overlay) {
+    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) {
+        return `entry was ${overlay === null ? 'null' : Array.isArray(overlay) ? 'an array' : typeof overlay}, expected an object`;
+    }
+    return null;
+}
+
 // Names the first thing a renderable overlay is missing, or null when the
 // item matches the canonical transport shape.
 function overlayShapeProblem(overlay) {
-    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) {
-        return `entry was ${overlay === null ? 'null' : Array.isArray(overlay) ? 'an array' : typeof overlay}, expected an object`;
+    const entryProblem = entryTypeProblem(overlay);
+    if (entryProblem) {
+        return entryProblem;
+    }
+    // Row-identity law (backlog 2026-12-06 BJ run): the add lane dedups BY id
+    // and remove needs an overlayId, so an id-less crafted row used to answer
+    // a silent {ok:true} no-op (the first ghost filled existingIds with
+    // `undefined`, every later id-less add was discarded) or persist an
+    // individually-unremovable resident. It now rides the named-400 family —
+    // no silent 200 no-op, no unremovable row, same shared predicate the
+    // client isValidOverlay applies (one canonical shape, both sides).
+    if (!isValidOverlayId(overlay.id)) {
+        return 'id must be a non-empty string uniquely identifying the overlay (the remove lane needs an id to lift a single row)';
     }
     const sizeKeys = SHAPE_SIZE_KEYS[overlay.shape];
     if (!sizeKeys) {
@@ -102,15 +138,9 @@ function overlayShapeProblem(overlay) {
     if (boundsProblem) {
         return boundsProblem;
     }
-    if (typeof overlay.color !== 'string' || overlay.color.trim() === '') {
-        return 'color must be a color string';
-    }
-    // Per-active-map scope law (owner ruling 2026-12-06, run BH): every row
-    // names the map (slug) it was placed on. A mapless row belongs to no
-    // board, so it is invalid — the GET/boot screens drop pre-existing ones
-    // through this same guard.
-    if (!isValidMapName(overlay.mapName)) {
-        return 'mapName must be a non-empty string naming the map the overlay is placed on';
+    const presentation = presentationProblem(overlay);
+    if (presentation) {
+        return presentation;
     }
     return null;
 }
@@ -161,7 +191,7 @@ function overlayPayloadError(action, overlays) {
     for (const overlay of overlays) {
         const problem = overlayShapeProblem(overlay);
         if (problem) {
-            return `Spell overlay rejected: every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — ${problem}.`;
+            return `Spell overlay rejected: every overlay needs an id, a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — ${problem}.`;
         }
     }
     return null;
@@ -171,7 +201,9 @@ function overlayPayloadError(action, overlays) {
 // payloads with a missing, empty, non-array, or malformed-row overlays
 // field (backlog 2026-11-02 BD: arbitrary coord keys like x/y/radius used to
 // 200 and NaN-poison every tab's board; 2026-12-05 BD run: absent/empty
-// payloads used to answer a silent 200 no-op), removes without an overlayId,
+// payloads used to answer a silent 200 no-op; 2026-12-06 BJ run: id-less rows
+// used to land a silent {ok:true} no-op or an unremovable ghost), removes
+// without an overlayId,
 // removes of ids absent from the campaign's list, and clears without a
 // mapName (per-active-map scope law, owner ruling 2026-12-06: Clear All is
 // board-scoped, so it must name the board). Returns an error message, or

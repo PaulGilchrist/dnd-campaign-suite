@@ -219,6 +219,59 @@ describe('spell-overlay - transport-shape guard', () => {
         expect(publishSpy).not.toHaveBeenCalled();
     });
 
+    // Row-identity law (backlog 2026-12-06 BJ run): every row carries a
+    // non-empty string id — the add lane dedups BY id and the remove lane
+    // needs an overlayId, so an id-less crafted row used to land a silent
+    // {ok:true} no-op (the first ghost filled existingIds with `undefined`,
+    // every later id-less add was discarded) or an individually-unremovable
+    // store resident. Id-less add/update rows now ride the same named-400
+    // family, persisting nothing.
+    it.each([
+        ['absent id', {}],
+        ['empty id', { id: '' }],
+        ['blank id', { id: '   ' }],
+        ['non-string id', { id: 42 }],
+        ['null id', { id: null }],
+    ])('400s an add with %s, naming the id field — nothing stored or published', async (_label, extra) => {
+        // undefined drops the key entirely through JSON serialization.
+        const res = await post({ action: 'add', overlays: [validSphere({ id: undefined, ...extra })] });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/^Spell overlay rejected: every overlay needs an id, a known shape/);
+        expect(res.body.error).toMatch(/id must be a non-empty string uniquely identifying the overlay/);
+        expect(res.body).not.toEqual({ ok: true });
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
+    it('refuses the witnessed BJ battery: three id-less adds all 400 — never a silent {ok:true}, never a ghost resident', async () => {
+        for (let leg = 0; leg < 3; leg++) {
+            const res = await post({ action: 'add', overlays: [validSphere({ id: undefined, startGridX: leg })] });
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/id must be a non-empty string/);
+        }
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
+    it('400s an id-less update row and leaves the stored row byte-unchanged', async () => {
+        const original = validSphere({ id: 'sph-1' });
+        spellOverlayData.set('test-campaign', [original]);
+
+        const res = await post({
+            action: 'update',
+            overlays: [validSphere({ id: undefined, startGridX: 9, startGridY: 9 })],
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/id must be a non-empty string/);
+        expect(spellOverlayData.get('test-campaign')).toEqual([original]);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
     it('valid-shape writes are byte-identical in behavior: add appends verbatim, update replaces, remove/clear stay open', async () => {
         const sphere = validSphere();
         const addRes = await post({ action: 'add', overlays: [sphere] });

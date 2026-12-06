@@ -27,7 +27,7 @@ describe('useSpellOverlay named-refusal rollback', () => {
   // (per-map scope law, 2026-12-06); `ghost` is refused for radiusFt:0.
   const ghost = { id: 'ghost-1', shape: 'cylinder', startGridX: 19, startGridY: 8, radiusFt: 0, color: 'rgba(255,80,60,0.07)', mapName: 'test-map' };
   const valid = { id: 'ok-1', shape: 'cylinder', startGridX: 3, startGridY: 3, radiusFt: 5, color: 'rgba(255,80,60,0.07)', mapName: 'test-map' };
-  const REFUSAL = 'Spell overlay rejected: every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere) and a color string — radiusFt must be a positive number for a cylinder.';
+  const REFUSAL = 'Spell overlay rejected: every overlay needs an id, a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — radiusFt must be a positive number for a cylinder.';
 
   let fetchSpy;
   let onWriteRejected;

@@ -110,18 +110,30 @@ export const isParamInBounds = (key, value) => {
 export const isValidMapName = (mapName) =>
   typeof mapName === 'string' && mapName.trim() !== '';
 
+// Canonical row identity law (backlog 2026-12-06 BJ run): every row carries a
+// non-empty string id. The add lane dedups BY id and the remove lane needs an
+// overlayId to lift a single row, so an id-less row is either silently
+// discarded (after the first ghost fills the id set with `undefined`) or an
+// individually-unremovable store resident. The client producer (createOverlay)
+// always stamps safeUuid(); this guard closes the crafted-POST face with the
+// server's named-400 twin instead of a silent {ok:true} no-op.
+export const isValidOverlayId = (id) =>
+  typeof id === 'string' && id.trim() !== '';
+
 /**
- * True when an overlay row carries everything the renderer reads: a known
- * shape, finite startGridX/startGridY, a positive size for its shape WITHIN
- * the declared PARAM_BOUNDS, a color string, and a non-empty mapName (the
+ * True when an overlay row carries everything the renderer reads: a non-empty
+ * string id (the row-identity law, backlog 2026-12-06 BJ), a known shape,
+ * finite startGridX/startGridY, a positive size for its shape WITHIN the
+ * declared PARAM_BOUNDS, a color string, and a non-empty mapName (the
  * per-active-map scope law, owner ruling 2026-12-06). Anything else must be
  * skipped by the board renderer AND the panel (no phantom rows) — and the
- * server GET/boot screens drop pre-existing mapless rows automatically.
+ * server GET/boot screens drop pre-existing id-less/mapless rows automatically.
  * @param {unknown} overlay
  * @returns {boolean}
  */
 export const isValidOverlay = (overlay) => {
   if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) return false;
+  if (!isValidOverlayId(overlay.id)) return false;
   const sizeKeys = SHAPE_SIZE_KEYS[overlay.shape];
   if (!sizeKeys) return false;
   if (!Number.isFinite(overlay.startGridX) || !Number.isFinite(overlay.startGridY)) return false;

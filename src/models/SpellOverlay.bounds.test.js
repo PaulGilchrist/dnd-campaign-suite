@@ -107,3 +107,60 @@ describe('isValidOverlay — mapName scope law', () => {
     expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
   });
 });
+
+// Row-identity law (backlog 2026-12-06 BJ run): every row carries a non-empty
+// string id — the add lane dedups BY id and the remove lane needs an
+// overlayId, so an id-less row is silently discarded or lands individually
+// unremovable. The client producer (createOverlay) always stamps safeUuid();
+// the guard closes the crafted-input face, and the server route's
+// overlayShapeProblem names the same law with its 400 copy (one canonical
+// shape on both sides).
+describe('isValidOverlay — id law', () => {
+  const base = {
+    shape: 'sphere', startGridX: 3, startGridY: 4, angle: 0,
+    radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
+  };
+
+  it.each([
+    ['absent id', {}],
+    ['empty id', { id: '' }],
+    ['blank id', { id: '   ' }],
+    ['non-string id', { id: 42 }],
+    ['null id', { id: null }],
+  ])('rejects a row with %s', (_label, extra) => {
+    expect(isValidOverlay({ ...base, ...extra })).toBe(false);
+  });
+
+  it('accepts the createOverlay row — its safeUuid id always satisfies the law', () => {
+    expect(isValidOverlay({ ...base, id: 'ov-1' })).toBe(true);
+    expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+  });
+});
+
+// Row-identity law (backlog 2026-12-06 BJ run): every row carries a non-empty
+// string id — the add lane dedups BY id and the remove lane needs an
+// overlayId, so an id-less row is either silently discarded or an
+// individually-unremovable resident. The server route imports the SAME
+// isValidOverlayId predicate (server/routes/spell-overlay.js), so one law,
+// both sides: the crafted-POST face 400s, never lands.
+describe('isValidOverlay — row-identity (id) law', () => {
+  const { id, ...base } = {
+    id: 'ov-1', shape: 'sphere', startGridX: 3, startGridY: 4, angle: 0,
+    radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
+  };
+  void id;
+
+  it.each([
+    ['absent id', {}],
+    ['empty id', { id: '' }],
+    ['blank id', { id: '   ' }],
+    ['non-string id', { id: 42 }],
+    ['null id', { id: null }],
+  ])('rejects a row with %s', (_label, extra) => {
+    expect(isValidOverlay({ ...base, ...extra })).toBe(false);
+  });
+
+  it('accepts the canonical createOverlay row (safeUuid id stamped)', () => {
+    expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+  });
+});
