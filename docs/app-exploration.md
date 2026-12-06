@@ -136,7 +136,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-06 run BG) Enforcement master-switch census: `canonicalizeEnforcement` (`server/validation/keyValidators.js`) keeps sub-flags TRUE when `mode:'off'` (only absent keys default false), and `autoEncounterService.js:54-55` gates on `flags.autoEncounters` alone — if the Admin UI can persist `{mode:'off', autoEncounters:true}`, the master switch lies. Decide the law (mode-off ⇒ server canonicalizer zeroes sub-flags, vs every consumer reading through a mode-aware resolver) and add the travel-event accept leg as a regression probe. Not filed as a bug: reachability from the shipped Admin UI was not proven this run.
 - (2026-12-06 run BG) Sheet `HiddenInput` HP lane accepts absurd values: committing `143120` against max 143 lands verbatim (full-bucket POST + honest `hp_change` row `isHealing:true`) — an over-max edit has no clamp, no advisory chip. Consider a soft warning (or clamp-to-max with a named toast) on the SHEET editor lane (the GM card override lane may intentionally stay raw) — low stakes, but the ledger happily stores nonsense. `src/components/char-sheet/char-summary/CharHitPoints.jsx`
 
 
