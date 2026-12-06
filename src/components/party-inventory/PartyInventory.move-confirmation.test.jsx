@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-24: 2026-10-24
+// @maintained-by-ai 2026-10-24: 2026-12-06
 // Improve (Item Move legs confirm): both item transfer legs executed silently while the
 // currency Give modal confirmed named sums. The Move-to-Player modal submit now arms the
 // SHARED in-app confirm naming qty + item + destination player ("Move 2 × Hempen Rope to
@@ -8,6 +8,11 @@
 // firing here is a regression). Refusing (Cancel/Escape/backdrop) performs zero
 // POST/PUT/DELETE; confirming executes the atomic transfer exactly as before. The ask
 // fires only on the final submit click, never on modal open or qty/player input changes.
+// QA backlog 2026-12-06 (run BJ): the destination select no longer pre-selects the first
+// roster character — it opens on the same `Choose a player…` placeholder as the sibling
+// Give-currency picker (post-2d88da6b0) and the Move CTA stays disabled until an explicit
+// pick, so a single Enter can no longer commit a whole stack to the top-of-roster player.
+// The qty prefill (whole stack) is unchanged.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -108,20 +113,57 @@ function modalSubmit(modal) {
   return within(modal).getByRole('button', { name: /Move to Player/ });
 }
 
+function modalPlayerSelect(modal) {
+  return modal.querySelector('#pi-move-player');
+}
+
+// QA backlog 2026-12-06 run BJ: the select opens on the placeholder, so every flow
+// that transfers must make an explicit pick first (the harness self-catch law).
+function pickPlayer(modal, name = 'War Cleric') {
+  fireEvent.change(modalPlayerSelect(modal), { target: { value: name } });
+}
+
 describe('PartyInventory party→player Move confirm', () => {
+  it('opens with NO destination pre-selected — the placeholder option is the default', async () => {
+    await renderReady();
+    const modal = openMoveModal();
+    const select = modalPlayerSelect(modal);
+    expect(select.value).toBe('');
+    expect(select.selectedOptions[0].textContent).toBe('Choose a player…');
+    // The first roster character (the historic silent default) is an option, not the value.
+    expect([...select.options].map(o => o.value)).toContain('War Cleric');
+  });
+
+  it('keeps the CTA disabled until an explicit pick; a disabled click writes nothing', async () => {
+    await renderReady();
+    const modal = openMoveModal();
+    // The whole-stack qty prefill is unchanged (criterion 6) — the gate is the pick.
+    expect(modalQtyInput(modal).value).toBe('2');
+    expect(modalSubmit(modal).disabled).toBe(true);
+    fireEvent.click(modalSubmit(modal)); // silent no-op on a disabled button
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(mockTransferInventory).not.toHaveBeenCalled();
+    pickPlayer(modal);
+    expect(modalSubmit(modal).disabled).toBe(false);
+    // The live note names the picked destination.
+    expect(modal.querySelector('.pi-move-note').textContent)
+      .toContain('War Cleric');
+  });
+
   it('opening the Move modal and editing qty/player fire NO confirm', async () => {
     await renderReady();
     const modal = openMoveModal();
     expect(confirmSpy).not.toHaveBeenCalled();
     fireEvent.click(within(modal).getByLabelText('Increase quantity of Hempen Rope'));
     fireEvent.change(modalQtyInput(modal), { target: { value: '1' } });
-    fireEvent.change(modal.querySelector('select'), { target: { value: 'War Cleric' } });
+    pickPlayer(modal);
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
   it('submit confirms naming qty, item and destination player before the transfer POST', async () => {
     await renderReady();
     const modal = openMoveModal();
+    pickPlayer(modal);
     fireEvent.click(modalSubmit(modal));
     yes(openConfirm('Move to Player', 'Move 2 × Hempen Rope to War Cleric?'));
     expect(confirmSpy).not.toHaveBeenCalled();
@@ -139,6 +181,7 @@ describe('PartyInventory party→player Move confirm', () => {
     await renderReady();
     const modal = openMoveModal();
     fireEvent.change(modalQtyInput(modal), { target: { value: '1' } });
+    pickPlayer(modal);
     fireEvent.click(modalSubmit(modal));
     openConfirm('Move to Player', 'Move 1 × Hempen Rope to War Cleric?');
   });
@@ -146,6 +189,7 @@ describe('PartyInventory party→player Move confirm', () => {
   it('refusing performs zero writes and keeps the modal open', async () => {
     await renderReady();
     const modal = openMoveModal();
+    pickPlayer(modal);
     fireEvent.click(modalSubmit(modal));
     no(openConfirm('Move to Player'));
     expect(confirmSpy).not.toHaveBeenCalled();
@@ -157,6 +201,7 @@ describe('PartyInventory party→player Move confirm', () => {
   it('accepting executes the atomic transfer exactly as before and closes the modal', async () => {
     await renderReady();
     const modal = openMoveModal();
+    pickPlayer(modal);
     fireEvent.click(modalSubmit(modal));
     yes(openConfirm('Move to Player'));
     await waitFor(() => {

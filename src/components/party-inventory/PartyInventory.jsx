@@ -551,6 +551,11 @@ function MoveToPlayerModal({ item, characters, quantity, onQuantityChange, playe
         <div className="ct-modal-body">
           <label className="ct-label" htmlFor="pi-move-player">Player</label>
           <select id="pi-move-player" className="ct-select" value={player} autoFocus onChange={(e) => onPlayerChange(e.target.value)}>
+            {/* Same empty-value placeholder idiom as the sibling Give-currency picker
+                (QA backlog 2026-12-06 run BJ): the Move CTA stays disabled until an
+                explicit pick, so an accidental Enter can never commit to the
+                top-of-roster character. */}
+            <option value="">Choose a player…</option>
             {characters.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
           <label className="ct-label">Quantity (party has {item.quantity})</label>
@@ -1294,7 +1299,9 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
   const openMoveModal = (item) => {
     setMoveTarget(item);
     setMoveQuantity(item.quantity);
-    setMovePlayer(characters[0]?.name || '');
+    // Open on the `Choose a player…` placeholder, NOT the first roster character
+    // (QA backlog 2026-12-06 run BJ — mirrors the Give modal's posture from run BD).
+    setMovePlayer('');
   };
 
   const showItemPopup = async (item) => {
