@@ -221,6 +221,17 @@ function applyHexViewPass({
     if (clamped.y !== panY) setPanY(clamped.y);
 }
 
+// Audit-seam terrain label shared by the three event resolutions (accept /
+// skip / reroll): the destination/event hex's authored terrain, same
+// "q,r" key + 'plains' fallback as the advance row derivation — so an
+// event_skip/event_reroll row names its hex like event_accept/advance do
+// (bug-travel-event-skip-reroll-rows-null-terrain). File-local pure helper;
+// a null/absent pos keeps the historical null terrain.
+function hexTerrainAt(terrain, pos) {
+    const terrainKey = pos ? hexKey(pos.q, pos.r) : null;
+    return terrainKey ? terrain[terrainKey] || 'plains' : null;
+}
+
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
@@ -622,8 +633,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const handleEventAccept = useCallback(() => {
         const evt = travelMgmt.acceptEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
-        const terrainKey = pos ? hexKey(pos.q, pos.r) : null;
-        const tileTerrain = terrainKey ? terrain[terrainKey] || 'plains' : null;
+        const tileTerrain = hexTerrainAt(terrain, pos);
         if (evt?.type === 'combat') {
             // The spawn seam resolves with the authored battle-map display name
             // (null when nothing spawned) so the auto-encounter audit can name
@@ -679,15 +689,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         const evt = travelMgmt.pendingEvent;
         travelMgmt.skipEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('event_skip', pos, null, weather, { evt });
-    }, [travelMgmt, partyPosition, weather, logTravel]);
+        logTravel('event_skip', pos, hexTerrainAt(terrain, pos), weather, { evt });
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
     const handleEventReroll = useCallback(() => {
         const evt = travelMgmt.pendingEvent;
         travelMgmt.rerollEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('event_reroll', pos, null, weather, { evt });
-    }, [travelMgmt, partyPosition, weather, logTravel]);
+        logTravel('event_reroll', pos, hexTerrainAt(terrain, pos), weather, { evt });
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
     const handleForcedMarch = useCallback(() => {
         travelMgmt.forcedMarch();

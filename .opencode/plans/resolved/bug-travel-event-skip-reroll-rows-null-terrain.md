@@ -37,3 +37,19 @@ In `handleEventSkip` and `handleEventReroll`, derive the terrain exactly as `han
 ## Severity
 
 **Minor UX issue** — no feature breaks, but the travel audit ledger is silently incomplete for two of the four event actions, and the Chronicle/log consumers that display terrain per row will show a hole on skip/reroll beats. One-line fix at the producer.
+
+## Resolution
+
+**FIXED** (verified 2026-12-08). The black-box diagnosis was accurate: `handleEventSkip`/`handleEventReroll` in `src/components/hex-map/HexMap.jsx` passed a literal `null` in the terrain slot of `logTravel(...)` while `handleEventAccept` (and `handleAdvance`) derived `terrain[hexKey(pos.q,pos.r)] || 'plains'` from the same `pos`.
+
+**What changed:**
+- `src/components/hex-map/HexMap.jsx` — hoisted the accept path's derivation into a file-local pure helper `hexTerrainAt(terrain, pos)` (module scope, non-exported — no `react-refresh/only-export-components` trip) and used it in all three event handlers (`event_accept` derivation is byte-identical, `event_skip`/`event_reroll` now fill the terrain slot; both gained `terrain` in their `useCallback` deps). Null/absent `pos` keeps the historical `terrain: null`. No game state moves — audit-log producer only; row shape/field set unchanged.
+- `src/components/hex-map/HexMap.additional.test.jsx` — the "Event skip and reroll" rig now mounts with `terrain: { '12,6': 'forest' }` on the event hex and pins `terrain: 'forest'` on both rows (previously pinned the broken `terrain: null`). Accept rows were already terrain-pinned by existing rigs.
+
+**Ruleset check:** the lane is ruleset-neutral — `event_skip`/`event_reroll` are produced only by `HexMap.jsx` (repo-wide grep); no 2024-ruleset sibling needed the fix.
+
+**Verification:**
+- Live repro before fix (`test-campaign`, sandbox outdoor map, `Math.random` pinned to land the same "Hill Giant" combat event on hex 21;10): `travel/advance_with_event` terrain `"hills"` but `travel/event_skip` and `travel/event_reroll` terrain `null`.
+- Live re-verification after fix (same rig): `advance_with_event` `"hills"`, `event_skip` `"hills"`, `event_reroll` `"hills"`, and a fresh Accept → `event_accept` `"hills"` with the trip resuming normally (pathIndex advances, dialog closes). Zero console errors.
+- `npx vitest run src/components/hex-map` — 624 passed; touched-hook run (`src/hooks/management`) green; `npm run lint` exit 0 (zero warnings).
+- Cleanup done: throwaway `qa-terrain-sandbox` map deleted, Admin → "Yes, Clear Change Data" + "Yes, Clear Log" (GET-verified `change-data` `{}`, `log` `[]`).
