@@ -118,7 +118,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-05 run BC] POI dangling-link sweep writes a different "no link" shape than the client lazy clear.** The DELETE-seam sweep (`server/routes/maps.js` `sweepDanglingPoiLinks`) REMOVES the `linkedMap` key from swept POIs, while the client click-seam lazy clear PUTs `linkedMap: null` and baseline/seeded rows carry `linkedMap: null` — three shapes for one concept. Both read falsy at the Enter gate so nothing breaks today, but per the single-canonical-shape law pick one (suggest: sweep sets `linkedMap: null`, matching the rows it byte-keeps) and pin it in `maps.delete-poi-link-sweep.test.js`. Cheap: one-line + test tweak.
 - **[2026-12-05 run BC] `hex-map-poi-indicator` badge actually renders the MARCHING-ORDER count.** `HexMapToolbar.jsx:167` renders `{marchingOrder.length}` inside `span.hex-map-poi-indicator` on the marching-order toggle — a POI-named CSS class + CSS block (`HexMap.css:42`) carried over from the POI badge and misreadable as a broken POI counter (run BC burned a probe assuming it counted the 3 seeded POIs, read "15"). Rename to `hex-map-marching-indicator` (JSX + CSS, zero behavior change).
 
 

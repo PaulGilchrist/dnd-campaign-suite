@@ -5,7 +5,9 @@
 // (hidden) badge and the client's lazy clear fired. The DELETE route now
 // sweeps every OTHER map document in the campaign proactively: POI links that
 // resolve to the deleted file (slug face AND display-name face, mirroring
-// resolveMapFileName's two-face routing) lose their `linkedMap` key, every
+// resolveMapFileName's two-face routing) have their `linkedMap` rewritten to
+// `null` — the canonical no-link shape the baseline/seeded rows already carry
+// (key PRESENT, value null, never removed), every
 // other POI field and every still-valid link stays byte-identical, and each
 // swept doc is published on its `map-data-` lane so mounted tabs adopt the
 // honest document instead of autosaving stale pois. Mock harness mirrors
@@ -148,9 +150,10 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
 
         expect(res.status).toBe(200);
         const swept = readDoc('bb-hex-sbx');
-        expect(swept.pois[0]).not.toHaveProperty('linkedMap');
+        // canonical no-link shape: key PRESENT with value null (never removed)
+        expect(swept.pois[0]).toHaveProperty('linkedMap', null);
         // untouched fields ride byte-for-byte (label/position/visibility kept)
-        expect(swept.pois[0]).toEqual({ id: 'poi-doomed', q: 10, r: 5, type: 'dungeon', label: 'Doomed Door', visible: true });
+        expect(swept.pois[0]).toEqual({ id: 'poi-doomed', q: 10, r: 5, type: 'dungeon', label: 'Doomed Door', visible: true, linkedMap: null });
     });
 
     it('keeps every still-valid link and unrelated POI field identical', async () => {
@@ -206,8 +209,8 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
         await deleteDoomedMap();
 
         const swept = readDoc('bb-hex-sbx');
-        expect(swept.pois[0]).not.toHaveProperty('linkedMap');
-        expect(swept.pois[1]).not.toHaveProperty('linkedMap');
+        expect(swept.pois[0]).toHaveProperty('linkedMap', null);
+        expect(swept.pois[1]).toHaveProperty('linkedMap', null);
         // a near-miss name that resolves to a different (or no) file survives
         expect(swept.pois[2]).toEqual({ id: 'poi-lookalike', q: 3, r: 1, label: 'Neighbour', linkedMap: 'bb-indoor-sb' });
     });

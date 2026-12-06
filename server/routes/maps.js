@@ -1214,9 +1214,10 @@ const poiLinkTargetsFile = (linkedMap, deletedFileName) =>
 // until a GM happened to click the hidden badge and the client's lazy clear
 // fired — and a mounted hex tab could even RESURRECT the dangling link by
 // autosaving its stale pois (party-marker/travel PUTs). Sweep every OTHER map
-// document in the campaign at delete time: clear the `linkedMap` key (the POI
-// shape carries no other link field — display-name caches don't exist) on POIs
-// that resolve to the just-deleted file, leave every other field and every
+// document in the campaign at delete time: rewrite `linkedMap` to `null` — the
+// canonical no-link shape the baseline/seeded rows already carry — on POIs
+// that resolve to the just-deleted file (the POI shape carries no other link
+// field — display-name caches don't exist), leave every other field and every
 // valid link untouched, and publish each swept document over its `map-data-`
 // SSE lane so mounted tabs adopt the honest doc instead of replaying stale
 // pois. Same fail-safe doctrine as pruneStrandedTokenArt: no disk condition
@@ -1245,9 +1246,7 @@ function sweepDanglingPoiLinks(mapsDir, deletedFileName, campaign) {
     if (!Array.isArray(doc.pois)) continue;
     const sweptPois = doc.pois.map(poi => {
       if (!poi || !poiLinkTargetsFile(poi.linkedMap, deletedFileName)) return poi;
-      const cleared = { ...poi };
-      delete cleared.linkedMap;
-      return cleared;
+      return { ...poi, linkedMap: null };
     });
     if (sweptPois.every((poi, i) => poi === doc.pois[i])) continue;
     doc.pois = sweptPois;
@@ -1281,10 +1280,10 @@ router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) 
   // delete; see pruneStrandedTokenArt.
   pruneStrandedTokenArt(campaign);
 
-  // Proactive dangling-link sweep (run BB backlog): clear every surviving
-  // document's POIs that still portal into the just-deleted file before any
-  // tab can lazy-repair or resurrect them. Runs AFTER the unlink so the
-  // deleted document is out of the keep set; never fails the delete.
+  // Proactive dangling-link sweep (run BB backlog): null every surviving
+  // document's POIs' `linkedMap` that still portals into the just-deleted file
+  // before any tab can lazy-repair or resurrect them. Runs AFTER the unlink so
+  // the deleted document is out of the keep set; never fails the delete.
   sweepDanglingPoiLinks(mapsDir, fileName, campaign);
 
   // If this was the active map, clear it. Reconcile BOTH sources of truth:
