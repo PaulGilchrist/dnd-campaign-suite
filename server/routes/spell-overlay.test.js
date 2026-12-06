@@ -293,7 +293,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
             expect(stored[1].name).toBe('Shield');
         });
 
-        it('should do nothing when overlays array is empty', async () => {
+        it('should 400 when overlays array is empty, mutating nothing', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -306,14 +306,19 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     overlays: [],
                 });
 
-            expect(res.status).toBe(200);
+            // Improvement 2026-12-05 BD: silent 200 no-ops hid client
+            // authoring bugs; the 400 now names the missing field.
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlays/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
             expect(stored[0].id).toBe('overlay-1');
         });
 
-        it('should do nothing when overlays is undefined', async () => {
+        it('should 400 when overlays is undefined, mutating nothing', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -325,13 +330,16 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     action: 'add',
                 });
 
-            expect(res.status).toBe(200);
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlays/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
         });
 
-        it('should do nothing when overlays is null', async () => {
+        it('should 400 when overlays is null, mutating nothing', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -344,7 +352,10 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     overlays: null,
                 });
 
-            expect(res.status).toBe(200);
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlays/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
@@ -472,7 +483,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
             expect(stored[0].name).toBe('Fireball Updated');
         });
 
-        it('should do nothing when overlays array is empty', async () => {
+        it('should 400 when overlays array is empty, mutating nothing', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -485,13 +496,18 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     overlays: [],
                 });
 
-            expect(res.status).toBe(200);
+            // Improvement 2026-12-05 BD: an update payload that names no
+            // overlay to update is a client bug, not a silent no-op.
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlays/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
         });
 
-        it('should do nothing when overlays is undefined', async () => {
+        it('should 400 when overlays is undefined, mutating nothing', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -503,7 +519,10 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     action: 'update',
                 });
 
-            expect(res.status).toBe(200);
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlays/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
@@ -556,7 +575,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
             expect(stored).toHaveLength(2);
         });
 
-        it('should keep the current 200 no-op when the overlayId field is missing', async () => {
+        it('should 400 naming overlayId when the overlayId field is missing', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -568,7 +587,12 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     action: 'remove',
                 });
 
-            expect(res.status).toBe(200);
+            // Improvement 2026-12-05 BD: a remove that names no overlay used
+            // to answer a silent 200 no-op; the 400 names the missing field.
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlayId/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
@@ -1068,7 +1092,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
             clearOverlayStore();
         });
 
-        it('should handle removing with overlayId as empty string', async () => {
+        it('should 400 naming overlayId when overlayId is an empty string', async () => {
             spellOverlayData.set('test-campaign', [
                 { id: 'overlay-1', name: 'Fireball', level: 3 },
             ]);
@@ -1081,9 +1105,13 @@ describe('spell-overlay - POST /spell-overlay', () => {
                     overlayId: '',
                 });
 
-            expect(res.status).toBe(200);
+            // Improvement 2026-12-05 BD: '' names no overlay any better than
+            // an absent field — same honest 400, nothing removed.
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/overlayId/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
 
-            // Empty string won't match any overlay id, so nothing should be removed
             const stored = spellOverlayData.get('test-campaign');
             expect(stored).toHaveLength(1);
         });

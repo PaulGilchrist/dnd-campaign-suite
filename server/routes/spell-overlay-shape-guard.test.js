@@ -172,7 +172,7 @@ describe('spell-overlay - transport-shape guard', () => {
         expect(spellOverlayData.get('test-campaign')).toEqual([]);
     });
 
-    it('keeps the absent/empty/null overlays no-ops at 200 (never over-validates)', async () => {
+    it('400s absent/null/empty overlays payloads, naming the overlays field (2026-12-05 BD)', async () => {
         for (const body of [
             { action: 'add' },
             { action: 'add', overlays: null },
@@ -181,8 +181,11 @@ describe('spell-overlay - transport-shape guard', () => {
             { action: 'update', overlays: [] },
         ]) {
             const res = await post(body);
-            expect(res.status, JSON.stringify(body)).toBe(200);
+            expect(res.status, JSON.stringify(body)).toBe(400);
+            expect(res.body.error, JSON.stringify(body)).toMatch(/overlays/);
         }
-        expect(spellOverlayData.get('test-campaign')).toEqual([]);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
     });
 });

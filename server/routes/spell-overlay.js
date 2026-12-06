@@ -122,30 +122,47 @@ export function filterRenderableOverlays(campaign, stored, source = 'GET') {
 // in-process rollback. `?.id` never throws on a null/undefined legacy row.
 const storedId = (overlay) => overlay?.id;
 
-// Refuses unrecognized actions (missing/non-string included), removes of
-// ids absent from the campaign's list, and add/update payloads carrying a
-// malformed overlay row (backlog 2026-11-02 BD: arbitrary coord keys like
-// x/y/radius used to 200 and NaN-poison every tab's board). Returns an error
+// add/update payload law (backlog 2026-12-05 BD): the field must be present,
+// be an array, and be non-empty — a client typo that drops its payload gets a
+// 400 naming `overlays`, never a silent 200 no-op that lets the sender believe
+// it wrote the shared board. Rows themselves ride the shared shape guard.
+function overlayPayloadError(action, overlays) {
+    if (overlays !== undefined && overlays !== null && !Array.isArray(overlays)) {
+        return `Spell overlay rejected: overlays must be an array of overlay objects — got ${typeof overlays}. Expected { id, shape, startGridX, startGridY, … } with finite coordinates and a positive size for the shape (e.g. radiusFt for a sphere).`;
+    }
+    if (!overlays || overlays.length === 0) {
+        return `Spell overlay rejected: the ${action} action requires a non-empty overlays array — the payload carried no overlays. Expected { action: "${action}", overlays: [{ id, shape, startGridX, startGridY, … }] }.`;
+    }
+    for (const overlay of overlays) {
+        const problem = overlayShapeProblem(overlay);
+        if (problem) {
+            return `Spell overlay rejected: every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere) and a color string — ${problem}.`;
+        }
+    }
+    return null;
+}
+
+// Refuses unrecognized actions (missing/non-string included), add/update
+// payloads with a missing, empty, non-array, or malformed-row overlays
+// field (backlog 2026-11-02 BD: arbitrary coord keys like x/y/radius used to
+// 200 and NaN-poison every tab's board; 2026-12-05 BD run: absent/empty
+// payloads used to answer a silent 200 no-op), removes without an overlayId,
+// and removes of ids absent from the campaign's list. Returns an error
 // message, or null when accepted. Runs AFTER the campaign 400 and the lock
 // 403 (ordering is pinned by tests); a rejected request must never touch
 // spellOverlayData, markDirty, or publish(), so it mutates nothing in memory
-// or on disk. Absent/null/empty overlays arrays keep their current no-op 200.
+// or on disk.
 function overlayValidationError(campaign, action, overlayId, overlays) {
     if (typeof action !== 'string' || !VALID_ACTIONS.has(action)) {
         return `Unknown spell-overlay action: ${JSON.stringify(action) ?? String(action)}`;
     }
-    if ((action === 'add' || action === 'update') && overlays !== undefined && overlays !== null) {
-        if (!Array.isArray(overlays)) {
-            return `Spell overlay rejected: overlays must be an array of overlay objects — got ${typeof overlays}. Expected { id, shape, startGridX, startGridY, … } with finite coordinates and a positive size for the shape (e.g. radiusFt for a sphere).`;
-        }
-        for (const overlay of overlays) {
-            const problem = overlayShapeProblem(overlay);
-            if (problem) {
-                return `Spell overlay rejected: every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere) and a color string — ${problem}.`;
-            }
-        }
+    if (action === 'add' || action === 'update') {
+        return overlayPayloadError(action, overlays);
     }
-    if (action === 'remove' && overlayId) {
+    if (action === 'remove') {
+        if (!overlayId) {
+            return 'Spell overlay rejected: the remove action requires an overlayId naming the overlay to remove — the payload carried no overlayId.';
+        }
         const existing = spellOverlayData.get(campaign) || [];
         if (!existing.some(o => storedId(o) === overlayId)) {
             return `No overlay with id ${overlayId}`;
@@ -154,35 +171,33 @@ function overlayValidationError(campaign, action, overlayId, overlays) {
     return null;
 }
 
-// Accepted mutations only — validation already passed. Persists overlay state
+// Accepted mutations only — validation already guaranteed a non-empty
+// overlays array for add/update and a live overlayId for remove, so no
+// defensive length/truthiness gates remain here. Persists overlay state
 // in-memory so it survives view switches.
 function applyOverlayAction(campaign, action, overlays, overlayId) {
     if (!spellOverlayData.has(campaign)) {
         spellOverlayData.set(campaign, []);
     }
     switch (action) {
-        case 'add':
-            if (overlays?.length) {
-                const existing = spellOverlayData.get(campaign);
-                const existingIds = new Set(existing.map(o => storedId(o)));
-                for (const overlay of overlays) {
-                    if (!existingIds.has(overlay.id)) {
-                        existing.push(overlay);
-                    }
+        case 'add': {
+            const existing = spellOverlayData.get(campaign);
+            const existingIds = new Set(existing.map(o => storedId(o)));
+            for (const overlay of overlays) {
+                if (!existingIds.has(overlay.id)) {
+                    existing.push(overlay);
                 }
             }
             break;
-        case 'update':
-            if (overlays?.length) {
-                const existing = spellOverlayData.get(campaign);
-                const updatedIds = new Set(overlays.map(o => o.id));
-                spellOverlayData.set(campaign, existing.map(o => updatedIds.has(storedId(o)) ? overlays.find(n => n.id === storedId(o)) : o));
-            }
+        }
+        case 'update': {
+            const existing = spellOverlayData.get(campaign);
+            const updatedIds = new Set(overlays.map(o => o.id));
+            spellOverlayData.set(campaign, existing.map(o => updatedIds.has(storedId(o)) ? overlays.find(n => n.id === storedId(o)) : o));
             break;
+        }
         case 'remove':
-            if (overlayId) {
-                spellOverlayData.set(campaign, spellOverlayData.get(campaign).filter(o => storedId(o) !== overlayId));
-            }
+            spellOverlayData.set(campaign, spellOverlayData.get(campaign).filter(o => storedId(o) !== overlayId));
             break;
         case 'clear':
             spellOverlayData.set(campaign, []);
