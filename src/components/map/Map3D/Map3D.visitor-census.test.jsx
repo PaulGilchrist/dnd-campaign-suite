@@ -18,7 +18,7 @@ const buildMapMock = vi.fn();
 vi.mock('./map3dScene.js', () => ({
     Map3DScene: class {
         init() { return Promise.resolve(); }
-        buildMap(data) { buildMapMock(data); }
+        buildMap(data) { buildMapMock(data); return Promise.resolve(true); }
         setToggles() {}
         updateSpellOverlays() {}
         topDown() {}

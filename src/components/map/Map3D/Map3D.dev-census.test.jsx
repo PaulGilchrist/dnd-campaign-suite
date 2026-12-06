@@ -1,25 +1,34 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-06
 import { render, act } from '@testing-library/react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Map3D from './Map3D.jsx';
 
 // Dev-only automation handle lane (backlog 2026-11-10 HD): Map3D.jsx exposes
 // globalThis.__map3d whose `census` getter delegates to Map3DScene.getCensus
 // ON READ (live scene, never a mount snapshot), gated behind import.meta.env.DEV
-// so production builds attach nothing. Scene is mocked with a getCensus stub —
-// census CONTENT is owned by ./map3dScene.census.test.js; this file owns the
-// handle's attach/read/detach lifecycle and the DEV guard branch. three.js is
-// never loaded here.
+// so production builds attach nothing. Run BF 2026-12-06 sharpened the gate:
+// the handle mounts only after the FIRST buildMap resolves `true` (a fully
+// populated scene), so a naive read while the async build is still in flight
+// is an honest `undefined`, never a populated-looking all-zero census. Scene
+// is mocked with a getCensus stub — census CONTENT is owned by
+// ./map3dScene.census.test.js; this file owns the handle's
+// attach-after-build/read/detach lifecycle, the falsy/rejected-build branches,
+// and the DEV guard branch. three.js is never loaded here.
 
 const getCensusMock = vi.fn();
+const buildMapMock = vi.fn();
 let initDeferred;
+let buildDeferred;
 
 vi.mock('./map3dScene.js', () => ({
     Map3DScene: class {
         init() {
             return initDeferred.promise;
         }
-        buildMap() {}
+        buildMap(data) {
+            buildMapMock(data);
+            return buildDeferred.promise;
+        }
         setToggles() {}
         updateSpellOverlays() {}
         topDown() {}
@@ -45,14 +54,19 @@ const map3dProps = (overrides = {}) => ({
 
 const deferred = () => {
     let resolve;
-    const promise = new Promise((res) => { resolve = res; });
-    return { promise, resolve };
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
 };
 
-const mountReady = async () => {
+// Mount, settle init, then settle the first build as SUCCESS (fills:true).
+const mountBuilt = async () => {
     const view = render(<Map3D {...map3dProps()} />);
     await act(async () => {
         initDeferred.resolve();
+    });
+    await act(async () => {
+        buildDeferred.resolve(true);
     });
     return view;
 };
@@ -60,27 +74,64 @@ const mountReady = async () => {
 describe('Map3D dev census handle (globalThis.__map3d)', () => {
     afterEach(() => {
         vi.unstubAllEnvs();
+        vi.restoreAllMocks();
         delete globalThis.__map3d;
     });
 
     beforeEach(() => {
         vi.clearAllMocks();
         initDeferred = deferred();
+        buildDeferred = deferred();
     });
 
-    it('attaches only once the scene is ready and the census delegates to the scene', async () => {
+    it('waits for the FIRST build: init-only reads are an honest undefined, attach follows build success', async () => {
         render(<Map3D {...map3dProps()} />);
         expect(globalThis.__map3d).toBeUndefined(); // init still pending
 
-        await mountReady();
+        await act(async () => {
+            initDeferred.resolve();
+        });
+        // init resolved and the first buildMap is IN FLIGHT (the run BF defect
+        // window): the handle must not exist yet, so no census can masquerade
+        // as an empty board.
+        expect(buildMapMock).toHaveBeenCalledTimes(1);
+        expect(globalThis.__map3d).toBeUndefined();
+
+        await act(async () => {
+            buildDeferred.resolve(true);
+        });
         expect(globalThis.__map3d).toBeTruthy();
         getCensusMock.mockReturnValue({ players: 2, items: { barrel: 2 } });
         expect(globalThis.__map3d.census).toEqual({ players: 2, items: { barrel: 2 } });
         expect(getCensusMock).toHaveBeenCalledTimes(1);
     });
 
+    it('a superseded/disposed build (resolves false) never attaches the handle', async () => {
+        render(<Map3D {...map3dProps()} />);
+        await act(async () => {
+            initDeferred.resolve();
+        });
+        await act(async () => {
+            buildDeferred.resolve(false);
+        });
+        expect(globalThis.__map3d).toBeUndefined();
+    });
+
+    it('a rejected build never attaches the handle and logs honestly', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<Map3D {...map3dProps()} />);
+        await act(async () => {
+            initDeferred.resolve();
+        });
+        await act(async () => {
+            buildDeferred.reject(new Error('WebGL boom'));
+        });
+        expect(globalThis.__map3d).toBeUndefined();
+        expect(errSpy).toHaveBeenCalled();
+    });
+
     it('is LIVE: reads after a scene-side change return fresh counts with no remount', async () => {
-        await mountReady();
+        await mountBuilt();
         getCensusMock.mockReturnValue({ overlays: 0 });
         expect(globalThis.__map3d.census.overlays).toBe(0);
         // Server-side overlay add adopted by the mounted scene (SSE patch
@@ -91,7 +142,7 @@ describe('Map3D dev census handle (globalThis.__map3d)', () => {
     });
 
     it('detaches the handle on unmount (no stale scene left reachable)', async () => {
-        const { unmount } = await mountReady();
+        const { unmount } = await mountBuilt();
         expect(globalThis.__map3d).toBeTruthy();
         unmount();
         expect(globalThis.__map3d).toBeUndefined();
@@ -100,7 +151,7 @@ describe('Map3D dev census handle (globalThis.__map3d)', () => {
     it('production builds (DEV=false) never expose the handle', async () => {
         vi.stubEnv('DEV', false); // pins the import.meta.env.DEV guard branch
         expect(import.meta.env.DEV).toBe(false);
-        await mountReady();
+        await mountBuilt();
         expect(globalThis.__map3d).toBeUndefined();
     });
 });

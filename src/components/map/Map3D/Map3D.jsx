@@ -25,6 +25,9 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
+    // Set once the FIRST buildMap() has fully populated the scene (see the
+    // build effect below); gates the dev census handle.
+    const [built, setBuilt] = useState(false);
     const [initError, setInitError] = useState(null);
     const [showLabels, setShowLabels] = useState(true);
     const [showTorch, setShowTorch] = useState(true);
@@ -101,7 +104,13 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             // lastKnown so it never entangles with the fallback-prop "ghost"
             // vocabulary in map3dScene.js.
             lastKnown: ghostCells || null,
-        });
+        })
+            // buildMap resolves `true` only when THIS generation fully
+            // populated the scene; superseded/disposed builds resolve `false`
+            // (their scene-side gen guard bails before framing). A rejected
+            // build is an honest console.error, never a silent success.
+            .then((filled) => { if (filled) setBuilt(true); })
+            .catch((e) => console.error('[Map3D] 3D scene build failed:', e));
     }, [ready, mapData, gridSize, walls, bgFill, placedItems, players, fog, isLocalhost, npcImages, playerAvatars, ghostCells]);
 
     // Labels/Torch are visibility flags applied by setToggles — no rebuild.
@@ -125,8 +134,14 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
     // LIVE census (Map3DScene.getCensus traverses the scene graph on every
     // read, so overlay adds/clears and rebuilds show through with no remount).
     // Behind import.meta.env.DEV so production builds never ship the handle.
+    // Mount-after-first-build (run BF 2026-12-06): init() alone is NOT board
+    // readiness — buildMap awaits texture/asset loads, so gating on `ready`
+    // let a naive first census read mid-build return a populated-looking
+    // all-zero object that masqueraded as an empty board. The handle now
+    // exists ONLY once the first successful build has populated the scene;
+    // pre-build reads are an honest `undefined`.
     useEffect(() => {
-        if (!import.meta.env.DEV || !ready) return undefined;
+        if (!import.meta.env.DEV || !built) return undefined;
         globalThis.__map3d = {
             get census() {
                 const scene = sceneRef.current;
@@ -134,7 +149,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             },
         };
         return () => { delete globalThis.__map3d; };
-    }, [ready]);
+    }, [built]);
 
     const handleTopDown = useCallback(() => {
         sceneRef.current?.topDown();

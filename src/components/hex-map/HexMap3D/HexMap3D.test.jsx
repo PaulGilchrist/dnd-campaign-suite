@@ -41,6 +41,9 @@ vi.mock('./hex3dScene.js', () => ({
         }
         buildMap(data) {
             buildMapMock(data);
+            // Mirror the real async buildMap contract: resolves `true` when
+            // the scene is populated (the dev handle gates on it).
+            return Promise.resolve(true);
         }
         setToggles(toggles) {
             setTogglesMock(toggles);

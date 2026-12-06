@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-06
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMap3D from './HexMap3D.jsx';
@@ -6,19 +6,28 @@ import HexMap3D from './HexMap3D.jsx';
 // Dev-only automation handle lane for the OUTDOOR twin (backlog 2026-11-10 HD):
 // HexMap3D.jsx exposes globalThis.__hexmap3d whose `census` getter delegates
 // to Hex3DScene.getCensus ON READ (live scene, never a mount snapshot), gated
-// behind import.meta.env.DEV. Mirrors ./Map3D/Map3D.dev-census.test.jsx; scene
-// is mocked with a getCensus stub — census CONTENT is owned by
-// ./hex3dScene.census.test.js. three.js is never loaded here.
+// behind import.meta.env.DEV. Run BF 2026-12-06 sharpened the gate: the handle
+// mounts only after the FIRST buildMap resolves `true` (a fully populated
+// scene), so a naive read while the async POI loads are still in flight is an
+// honest `undefined`, never a populated-looking all-zero census. Mirrors
+// ./Map3D/Map3D.dev-census.test.jsx; scene is mocked with a getCensus stub —
+// census CONTENT is owned by ./hex3dScene.census.test.js. three.js is never
+// loaded here.
 
 const getCensusMock = vi.fn();
+const buildMapMock = vi.fn();
 let initDeferred;
+let buildDeferred;
 
 vi.mock('./hex3dScene.js', () => ({
     Hex3DScene: class {
         init() {
             return initDeferred.promise;
         }
-        buildMap() {}
+        buildMap(data) {
+            buildMapMock(data);
+            return buildDeferred.promise;
+        }
         setToggles() {}
         updateParty() {}
         updateTravelPath() {}
@@ -50,14 +59,19 @@ const hex3dProps = (overrides = {}) => ({
 
 const deferred = () => {
     let resolve;
-    const promise = new Promise((res) => { resolve = res; });
-    return { promise, resolve };
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
 };
 
-const mountReady = async () => {
+// Mount, settle init, then settle the first build as SUCCESS (fills:true).
+const mountBuilt = async () => {
     const view = render(<HexMap3D {...hex3dProps()} />);
     await act(async () => {
         initDeferred.resolve();
+    });
+    await act(async () => {
+        buildDeferred.resolve(true);
     });
     return view;
 };
@@ -66,26 +80,63 @@ describe('HexMap3D dev census handle (globalThis.__hexmap3d)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         initDeferred = deferred();
+        buildDeferred = deferred();
     });
 
     afterEach(() => {
         vi.unstubAllEnvs();
+        vi.restoreAllMocks();
         delete globalThis.__hexmap3d;
     });
 
-    it('attaches only once the scene is ready and the census delegates to the scene', async () => {
+    it('waits for the FIRST build: init-only reads are an honest undefined, attach follows build success', async () => {
         render(<HexMap3D {...hex3dProps()} />);
         expect(globalThis.__hexmap3d).toBeUndefined(); // init still pending
 
-        await mountReady();
+        await act(async () => {
+            initDeferred.resolve();
+        });
+        // init resolved and the first buildMap is IN FLIGHT (the run BF defect
+        // window): the handle must not exist yet, so no census can masquerade
+        // as an empty board.
+        expect(buildMapMock).toHaveBeenCalledTimes(1);
+        expect(globalThis.__hexmap3d).toBeUndefined();
+
+        await act(async () => {
+            buildDeferred.resolve(true);
+        });
         expect(globalThis.__hexmap3d).toBeTruthy();
         getCensusMock.mockReturnValue({ hexes: 48, pois: { tower: 1 } });
         expect(globalThis.__hexmap3d.census).toEqual({ hexes: 48, pois: { tower: 1 } });
         expect(getCensusMock).toHaveBeenCalledTimes(1);
     });
 
+    it('a superseded/disposed build (resolves false) never attaches the handle', async () => {
+        render(<HexMap3D {...hex3dProps()} />);
+        await act(async () => {
+            initDeferred.resolve();
+        });
+        await act(async () => {
+            buildDeferred.resolve(false);
+        });
+        expect(globalThis.__hexmap3d).toBeUndefined();
+    });
+
+    it('a rejected build never attaches the handle and logs honestly', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<HexMap3D {...hex3dProps()} />);
+        await act(async () => {
+            initDeferred.resolve();
+        });
+        await act(async () => {
+            buildDeferred.reject(new Error('WebGL boom'));
+        });
+        expect(globalThis.__hexmap3d).toBeUndefined();
+        expect(errSpy).toHaveBeenCalled();
+    });
+
     it('is LIVE: reads after a scene-side change return fresh counts with no remount', async () => {
-        await mountReady();
+        await mountBuilt();
         getCensusMock.mockReturnValue({ party: 0 });
         expect(globalThis.__hexmap3d.census.party).toBe(0);
         // Whole-doc partyPosition PUT adopted via the patch lane: the next
@@ -96,7 +147,7 @@ describe('HexMap3D dev census handle (globalThis.__hexmap3d)', () => {
     });
 
     it('detaches the handle on unmount (no stale scene left reachable)', async () => {
-        const { unmount } = await mountReady();
+        const { unmount } = await mountBuilt();
         expect(globalThis.__hexmap3d).toBeTruthy();
         unmount();
         expect(globalThis.__hexmap3d).toBeUndefined();
@@ -105,7 +156,7 @@ describe('HexMap3D dev census handle (globalThis.__hexmap3d)', () => {
     it('production builds (DEV=false) never expose the handle', async () => {
         vi.stubEnv('DEV', false); // pins the import.meta.env.DEV guard branch
         expect(import.meta.env.DEV).toBe(false);
-        await mountReady();
+        await mountBuilt();
         expect(globalThis.__hexmap3d).toBeUndefined();
     });
 });
