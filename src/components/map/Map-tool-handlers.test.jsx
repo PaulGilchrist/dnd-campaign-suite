@@ -476,11 +476,15 @@ describe('Map container - tool routing on pointerdown', () => {
         expect(handlers.playerPointerUp).toHaveBeenCalledWith(UP);
     });
 
-    it('pointerleave flushes and ends select/wall painting only - never fires token-drop or pan end', async () => {
+    it('idle pointerleave ends select/wall painting and never flushes - the up-time commit is the stroke flush', async () => {
+        // Run BF twin law: a leave after a COMPLETED stroke must never fire a
+        // second whole-doc flush — on a failing lane the up-leg's rejected
+        // document is back in the queue and the retry ladder owns it; a stray
+        // leave flush replayed those bytes ~30 ms later and ate ladder rung 1.
         const { container } = await act(async () => renderMap());
         fireEvent.pointerLeave(container.querySelector('svg'));
 
-        expect(handlers.flushSave).toHaveBeenCalledTimes(1);
+        expect(handlers.flushSave).not.toHaveBeenCalled();
         expect(handlers.itemPointerLeave).toHaveBeenCalledTimes(1);
         expect(handlers.gridPointerLeave).toHaveBeenCalledTimes(1);
         // Leaving the canvas is a select-cancel with the same live args as pointerup
@@ -489,6 +493,25 @@ describe('Map container - tool routing on pointerdown', () => {
         expect(handlers.itemPointerUp).not.toHaveBeenCalled();
         expect(handlers.panEnd).not.toHaveBeenCalled();
         expect(handlers.rulerPointerUp).not.toHaveBeenCalled();
+    });
+
+    it('mid-stroke pointerleave (capture-loss fallback) flushes exactly once before ending the gestures', async () => {
+        // The leave lane stays the commit seam for a gesture that is STILL live
+        // when the pointer leaves the canvas — flush once, then hand the
+        // gesture hooks their leave/up calls.
+        mockState.painting = { gridX: 1, gridY: 2 };
+        const { container } = await act(async () => renderMap());
+        fireEvent.pointerLeave(container.querySelector('svg'));
+
+        expect(handlers.flushSave).toHaveBeenCalledTimes(1);
+        expect(handlers.gridPointerLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it('pointerleave with a live token drag flushes once (gesture-commit seam), idle leave does not', async () => {
+        mockState.dragging = { playerId: 'p1', pointerId: 1 };
+        const { container } = await act(async () => renderMap());
+        fireEvent.pointerLeave(container.querySelector('svg'));
+        expect(handlers.flushSave).toHaveBeenCalledTimes(1);
     });
 
     it('suppresses native context menu and drag-over defaults and routes drop to useMapDrops', async () => {

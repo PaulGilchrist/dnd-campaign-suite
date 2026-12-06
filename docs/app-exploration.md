@@ -131,7 +131,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- (2026-12-06 run BF) Every paint stroke flushes TWO whole-doc PUTs ~20–40 ms apart (pointer-up commit + a second same-tick trigger) — witnessed 3/3 strokes this run (legs at 17 ms/40 ms, again 0/0 in the restart ladder). Benign on success (idempotent whole-doc), but on a failing lane it doubles the red-console noise and EATS ladder rung 1 (delays observed 4/8/16/30/30 after the pair instead of 2/4/8/16/30/30 — the strip-copy exhaustion still needs 7 legs). Worth a census of the two writers in `useWallDrawing`/`Map.jsx` pointerup path and collapsing the duplicate. Files: `src/components/map/hooks/useWallDrawing.js`, `src/components/map/Map.jsx`.
 - (2026-12-06 run BF) `globalThis.__map3d` mounts BEFORE the async scene build, so a naive first `census` read is all-zero and can be mistaken for an empty board (live rider must know the ~1.5 s settle). Cheap polish: expose the handle only after the first successful `build()` (or add a `ready:true` field the getter sets), keeping test/e2e rigs from racing the build. Files: `src/components/map/Map3D/Map3D.jsx:130`, `map3dScene.js` build completion.
 
 

@@ -586,11 +586,28 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
     }, [dragging, flushSave, handlePointerUp, handleItemPointerUpHook, handleGridPointerUp, handleSelectPointerUp, handlePanEnd, handleSpellPointerUp, handleSpellDragEnd, handleRulerPointerUp, placedItems, mapData, setMapData, setPlacedItems, spellDraft, spellMode, addOverlay, shapeParams, dragOverlay, rotateOverlay, overlays, getGridFromEvent, clientToSVG, updateOverlayImmediate, rulerMode, svgRef]);
 
     const handleToolPointerLeave = useCallback((e) => {
-        flushSave();
+        // ONE flush per stroke (backlog 2026-12-06 run BF twin census, live-
+        // proved): the pointer-up above already committed the stroke document,
+        // and a pointerleave that follows a completed up — an inter-stroke
+        // harness/pointer move, or the boundary events a pointer-capture
+        // release re-fires — must NEVER flush a second time. On a healthy lane
+        // the up-flush consumes pendingSaveRef and the leave flush was an
+        // invisible no-op; on a FAILING lane `requeueFailedSave` has restored
+        // the rejected document to the queue and the 2 s ladder owns it, so the
+        // unconditional leave flush re-PUT the SAME bytes ~20–40 ms after the
+        // up leg — doubling the red console and eating ladder rung 1. Only a
+        // leave that IS the gesture's commit seam (a gesture still live when the
+        // pointer left the canvas — the capture-loss fallback) may flush.
+        // Persistence is otherwise unchanged: every queued document still rides
+        // the 1 s autosave debounce, the unmount flush and the pagehide
+        // keepalive safety net.
+        if (painting || dragging || itemDragging || selectStart.current || moveStartGrid.current) {
+            flushSave();
+        }
         handleItemPointerLeave();
         handleGridPointerLeave(e);
         handleSelectPointerUp(e, placedItems, mapData, setMapData, setPlacedItems);
-    }, [flushSave, handleItemPointerLeave, handleGridPointerLeave, handleSelectPointerUp, placedItems, mapData, setMapData, setPlacedItems]);
+    }, [painting, dragging, itemDragging, selectStart, moveStartGrid, flushSave, handleItemPointerLeave, handleGridPointerLeave, handleSelectPointerUp, placedItems, mapData, setMapData, setPlacedItems]);
 
     const handleSetRulerMode = useCallback((value) => {
         setRulerMode(value);
