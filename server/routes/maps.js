@@ -592,6 +592,47 @@ export function outdoorRowsShapeError(body) {
   return riversShapeError(body?.rivers) || roadsShapeError(body?.roads);
 }
 
+// players[] ENTRY-shape guard (backlog 2026-12-06 run BF): the top-level
+// whitelist (MAP_DOC_TOP_LEVEL_KEYS) and the erasure guard police the
+// `players` FIELD, but the shape of its entries was the whole-doc lanes'
+// blind spot — a hand-authored token with `x`/`y` (or string/NaN coords)
+// persisted verbatim, and the mounted board then flooded ~68 `Received NaN
+// for the cx/cy attribute` console errors per render (Players.jsx feeds
+// gridX/gridY straight into <circle>/<text> geometry). Mirrors the rivers/
+// roads register: refuse BEFORE any write with the canonical "Map save
+// rejected: …" 400 naming EVERY offending token (capped, rest counted) —
+// named by `name`, else `id`, else the entry index — so one refusal teaches
+// the whole fix. Runs on BOTH write lanes AFTER normalizePlayerIds, where
+// route-fed entries are already objects carrying ids; the helper stays
+// standalone-safe for null/array/primitive entries too. Only PRESENCE on the
+// grid is policed, not bounds — an off-grid token renders outside the board
+// but never as NaN (the walls/terrain bounds gates cover those fields).
+// Absent/null `players` passes — the erasure guard owns the omission-vs-null
+// protocol, this guard never over-validates documents that carry no tokens.
+const isTokenCoord = (value) => typeof value === 'number' && Number.isFinite(value);
+const tokenLabel = (entry, i) => {
+  const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+  const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
+  return name || id ? `player token "${name || id}" (entry ${i})` : `player token entry ${i}`;
+};
+
+export function playerTokenCoordsError(mapData) {
+  const players = mapData?.players;
+  if (players === undefined || players === null) return null;
+  if (!Array.isArray(players)) {
+    return 'Map save rejected: "players" must be a list of token objects carrying numeric gridX/gridY coordinates — got '
+      + rowKind(players) + '.';
+  }
+  const offenders = players
+    .map((entry, i) => ({ entry, i }))
+    .filter(({ entry }) => !(isTokenCoord(entry?.gridX) && isTokenCoord(entry?.gridY)))
+    .map(({ entry, i }) => `${tokenLabel(entry, i)}: numeric gridX/gridY required`);
+  if (offenders.length === 0) return null;
+  const listed = offenders.slice(0, 5).join('; ');
+  const more = offenders.length > 5 ? ` (+${offenders.length - 5} more)` : '';
+  return `Map save rejected: ${listed}${more}.`;
+}
+
 // Terrain-bounds guard (QD backlog 2026-11-24): outdoor terrain is keyed
 // "q,r" hex addresses (hexMapUtils.hexKey) over the hexCols×hexRows board the
 // document derives — hexCols = gridSize × GRID_COLS_MULTIPLIER, hexRows =
@@ -884,6 +925,19 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
     return res.status(400).json({ error: normalizedCreate.error });
   }
 
+  // players[] ENTRY-shape guard (backlog 2026-12-06 run BF, twin of the PUT
+  // leg): a token without numeric gridX/gridY would be stored verbatim and
+  // flood the mounted board with NaN render errors. Refusal writes no file.
+  // The refusal stamps its write_rejected audit row through the one shared
+  // helper — the run BA seam was PUT-scoped, but the run BF criterion asks
+  // every refused whole-doc write, create included, to be audit-visible.
+  const createCoordsError = playerTokenCoordsError(normalizedCreate.mapData);
+  if (createCoordsError) {
+    console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${createCoordsError}`);
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, createCoordsError);
+    return res.status(400).json({ error: createCoordsError });
+  }
+
   // Bounds guard on the create lane (terrain keys for outdoor docs, walls
   // rows for indoor docs — see refuseCreateBoundsError). No file is written
   // on refusal.
@@ -1140,6 +1194,17 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${normalizedPlayers.error}`);
     auditWriteRejected(audit, normalizedPlayers.error);
     return res.status(400).json({ error: normalizedPlayers.error });
+  }
+
+  // players[] ENTRY-shape guard (backlog 2026-12-06 run BF) — runs on the
+  // normalized doc, where every entry is an object carrying an id, so the
+  // refusal always names the offending token. A coordinate-less token would
+  // persist verbatim and flood the mounted board with NaN render errors.
+  const coordsError = playerTokenCoordsError(normalizedPlayers.mapData);
+  if (coordsError) {
+    console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${coordsError}`);
+    auditWriteRejected(audit, coordsError);
+    return res.status(400).json({ error: coordsError });
   }
 
   // One canonical gridSize rule for BOTH write lanes (backlog JII 2026-11-21):
