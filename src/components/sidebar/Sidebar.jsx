@@ -22,7 +22,13 @@ const RULES_TOAST_AUTO_HIDE_MS = 2500;
 const DICE_POPUP_AUTO_HIDE_MS = 4000;
 
 function openRules(showBlockedToast) {
-    const popup = window.open(RULES_URL, '_blank');
+    // Carry the current theme across so dnd-tools opens matching the GM's
+    // choice (dnd-tools reads ?theme= on load). Defaults to dark when unset.
+    let theme = 'dark';
+    try {
+        if (localStorage.getItem('theme') === 'light') theme = 'light';
+    } catch { /* storage unavailable — keep dark */ }
+    const popup = window.open(`${RULES_URL}?theme=${theme}`, '_blank');
     // Blocked popups return falsy — without this the click looked dead
     // (no toast, no view change; live-simulated with window.open→null).
     if (!popup) showBlockedToast(RULES_POPUP_BLOCKED_MESSAGE);

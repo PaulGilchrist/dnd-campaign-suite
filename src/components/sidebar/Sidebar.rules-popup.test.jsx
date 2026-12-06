@@ -11,6 +11,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import Sidebar from './Sidebar.jsx';
 
 const RULES_URL = 'https://paulgilchrist.github.io/dnd-tools/rules/general';
+// openRules now appends ?theme= so dnd-tools opens matching the GM's choice.
+// jsdom has no stored theme, so the carried value defaults to dark.
+const RULES_URL_THEMED = `${RULES_URL}?theme=dark`;
 const BLOCKED_COPY = 'Popup blocked — allow popups for this site to open the Rules reference';
 
 function renderSidebar() {
@@ -45,7 +48,7 @@ describe('Sidebar Rules launchpad popup-block feedback', () => {
     renderSidebar();
     fireEvent.click(screen.getByRole('button', { name: /Rules/ }));
 
-    expect(openSpy).toHaveBeenCalledWith(RULES_URL, '_blank');
+    expect(openSpy).toHaveBeenCalledWith(RULES_URL_THEMED, '_blank');
     const toast = toastNode();
     expect(toast).not.toBeNull();
     expect(toast).toHaveAttribute('role', 'status');
@@ -59,7 +62,7 @@ describe('Sidebar Rules launchpad popup-block feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: /Rules/ }));
 
     expect(openSpy).toHaveBeenCalledTimes(1);
-    expect(openSpy).toHaveBeenCalledWith(RULES_URL, '_blank');
+    expect(openSpy).toHaveBeenCalledWith(RULES_URL_THEMED, '_blank');
     expect(toastNode()).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
