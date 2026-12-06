@@ -108,6 +108,9 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
         // The board's honest flag: the disk does NOT hold what it renders.
         expect(result.current.saveFailed).toBe(true);
+        // Mid-ladder (rung 1 of 6): still the generic "still trying" face
+        // (backlog 2026-12-05 run BE, indoor twin).
+        expect(result.current.saveRetryExhausted).toBe(false);
 
         // Retry rung 1 = 2s (not the 1s autosave debounce), rung 2 = 4s, each
         // carrying the same unsaved document.
@@ -126,6 +129,7 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         await walkTimers(8000);
         expect(saveMapDataSpy.mock.calls.length).toBeGreaterThan(3);
         expect(result.current.saveFailed).toBe(false);
+        expect(result.current.saveRetryExhausted).toBe(false);
 
         // Settled: the saved document replays nothing.
         const settled = saveMapDataSpy.mock.calls.length;
@@ -180,12 +184,19 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         // hard-offline tab forever (the document stays queued behind the
         // visible strip).
         expect(attempts).toBe(7);
+        // Exhausted: real state the shared strip branches its stopped-retries
+        // copy on — no further automatic attempt will ever fire.
+        expect(result.current.saveRetryExhausted).toBe(true);
         await walkTimers(120000);
         expect(saveMapDataSpy).toHaveBeenCalledTimes(attempts);
+        expect(result.current.saveRetryExhausted).toBe(true);
 
-        result.current.retrySave();
+        await act(async () => { result.current.retrySave(); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(attempts + 1);
         expect(result.current.saveFailed).toBe(true);
+        // The click clears the cap, so the strip drops back to the generic
+        // mid-ladder face the instant the fresh ladder starts running.
+        expect(result.current.saveRetryExhausted).toBe(false);
 
         // The ladder restarted, so a fresh edit's document goes out on the
         // normal debounce and the strip clears when that write lands.
@@ -198,6 +209,7 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         await walkTimers(6000);
         expect(saveMapDataSpy.mock.calls.at(-1)[2].marchingOrder).toEqual(['Gandalf', 'Vax']);
         expect(result.current.saveFailed).toBe(false);
+        expect(result.current.saveRetryExhausted).toBe(false);
     });
 
     // ─── 4xx fail-fast (backlog 2026-12-05 run BA, indoor twin) ─────────────

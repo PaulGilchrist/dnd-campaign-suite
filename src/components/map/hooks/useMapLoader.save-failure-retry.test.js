@@ -114,12 +114,15 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
+    // Rungs 1–2 burned, five left: still the generic mid-ladder face.
+    expect(result.current.saveRetryExhausted).toBe(false);
 
     // Server comes back: the retry lands and the failure state clears itself.
     saveMapDataSpy.mockResolvedValue({});
     await act(async () => { vi.advanceTimersByTime(8000); });
     expect(saveMapDataSpy.mock.calls.length).toBeGreaterThan(3);
     expect(result.current.saveFailed).toBe(false);
+    expect(result.current.saveRetryExhausted).toBe(false);
 
     // Settled: the saved document replays nothing.
     const settled = saveMapDataSpy.mock.calls.length;
@@ -169,17 +172,29 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     failNextSaves();
 
     paint(result, '7,7');
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    // Mid-ladder (rung 1 of 6): the strip keeps the generic "still trying"
+    // face — saveRetryExhausted only flips when the final rung fails
+    // (backlog 2026-12-05 run BE).
+    expect(result.current.saveRetryExhausted).toBe(false);
     await walkTimers(120000);
     const attempts = saveMapDataSpy.mock.calls.length;
     // 1 debounce + 6 backoff rungs, then silence: no timer floods a hard-offline
     // tab forever (the document stays queued behind the visible strip).
     expect(attempts).toBe(7);
+    // Exhausted: real state (not ref-only) the shared strip branches its
+    // stopped-retries copy on — no further automatic attempt will ever fire.
+    expect(result.current.saveRetryExhausted).toBe(true);
     await walkTimers(120000);
     expect(saveMapDataSpy).toHaveBeenCalledTimes(attempts);
+    expect(result.current.saveRetryExhausted).toBe(true);
 
-    result.current.retrySave();
+    await act(async () => { result.current.retrySave(); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(attempts + 1);
     expect(result.current.saveFailed).toBe(true);
+    // The click clears the cap — the strip drops back to the generic face the
+    // instant the fresh ladder starts running.
+    expect(result.current.saveRetryExhausted).toBe(false);
 
     // The ladder restarted, so a fresh edit's document goes out on the normal
     // debounce and the strip clears when that write lands.
@@ -191,6 +206,7 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     await walkTimers(6000);
     expect(saveMapDataSpy.mock.calls.at(-1)[2].walls).toEqual([...SAVED_WALLS, '7,7', '7,8']);
     expect(result.current.saveFailed).toBe(false);
+    expect(result.current.saveRetryExhausted).toBe(false);
   });
 
   // ─── 4xx fail-fast (backlog 2026-12-05 run BA) ────────────────────────────

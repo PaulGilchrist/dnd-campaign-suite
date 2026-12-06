@@ -211,7 +211,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     const {
         mapData, setMapData, placedItems, setPlacedItems, flushSave,
-        saveFailed, saveFailureCopy, retrySave, mergeUnflushedPlayers,
+        saveFailed, saveFailureCopy, saveRetryExhausted, retrySave, mergeUnflushedPlayers,
     } = useMapLoader({
         campaignName, characters, mapName, mapDisplayName, gridSize, setGridSize, isLocalhost,
         onLoadRejected: showMapNotice,
@@ -1070,7 +1070,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 board's honest flag that a whole-doc autosave was REFUSED — the
                 loader keeps the document queued and retries, and this clears
                 itself the moment a flush succeeds. */}
-            <MapSaveStatus saveFailed={saveFailed} failureCopy={saveFailureCopy} onRetry={retrySave} />
+            <MapSaveStatus saveFailed={saveFailed} failureCopy={saveFailureCopy} retryExhausted={saveRetryExhausted} onRetry={retrySave} />
         </div>
     );
 }

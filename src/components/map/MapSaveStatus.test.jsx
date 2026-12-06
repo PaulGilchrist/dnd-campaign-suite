@@ -10,6 +10,7 @@ import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import MapSaveStatus from './MapSaveStatus.jsx';
 import { SAVE_FAILED_COPY } from '../../services/ui/saveErrorCopy.js';
+import { SAVE_RETRY_EXHAUSTED_COPY } from '../../services/maps/mapSaveFailure.js';
 
 describe('MapSaveStatus', () => {
     it('renders nothing while the board is clean', () => {
@@ -57,5 +58,53 @@ describe('MapSaveStatus', () => {
             <MapSaveStatus saveFailed failureCopy={null} onRetry={() => {}} />
         );
         expect(container.querySelector('.map-save-status')).toHaveTextContent(SAVE_FAILED_COPY);
+    });
+
+    // Exhausted ladder (backlog 2026-12-05 run BE): mid-ladder legs (rungs
+    // 1–5) keep the generic "still trying" copy verbatim; once the final rung
+    // fails the loader flips retryExhausted and the strip swaps to the
+    // stopped-retries face saying the Retry click is the only recovery left.
+    // The loaders hand the TRANSIENT legs the generic copy as `failureCopy`
+    // (mapSaveFailureCopy never returns null on a real failure), so the
+    // exhausted face must outrank a failureCopy that is just the generic law.
+    it('a mid-ladder failure (retryExhausted false) shows the generic transient copy unchanged', () => {
+        const { container } = render(
+            <MapSaveStatus saveFailed failureCopy={SAVE_FAILED_COPY} retryExhausted={false} onRetry={() => {}} />
+        );
+        expect(container.querySelector('.map-save-status')).toHaveTextContent(SAVE_FAILED_COPY);
+    });
+
+    it('an exhausted ladder shows the stopped-retries copy with the Retry control still armed', () => {
+        const onRetry = vi.fn();
+        const { container } = render(
+            <MapSaveStatus saveFailed failureCopy={SAVE_FAILED_COPY} retryExhausted onRetry={onRetry} />
+        );
+        const strip = container.querySelector('.map-save-status');
+        expect(strip).toHaveAttribute('role', 'alert');
+        expect(strip).toHaveTextContent(SAVE_RETRY_EXHAUSTED_COPY);
+        expect(SAVE_RETRY_EXHAUSTED_COPY).toBe('Automatic retries stopped — Retry to save.');
+        // The generic "still trying" copy must NOT survive the swap.
+        expect(strip.textContent).not.toContain(SAVE_FAILED_COPY);
+        const retry = container.querySelector('button.map-save-status-retry');
+        expect(retry).toBeTruthy();
+        fireEvent.click(retry);
+        expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it('an exhausted ladder with no failureCopy (null) also shows the stopped-retries face', () => {
+        const { container } = render(
+            <MapSaveStatus saveFailed failureCopy={null} retryExhausted onRetry={() => {}} />
+        );
+        expect(container.querySelector('.map-save-status')).toHaveTextContent(SAVE_RETRY_EXHAUSTED_COPY);
+    });
+
+    it('a named 4xx refusal copy outranks the exhausted face (its ladder never runs)', () => {
+        const refusal = 'Map save rejected: unknown map field(s): bogusField — a map document may only carry known fields.';
+        const { container } = render(
+            <MapSaveStatus saveFailed failureCopy={refusal} retryExhausted onRetry={() => {}} />
+        );
+        const strip = container.querySelector('.map-save-status');
+        expect(strip).toHaveTextContent('unknown map field(s): bogusField');
+        expect(strip.textContent).not.toContain('Automatic retries stopped');
     });
 });

@@ -14,6 +14,7 @@
 // sticky variant (pointer-events on, no auto-hide): a data-loss warning that
 // fades away after 4 s would be the same silence in a nicer coat.
 import { SAVE_FAILED_COPY } from '../../services/ui/saveErrorCopy.js';
+import { SAVE_RETRY_EXHAUSTED_COPY } from '../../services/maps/mapSaveFailure.js';
 import './MapSaveStatus.css';
 
 // `failureCopy` lets a loader name the server's refusal reason when the PUT
@@ -22,11 +23,25 @@ import './MapSaveStatus.css';
 // says WHY and waits for the author's fix + Retry instead of a silent ladder.
 // Transient legs (network abort, 5xx) pass no copy and keep the generic
 // SAVE_FAILED_COPY while their ladder self-heals behind the scenes.
-const MapSaveStatus = ({ saveFailed, failureCopy, onRetry }) => {
+//
+// `retryExhausted` (backlog 2026-12-05 run BE): once the bounded ladder burns
+// its final rung nothing fires automatically — a recovered server will NOT
+// self-heal the queued document — so the transient face swaps to the stopped-
+// retries copy telling the author the Retry click is the only remaining
+// recovery path. A named 4xx refusal keeps its own copy (its ladder never
+// runs, so it never exhausts).
+const MapSaveStatus = ({ saveFailed, failureCopy, retryExhausted, onRetry }) => {
     if (!saveFailed) return null;
+    // mapSaveFailureCopy hands the generic SAVE_FAILED_COPY for transient legs,
+    // so "a named copy" means a 4xx refusal string DIFFERENT from the generic
+    // law — only that outranks the exhausted face (its ladder never runs).
+    const namedCopy = failureCopy && failureCopy !== SAVE_FAILED_COPY;
+    const copy = namedCopy
+        ? failureCopy
+        : (retryExhausted ? SAVE_RETRY_EXHAUSTED_COPY : SAVE_FAILED_COPY);
     return (
         <div className="map-toast map-toast-sticky map-save-status" role="alert">
-            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" /> {failureCopy || SAVE_FAILED_COPY}
+            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" /> {copy}
             <button
                 type="button"
                 className="map-toast-dismiss map-save-status-retry"

@@ -1,5 +1,13 @@
 import { SAVE_FAILED_COPY } from '../ui/saveErrorCopy.js';
 
+// Exhausted-ladder strip copy (backlog 2026-12-05 run BE): once the bounded
+// retry ladder burns all its rungs, NOTHING fires automatically anymore — a
+// recovered server will NOT self-heal the queued document (live-proved: the
+// unblocked lane stayed unsaved until a manual Retry). The generic copy reads
+// as "it's still trying"; this variant tells the author the one remaining
+// recovery path is the Retry click beside it.
+export const SAVE_RETRY_EXHAUSTED_COPY = 'Automatic retries stopped — Retry to save.';
+
 // Shared fail-fast decision for BOTH map-doc loaders (indoor
 // components/map/hooks/useMapLoader.js + hex twin components/hex-map/hooks/
 // useMapLoader.js). The bounded retry ladder (2s doubling, 30s cap, 6 rungs)

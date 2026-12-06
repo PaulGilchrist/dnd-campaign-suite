@@ -575,6 +575,13 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     // Strip copy for the failed leg (4xx server refusal naming the rejected
     // fields vs the generic transient copy) — see mapSaveFailure.js.
     const [saveFailureCopy, setSaveFailureCopy] = useState(null);
+    // Ladder exhausted (backlog 2026-12-05 run BE, indoor twin): true once the
+    // final rung fails and NO further automatic attempts will fire — the strip
+    // branches its copy on this so the author knows a manual Retry is the only
+    // remaining recovery path. Real state (not ref-only) because the strip
+    // must re-render on it; cleared by every seam that restarts the ladder
+    // (Retry click, new edit) and by every success.
+    const [saveRetryExhausted, setSaveRetryExhausted] = useState(false);
     // Rejected-load fallback gate (backlog map-fresh-fallback-silent): armed
     // only by applyRejectedFreshMap, disarmed by the first real (non-view)
     // edit or after one view-normalize adoption. The persistence effect
@@ -641,7 +648,9 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         setSaveFailed(true);
         setSaveFailureCopy(mapSaveFailureCopy(error));
         if (isDeterministicSaveRejection(error)) return;
-        if (saveRetryRef.current > SAVE_RETRY_MAX_ATTEMPTS) return;
+        const exhausted = saveRetryRef.current > SAVE_RETRY_MAX_ATTEMPTS;
+        setSaveRetryExhausted(exhausted);
+        if (exhausted) return;
         armQueuedFlush(retryDelayMs(saveRetryRef.current));
     }, [armQueuedFlush]);
 
@@ -691,6 +700,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
                 saveRetryRef.current = 0;
                 setSaveFailed(false);
                 setSaveFailureCopy(null);
+                setSaveRetryExhausted(false);
             })
             // Silent by design: mapsService owns the ONE console line per failed
             // leg ("Error saving map data:") — planner dedupe law (7e7e872ac /
@@ -704,9 +714,12 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     flushSaveRef.current = flushSave;
 
     // The failure strip's Retry control: clears the backoff cap and pushes the
-    // queued document out immediately (no-ops on a clean board).
+    // queued document out immediately (no-ops on a clean board). The exhausted
+    // flag clears with the cap so the strip drops the stopped-retries copy the
+    // moment a fresh ladder starts (backlog 2026-12-05 run BE, indoor twin).
     const retrySave = useCallback(() => {
         saveRetryRef.current = 0;
+        setSaveRetryExhausted(false);
         flushSave();
     }, [flushSave]);
 
@@ -906,6 +919,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         // A genuinely new document restarts the retry ladder (the edit is also
         // the author's own retry intent).
         saveRetryRef.current = 0;
+        setSaveRetryExhausted(false);
         armQueuedFlush(HEX_AUTOSAVE_DEBOUNCE_MS);
     }, [campaignName, mapName, loading, terrain, rivers, roads, pois, gridSize, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
 
@@ -961,7 +975,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         needsResetViewRef, storedViewRef,
         hexMapNameRef,
         hexMapDisplayNameRef,
-        saveFailed, saveFailureCopy, retrySave,
+        saveFailed, saveFailureCopy, saveRetryExhausted, retrySave,
         mergeUnflushedMarchingOrder,
     };
 }

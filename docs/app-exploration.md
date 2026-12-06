@@ -127,7 +127,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- 2026-12-05 (run BE): after the map-save retry ladder exhausts its 6 rungs, the strip keeps reading the generic `Save failed — nothing was saved. Try again.` with no indication that automatic retries have STOPPED and that a server recovery will NOT self-heal (live-proved: unblocked lane stayed unsaved until a manual Retry) — an exhausted-state copy variant (e.g. `Automatic retries stopped — Retry to save.`) would tell the board's only remaining recovery path is a click. `src/components/map/MapSaveStatus.jsx` + the `saveFailed`/retry-count plumbing in `src/components/map/hooks/useMapLoader.js` (:126-161) — the retry counter is a ref, so the strip needs a capped-state signal to branch copy on.
 - 2026-12-05 (run BE): QMS bestiary rows carry their accessible name glued from three spans (`"GoblinCR 0.25 · humanoid"` — no `Select Goblin`-style aria-label, unlike the EB lane's `role=checkbox aria-label="Select Goblin"` face); selection state rides `aria-pressed` on `.qms-row` but the spoken/queried name doesn't announce the action, and test locators must regex the glued string. A `aria-label={"Select " + monster.name}` on the row button would align the two bestiary pickers. `src/components/initiative/QuickMonsterSpawn.jsx:171-176`.
 
 
