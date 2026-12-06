@@ -140,7 +140,5 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-06 (run BH):** the `.spell-overlay-controls` panel spans the FULL board width as a top bar (bbox 196,102 → 1516×67) and silently intercepts grid clicks over the board's top rows while the wand is armed — a placement click there fires nothing (no zone, no feedback). UX: either dock it narrower/floating, or suppress clicks that land on the bar with a hint. (harness also hit this — cost two wasted probes) (`src/components/map/Map.jsx` panel host, `SpellOverlayControls.css`)
-
 
 
