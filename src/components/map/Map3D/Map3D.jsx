@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Map3DScene } from './map3dScene.js';
 import { buildCensusLine } from './map3dCensus.js';
+import { ActiveOverlays } from '../SpellOverlayControls.jsx';
+import { isValidOverlay } from '../../../models/SpellOverlay.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import './Map3D.css';
 
@@ -21,7 +23,7 @@ function computePlayerAvatars(players, characters, campaignName) {
     return avatars;
 }
 
-function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, ghostCells, onExit }) {
+function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onExit }) {
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
@@ -181,6 +183,25 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
         [walls, placedItems, players, fog, isLocalhost, ghostCells]
     );
 
+    // Overlay manage lane (backlog 2026-12-06 BI): the 3D tier already mirrors
+    // overlay rows live via the patch effect above — this card gives that
+    // mirror the SAME manage face the 2D panel shows: the exported
+    // ActiveOverlays component (identical chips + Clear All) mounted in a
+    // `.spell-overlay-controls` card floating bottom-right INSIDE the
+    // viewport (it is position:relative, so the 2D card's absolute-docked
+    // chrome idiom transfers unchanged). Board scope is inherited, not
+    // re-derived: the overlays prop is useSpellOverlay's per-map filtered
+    // view, and remove/clear ride the parent's hook handlers — including the
+    // root-mounted SpellOverlayConfirmModal named-confirm tier (it mounts
+    // outside Map.jsx's viewMode branch, so it is live while 3D dwells).
+    // Manage-ONLY by design: no wand/params placement UI — 2D stays the
+    // placement lane (a 3D-ground raycast is explicitly out of scope).
+    // Malformed rows get no chip and no vote, exactly like the 2D panel.
+    const visibleOverlays = useMemo(
+        () => (overlays || []).filter(isValidOverlay),
+        [overlays]
+    );
+
     return (
         <div className="map3d">
             <div className="toolbar-row no-print">
@@ -218,6 +239,20 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             <div className="map3d-viewport" ref={containerRef}>
                 {initError && <div className="map3d-error">{initError}</div>}
                 {!initError && !ready && <div className="map3d-loading">Loading 3D map…</div>}
+                {/* Zero valid rows hides the whole card — the same zero-face
+                    law as the 2D panel (no `Active (0)` ghost). */}
+                {visibleOverlays.length > 0 && (
+                    <div className="spell-overlay-controls">
+                        <div className="spell-overlay-header">
+                            <i className="fa-solid fa-wand-magic-sparkles"></i> Spell Overlay
+                        </div>
+                        <ActiveOverlays
+                            overlays={visibleOverlays}
+                            onClearAll={onClearOverlays}
+                            onRemoveOverlay={onRemoveOverlay}
+                        />
+                    </div>
+                )}
             </div>
         </div>
     );

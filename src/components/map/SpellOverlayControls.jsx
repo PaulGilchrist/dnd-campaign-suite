@@ -81,7 +81,12 @@ const ShapeParamsRow = ({ selectedShape, shapeParams, handleParamChange, isActiv
 const overlayChipLabel = (overlay) =>
     `${SHAPE_LABELS[overlay.shape] || overlay.shape} (${overlay.startGridX},${overlay.startGridY})`;
 
-const ActiveOverlays = ({ overlays, onClearAll, onRemoveOverlay }) => (
+// Exported so the 3D tier (Map3D) can mount the identical Active-list +
+// Clear All face over its canvas (backlog 2026-12-06 BI): same component,
+// same chips, same named-confirm lanes — the 3D card is manage-only (no
+// wand/params), 2D stays the placement lane. Callers pre-screen with
+// isValidOverlay (this file's own usage below is the pattern).
+export const ActiveOverlays = ({ overlays, onClearAll, onRemoveOverlay }) => (
     <div className="spell-overlay-active">
         <div className="spell-overlay-active-header">
             Active ({overlays.length})

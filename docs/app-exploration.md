@@ -144,7 +144,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-06 run BI] 3D tier is an overlay read-only mirror.** While the canvas dwells, no Spell wand / controls card / Active-list mounts, so zones added or rotated on another board visibly appear in 3D but cannot be placed, edited, or cleared from it (2D round-trip required). If parity is wanted (the 2D visitor toolbar already keeps the authoring posture), at least the Active list + Clear All could mount in the 3D header; a 3D-ground placement raycast is the bigger lift and can stay out of scope. Files: `src/components/map/Map3D/Map3D.jsx`, `Map.jsx` view-mode branch.
 - **[2026-12-06 run BI] Malformed JSON bodies answer HTML on entity lanes, JSON on others.** `PUT /api/campaigns/:c/settlements/<name>` with unparseable JSON returns Express’s default HTML `SyntaxError` page (status 400 honest, shape not); the log lane answers a structured JSON 400 (`entity.parse.failed` doctrine per playbook §14). A client that parses JSON on error shows “Unexpected token <” nonsense for these lanes. Suggested: one app-level JSON `errorHandler` for `entity.parse.failed` naming the body problem, mounted once in `server.js`. Files: `server.js`, `server/utils/asyncHandler.js`.
 
 

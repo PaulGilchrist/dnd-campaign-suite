@@ -690,6 +690,14 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     fog={fog}
                     npcImages={npcImages}
                     overlays={overlays}
+                    // Overlay manage lane (backlog 2026-12-06 BI): the 3D card
+                    // removes/clears through the SAME hook handlers the 2D
+                    // panel arms — the overlays prop is already the hook's
+                    // board-scoped view, and the named-confirm modal mounts at
+                    // this root outside the viewMode branch. Manage-only: the
+                    // wand/params placement lanes stay 2D.
+                    onRemoveOverlay={removeOverlay}
+                    onClearOverlays={clearOverlays}
                     // Hoisted last-known lane (Item 7): the exact ghostCells
                     // value the 2D PlacedItems receives — the 3D ghost face is
                     // the same derived memory, never a second tracker.
