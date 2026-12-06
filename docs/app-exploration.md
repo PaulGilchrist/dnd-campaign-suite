@@ -144,7 +144,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-06 run BI] Malformed JSON bodies answer HTML on entity lanes, JSON on others.** `PUT /api/campaigns/:c/settlements/<name>` with unparseable JSON returns Express’s default HTML `SyntaxError` page (status 400 honest, shape not); the log lane answers a structured JSON 400 (`entity.parse.failed` doctrine per playbook §14). A client that parses JSON on error shows “Unexpected token <” nonsense for these lanes. Suggested: one app-level JSON `errorHandler` for `entity.parse.failed` naming the body problem, mounted once in `server.js`. Files: `server.js`, `server/utils/asyncHandler.js`.
 
 
 
