@@ -39,3 +39,39 @@ Port the proven pattern a third time. In `src/components/map/hooks/useMapLoader.
 ## Severity
 
 Data integrity risk — a GM's authored walls are silently destroyed whenever two GM tabs edit one map concurrently (a normal co-working pattern); zero feedback makes it unfindable except by diffing the board against your own memory. Same severity posture as the two resolved twins.
+
+## Resolution
+
+**DISPROVED-BY-POLICY — owner ruling 2026-12-05 (no code changed, fix cancelled in flight).**
+
+The GM is a single person on a single machine. The GM MAY keep several tabs open simultaneously
+(e.g. a TV/screen tab alongside a working tab, or a map tab alongside an initiative-tracker tab),
+but only ONE tab is ever ACTIVE — all of the GM's editing input (clicks, drags, typing) happens in
+that single active tab. CONCURRENT/SIMULTANEOUS GM editing from two tabs is therefore the
+impossible scenario this bug assumes: it is NOT a supported situation and bugs of this class are
+not bugs (AGENTS.md "Single GM Machine", MANDATORY). Never fix them, never design merge-on-adoption
+protection for them, and never reproduce them as a two-GM-tab simultaneous-edit scenario in
+QA/exploration runs. Sequential tab-to-tab editing (finish and settle in one tab, then edit in
+another) remains fine and already self-serializes — this bug's own sequential CONTROL leg proves
+every edit lands when strokes are not simultaneous.
+
+Process record for this fix attempt:
+
+- The mechanical face WAS reproducible live in `test-campaign` (API-seeded sandbox `Fix Walls Sbx`,
+  two localhost tabs, victim tab painting a cell and holding the pointer while the other tab
+  completed + flushed a stroke: the held cell vanished from the victim's board and never reached
+  disk, zero console) — the analysis in this file was technically accurate against `useSSESync.js`
+  wholesale `walls` adoption.
+- A fix (third `mergeUnflushed*` twin: `mergeUnflushedWalls` in the indoor `useMapLoader` routed by
+  `useSSESync`, + regression test) was implemented and green, then **fully reverted** when the
+  owner ruling arrived mid-run. Working tree back to HEAD for
+  `src/components/map/hooks/useSSESync.js`, `src/components/map/hooks/useMapLoader.js`,
+  `src/components/map/Map.jsx`; new test file `src/components/map/hooks/useSSESync.unflushed-walls.test.js`
+  deleted; map hooks suite at HEAD (284 tests green); sandbox map DELETED (ghost GET 404);
+  change-data cleared to `{}` and log `[]`.
+- Prior same-family merges stay shipped as-is: indoor `players[]` (`bdbdb850d`) and hex
+  `marchingOrder` (`09c806b5e`) — they also guard player-writable token/travel data. The
+  `mergeUnflushed*` pattern will NOT be extended to any further GM-editor lane (`walls`,
+  `revealed`, `items`, `pois` stay wholesale-adopt/LWW by design).
+
+Disposition: moved to `resolved/`.
