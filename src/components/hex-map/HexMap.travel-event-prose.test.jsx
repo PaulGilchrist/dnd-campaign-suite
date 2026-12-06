@@ -169,7 +169,9 @@ function renderHex({ tm, addEntry }) {
     useMonstersData.mockReturnValue({ monsters: [], loading: false, error: null });
     useTravelManagement.mockReturnValue(tm);
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
-    render(<HexMap campaignName="test" mapName="test-map" />);
+    // GM origin: the combat-accept chain is now gated to localhost (visitor
+    // refusal pinned in HexMap.visitor-event-accept.test.jsx).
+    render(<HexMap campaignName="test" mapName="test-map" isLocalhost />);
     fireEvent.click(screen.getByTestId('tool-travel'));
 }
 

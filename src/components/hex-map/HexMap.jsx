@@ -50,7 +50,7 @@ import usePoiManagement from './hooks/usePoiManagement.js';
 import useMapLoader from './hooks/useMapLoader.js';
 import useTravelToolSync from './hooks/useTravelToolSync.js';
 import useArrivalEchoNotice from './hooks/useArrivalEchoNotice.js';
-import { TRIP_ARRIVAL_TOAST_MESSAGE } from '../../services/maps/travelSession.js';
+import { TRIP_ARRIVAL_TOAST_MESSAGE, VISITOR_COMBAT_ACCEPT_REFUSAL } from '../../services/maps/travelSession.js';
 import useEncounterGeneration from './hooks/useEncounterGeneration.js';
 import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import './HexMap.css';
@@ -230,6 +230,21 @@ function applyHexViewPass({
 function hexTerrainAt(terrain, pos) {
     const terrainKey = pos ? hexKey(pos.q, pos.r) : null;
     return terrainKey ? terrain[terrainKey] || 'plains' : null;
+}
+
+// Visitor-origin combat-accept gate (bug-visitor-travel-event-accept-half-
+// applies): a combat event's Accept consequences straddle gated and open
+// server lanes — the battle-map spawn 403s and the activeCreatureName write
+// 400s for network origins, while the shared combatSummary replace, the
+// sessionState phase flip and the event consumption all LAND. One visitor
+// click used to half-apply (GM roster evicted, ghost turn pointer, zero
+// visible feedback). The handler refuses these presses BEFORE anything
+// consumes travel-pendingEvent; Skip/Reroll stay shared adjudication by
+// design, and non-combat Accept is unchanged on every origin. Hoisted to
+// module scope (file-local pure predicate) to keep the handler inside the
+// eslint complexity ceiling.
+function isVisitorCombatAccept(pendingEvent, isLocalhost) {
+    return !!pendingEvent && pendingEvent.type === 'combat' && !isLocalhost;
 }
 
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName }) {
@@ -631,6 +646,18 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
 
     // ── Event handlers ──
     const handleEventAccept = useCallback(() => {
+        // Fail-fast BEFORE anything consumes the shared event (see the
+        // isVisitorCombatAccept law above): refuse a visitor-origin combat
+        // Accept with a visible named refusal + one advisory audit row, and
+        // write NOTHING else — the event stays pending for the GM.
+        const pending = travelMgmt.pendingEvent;
+        if (isVisitorCombatAccept(pending, isLocalhost)) {
+            const pos = travelMgmt.currentPosition || partyPosition;
+            showMapToast(VISITOR_COMBAT_ACCEPT_REFUSAL, 4000);
+            logTravel('event_accept_refused', pos, hexTerrainAt(terrain, pos), weather,
+                { evt: pending, refusal: 'gm-only' });
+            return;
+        }
         const evt = travelMgmt.acceptEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
         const tileTerrain = hexTerrainAt(terrain, pos);
@@ -683,7 +710,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             }
         }
         logTravel('event_accept', pos, tileTerrain, weather, { evt });
-    }, [travelMgmt, partyPosition, handleStartEncounter, generateMonsterPlacements, handleGenerateWeather, terrain, weather, logTravel, campaignName, characters]);
+    }, [travelMgmt, partyPosition, handleStartEncounter, generateMonsterPlacements, handleGenerateWeather, terrain, weather, logTravel, campaignName, characters, isLocalhost, showMapToast]);
 
     const handleEventSkip = useCallback(() => {
         const evt = travelMgmt.pendingEvent;
@@ -1027,6 +1054,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 <EventDialog
                     event={travelMgmt.pendingEvent}
                     rerollsRemaining={travelMgmt.rerollsRemaining}
+                    isLocalhost={isLocalhost}
                     onAccept={handleEventAccept}
                     onSkip={handleEventSkip}
                     onReroll={handleEventReroll}

@@ -256,7 +256,9 @@ function renderEventAccept({ pendingEvent, travelOverrides = {}, mapOverrides = 
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
     useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: { q: 10, r: 5 }, ...mapOverrides }));
     useEncounterGeneration.mockReturnValue(encounter);
-    render(<HexMap campaignName="test" mapName="test-map" />);
+    // GM origin: the combat-accept chain is gated to localhost (visitor
+    // refusal pinned in HexMap.visitor-event-accept.test.jsx).
+    render(<HexMap campaignName="test" mapName="test-map" isLocalhost />);
     return { tm, addEntry };
 }
 

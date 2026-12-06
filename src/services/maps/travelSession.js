@@ -77,3 +77,20 @@ export function releaseTripOwner(campaignName) {
  */
 export const TRIP_ARRIVAL_MESSAGE = 'The party has arrived at their destination.';
 export const TRIP_ARRIVAL_TOAST_MESSAGE = 'Arrived at destination — travel complete';
+
+/**
+ * Visitor-origin combat-accept refusal copy (bug-visitor-travel-event-accept-
+ * half-applies): a combat event's Accept consequences (battle-map spawn, the
+ * initiative-board replace, the turn pointer, the session phase) ride GM-only
+ * server lanes, so a network-origin Accept now refuses BEFORE anything
+ * consumes the shared event. The EventDialog advisory line and the HexMap
+ * refusal toast share this module so the two faces stay honest (arrival-copy
+ * precedent above; exporting copy from a component file would also trip
+ * react-refresh). The toast anchors on the server's lane refusal wording
+ * ("Access denied: GM-only feature", maps.js/gmGuard) — the app's posture on
+ * every visitor-denied affordance.
+ */
+export const VISITOR_COMBAT_ACCEPT_REFUSAL =
+    'Access denied: GM-only feature — only the GM can Accept a combat encounter. Nothing was changed.';
+export const VISITOR_COMBAT_ACCEPT_HINT =
+    'Only the GM can Accept a combat encounter — the battle-map spawn and initiative start are GM-only. Skip and Re-roll are available to everyone at the table.';

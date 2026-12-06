@@ -1,3 +1,4 @@
+import { VISITOR_COMBAT_ACCEPT_HINT } from '../../services/maps/travelSession.js';
 
 const EVENT_ICONS = {
   combat: 'fa-solid fa-crosshairs',
@@ -26,7 +27,11 @@ const EVENT_TYPE_NAMES = {
   navigation: 'Navigation',
 };
 
-function EventDialog({ event, rerollsRemaining, onAccept, onSkip, onReroll }) {
+// isLocalhost mirrors the app's per-origin GM law (isLocalhostBrowser/
+// gmHost): fail-closed — a mount that does not pass it renders the visitor
+// face. Only the combat-accept advisory branches on it; Skip/Reroll stay
+// shared adjudication on every origin (run BG proved visitor Re-roll lands).
+function EventDialog({ event, rerollsRemaining, onAccept, onSkip, onReroll, isLocalhost = false }) {
   if (!event) return null;
 
   const icon = EVENT_ICONS[event.type] || 'fa-solid fa-circle';
@@ -76,6 +81,17 @@ function EventDialog({ event, rerollsRemaining, onAccept, onSkip, onReroll }) {
             <p className="event-dialog-hint">
               <i className="fa-solid fa-circle-info"></i>
               <span>Accepting only records this encounter — the GM adjudicates it off-map. Nothing spawns automatically.</span>
+            </p>
+          )}
+          {/* Visitor tier (bug-visitor-travel-event-accept-half-applies): the
+              dialog is adopted from the shared travel-pendingEvent key on every
+              tab, but a combat Accept's consequences are GM-only lanes — the
+              HexMap handler refuses visitor presses before anything is
+              consumed; this line says so BEFORE the dead click. */}
+          {event.type === 'combat' && !isLocalhost && (
+            <p className="event-dialog-hint">
+              <i className="fa-solid fa-circle-info"></i>
+              <span>{VISITOR_COMBAT_ACCEPT_HINT}</span>
             </p>
           )}
           <span className="event-dialog-terrain">Terrain: {event.terrain}</span>
