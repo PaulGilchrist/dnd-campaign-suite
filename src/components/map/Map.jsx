@@ -93,9 +93,16 @@ function getCursor({ panning, rulerMode, tool, moveOffset }) {
     return 'default';
 }
 
-function buildPendingOverlay(spellDraft, spellMode, shapeParams) {
+// Drag-hint-shape (cone/line/cube) render draft. The shared
+// SpellOverlayRenderer guard (isValidOverlay, per-active-map scope law
+// 2026-12-06) screens this draft like every committed row, so it carries the
+// active map's slug too (bug-overlay-pending-draft-missing-mapname). The
+// draft is board-local render input only — the committed add builds its own
+// fresh row via createOverlay and useSpellOverlay stamps mapName at the wire
+// seam, so the placed bytes are untouched.
+function buildPendingOverlay(spellDraft, spellMode, shapeParams, mapName) {
     if (!spellDraft) return null;
-    return { ...spellDraft, shape: spellMode, ...shapeParams, id: 'pending' };
+    return { ...spellDraft, shape: spellMode, ...shapeParams, id: 'pending', mapName };
 }
 
 // Click-select discriminator for placed items (backlog 2026-10-25: token
@@ -986,7 +993,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
                 <SpellOverlayRenderer
                     overlays={overlays}
-                    pendingOverlay={buildPendingOverlay(spellDraft, spellMode, shapeParams)}
+                    pendingOverlay={buildPendingOverlay(spellDraft, spellMode, shapeParams, mapName)}
                     onRotateStart={handleSpellRotateStart}
                 />
 
