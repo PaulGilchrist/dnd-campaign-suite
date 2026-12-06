@@ -59,15 +59,16 @@ describe('MarchingOrderPanel', () => {
     const leaderName = container => container.querySelector('.marching-order-leader .marching-order-name')?.textContent ?? null;
     const addButtons = container => [...container.querySelectorAll('.marching-order-add-btn')].map(el => el.textContent);
     // Rows are plain divs with no role; controls inside are buttons named by
-    // their title attribute, so locate the row by its name text and query by
-    // accessible role/name.
+    // their row-differentiated aria-label (`Move up <Name>` idiom — the title
+    // attribute stays the short generic tooltip), so locate the row by its
+    // name text and query by accessible role/composed name.
     const rowControl = (container, name, controlName) => {
         const row = [...container.querySelectorAll('.marching-order-row')]
             .find(r => within(r).queryByText(name));
-        return within(row).getByRole('button', { name: controlName });
+        return within(row).getByRole('button', { name: `${controlName} ${name}` });
     };
     // queryAllBy (not getAllBy): the exhausted-roster arm asserts zero toggles.
-    const insertToggles = container => within(container).queryAllByRole('button', { name: 'Insert before' });
+    const insertToggles = container => within(container).queryAllByRole('button', { name: /^Insert before .+/ });
     const pickerLists = container => [...container.querySelectorAll('.marching-order-insert-list')];
     const pickerButtons = container => pickerLists(container).flatMap(l => [...l.querySelectorAll('.marching-order-insert-btn')].map(el => el.textContent));
     const listFaces = container => [...container.querySelector('.marching-order-list').children]
@@ -79,6 +80,32 @@ describe('MarchingOrderPanel', () => {
         fireEvent.click(screen.getByLabelText('Close marching order'));
         expect(onClose).toHaveBeenCalledTimes(1);
         expect(setMarchingOrder).not.toHaveBeenCalled();
+    });
+
+    it('every row button carries a row-differentiated aria-label embedding the character name, titles intact, unique panel-wide', () => {
+        const { container } = renderPanel({ initialOrder: ['Alice', 'Bob'], roster: fullRoster });
+        // The four actions per row: short generic title tooltip preserved,
+        // accessible name is the verb + row character (app-wide idiom).
+        const ROW_ACTIONS = [
+            ['Insert before', 'Insert before'],
+            ['Move up', 'Move up'],
+            ['Move down', 'Move down'],
+            ['Remove from order', 'Remove from order'],
+        ];
+        for (const name of ['Alice', 'Bob']) {
+            for (const [title, verb] of ROW_ACTIONS) {
+                const label = `${verb} ${name}`;
+                const btn = rowControl(container, name, verb);
+                expect(btn).toHaveAttribute('aria-label', label);
+                expect(btn).toHaveAttribute('title', title);
+                // Unique across the whole panel: exactly one button per label.
+                expect(within(container).getAllByRole('button', { name: label })).toHaveLength(1);
+            }
+        }
+        // No anonymous (title-only) duplicates of the four verbs remain.
+        for (const [, verb] of ROW_ACTIONS) {
+            expect(within(container).queryAllByRole('button', { name: verb })).toHaveLength(0);
+        }
     });
 
     it('renders rows in exact order with contiguous ranks, exactly one leader mark, images and initials — tolerating stale names', () => {

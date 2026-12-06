@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { TRAVEL_PACES, formatTravelTime, getHexTravelTime } from '../../services/campaign/travelService.js';
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
+import { TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+
+// Stale-arrival prose gate (improve 2026-12-05 run-AY quiet arming):
+// travel-lastMessage survives arrival BY DESIGN (the arrival toast + the
+// observer echo notice read it after the panel unmounts), and the deferred
+// resets no longer null it at arming. So a freshly armed planning panel with
+// NO route yet would otherwise open on the PREVIOUS session's arrival
+// sentence. A route always exists while the arrival prose is honest (arrival
+// is an advance seam), so route-less + arrival text = stale — suppress the
+// line, never the stored byte. Hoisted to keep TravelPanel under the
+// complexity cap.
+const staleArrivalEcho = (path, lastMessage) =>
+  (path?.length ?? 0) === 0 && lastMessage === TRIP_ARRIVAL_MESSAGE;
 
 // Exhausted-banner question gate (backlog 2026-10-30-AN): at party-max
 // exhaustion the Forced March button is natively disabled, so the two-choice
@@ -192,6 +205,28 @@ function TravelOwnHexHint({ visible }) {
   );
 }
 
+// Header message lane (stale-arrival gate + attribution row hoisted out of
+// TravelPanel to keep the main render under the complexity cap — sibling
+// pattern to TravelOwnHexHint above).
+function TravelHeaderMessage({ path, lastMessage }) {
+  if (!lastMessage || staleArrivalEcho(path, lastMessage)) return null;
+  return <span className="travel-panel-message">{lastMessage}</span>;
+}
+
+// Proposer attribution (improve 2026-12-05 run-AY): the panel auto-opens on
+// EVERY mounted board when any client arms travel mode — this line names WHO
+// proposed the trip (the label half of the shared travel-started-by stamp),
+// so a shared opening reads as a proposal, not a hijack.
+function TravelProposedByLine({ proposedBy }) {
+  if (!proposedBy) return null;
+  return (
+    <div className="travel-panel-hint travel-panel-proposed" role="note">
+      <i className="fa-solid fa-user-pen"></i>
+      <span>Travel proposed by {proposedBy}</span>
+    </div>
+  );
+}
+
 // Spent-day budget context (backlog 2026-10-27-M): accruedCost deliberately
 // survives arrival/cancel (same-day trips share the day's pool), so a freshly
 // planned trip on an already-spent day reject-flags the exhausted banner with
@@ -243,6 +278,7 @@ function TravelPanel({
   dailyBudget,
   dayExhausted,
   lastMessage,
+  proposedBy = '',
   hexesRemaining,
   isTravelActive,
   pendingEvent,
@@ -348,13 +384,13 @@ function TravelPanel({
         <span className="travel-panel-title">
           <i className="fa-solid fa-route"></i> Travel Mode
         </span>
-        {lastMessage && (
-          <span className="travel-panel-message">{lastMessage}</span>
-        )}
+        <TravelHeaderMessage path={path} lastMessage={lastMessage} />
         <button className="travel-panel-close" onClick={onCancel} title="Cancel travel">
           <i className="fa-solid fa-xmark"></i>
         </button>
       </div>
+
+      <TravelProposedByLine proposedBy={proposedBy} />
 
       <TravelMaxExhaustionHint visible={partyHasMaxExhaustion} />
       <TravelOwnHexHint visible={showOwnHexHint} />

@@ -39,8 +39,10 @@ import * as combatData from '../../../../services/encounters/combatData.js';
 // mount-time props directly). Full-shape matches the real
 // healingHandler.performMonkHeal payload (healingHandler.js:354-362:
 // formula/rolls/bonus/healAmount/actualHeal/targetName/targetCurrentHp/
-// targetMaxHp; the component ignores healAmount by design — the clamped
-// actualHeal is the only number it may show, pinned by restored-hp-honesty).
+// targetMaxHp; the component derives the raw roll from the printed operands
+// rather than healAmount — every fixture here is unclamped so the plain
+// `= {actualHeal} HP restored` face renders; clamped faces are owned by
+// .clamp-disclosure / .restored-hp-honesty).
 const baseProps = {
   healName: 'Monk',
   formula: '1d4 + 2',
@@ -62,9 +64,11 @@ function makeProps(overrides) {
 }
 
 // Full textContent of the arithmetic line is the ledger the player reads:
-// `{formula}: {dice} {+ bonus} = {actualHeal} HP restored`. Exact strings
-// retire the per-span fragment probes; the spaced-operator law (backlog
-// 2026-11-13 EH — `+ 9` / `- 1`, never fused `+9=`) and the zero-bonus
+// `{formula}: {dice} {+ bonus} = {actualHeal} HP restored` (unclamped face;
+// clamped faces render `= {raw} rolled — capped at {actualHeal} HP restored
+// (… was at N/M HP)` — owned by .clamp-disclosure/.restored-hp-honesty).
+// Exact strings retire the per-span fragment probes; the spaced-operator law
+// (backlog 2026-11-13 EH — `+ 9` / `- 1`, never fused `+9=`) and the zero-bonus
 // omission are censused here in one place.
 function rollDetailsText() {
   return document.querySelector('.healing-roll-details').textContent;

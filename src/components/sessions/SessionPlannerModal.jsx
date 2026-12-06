@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AiRefineButton from '../common/AiRefineButton.jsx';
+import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { getAiStatus } from '../../services/ai/aiClient.js';
 import {
   LINK_TYPES,
@@ -439,8 +440,20 @@ function SessionPlannerModal({
   onSetActiveSession,
   recapBusy,
   onWriteRecap,
+  stackedDialogs,
 }) {
   const [copied, setCopied] = useState('');
+
+  // Escape + pure-backdrop close (2026-12-05 planner-dismiss backlog): PURE
+  // ALIAS of the × lane via the shared planner dismiss hook. onClose is the
+  // host's handleRequestClose, so a clean draft closes silently and a dirty
+  // draft pays the SAME named discard toll ×/Cancel pay; the stacked tiers
+  // (delete-confirm, discard toll, mark-played, unarmed-NPC confirm) silence
+  // the editor lanes while any is open.
+  const dismiss = useCtModalDismiss(onClose, {
+    panelSelector: '.sessions-modal',
+    stackedDialogs,
+  });
 
   const handlePrompt = async (key, prompt) => {
     const ok = await copyTextToClipboard(prompt);
@@ -453,7 +466,12 @@ function SessionPlannerModal({
   const linked = (key) => formData.links?.[key] || [];
 
   return (
-    <div className="ct-modal-overlay">
+    <div
+      className="ct-modal-overlay"
+      onKeyDown={dismiss.handleKeyDown}
+      onMouseDown={dismiss.handleOverlayMouseDown}
+      onClick={dismiss.handleOverlayClick}
+    >
       <div className="ct-modal sessions-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingSession ? `Plan Session — ${editingSession.name}` : 'New Session'}</h3>

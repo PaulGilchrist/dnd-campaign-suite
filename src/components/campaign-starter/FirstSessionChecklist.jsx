@@ -99,8 +99,10 @@ function FirstSessionChecklist({ campaignName, onNavigate, onBuildHeroes, isLoca
     // backlog 2026-11-11 KW: the promise reads "Join <wave>", but saved waves
     // hide behind the builder's Load modal — the intent makes the deep link
     // open that wave list automatically (App wires it to a one-shot request
-    // token consumed by EncounterBuilder).
-    { icon: 'fa-dragon', label: `Join ${encounters[0]} when the party is ready`, view: 'encounter', intent: 'load' },
+    // token consumed by EncounterBuilder). Backlog 2026-12-05 (run AT): the
+    // step also forwards the exact seeded wave name (intentTarget) so the
+    // modal pre-highlights THAT row — one click on it lands the load.
+    { icon: 'fa-dragon', label: `Join ${encounters[0]} when the party is ready`, view: 'encounter', intent: 'load', intentTarget: encounters[0] },
     { icon: 'fa-list-ol', label: 'Roll initiative — hit TV for the living-room screen', view: 'initiative' },
     { icon: 'fa-heart-pulse', label: 'Patch up with a short rest between waves', view: 'charSheet' },
     { icon: 'fa-book-open', label: 'Read the story as it happens in the campaign log', view: 'campaignLog' },
@@ -124,11 +126,11 @@ function FirstSessionChecklist({ campaignName, onNavigate, onBuildHeroes, isLoca
   }
 
   // Steps without an intent call onNavigate(view) exactly as before; only the
-  // wave step adds the second argument (keeps every sibling deep-link lane
+  // wave step adds the extra arguments (keeps every sibling deep-link lane
   // byte-unchanged).
   const go = (step) => step.action
     ? step.action()
-    : (step.intent ? onNavigate?.(step.view, step.intent) : onNavigate?.(step.view));
+    : (step.intent ? onNavigate?.(step.view, step.intent, step.intentTarget) : onNavigate?.(step.view));
 
   return (
     <div className="campaign-starter-checklist" role="complementary" aria-label="First-session checklist">

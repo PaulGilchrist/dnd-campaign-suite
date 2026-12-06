@@ -2,12 +2,14 @@
 // Improvement 2026-11-03 CL: EB join PC-party fan-out is undocumented UI-wise.
 // Joining a monster via the Encounter Builder seeds ALL saved PCs onto the
 // initiative board (type:player entries, party-alive model) with no log row.
-// Fix: addMonstersToInitiative writes exactly ONE `automation` row per acked
-// join — "Party joined initiative (N members)" — where N counts the PC
-// combatants on the accepted board that match saved characters. No saved
-// party (or none present on the board) → no row. A failed board write logs
-// nothing (same post-ack contract as the initiative-roll rows). Mock setup
-// mirrors sibling encounterToInitiative.join-write-failure.test.js.
+// Fix: addMonstersToInitiative ships exactly ONE `automation` row per join —
+// "Party joined initiative (N members)" — where N counts the PC combatants on
+// the board being committed that match saved characters. No saved party (or
+// none present on the board) → no row. The row rides the board POST's
+// { logEntries } companion (torn-window law, bug-quick-spawn-preack-tear-
+// board-commits-with-zero-log-rows): a board write the server never accepted
+// lands neither board nor rows. Mock setup mirrors sibling
+// encounterToInitiative.join-write-failure.test.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -17,7 +19,10 @@ vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }))
 
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -28,6 +33,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 import { addMonstersToInitiative } from './encounterToInitiative.js';
@@ -55,10 +61,14 @@ const partyBoard = () => ({
   ],
 });
 
-const fanOutRows = () =>
-  addEntry.mock.calls
-    .map(([, entry]) => entry)
-    .filter((e) => e.type === 'automation');
+// Rows ride the board POST's companion (see header): read the last join's
+// committed rows, never a separate per-row POST lane.
+const lastJoinRows = () =>
+  storage.set.mock.calls
+    .filter(([key]) => key === 'combatSummary')
+    .at(-1)?.[3]?.logEntries || [];
+
+const fanOutRows = () => lastJoinRows().filter((e) => e.type === 'automation');
 
 describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
   it('writes exactly ONE automation row per join, of the form "Party joined initiative (N members)"', async () => {
@@ -76,8 +86,10 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
       description: 'Party joined initiative (2 members) — the saved PC party is seeded onto the tracker with the encounter.',
     });
     expect(rows[0].timestamp).toEqual(expect.any(Number));
-    // Existing join noise preserved: one roll row per monster + ONE fan-out row.
-    expect(addEntry).toHaveBeenCalledTimes(2); // roll row + fan-out row
+    // Existing join noise preserved: one roll row per monster + ONE fan-out
+    // row — both inside the ONE companion, no separate per-row POSTs.
+    expect(lastJoinRows()).toHaveLength(2); // roll row + fan-out row
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('N counts only PC combatants matching saved characters — monsters and ghost party rows never inflate it', async () => {
@@ -107,7 +119,7 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
       [{ name: 'Ogre', qty: 1, armor_class: 11 }], party(), 'TestCampaign');
     expect(fanOutRows()).toHaveLength(1);
 
-    addEntry.mockClear();
+    storage.set.mockClear();
     await addMonstersToInitiative(
       [{ name: 'Ogre', qty: 1, armor_class: 11 }], party(), 'TestCampaign');
     expect(fanOutRows()).toHaveLength(1);
@@ -120,7 +132,7 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
       [{ name: 'Goblin', qty: 1, armor_class: 13 }], [], 'TestCampaign');
 
     expect(fanOutRows()).toHaveLength(0);
-    expect(addEntry).toHaveBeenCalledTimes(1); // just the initiative roll row
+    expect(lastJoinRows()).toHaveLength(1); // just the initiative roll row
   });
 
   it('zero-member suppression: saved characters but none seeded onto the board → NO fan-out row', async () => {
@@ -130,10 +142,10 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
       [{ name: 'Goblin', qty: 1, armor_class: 13 }], party(), 'TestCampaign');
 
     expect(fanOutRows()).toHaveLength(0);
-    expect(addEntry).toHaveBeenCalledTimes(1); // just the initiative roll row
+    expect(lastJoinRows()).toHaveLength(1); // just the initiative roll row
   });
 
-  it('failed board write throws BEFORE the fan-out row — zero phantom log rows', async () => {
+  it('failed board write throws — the trio rode the never-accepted POST, zero phantom log rows', async () => {
     loadCombatSummary.mockResolvedValue(partyBoard());
     storage.set.mockResolvedValue(false);
 
@@ -142,6 +154,8 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
         [{ name: 'Goblin', qty: 1, armor_class: 13 }], party(), 'TestCampaign')
     ).rejects.toThrow('combatSummary board write failed');
 
+    // No separate per-row POST exists to land on its own; the rows rode the
+    // single request the server never accepted.
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

@@ -55,8 +55,14 @@ function seedCharStore(seed) {
 }
 
 function renderSheet() {
+  // max set high enough (50) that every commit value below (25, 12, 0, 50)
+  // is IN-RANGE: this file is a network-shape lock for the merged revive
+  // PATCH, not an over-max test. The sheet clamp (backlog 2026-12-06 BG)
+  // would otherwise rewrite an over-max commit to max, which is not the
+  // one-PATCH census behaviour pinned here — over-max clamp behaviour is
+  // owned by CharHitPoints.over-max-clamp.test.jsx.
   return render(
-    <CharHitPoints playerStats={{ name: NAME, hitPoints: 10 }} campaignName={CAMPAIGN} />
+    <CharHitPoints playerStats={{ name: NAME, hitPoints: 50 }} campaignName={CAMPAIGN} />
   );
 }
 
@@ -72,7 +78,12 @@ function commitHp(newValue) {
 }
 
 const charPosts = () =>
-  requests.filter((r) => r.method === 'POST' && r.url === CHAR_URL);
+  // Lane amended 2026-12-06 (two-tab field-merge fix): a char-bucket commit
+  // ships ONE scoped PATCH with just the changed keys — unchanged mirror
+  // siblings (tempHp, clean death tracks) are never re-shipped, so they can
+  // never revert a fresher server byte. "Survives untouched" now means
+  // "absent from the slice"; the server merge keeps it.
+  requests.filter((r) => r.method === 'PATCH' && r.url === CHAR_URL);
 const promptRequests = () =>
   requests.filter((r) => r.url.endsWith(`/${PROMPT_KEY}`));
 
@@ -101,13 +112,13 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
 
     const posts = charPosts();
     expect(posts).toHaveLength(1);
-    expect(posts[0].body.value).toMatchObject({
+    expect(posts[0].body.value).toEqual({
       currentHitPoints: 25,
       deathSaves: [false, false, false],
       deathFailures: [false, false, false],
       isDead: 0,
-      tempHp: 3,
     });
+    // tempHp survives server-side untouched — unchanged, so never re-shipped.
 
     // One POST → one echo: the ONLY requests this commit makes are the
     // single char-bucket POST (no prompt mirror ⇒ zero deathSavePrompt
@@ -122,12 +133,12 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
       sourceName: 'sheet editor',
       delta: 25,
       currentHp: 25,
-      maxHp: 10,
+      maxHp: 50,
       isHealing: true,
     }));
 
     // Store updated immediately (UI reflects the merge without a reload).
-    expect(screen.getByText(/Hit Points:/).parentElement).toHaveTextContent('25/10');
+    expect(screen.getByText(/Hit Points:/).parentElement).toHaveTextContent('25/50');
   });
 
   it('revive with an armed prompt mirror still DELETEs the prompt key (still one char POST)', () => {
@@ -147,9 +158,11 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
     expect(posts[0].body.value).toMatchObject({
       currentHitPoints: 12,
       deathSaves: [false, false, false],
-      deathFailures: [false, false, false],
-      isDead: 0,
     });
+    // The already-clean failure track and isDead:0 are unchanged — absent from
+    // the slice, untouched server-side.
+    expect(posts[0].body.value).not.toHaveProperty('deathFailures');
+    expect(posts[0].body.value).not.toHaveProperty('isDead');
 
     const promptReqs = promptRequests();
     expect(promptReqs).toHaveLength(1);
@@ -163,8 +176,9 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
 
     const posts = charPosts();
     expect(posts).toHaveLength(1);
-    // Single-key lane shape unchanged: the body is the full mirror, but no
-    // death properties are written where the old code wrote none.
+    // Single-key slice: HP is the only changed field, so it is the only byte
+    // on the wire — and no death properties are written where the old code
+    // wrote none.
     expect(posts[0].body.value).toEqual({ currentHitPoints: 0 });
     expect(requests).toHaveLength(1);
     expect(promptRequests()).toHaveLength(0);
@@ -180,16 +194,12 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
     renderSheet();
     commitHp(50);
 
-    // Old code: 1 real POST (HP) + 3 self-skips; new code: 1 merged POST.
+    // Old code: 1 real POST (HP) + 3 self-skips; the merge lane: 1 PATCH whose
+    // slice is JUST the HP byte (clean tracks unchanged ⇒ not re-shipped).
     // What the server ends up holding is identical.
     const posts = charPosts();
     expect(posts).toHaveLength(1);
-    expect(posts[0].body.value).toMatchObject({
-      currentHitPoints: 50,
-      deathSaves: [false, false, false],
-      deathFailures: [false, false, false],
-      isDead: 0,
-    });
+    expect(posts[0].body.value).toEqual({ currentHitPoints: 50 });
     expect(requests).toHaveLength(1);
     expect(promptRequests()).toHaveLength(0);
   });

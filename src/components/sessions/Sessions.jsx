@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
+import { plainSaveError } from '../../services/ui/saveErrorCopy.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import Subscriber from '../common/Subscriber.jsx';
 import { loadSessions, saveSession, saveSessions, deleteSession, requestSessionRecap } from '../../services/campaign/sessionsService.js';
@@ -321,16 +322,20 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save session:', err);
-      }
+      // Zero console lines here (improve 2026-12-05 run AV, mirrors the
+      // quests/notes lanes e27e96aaa/7e7e872ac): sessionsService owns the
+      // ONE log per failed save leg — console.error for genuine failures
+      // ("Error saving session:"), console.warn for handled 409 conflicts
+      // (improve 2026-10-27-J). This lane calls the service directly (it
+      // bypasses the saveItems funnel), so no logError:false is needed. The
+      // banner below owns user feedback.
       // A rejected save means the server row moved on without us — the list
       // is stale; closing refreshes it (see handleCloseModal).
       missedListBroadcast.current = true;
-      showError(err.message || 'Failed to save session', err.conflict === true);
+      // Per-row save lane (bypasses the useEntityManagement saveItems
+      // funnel): swap a raw transport string for the shared plain-English
+      // copy; the original error stays console-side, at the service (AR/AV).
+      showError(plainSaveError(err).message || 'Failed to save session', err.conflict === true);
     } finally {
       setSaving(false);
     }
@@ -753,6 +758,7 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
           onSetActiveSession={activeSessionHandlerFor(isLocalhost, handleSetActiveSession)}
           recapBusy={recapBusy}
           onWriteRecap={activeSessionHandlerFor(isLocalhost, handleWriteRecap)}
+          stackedDialogs={[pendingDelete, discardDialog, pendingPlayedSession, pendingUnarmedNpc]}
         />
       )}
 

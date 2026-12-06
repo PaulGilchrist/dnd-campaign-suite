@@ -8,7 +8,7 @@ import utils from '../../services/ui/utils.js'
 import { clearCombat, setInitiative, renameNpc, setTarget, removeNpc, addNpc, mergeCombatSummaryWithCharacters } from '../../services/encounters/initiativeService.js'
 import { isBareNpcPlaceholder } from '../../services/combat/npcPlaceholder.js'
 import { applyPresenceChanges, isCreaturePresent } from '../../services/combat/creaturePresence.js'
-import { loadCombatSummary, setCombatSummaryCache } from '../../services/encounters/combatData.js'
+import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js'
 import { setSessionPhase } from '../../services/combat/sessionService.js'
 import { autoAwardCombatRewards } from '../../services/items/autoRewardService.js'
 import { maybeGrantThiefsReflexesSecondTurn } from '../../services/combat/thiefsReflexesService.js'
@@ -184,6 +184,29 @@ function logTargetArmTransition(campaignName, creatureName, targetName, previous
         description: buildTargetArmAuditText(creatureName, next, previousTarget),
         timestamp: Date.now(),
     }).catch((e) => { console.error('[applyTargetSelection] target arming log failed:', e) })
+}
+
+/**
+ * Audit-row honesty (backlog 2026-12-04 run AN): a Clear Board that evicts real
+ * monsters while ZERO once-per-turn latch stamps exist wrote NO campaign-log row
+ * at all (live: wolf evicted, logLen frozen) — the latch row in
+ * oncePerTurn.clearCombatLatches only fires when the board is dirty. This
+ * fallback names the eviction count in the same copy family and fires ONLY when
+ * the latch lane stayed silent, so a dirty-board clear still logs exactly its
+ * one AM-era row (never a second row for the same event). Zero foes evicted ⇒
+ * no row (a no-op clear stays silent — never print a misleading nonzero count).
+ * Bare "+NPC" placeholders are excluded by the caller: they are bookkeeping
+ * slots, not monsters (victory-bank law, npcPlaceholder.js).
+ */
+function logBoardEviction(campaignName, latchesEvicted, foesEvicted) {
+    if (latchesEvicted > 0 || foesEvicted === 0) return
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'new_combat_board_clear',
+        characterName: 'Campaign',
+        description: `Combat board cleared: ${foesEvicted} monster${foesEvicted === 1 ? '' : 's'} evicted.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[confirmClear:board-eviction-log]', e) })
 }
 
 /**
@@ -368,7 +391,8 @@ export function createCreatureHandlers({
         // whatever order the same-bucket POSTs arrive in, no stale stamp can
         // resurrect. The reverse order let the Dread Ambush snapshot (still
         // stamped) land last and revive the freshest latch.
-        clearCombatLatches(campaignName, closingSummary.creatures.map(c => c.name))
+        const latchesEvicted = clearCombatLatches(campaignName, closingSummary.creatures.map(c => c.name))
+        logBoardEviction(campaignName, latchesEvicted, foeRows.length)
         // CLA-100: Clear restarts combat (round back to 1) but preserves per-creature
         // runtime stores and dispatches no initiative-rolled event — reset the Dread
         // Ambush Ambusher's Leap once-per-combat latch so round-1 of the new
@@ -734,9 +758,13 @@ export function createCreatureHandlers({
             return
         }
         // Board accepted — publish the spawned truth to sync cache readers and React
-        // state (same ack-then-publish order as addMonstersToInitiative).
-        setCombatSummaryCache(base, campaignName)
-        setCombatSummary(cloneDeep(base))
+        // state (same ack-then-publish order as addMonstersToInitiative), version-
+        // gated: when a fresher echo (e.g. another tab's 409 re-apply) was adopted
+        // mid-resume, this tab's now-stale commit never rewinds cache or UI
+        // (bug-two-tab-quick-spawn-lost-update-audit-divergence).
+        if (setCombatSummaryCacheIfCurrent(base, campaignName)) {
+            setCombatSummary(cloneDeep(base))
+        }
     }
 
     const handleAddNpc = function handleAddNpc() {
@@ -772,12 +800,18 @@ export function createCreatureHandlers({
             showToast(`Failed to spawn ${count}× ${monster.name}`, true)
             return false
         }
-        setCombatSummary(cloneDeep(summary))
-        // The join lane re-anchored activeCreatureName to the top row server-side;
-        // mirror the pointer immediately so the local card highlight matches the
-        // board the server just accepted (the SSE echo converges other tabs).
-        const firstName = summary.creatures[0]?.name
-        if (firstName) setActiveCreatureName(firstName)
+        // Version-gated ack publish (same law as spawnNpc above): if the
+        // raced pair's newer board was already echoed + adopted while this
+        // tab's ack-resume chain ran, never rewind state to this tab's
+        // now-stale clone — the adopted truth stays on screen.
+        if (setCombatSummaryCacheIfCurrent(summary, campaignName)) {
+            setCombatSummary(cloneDeep(summary))
+            // The join lane re-anchored activeCreatureName to the top row server-side;
+            // mirror the pointer immediately so the local card highlight matches the
+            // board the server just accepted (the SSE echo converges other tabs).
+            const firstName = summary.creatures[0]?.name
+            if (firstName) setActiveCreatureName(firstName)
+        }
         // Art census: the mount image loader runs once, so freshly joined rows
         // resolve here (stripTrailingNumber inside getMonsterImageUrl makes
         // 'Goblin 3' pull the Goblin bestiary art; a series-renumbered plain

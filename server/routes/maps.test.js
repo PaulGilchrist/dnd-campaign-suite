@@ -695,7 +695,10 @@ describe('maps - POST /api/campaigns/:campaign/maps', () => {
                 fog: [{ cells: [[0, 0, 5, 5]] }],
                 paintCells: [{ x: 1, y: 1, color: 'red' }],
                 items: [{ type: 'token' }],
-                players: [{ name: 'Hero', x: 0, y: 0 }],
+                // Entry-shape guard (backlog 2026-12-06 run BF): tokens must
+                // carry numeric gridX/gridY — the old `x`/`y` fixture shape
+                // now 400s, so the fixture rides the canonical shape.
+                players: [{ name: 'Hero', gridX: 0, gridY: 0 }],
             });
 
         const mapPath = `${mapsDir}/complex-map.json`;
@@ -705,7 +708,7 @@ describe('maps - POST /api/campaigns/:campaign/maps', () => {
         expect(mapData.items).toEqual([{ type: 'token' }]);
         // id-less player entry is normalized on create (backlog 2026-11-04 CQ):
         // id = lowercased name, so the editor never mounts duplicate keys.
-        expect(mapData.players).toEqual([{ name: 'Hero', x: 0, y: 0, id: 'hero' }]);
+        expect(mapData.players).toEqual([{ name: 'Hero', gridX: 0, gridY: 0, id: 'hero' }]);
     });
 
     it('should preserve parentHex, parentTerrain, bgFill, generationMode, description, seed on indoor maps', async () => {

@@ -57,7 +57,7 @@ const buildAllLanes = async (scene) => {
         { id: 'b2', type: 'barrel', gridX: 3, gridY: 2, visible: true },
         { id: 'bed1', type: 'bed', gridX: 4, gridY: 2, rotation: 90, visible: true },
         { id: 'g1', type: 'ghostProp', gridX: 6, gridY: 6, visible: true },
-    ], new Set(), true);
+    ], new Set(), true, scene.buildGen);
     scene._buildPlayers([
         { id: 'p1', name: 'Aria', gridX: 1, gridY: 1 },
         { id: 'p2', name: 'Bram', gridX: 1, gridY: 2 },
@@ -181,6 +181,59 @@ describe('Map3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         }));
         // mapGroup identity changed; the old census numbers never leak back.
         expect(before.walls).toBe(3);
+    });
+
+    // Regression (bug-3d-placed-items-rebuild-double-add, 2026-12-06): a foreign
+    // whole-doc PUT adopted while the mount-time build still awaits cold asset
+    // loads overlaps two buildMap generations. The superseded generation must
+    // not append item meshes after being superseded — its per-item await resumes
+    // AFTER the newer generation's clearMap() swapped this.mapGroup, so a late
+    // add stacks a second barrel into the NEW generation's group (census
+    // items: {barrel: 2} for a one-barrel doc).
+    it('a generation superseded mid-asset-await never appends item meshes into the newer generation', async () => {
+        const scene = builtScene(5);
+        // Texture lanes are not under test — resolve them instantly, and pin
+        // framedFor so _frameCamera is a no-op (no camera in the headless scene).
+        scene._loadWallTextures = async () => null;
+        scene._loadFlameTexture = async () => null;
+        scene.framedFor = 5;
+
+        // Gen 1 stalls on a cold barrel load; gen 2's same-type load is warm.
+        let resolveCold;
+        const cold = new Promise((resolve) => { resolveCold = resolve; });
+        let coldPending = true;
+        scene._loadAsset = () => {
+            if (coldPending) { coldPending = false; return cold; }
+            return Promise.resolve(new THREE.Group());
+        };
+
+        const doc = {
+            gridSize: 5,
+            walls: ['0,0'],
+            items: [{ id: 'b1', type: 'barrel', gridX: 2, gridY: 2, visible: true }],
+            players: [],
+            fog: new Set(),
+            isLocalhost: true,
+            npcImages: null,
+            playerAvatars: null,
+            bgFill: '#1a1a1a',
+            lastKnown: null,
+        };
+
+        const first = scene.buildMap(doc);
+        await new Promise((resolve) => setTimeout(resolve, 0)); // drain gen 1 into its cold await
+
+        // Foreign PUT adoption: Map3D's effect re-runs buildMap while gen 1 is
+        // still awaiting its asset load.
+        const second = scene.buildMap(doc);
+        await new Promise((resolve) => setTimeout(resolve, 0)); // warm gen 2 completes
+        resolveCold(new THREE.Group()); // gen 1's cold load lands late
+
+        expect(await second).toBe(true);
+        expect(await first).toBe(false); // superseded build reports honestly
+        // The exact defect: without the per-await gen re-check inside
+        // _buildPlacedItems, the resumed gen 1 appends a second barrel mesh.
+        expect(scene.getCensus().items).toEqual({ barrel: 1 });
     });
 
     it('is safe to read before init (null groups → zeroed census, no throw)', () => {

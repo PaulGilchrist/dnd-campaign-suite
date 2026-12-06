@@ -236,6 +236,31 @@ describe('useSSESync', () => {
             .toEqual({ players: [], walls: new Set(), revealed: [] });
     });
 
+    // bug-veil-toggles-poison-map-doc-save-lane: the Torchlight document flag
+    // must adopt on the map-data echo exactly like lastKnownMode. Left out of
+    // this seam, a mounted tab kept a stale `lighting` in its mapData — so the
+    // veil never appeared live AND the tab's next autosave PUT wrote the stale
+    // value back over the GM's press (the items/pois stomp class).
+    it('lands a present lighting flag (strict boolean); absence preserves the prev rule', () => {
+        const { args, result } = renderSync();
+        const prev = { players: [], walls: new Set(), revealed: [], lighting: true };
+
+        act(() => { result.current.handleSSEEvent(mapEvent({ lighting: false })); });
+        expect(args.setMapData.mock.calls[0][0](prev).lighting).toBe(false);
+
+        // Non-boolean document bytes normalize to a strict boolean.
+        act(() => { result.current.handleSSEEvent(mapEvent({ lighting: 1 })); });
+        expect(args.setMapData.mock.calls[1][0](prev).lighting).toBe(true);
+
+        // Snapshot without the key → prev rule survives untouched, and a
+        // flag-less document never grows a phantom lighting key.
+        act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 5 })); });
+        expect(args.setMapData.mock.calls[2][0](prev)).toEqual(prev);
+        act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 6 })); });
+        expect(args.setMapData.mock.calls[3][0]({ players: [], walls: new Set(), revealed: [] }))
+            .toEqual({ players: [], walls: new Set(), revealed: [] });
+    });
+
     // bug-map-walls-unvalidated-nonstring-row-bricks-map-view: the echo seam
     // is the twin of the useMapLoader load seam — a snapshot carrying foreign
     // rows (a historically poisoned doc re-broadcast, e.g. by the description

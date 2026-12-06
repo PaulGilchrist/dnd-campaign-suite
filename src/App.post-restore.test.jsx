@@ -48,6 +48,7 @@ vi.mock('./services/ui/storage.js', () => ({
 vi.mock('./services/encounters/combatData.js', async () => ({
   loadCombatSummary: vi.fn(() => Promise.resolve(null)),
   setCombatSummaryCache: vi.fn(),
+  getCombatSummary: vi.fn(() => null),
 }));
 
 vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
@@ -60,6 +61,7 @@ vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
   notify: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
+  markCharBucketServerPresence: vi.fn(),
 }));
 
 // useAppData is mocked (not the hook under test) so App renders instantly

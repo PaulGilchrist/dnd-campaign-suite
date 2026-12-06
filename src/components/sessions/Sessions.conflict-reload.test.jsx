@@ -213,11 +213,11 @@ describe('Sessions 409-recovery: close refreshes the stale list + Reload list ba
 
     expect(await screen.findByText(/An error saving session/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // Genuine failures still log red; warn channel untouched.
-    expect(errorSpy).toHaveBeenCalledWith(
-      'Failed to save session:',
-      expect.objectContaining({ message: 'An error saving session' })
-    );
+    // improve 2026-12-05 run AV: the component catch logs NOTHING —
+    // sessionsService owns the single red "Error saving session:" line
+    // (service mocked here; end-to-end census pinned in
+    // Sessions.save-error-single-log.test.jsx). Warn channel untouched.
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
   });
 

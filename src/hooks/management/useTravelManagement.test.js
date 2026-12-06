@@ -217,22 +217,42 @@ describe('useTravelManagement', () => {
     });
   });
 
-  // startPlanning and cancelTravel are the two trip-entry/exit resets: identical
-  // observable effect except the mode they park on (claim/release provenance is
-  // owned by the trip-owner sibling).
-  it.each([
-    ['startPlanning', 'planning'],
-    ['cancelTravel', 'inactive'],
-  ])('%s parks an in-progress plan on idle bytes with mode %s', (action, mode) => {
+  // cancelTravel is the trip-exit reset: it parks an in-progress plan on
+  // idle bytes (claim/release provenance is owned by the trip-owner sibling).
+  // The trip-ENTRY side changed with quiet arming (improve 2026-12-05
+  // run-AY): startPlanning no longer resets anything — the sibling
+  // useTravelManagement.quiet-arming.test.js pins that contract.
+  it('cancelTravel parks an in-progress plan on idle bytes with mode inactive', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    act(() => { result.current[action](); });
+    act(() => { result.current.cancelTravel(); });
 
-    expect(result.current.travelMode).toBe(mode);
+    expect(result.current.travelMode).toBe('inactive');
     expect(result.current.destination).toBeNull();
     expect(result.current.path).toEqual([]);
     expect(result.current.pathIndex).toBe(0);
     expect(result.current.lastMessage).toBeNull();
+  });
+
+  it('startPlanning is quiet: it never touches an existing route (the tool-sync guards live trips in production)', () => {
+    // Legacy pin retired: startPlanning used to null destination/path/
+    // pathIndex/lastMessage; the deferred-reset law keeps those bytes owned
+    // by the plan commit and the trip exits alone.
+    const { result } = renderHook(() => useTravelManagement(baseArgs));
+    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    setRuntimeObject.mockClear();
+    act(() => { result.current.startPlanning(); });
+
+    expect(result.current.travelMode).toBe('planning');
+    expect(result.current.destination).toEqual({ q: 2, r: 0 });
+    expect(result.current.path).toEqual(defaultPath);
+    expect(result.current.lastMessage).toBeNull();
+    setRuntimeObject.mock.calls.forEach(([, properties]) => {
+      expect(properties).not.toHaveProperty('travel-destination');
+      expect(properties).not.toHaveProperty('travel-path');
+      expect(properties).not.toHaveProperty('travel-pathIndex');
+      expect(properties).not.toHaveProperty('travel-lastMessage');
+    });
   });
 
   describe('setDestinationAndPath', () => {
@@ -398,7 +418,12 @@ describe('useTravelManagement', () => {
       fetchSpy.mockRestore();
     });
 
-    it('mid-trip cancel never DELETEs change-data keys (clear stays null-write)', () => {
+    it('mid-trip cancel removes the route keys through arrival\'s DELETE trio (converged exits)', () => {
+      // Contract flipped by the run-AZ quiet-cancel improve: Cancel used to
+      // null-POST the trio (leaving `key: null` ghosts), arrival DELETEd.
+      // Both exits now share the removal lane, so the post-exit travel-*
+      // key set on disk matches (useTravelManagement.quiet-cancel.test.js
+      // owns the full census).
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
@@ -407,10 +432,22 @@ describe('useTravelManagement', () => {
 
       act(() => { result.current.cancelTravel(); });
 
-      // Cancel's contract (reload-resume mid-trip depends on the keys'
-      // presence semantics) is untouched by the arrival clearing lane.
-      expect(fetchSpy).not.toHaveBeenCalled();
+      const deleteUrls = fetchSpy.mock.calls
+        .filter(([, opts]) => opts?.method === 'DELETE')
+        .map(([url]) => decodeURIComponent(url));
+      expect(deleteUrls).toEqual([
+        '/api/campaigns/test-campaign/travel-destination',
+        '/api/campaigns/test-campaign/travel-path',
+        '/api/campaigns/test-campaign/travel-pathIndex',
+      ]);
+      // No per-key travel-* POSTs ride the cancel exit anymore (the mode/
+      // prose/owner retirement is the ONE batched bucket write).
+      const perKeyPosts = fetchSpy.mock.calls
+        .filter(([, opts]) => opts?.method === 'POST')
+        .map(([url]) => decodeURIComponent(url));
+      expect(perKeyPosts).toEqual([]);
       expect(result.current.destination).toBeNull();
+      fetchSpy.mockRestore();
     });
 
     it('rejects an advance over budget, flags the day, and moves nothing', () => {
@@ -613,9 +650,9 @@ describe('useTravelManagement', () => {
       expect(generateRandomEvent).toHaveBeenCalledTimes(4);
     });
 
-    it('enriches combat events with encounter suggestions when monsters are available', () => {
+    it('enriches combat events with encounter suggestions and rewrites the prose from the chosen roster', () => {
       shouldTriggerEvent.mockReturnValue(true);
-      generateRandomEvent.mockReturnValue({ type: 'combat', title: 'Ambush' });
+      generateRandomEvent.mockReturnValue({ type: 'combat', title: 'Hill Giant', description: 'A lone hill giant lumbers over a ridge.' });
       generateEncounterSuggestions.mockReturnValue([{
         monsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
         difficultyLabel: 'Easy',
@@ -632,6 +669,14 @@ describe('useTravelManagement', () => {
         difficultyLabel: 'Easy',
         totalXP: 50,
       });
+      // Owner ruling 2026-12-06: prose is GENERATED from the roster — the
+      // seeded "lone hill giant" caption must never survive over a 2× goblin
+      // substitution (bug-travel-wander-event-roster-ignores-description).
+      expect(res.event.title).toBe('Pack of Goblins');
+      expect(res.event.description).toBe(
+        "Two goblins emerge from the tall grass, cutting off the party's path.");
+      expect(res.event.title).not.toMatch(/hill giant/i);
+      expect(res.event.description).not.toMatch(/hill giant/i);
       // Seam contract: plains terrain at { q: 1, r: 0 } maps to
       // grassland/desert environments for the generator.
       expect(generateEncounterSuggestions).toHaveBeenCalledWith(expect.objectContaining({

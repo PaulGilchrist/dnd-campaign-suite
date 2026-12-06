@@ -6,7 +6,7 @@ import { resolveOverrideTitles } from '../utils/resolveTrackTitles.js';
 import { pruneUnreferencedAudio, LOCAL_TRACK_SRC_PATTERN, BUNDLED_TRACK_SRC_PATTERN } from '../utils/campaignAudio.js';
 import { validateRuntimeWrite } from '../validation/keyValidators.js';
 import { isInvalidCampaignName } from '../utils/campaignReadGuard.js';
-import { addEntry as addLogEntry } from './log.js';
+import { addEntry as addLogEntry, validateLogEntryRequest } from './log.js';
 // Built-in mood catalogue: same shared-module pattern as maps.js importing
 // src/config/outdoorConfig.js — one source of truth, the server reads the
 // client's MOODS keys directly (musicConfig.js is pure ESM, browser-free).
@@ -339,19 +339,42 @@ function warnDeprecatedLastAttack(campaign, key, value) {
  * combatSummary concurrent-write guard (bug-initiative-concurrent-npc-spawn-lost-update):
  * the board is a full-replace store — a read-modify-write off a stale mirror used to
  * silently drop another GM tab's accepted mutation (last write wins, zero feedback).
- * Guarded writers (the +NPC lane) POST a boardVersion stamp alongside the board: the
- * version their copy was built from. If the stored board has moved on, refuse with 409
+ * Guarded writers (the +NPC lane, the EB-join/quick-spawn join lane, and the
+ * encounter-load replace lane — bug-two-tab-quick-spawn-lost-update-audit-divergence)
+ * POST a boardVersion stamp alongside the board: the version their copy was built
+ * from. If the stored board has moved on, refuse with 409
  * (the .ct-* entity lanes' jsonEntityCrud doctrine) — the client re-reads, re-applies
  * its single mutation once, or surfaces an honest toast. Writers without baseVersion
- * (HP edits, Next/Prev, EB join) keep the exact pass-through behaviour of today; the
- * stamp rides inside the stored value, so it travels/clears with every board write and
- * the check always compares the sender's base against the CURRENT stored truth.
+ * (HP edits, Next/Prev, mount-merge authoring, scripted seeds) keep pass-through
+ * behaviour, but the stamp itself CARRIES through their writes (see
+ * carryCombatSummaryBoardVersion) so an unguarded write can never erase the chain and
+ * quietly disarm this guard. The stamp rides inside the stored value, so the check
+ * always compares the sender's base against the CURRENT stored truth.
  * Returns the live version when the sender's base is stale, null when the write is safe.
  */
 function staleCombatSummaryBase(campaign, req) {
     if (req.params.key !== 'combatSummary' || !req.body || !('baseVersion' in req.body)) return null;
     const currentVersion = Number(characterChangeData.get(campaign)?.combatSummary?.boardVersion) || 0;
     return (Number(req.body.baseVersion) || 0) !== currentVersion ? currentVersion : null;
+}
+
+/**
+ * boardVersion stamp carry (bug-two-tab-quick-spawn-lost-update-audit-divergence):
+ * guarded writers stamp their own successor (baseVersion + 1) into the board value.
+ * An unguarded full-board write that carries no numeric stamp (legacy 3-arg callers,
+ * mount-merge authoring off an unversioned mirror, scripted seeds) used to STORE a
+ * board with the stamp erased — witnessed `boardVersion: ABSENT` after two unguarded
+ * join POSTs — which silently disarmed staleCombatSummaryBase for every later race
+ * (both sides then read version 0). An incoming board without its own numeric stamp
+ * inherits the CURRENT stamp so the chain survives every whole-board write; a board
+ * that carries its own numeric stamp owns it (the value is mutated before store +
+ * publish so the echo carries the same bytes that persist).
+ */
+function carryCombatSummaryBoardVersion(campaign, key, storedValue) {
+    if (key !== 'combatSummary' || !storedValue || typeof storedValue !== 'object' || Array.isArray(storedValue)) return;
+    if (typeof storedValue.boardVersion === 'number') return;
+    const currentStamp = characterChangeData.get(campaign)?.combatSummary?.boardVersion;
+    if (typeof currentStamp === 'number') storedValue.boardVersion = currentStamp;
 }
 
 /**
@@ -449,6 +472,159 @@ function releaseSaveAdjudicationClaim(campaign, key, propertyValue) {
     }
 }
 
+// Companion logEntries ceiling (join-trio lane, see the POST handler): the
+// trio is bounded by the spawn quantity (≤50 monsters is generous for every
+// authored join UI); a bigger body is a client defect or an attack, not a
+// join. Refused whole, like every other malformed companion row.
+export const MAX_COMPANION_LOG_ENTRIES = 50;
+
+/**
+ * Companion logEntries validation (bug-quick-spawn-preack-tear-board-commits-
+ * with-zero-log-rows): the join lane must commit the board AND its audit trio
+ * in ONE request, because a tab torn between the board ack and the client-side
+ * row fan-out used to leave the board durable while the trio was never even
+ * issued (keepalive can only carry POSTs that were already built). The client
+ * therefore rides `{ value, logEntries: [ …stamped rows… ] }` on the board's
+ * own POST. ALL rows are validated up-front through the one canonical /log
+ * gate (log.js validateLogEntryRequest — shape + server-only/ai_* + manual-
+ * author), and ANY refusal 400s the WHOLE request before the board is stored,
+ * published, or logged: the join stays all-or-nothing and the post-ack law
+ * (failure toasts never diverge from the durable log) holds untouched.
+ * The companion is honored ONLY on combatSummary; on any other key it is
+ * refused loudly (dotted-key-trap doctrine) so it can never ghost-bucket
+ * another key nor be silently dropped.
+ * Returns { status, error } on refusal, or the validated entry array.
+ */
+function validateCompanionLogEntries(campaign, key, req) {
+    if (!Object.prototype.hasOwnProperty.call(req.body || {}, 'logEntries')) return [];
+    if (key !== 'combatSummary') {
+        return {
+            status: 400,
+            error: 'The logEntries companion field is only honored on POST to combatSummary ' +
+                '(atomic board + audit-row commit) — it is not a stored field and will not be accepted on other keys.',
+        };
+    }
+    const entries = req.body.logEntries;
+    if (!Array.isArray(entries) || entries.length > MAX_COMPANION_LOG_ENTRIES) {
+        return { status: 400, error: `logEntries must be an array of at most ${MAX_COMPANION_LOG_ENTRIES} log-entry objects` };
+    }
+    for (let i = 0; i < entries.length; i += 1) {
+        const rejection = validateLogEntryRequest(campaign, req, entries[i]);
+        if (rejection) {
+            return {
+                status: rejection.status,
+                error: `logEntries[${i}] refused — the whole join write was rejected, nothing was committed: ${rejection.error}`,
+            };
+        }
+    }
+    return entries;
+}
+
+// Appends every validated companion row through the one canonical /log
+// addEntry (it stamps id/timestamp/session and broadcasts `log-<c>`), in the
+// same synchronous tick as the board store + publish above.
+function commitCompanionLogEntries(campaign, entries) {
+    for (const entry of entries) {
+        addLogEntry(campaign, entry);
+    }
+}
+
+/**
+ * POST /api/campaigns/:campaign/batch-change-data — ONE request writing
+ * several TOP-LEVEL change-data keys (improve 2026-12-05 run-AY, quiet travel
+ * arming): the toolbar Travel press used to fire one wildcard POST per
+ * travel-* byte — six change-data writes + six SSE frames fanned across the
+ * table from a single click. The batch lane carries { value: { <key>:
+ * <value>, … } } (the PATCH-style wrapper), validates EVERY key BEFORE any
+ * byte lands (all-or-nothing, companion-trio doctrine), then stores and
+ * publishes the exact per-key `change-<campaign>-<key>` frames the equivalent
+ * POST sequence would have broadcast — the key set and the SSE law are
+ * unchanged, only the request count drops.
+ *
+ * Lane-guarded keys are refused by NAME so a batch can never bypass a
+ * key-specific transaction: positioning/music/spell-overlay/log have dedicated
+ * transports, combatSummary carries the stale-base + companion + version-chain
+ * ceremony, the adjudicated saveResult/prompt families answer only on their
+ * own POST, and the deprecated `campaign` key + the .json-suffix trap 400
+ * exactly as on the wildcard. Everything else pays the SAME L5 per-key
+ * validator (with its denied-* SSE + write_rejected audit on refusal) before
+ * the whole request commits.
+ */
+const BATCH_REFUSED_KEYS = new Set([
+    'campaign', 'log', 'positioning', 'music', 'combatSummary', 'spell-overlay',
+]);
+const BATCH_REFUSED_PREFIXES = [
+    ...SAVE_RESULT_KEY_PREFIXES,
+    ...SAVE_PROMPT_RESULT_PAIRS.map(([promptPrefix]) => promptPrefix),
+];
+
+function batchKeyRefusal(key, campaign) {
+    if (key.endsWith('.json')) {
+        // Character files are NOT change-data keys. A POST to /:campaign/<Name>.json
+        // rides the generic wildcard and persists a readerless ghost bucket, so the
+        // copy names the real character-file lanes: create + update.
+        return `batch-change-data refuses "${key}" — character files are not change-data keys: ` +
+            `create with POST /api/campaigns/${campaign} with a {character:{…}} body, ` +
+            `update with PUT /api/campaigns/${campaign}/${key}`;
+    }
+    if (
+        BATCH_REFUSED_KEYS.has(key) ||
+        key === campaign ||
+        BATCH_REFUSED_PREFIXES.some((prefix) => key.startsWith(prefix))
+    ) {
+        return `batch-change-data refuses "${key}" — lane-guarded key, route it on its own endpoint ` +
+            `(POST /api/campaigns/${campaign}/${key})`;
+    }
+    return null;
+}
+
+router.post('/api/campaigns/:campaign/batch-change-data', asyncHandler((req, res) => {
+    const { campaign } = req.params;
+    const partial = ('value' in (req.body || {})) ? req.body.value : req.body;
+    if (!isPlainRecord(partial) || Object.keys(partial).length === 0) {
+        return res.status(400).json({
+            error: 'batch-change-data expects { value: { <key>: <value>, … } } with at least one key',
+        });
+    }
+    const entries = Object.entries(partial);
+
+    // Gate pass: refusals + validators run over ALL keys before ANY store or
+    // publish, so a half-applied batch is structurally impossible.
+    const accepted = [];
+    for (const [key, value] of entries) {
+        const refusal = batchKeyRefusal(key, campaign);
+        if (refusal) return res.status(400).json({ error: refusal });
+        const validation = validateRuntimeWrite(key, value, { req, campaign, current: characterChangeData.get(campaign) });
+        if (!validation.ok) {
+            console.log(`[batch-change-data] BLOCKED ${campaign} — ${key}: ${validation.reason}`);
+            publish(`denied-${campaign}-${key}`, { key, reason: validation.reason }, campaign);
+            addLogEntry(campaign, {
+                type: 'write_rejected',
+                origin: 'server-validator',
+                key,
+                reason: validation.reason,
+                description: `Server rejected write to ${key}: ${validation.reason}`,
+            });
+            return res.status(400).json({ error: validation.reason });
+        }
+        // Validators may canonicalize the accepted payload (the wildcard
+        // stores validation.value when present) — keep that face per key.
+        accepted.push([key, 'value' in validation ? validation.value : value]);
+    }
+
+    if (!characterChangeData.has(campaign)) {
+        characterChangeData.set(campaign, {});
+    }
+    const data = characterChangeData.get(campaign);
+    for (const [key, value] of accepted) {
+        warnIfNewTopLevelKey(campaign, key);
+        data[key] = value;
+        publish(`change-${campaign}-${key}`, value, campaign);
+    }
+    markDirty(campaign);
+    res.json({ applied: accepted.map(([key]) => key), message: 'Batched change-data write applied' });
+}));
+
 // POST /api/campaigns/:campaign/:key - Generic POST to in-memory change data store
 router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     const { campaign, key } = req.params;
@@ -500,6 +676,15 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
             conflict: true,
             boardVersion: staleBase,
         });
+    }
+
+    // Companion-row gate up-front (see validateCompanionLogEntries): a
+    // malformed trio 400s BEFORE the board is touched — the join commits
+    // board + audit rows together or not at all.
+    const companionEntries = validateCompanionLogEntries(campaign, key, req);
+    if (!Array.isArray(companionEntries)) {
+        console.log(`[${key}] BLOCKED POST ${campaign} — companion logEntries refused: ${companionEntries.error}`);
+        return res.status(companionEntries.status).json({ error: companionEntries.error });
     }
 
     warnDeprecatedLastAttack(campaign, key, value);
@@ -557,6 +742,10 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     // without a normalized value store the raw payload exactly as before.
     const storedValue = 'value' in validation ? validation.value : propertyValue;
 
+    // Unguarded full-board writes must never erase the combatSummary version
+    // chain (see carryCombatSummaryBoardVersion).
+    carryCombatSummaryBoardVersion(campaign, key, storedValue);
+
     warnIfNewTopLevelKey(campaign, key);
     characterChangeData.get(campaign)[key] = storedValue;
     markDirty(campaign);
@@ -564,13 +753,25 @@ router.post('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     // Broadcast change
     publish(`change-${campaign}-${key}`, storedValue, campaign);
 
+    // Atomic commit half 2 (companion logEntries, see validateCompanionLogEntries):
+    // the board is stored + published, so every validated row now lands in the
+    // same synchronous tick, before the ack the client resumes on. A torn tab
+    // can no longer split board from audit: the ONE POST either reaches the
+    // server (board + trio commit together) or is aborted in flight (nothing
+    // commits).
+    commitCompanionLogEntries(campaign, companionEntries);
+
     if (adjudicationClaim) {
         addAdjudicationClaim(campaign, adjudicationClaim);
     } else {
         releaseSaveAdjudicationClaim(campaign, key, propertyValue);
     }
 
-    res.json({ message: 'Data saved successfully' });
+    res.json(
+        companionEntries.length > 0
+            ? { message: 'Data saved successfully', logEntriesWritten: companionEntries.length }
+            : { message: 'Data saved successfully' }
+    );
 }));
 
 /**

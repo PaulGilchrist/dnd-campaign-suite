@@ -18,7 +18,6 @@ import { addMonstersToInitiative } from '../../services/encounters/encounterToIn
 import { calculateXPThreshold, calculateDifficultyMultiplier } from '../../services/encounters/encounterGenerator.js';
 import { DIFFICULTY_LABELS, calculateDifficultyIndex } from '../../services/encounters/difficultyBands.js';
 import { ENCOUNTER_CONFIG } from '../../config/encounterConfig.js';
-import { addEntry } from '../../services/ui/logService.js';
 // Shared bestiary search/filter/cap helpers (2026-11-19 quick-monster-spawn):
 // moved VERBATIM to services/encounters/monsterBestiarySearch.js so the
 // Initiative tracker's "+ Monster" picker rides the exact same narrowing lane.
@@ -197,15 +196,38 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
   // while it is already mounted. Consumption is single-shot, so a plain
   // sidebar visit never re-opens a stale request and every checklist click
   // re-arms. The row-click load lane is untouched; per-client UI only.
+  // Backlog 2026-12-05 (run AT): the request's wave name becomes the modal's
+  // pre-highlighted row (one click lands the load). Direct auto-load is
+  // deliberately NOT taken — handleLoadEncounter silently replaces the
+  // working draft, so the GM keeps the final confirming click.
+  const [loadHighlight, setLoadHighlight] = useState(null);
   useEffect(() => {
     const honorLoadRequest = () => {
-      if (consumePendingEncounterLoad()) {
+      const request = consumePendingEncounterLoad();
+      if (request) {
+        setLoadHighlight(request.targetName);
         openLoadModal();
       }
     };
     honorLoadRequest();
     return subscribeToEncounterLoad(honorLoadRequest);
   }, [openLoadModal]);
+
+  // Closing the modal retires the deep-link highlight, so the next open is
+  // honest (no bleed). The row-click load lane closes inside the hook; the
+  // toolbar Load below clears explicitly, so every reopen path is covered —
+  // deliberately NOT a `!modalOpen` effect, which would also fire on the
+  // mount seam and clobber the highlight the honor-effect just armed.
+  const handleModalClose = () => {
+    setLoadHighlight(null);
+    closeModal();
+  };
+
+  // The toolbar Load is the generic lane: it never pre-highlights a row.
+  const handleToolbarLoad = () => {
+    setLoadHighlight(null);
+    openLoadModal();
+  };
 
   const [pendingEncounterData, setPendingEncounterData] = useState(null);
   const [showGenerator, setShowGenerator] = useState(false);
@@ -345,7 +367,17 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
     const monsterLabels = selectedMonsters.map(m => `${m.qty || 1}x ${m.name}`);
 
     try {
-      await addMonstersToInitiative(selectedMonsters, characters, campaignName);
+      // The `joined` row rides the join lane's board write as a companion
+      // logEntry — the server commits board + audit trio in one synchronous
+      // tick, so no tab tear can split the row from the board it audits
+      // (bugs-quick-spawn-encounter-joined-row-lost-mid-ack-window +
+      // preack-tear-board-commits-with-zero-log-rows).
+      await addMonstersToInitiative(selectedMonsters, characters, campaignName, {
+        type: 'encounter',
+        action: 'joined',
+        encounterName: encounterTitle || currentEncounterName || 'Unnamed Encounter',
+        monsters: monsterLabels,
+      });
     } catch (error) {
       // The join never reached the board — say so loudly and log NOTHING:
       // a pre-written `joined` row here left the durable campaign log
@@ -355,14 +387,8 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       return;
     }
 
-    // Board accepted the creatures — only now is the join true.
-    logEntry({
-      type: 'encounter',
-      action: 'joined',
-      encounterName: encounterTitle || currentEncounterName || 'Unnamed Encounter',
-      monsters: monsterLabels,
-    });
-
+    // Board accepted the creatures — the joined row already landed with the
+    // join lane's acked fan-out (see above).
     setSelectedMonsters([]);
     setDescription('');
 
@@ -479,10 +505,6 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       showToast('Failed to load encounter', true);
      }
        };
-
-   const logEntry = async (entry) => {
-     try { await addEntry(campaignName, entry); } catch { /* ignore */ }
-   };
 
   const handleApplySuggestion = (monsters) => {
     // Replacement feedback only when a draft actually existed — an empty draft
@@ -631,7 +653,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
           </button>
           <button
             className="ct-btn"
-            onClick={openLoadModal}
+            onClick={handleToolbarLoad}
             title="Load encounter"
           >
             <i className="fa-solid fa-folder-open" aria-hidden="true" />
@@ -801,7 +823,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       {/* Encounter Save/Load Modal */}
       <EncounterModal
         isOpen={modalOpen}
-        onClose={closeModal}
+        onClose={handleModalClose}
         mode={modalMode}
         onSave={handleModalSave}
         onLoad={handleLoadEncounter}
@@ -809,6 +831,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         onRename={handleRenameEncounter}
         encounters={encounters}
         loading={encounterLoading}
+        highlightName={loadHighlight}
         monsters={monsters}
         playerLevels={filter.playerLevels}
         campaignName={campaignName}

@@ -85,14 +85,17 @@ describe('useRuntimeState — setRuntimeValue', () => {
     global.fetch.mockClear();
   });
 
-  it('sets a value in the store and sends a POST request', () => {
+  it('sets a value in the store and sends a PATCH with only the changed field', () => {
     setRuntimeValue('test-char', 'hp', 15, 'test-campaign');
     expect(getRuntimeValue('test-char', 'hp')).toBe(15);
     const callArgs = global.fetch.mock.calls[0];
     expect(callArgs[0]).toBe('/api/campaigns/test-campaign/test-char');
-    expect(callArgs[1].method).toBe('POST');
+    // Two-tab field-merge lane (bug-two-tab-char-bucket-post-reverts-acked-field-edit):
+    // char-bucket commits ship the changed slice as a scoped PATCH the server
+    // merges; whole-bucket mirror POSTs were the stomp vector.
+    expect(callArgs[1].method).toBe('PATCH');
     const body = JSON.parse(callArgs[1].body);
-    expect(body.value).toHaveProperty('hp', 15);
+    expect(body).toEqual({ value: { hp: 15 } });
   });
 
   it('handles campaign-level characterKey with single property POST format', () => {

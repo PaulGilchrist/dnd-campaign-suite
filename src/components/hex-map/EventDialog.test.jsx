@@ -35,7 +35,7 @@ describe('EventDialog', () => {
         onReroll = vi.fn();
     });
 
-    const renderDialog = (event, rerollsRemaining = 2) =>
+    const renderDialog = (event, rerollsRemaining = 2, props = {}) =>
         render(
             <EventDialog
                 event={event}
@@ -43,6 +43,7 @@ describe('EventDialog', () => {
                 onAccept={onAccept}
                 onSkip={onSkip}
                 onReroll={onReroll}
+                {...props}
             />
         );
 
@@ -160,9 +161,35 @@ describe('EventDialog', () => {
     });
 
     it('does not show the off-map hint on combat events (they spawn an arena on Accept)', () => {
-        renderDialog(baseEvent);
+        renderDialog(baseEvent, 2, { isLocalhost: true });
         expect(screen.queryByText(/GM adjudicates/)).not.toBeInTheDocument();
         // Positive arm: the dialog itself still rendered normally.
         expect(screen.getByText('Combat Encounter')).toBeInTheDocument();
+    });
+
+    // Visitor combat-accept advisory (bug-visitor-travel-event-accept-half-
+    // applies): network-origin tabs SEE the shared event and can Skip/Reroll,
+    // but the Accept consequences are GM-only — the dialog says so up front
+    // (HexMap's refusal itself is pinned in HexMap.visitor-event-accept.test.jsx).
+    it('shows the GM-only Accept advisory on combat events for visitor tabs', () => {
+        renderDialog(baseEvent);
+        expect(screen.getByText(
+            'Only the GM can Accept a combat encounter — the battle-map spawn and initiative start are GM-only. Skip and Re-roll are available to everyone at the table.'
+        )).toBeInTheDocument();
+        // The Accept button stays enabled — the handler refuses visibly, and a
+        // disabled button would be the silent no-op the bug is about.
+        expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
+    });
+
+    it('shows no visitor combat advisory on GM tabs or on non-combat visitor events', () => {
+        expect(renderDialog(baseEvent, 2, { isLocalhost: true }).queryByText(
+            /Only the GM can Accept a combat encounter/
+        )).not.toBeInTheDocument();
+        const { unmount } = renderDialog({ ...baseEvent, type: 'discovery' });
+        expect(screen.queryByText(/Only the GM can Accept/)).not.toBeInTheDocument();
+        unmount();
+        // Positive arm: the visitor hint lane itself works (combat visitor arm above).
+        const { container } = renderDialog(baseEvent);
+        expect(container.querySelector('.event-dialog-overlay')).toBeInTheDocument();
     });
 });

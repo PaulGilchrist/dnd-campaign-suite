@@ -372,15 +372,18 @@ const SIMPLE_SPELL_SPECS = [
   { name: 'regenerate', key: 'Regenerate', run: runRegenerate },
   { name: 'sanctuary', key: 'Sanctuary', run: runSanctuary },
   { name: 'sleetStorm', key: 'SleetStorm', run: areaExecute('sleet_storm', 'DEX') },
-  { name: 'cureWounds', key: 'CureWounds', run: runCureWounds },
+  { name: 'cureWounds', key: 'CureWounds', run: runCureWounds, castLogOwnedByExecution: true },
   { name: 'holdMonster', key: 'HoldMonster', run: triggerSpell(() => triggerHoldMonster, (p, r) => ({ holdMonsterTargets: toArray(r) })) },
   { name: 'holdPerson', key: 'HoldPerson', run: triggerSpell(() => triggerHoldMonster, (p, r) => ({ holdPersonTargets: toArray(r) })) },
   { name: 'polymorph', key: 'Polymorph', run: runPolymorph },
-  { name: 'animalFriendship', key: 'AnimalFriendship', run: runAnimalFriendship },
+  // 2026-12-04 (bug-animal-friendship-double-spell-cast-row): runAnimalFriendship
+  // hands off to onExecute → executeSpellCast, which lands the canonical full-
+  // description spell row — the seam must not stamp a twin (a8c248a0c law).
+  { name: 'animalFriendship', key: 'AnimalFriendship', run: runAnimalFriendship, castLogOwnedByExecution: true },
   { name: 'charmPerson', key: 'CharmPerson', run: triggerSpell(() => triggerCharmPerson, (p, r) => ({ ...(p._metaCtx || {}), charmPersonTargets: toArray(r), characters: p.characters || [] })) },
   { name: 'charmMonster', key: 'CharmMonster', run: triggerSpell(() => triggerCharmMonster, (p, r) => ({ ...(p._metaCtx || {}), charmMonsterTargets: toArray(r), characters: p.characters || [] })) },
   { name: 'banishment', key: 'Banishment', run: triggerSpell(() => triggerBanishment, (p, r) => ({ banishmentTargets: toArray(r) }), showPopupIfPayload) },
-  { name: 'prismatic_spray', key: 'PrismaticSpray', run: async (d, pending, result) => d.onExecute(pending.spell, { selectedTargets: toArray(result) }) },
+  { name: 'prismatic_spray', key: 'PrismaticSpray', run: async (d, pending, result) => d.onExecute(pending.spell, { selectedTargets: toArray(result) }), castLogOwnedByExecution: true },
   { name: 'hex', key: 'Hex', run: runHex },
   // PX 2026-11-15: deferCastLog — the refusal+refund lane must not stamp a
   // type:'spell' cast row for a cast that did nothing (see runRevivify).
@@ -397,7 +400,7 @@ export function useSimpleSpellHandlers({ createConfirmHandler, createSkipHandler
   for (const spec of SIMPLE_SPELL_SPECS) {
     const confirmTargets = spec.confirmTargets || allTargets
     const skipTargets = spec.skipTargets || allTargets
-    handlers[`handle${spec.key}Confirm`] = createConfirmHandler(spec.name, (pending, result) => spec.run(deps, pending, result), (pending, sel) => confirmTargets(deps, pending, sel), { deferCastLog: !!spec.deferCastLog })
+    handlers[`handle${spec.key}Confirm`] = createConfirmHandler(spec.name, (pending, result) => spec.run(deps, pending, result), (pending, sel) => confirmTargets(deps, pending, sel), { deferCastLog: !!spec.deferCastLog, castLogOwnedByExecution: !!spec.castLogOwnedByExecution })
     handlers[`handle${spec.key}Skip`] = createSkipHandler(spec.name, (pending) => skipTargets(deps, pending))
   }
   handlers.handleGreaterRestorationNoEffects = () => refundGreaterRestorationNoEffects(deps)

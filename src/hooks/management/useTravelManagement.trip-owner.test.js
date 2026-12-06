@@ -9,13 +9,18 @@
  * re-stamped it (live read 27-L: key still holds the owner uuid post-arrival).
  *
  * Pinned contract:
- * - startPlanning claims: the store carries this tab's session id;
+ * - startPlanning claims: the store carries this tab's { token, label }
+ *   proposer stamp (quiet arming, improve 2026-12-05 run-AY — the claim
+ *   rides the ONE batched travel-mode write);
  * - ARRIVAL (final-hex advance) releases through cancel's EXACT lane: the
  *   shared releaseTripOwner null-write (setRuntimeValue('campaign',
  *   'travel-started-by', null) → server POST {value:null}) — the key parks
  *   on null, it is NEVER added to the per-key DELETE trio (that lane is the
  *   hex-editor null-echo crash path, travel keys only);
- * - cancel still releases (unchanged);
+ * - cancel still releases (since the run-AZ quiet-cancel improve the null
+ *   byte rides cancel's ONE batched bucket write instead of its own POST —
+ *   arrival keeps the releaseTripOwner per-key lane above; useTravelManagement
+ *   .quiet-cancel.test.js owns the cancel exit census);
  * - a fresh trip after arrival re-claims a live owner;
  * - the arrival trip-key DELETE trio (destination/path/pathIndex) is
  *   byte-identical to before the fix.
@@ -27,7 +32,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
-import { getSessionId, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
+import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 // Real anchors: cost 1 per hex, budget 6 (same shape as the null-echo
 // harness) so the 1-hex trip advances cleanly to arrival.
@@ -132,7 +137,7 @@ const seedOwnedTrip = () => {
   store.set('travel-pathIndex', 0);
   store.set('travel-accruedCost', 0);
   store.set('travel-dailyBudget', 6);
-  store.set(TRIP_OWNER_KEY, getSessionId());
+  store.set(TRIP_OWNER_KEY, tripOwnerStamp());
   return store;
 };
 
@@ -148,11 +153,13 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     delete global.fetch;
   });
 
-  it('startPlanning claims ownership with this tab\'s live session id', () => {
+  it('startPlanning claims ownership with this tab\'s live session stamp', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
 
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBe(getSessionId());
+    // Quiet-arming batches the claim into the ONE travel-mode write; the
+    // stored value is the { token, label } record the panel attributes from.
+    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toEqual(tripOwnerStamp());
   });
 
   it('arrival (final-hex advance) releases the stamp via cancel\'s null-write lane', () => {
@@ -187,15 +194,27 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     expect(store.get('travel-dailyBudget')).toBeDefined();
   });
 
-  it('cancelTravel still releases the stamp', () => {
+  it('cancelTravel still releases the stamp (via the batched exit write)', () => {
     const store = seedOwnedTrip();
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
     act(() => { result.current.cancelTravel(); });
 
-    expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(true);
+    // The run-AZ quiet-cancel exit releases the stamp INSIDE its one batched
+    // bucket write (same null byte the releaseTripOwner POST carried), so no
+    // setRuntimeValue call rides the cancel lane anymore…
+    expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(false);
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
-    expect(global.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(0);
+    // …and cancel now converges with arrival: the route trio leaves through
+    // the shared DELETE lane (the seed carries live route keys).
+    const deleted = global.fetch.mock.calls
+      .filter(([, init]) => init?.method === 'DELETE')
+      .map(([url]) => decodeURIComponent(url));
+    expect(deleted).toEqual([
+      '/api/campaigns/test-campaign/travel-destination',
+      '/api/campaigns/test-campaign/travel-path',
+      '/api/campaigns/test-campaign/travel-pathIndex',
+    ]);
   });
 
   it('a fresh trip after arrival re-claims a live owner', () => {
@@ -206,6 +225,6 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBeNull();
 
     act(() => { result.current.startPlanning(); });
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBe(getSessionId());
+    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toEqual(tripOwnerStamp());
   });
 });

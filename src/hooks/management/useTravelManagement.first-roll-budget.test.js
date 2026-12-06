@@ -1,32 +1,36 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-05
 /*
- * useTravelManagement — first-travel auto-roll seeds the weather-modded budget
- * (bug-hex-first-roll-unseeded-budget).
+ * useTravelManagement — first-travel auto-roll lands INSIDE the arm batch
+ * (bug-hex-first-roll-unseeded-budget, reforged by the day-pool fold of
+ * improve 2026-12-05 run-BA backlog).
  *
- * Live defect (run M, qa-hex-runm): on a fresh outdoor map with NO persisted
- * weather, pressing the travel tool starts planning (startPlanning writes
- * travel-mode into change-data the SAME tick) and the non-persisted-weather
- * auto-roll lands the weather one render LATER. The mount weather-seed effect
- * then fired — but its hasRuntimeValue('campaign','travel-mode') gate was
- * already true, so it silently bailed: a forced storm roll (budgetMod 0.75)
- * ran the whole day on the un-modded lazy base 4 (panel "0.0 / 4", no
- * travel-dailyBudget key for SSE peers, map-file travelState snapshot baked
- * dailyBudget:4). The fix drops the travel-mode guard: the press lane clears
- * the trip keys but NEVER a budget key, so the budget-key guard (store-first)
- * plus the initialTravelState guard (adoption lane) cover everything the mode
- * guard double-covered.
+ * History: on a fresh outdoor map with NO persisted weather, pressing the
+ * travel tool armed planning and the auto-roll landed one render LATER; the
+ * old mount weather-seed effect then paid a per-key POST /travel-dailyBudget
+ * beside the arm batch (run-BA witness: the press was only HALF quiet). The
+ * fold moves the stamp into the arm batch itself: useTravelToolSync rolls the
+ * weather FIRST and hands it to startPlanning EXPLICITLY (setWeather is
+ * invisible to the hook's weather closure this tick — same law as
+ * camp-reroll-stale-weather-budget), so a forced storm roll (budgetMod 0.75)
+ * arms on floor(4×0.75)=3, not the un-modded base 4. The seed effect is
+ * REMOVED (no-legacy): the value law stands, the write lane is the batch.
  *
  * Pinned contract:
- * - press (startPlanning) THEN the auto-roll lands → budget seeds
- *   floor(4×0.75)=3 immediately through the synced lane, storm and wind;
- * - clear-weather roll writes the base 4 (key becomes explicit, store
+ * - press with the storm/wind auto-roll → the ONE arm batch carries the
+ *   weather-modded budget (3, floor(4×0.75) / floor(4×0.8)); ZERO standalone
+ *   per-key budget writes;
+ * - clear-weather roll → the base 4 rides the batch (key explicit, store
  *   consistent);
  * - store-first on the press lane: a carried travel-dailyBudget survives the
- *   first roll untouched (spent day stays spent BY DESIGN);
- * - file trip (initialTravelState) keeps the adoption lane: the seed never
- *   overwrites the file-stamped budget;
- * - one-shot stands: later weather churn after the press-lane seed never
- *   re-derives (camp / manual re-roll / weatherChange seams own it).
+ *   first roll untouched (spent day stays spent BY DESIGN) — the batch omits
+ *   the key entirely;
+ * - file trip (initialTravelState) keeps the adoption lane: the stamped
+ *   budget is never overwritten, and later weather churn never re-derives
+ *   (camp / manual re-roll / pace seams own it — ff52b0907).
+ *
+ * Lane map: the fold's key-presence law is pinned by
+ * useTravelManagement.arm-budget.test.js; THIS file owns the roll-override
+ * derivation and the resume/carry guards.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -99,7 +103,7 @@ vi.mock('../runtime/useRuntimeState.js', () => {
   };
 });
 
-const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
+const { setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
 
 // Canonical storm / wind / clear rows from weatherService.js WEATHER_EFFECTS
 // (TRUST SOURCE TABLE: storm 0.75, wind 0.8, clear 1.0).
@@ -126,69 +130,61 @@ const budgetWrites = () => setRuntimeValue.mock.calls.filter(
   ([who, key]) => who === 'campaign' && key === 'travel-dailyBudget',
 );
 
-describe('useTravelManagement — first-travel auto-roll budget seed', () => {
+const armWrites = () => setRuntimeObject.mock.calls.filter(
+  ([who]) => who === 'campaign',
+);
+
+describe('useTravelManagement — first-travel auto-roll folds into the arm batch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
   });
 
-  it('press (startPlanning) THEN a storm auto-roll lands → seeds floor(4×0.75)=3 (the exact broken lane)', () => {
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: null } },
-    );
+  it('press with a storm auto-roll override → the ONE batch stamps floor(4×0.75)=3 (no solo POST)', () => {
+    const { result } = renderHook(() => useTravelManagement(baseArgs()));
     // Fresh map, no travel keys: base 4 lazy, nothing written.
     expect(result.current.dailyBudget).toBe(4);
     expect(budgetWrites()).toEqual([]);
 
-    // The travel-tool press: startPlanning writes travel-mode BEFORE the
-    // auto-roll weather lands (the roll rides the next render).
-    act(() => { result.current.startPlanning(); });
-    expect(getStore('campaign').get('travel-mode')).toBe('planning');
+    // The travel-tool press (useTravelToolSync rolls FIRST, then arms):
+    act(() => { result.current.startPlanning(STORM); });
 
-    act(() => { rerender({ w: STORM }); });
-    // Pre-fix this wrote NOTHING (the travel-mode guard bailed the seed).
+    expect(armWrites()).toHaveLength(1);
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
+    expect(budgetWrites()).toEqual([]);
+    // Pre-fold this lane needed the weather to arrive one render later;
+    // now the armed panel reads the modded budget the SAME tick.
     expect(result.current.dailyBudget).toBe(3);
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 3, 'test-campaign-first-roll']]);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(3);
   });
 
-  it('wind roll after the press seeds floor(4×0.8)=3 (same helper, other sub-1.0 mod)', () => {
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: null } },
-    );
-    act(() => { result.current.startPlanning(); });
-    act(() => { rerender({ w: WIND }); });
-    expect(result.current.dailyBudget).toBe(3);
-    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 3, 'test-campaign-first-roll']]);
+  it('wind auto-roll override stamps floor(4×0.8)=3 (same helper, other sub-1.0 mod)', () => {
+    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    act(() => { result.current.startPlanning(WIND); });
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
+    expect(budgetWrites()).toEqual([]);
   });
 
-  it('clear-weather roll after the press writes the base 4 (key becomes explicit)', () => {
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: null } },
-    );
-    act(() => { result.current.startPlanning(); });
-    act(() => { rerender({ w: CLEAR }); });
+  it('clear-weather roll folds the base 4 into the batch (key becomes explicit)', () => {
+    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    act(() => { result.current.startPlanning(CLEAR); });
+    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(4);
     expect(result.current.dailyBudget).toBe(4);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
   });
 
   it('store-first on the press lane: a carried travel-dailyBudget survives the first roll untouched', () => {
     // Spent-day carry BY DESIGN: prior trips today left the budget key in
-    // change-data; opening a FRESH (no-weather) map and rolling storm must
-    // NOT re-derive it — the budget-key guard keeps the seed silent.
+    // change-data; a fresh (no-weather) map press with a forced storm roll
+    // must NOT re-derive it — the batch omits the key.
     getStore('campaign').set('travel-dailyBudget', 1);
 
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: null } },
-    );
-    act(() => { result.current.startPlanning(); });
-    act(() => { rerender({ w: STORM }); });
+    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    act(() => { result.current.startPlanning(STORM); });
 
+    expect(armWrites()).toHaveLength(1);
+    expect(armWrites()[0][1]).not.toHaveProperty('travel-dailyBudget');
     expect(result.current.dailyBudget).toBe(1);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(1);
     expect(budgetWrites()).toEqual([]);
@@ -204,30 +200,33 @@ describe('useTravelManagement — first-travel auto-roll budget seed', () => {
       ({ w }) => useTravelManagement(baseArgs({ weather: w, initialTravelState: trip })),
       { initialProps: { w: null } },
     );
-    // Adoption materialized the file budget (6).
+    // Adoption materialized the file budget (6) through the synced lane.
     expect(result.current.dailyBudget).toBe(6);
+    expect(budgetWrites()).toEqual([['campaign', 'travel-dailyBudget', 6, 'test-campaign-first-roll']]);
     setRuntimeValue.mockClear();
 
     act(() => { rerender({ w: STORM }); });
-    // The seed must NOT overwrite 6 with the weather-derived 3.
+    // Nothing chases the weather: no seed lane survives the fold; the
+    // camp/re-roll/pace seams write their own budget from their own rolls.
     expect(result.current.dailyBudget).toBe(6);
     expect(budgetWrites()).toEqual([]);
   });
 
-  it('one-shot stands: after the press-lane seed, later weather churn never re-derives (seams own it)', () => {
+  it('later weather churn after the folded arm never re-derives (seams own it)', () => {
     const { rerender, result } = renderHook(
       ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: null } },
+      { initialProps: { w: STORM } },
     );
     act(() => { result.current.startPlanning(); });
-    act(() => { rerender({ w: STORM }); });
     expect(result.current.dailyBudget).toBe(3);
     setRuntimeValue.mockClear();
+    setRuntimeObject.mockClear();
 
-    // Another tab's camp echo rolls the day's weather to clear — the mount
-    // seed must NOT chase it (the camp seam wrote its own budget).
+    // Another tab's camp echo rolls the day's weather to clear — nothing
+    // re-stamps (the camp seam wrote its own budget).
     act(() => { rerender({ w: CLEAR }); });
     expect(result.current.dailyBudget).toBe(3);
     expect(budgetWrites()).toEqual([]);
+    expect(armWrites()).toHaveLength(0);
   });
 });

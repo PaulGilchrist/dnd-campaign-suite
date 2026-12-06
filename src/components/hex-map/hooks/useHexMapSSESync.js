@@ -7,7 +7,7 @@ import useSSEEqualityGuard from '../../../hooks/runtime/useSSEEqualityGuard';
  * that echoed-back updates identical to current state are ignored.  This prevents
  * re-render loops when the local client's own changes come back through publish().
  */
-function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois, setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData, setWeather, onTravelStateChange }) {
+function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois, setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData, setWeather, onTravelStateChange, mergeUnflushedMarchingOrder }) {
     const setGridSizeG = useSSEEqualityGuard(setGridSize);
     const setTerrainG = useSSEEqualityGuard(setTerrain);
     const setRiversG = useSSEEqualityGuard(setRivers);
@@ -36,7 +36,6 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setR
             ['zoom', setZoomG],
             ['panX', setPanXG],
             ['panY', setPanYG],
-            ['marchingOrder', setMarchingOrderG],
             ['partyPosition', setPartyPositionG],
             ['weather', setWeatherG],
         ];
@@ -45,13 +44,30 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setR
             if (data[field] !== undefined) setter(data[field]);
         }
 
+        // marchingOrder is the one ARRAY lane this board edits by name
+        // (Move up/down/Remove/Add). A present snapshot used to wholesale-
+        // REPLACE local state, so a flip still inside the loader's 1s autosave
+        // debounce — or already flushed but whose ack has not yet advanced the
+        // last-saved baseline — was stomped by a concurrent tab's snapshot,
+        // and the loser's echo-chase flush then replayed the winner's bytes
+        // (bug-hex-map-field-lanes-two-tab-lost-update, indoor twin of
+        // bdbdb850d). When the loader supplies the merge, route the snapshot
+        // through it via the functional setter form so the loader's live
+        // localOrder and last-saved baseline are consulted before adoption;
+        // clean boards and un-wired lanes keep the pre-fix replace verbatim.
+        if (data.marchingOrder !== undefined) {
+            setMarchingOrderG(mergeUnflushedMarchingOrder
+                ? (prev => mergeUnflushedMarchingOrder(data.marchingOrder, prev))
+                : data.marchingOrder);
+        }
+
         if (data.travelState !== undefined && onTravelStateChange) {
             onTravelStateChange(data.travelState);
            }
         if (data.type) {
             setMapDataG(prev => ({ ...prev, ...data }));
            }
-       }, [campaignName, mapName, setGridSizeG, setTerrainG, setRiversG, setRoadsG, setPoisG, setZoomG, setPanXG, setPanYG, setMarchingOrderG, setPartyPositionG, setMapDataG, setWeatherG, onTravelStateChange]);
+       }, [campaignName, mapName, setGridSizeG, setTerrainG, setRiversG, setRoadsG, setPoisG, setZoomG, setPanXG, setPanYG, setMarchingOrderG, setPartyPositionG, setMapDataG, setWeatherG, onTravelStateChange, mergeUnflushedMarchingOrder]);
 
     return { handleSSEEvent };
 }

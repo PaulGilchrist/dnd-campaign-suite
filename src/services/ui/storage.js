@@ -159,15 +159,27 @@ const storage = {
             // jsonEntityCrud doctrine) and the call resolves { ok, status } so the
             // caller can tell a 409 conflict from a transport failure. Callers without
             // opts keep the TRUE/FALSE bytes above unchanged.
+            // opts.logEntries (bug-quick-spawn-preack-tear-board-commits-with-zero-
+            // log-rows) rides the join lane's audit trio in the SAME POST: the server
+            // commits board + rows in one synchronous tick, so a tab torn after the
+            // request flushes can no longer leave the board durable while the trio
+            // is never issued. Only non-empty arrays ship — every other board
+            // writer's body bytes stay untouched.
             const guarded = !!(opts && typeof opts.baseVersion === 'number');
+            const companion = !!(opts && Array.isArray(opts.logEntries) && opts.logEntries.length > 0);
             queue.pending = current.then(async () => {
                 const fullUrl = `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(key)}`;
+                const body = {
+                    value,
+                    ...(guarded ? { baseVersion: opts.baseVersion } : null),
+                    ...(companion ? { logEntries: opts.logEntries } : null),
+                };
                 try {
                     const response = await fetch(fullUrl, {
                         method: 'POST',
                         mode: 'cors',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(guarded ? { value, baseVersion: opts.baseVersion } : { value })
+                        body: JSON.stringify(body)
                     });
                     return guarded ? { ok: response.ok, status: response.status } : response.ok;
                 } catch (e) {

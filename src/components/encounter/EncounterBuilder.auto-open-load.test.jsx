@@ -43,12 +43,13 @@ vi.mock('./EncounterModal.jsx', () => ({
   default: (props) => {
     if (!props.isOpen) return null;
     return (
-      <div data-testid="encounter-modal">
+      <div data-testid="encounter-modal" data-highlight={props.highlightName ?? ''}>
         <button data-testid="modal-close" onClick={props.onClose}>Close</button>
         {props.mode === 'load' && props.encounters?.map((enc) => (
           <button
             key={enc.name}
             data-testid={`load-encounter-${enc.name}`}
+            data-highlighted={props.highlightName === enc.name ? 'true' : undefined}
             onClick={() => props.onLoad(enc.name)}
           >
             Load {enc.name}
@@ -203,5 +204,55 @@ describe('EncounterBuilder - starter-checklist auto-open Load modal', () => {
     // Row click still routes through the unchanged Load lane's onLoad.
     fireEvent.click(screen.getByTestId('load-encounter-Dungeon Wave 1'));
     unmount();
+  });
+
+  // Backlog 2026-12-05 (run AT): the request carries the step's exact wave
+  // name, and the builder threads it to the modal as the pre-highlighted row
+  // so loading it is one click. The toolbar Load stays the un-highlighted
+  // generic lane.
+  describe('deep-link row pre-highlight', () => {
+    it('a named request pre-highlights EXACTLY the named row (siblings unaffected)', () => {
+      const { unmount } = renderBuilder();
+      act(() => requestEncounterLoad('Dungeon Wave 2'));
+
+      const modal = screen.getByTestId('encounter-modal');
+      expect(modal).toHaveAttribute('data-highlight', 'Dungeon Wave 2');
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 2')).toHaveAttribute('data-highlighted', 'true');
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 1')).not.toHaveAttribute('data-highlighted');
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 3')).not.toHaveAttribute('data-highlighted');
+      unmount();
+    });
+
+    it('a nameless request opens the modal with NO highlight', () => {
+      const { unmount } = renderBuilder();
+      act(() => requestEncounterLoad());
+
+      expect(screen.getByTestId('encounter-modal')).toHaveAttribute('data-highlight', '');
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 1')).not.toHaveAttribute('data-highlighted');
+      unmount();
+    });
+
+    it('the plain toolbar Load opens the modal with NO preselection, even after a highlighted deep link', () => {
+      const { unmount } = renderBuilder();
+      act(() => requestEncounterLoad('Dungeon Wave 1'));
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 1')).toHaveAttribute('data-highlighted', 'true');
+
+      fireEvent.click(screen.getByTestId('modal-close'));
+      fireEvent.click(screen.getByTitle('Load encounter'));
+
+      expect(screen.getByTestId('encounter-modal')).toBeInTheDocument();
+      expect(screen.getByTestId('encounter-modal')).toHaveAttribute('data-highlight', '');
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 1')).not.toHaveAttribute('data-highlighted');
+      unmount();
+    });
+
+    it('a named request fired while unmounted honors mount AND highlight together', () => {
+      act(() => requestEncounterLoad('Dungeon Wave 3'));
+      const { unmount } = renderBuilder();
+
+      expect(screen.getByTestId('encounter-modal')).toHaveAttribute('data-highlight', 'Dungeon Wave 3');
+      expect(screen.getByTestId('load-encounter-Dungeon Wave 3')).toHaveAttribute('data-highlighted', 'true');
+      unmount();
+    });
   });
 });

@@ -67,12 +67,19 @@ function nonNegNumber(v) {
 // comparison below reads state through it, and validateEnforcement returns its
 // output so the route persists the full canonical blob — a valid key-subset
 // write can never clobber the stored shape (backlog 2026-10-25 subset-clobber).
+// MASTER-SWITCH LAW (owner ruling 2026-12-06): mode is decided FIRST, and with
+// mode 'off' EVERY sub-flag canonicalizes to false — a write of
+// {mode:'off', autoEncounters:true, …} is accepted but STORED fully-off, so
+// disk truth always matches the master switch and consumers may gate on a
+// sub-flag alone without re-reading mode. mode:'on' persists sub-flags exactly
+// as written (absent ⇒ false).
 function canonicalizeEnforcement(blob) {
+    const mode = isPlainObject(blob) && blob.mode === 'on' ? 'on' : 'off';
     return Object.fromEntries([...ENFORCEMENT_FLAGS].map(flag => [
         flag,
         flag === 'mode'
-            ? (isPlainObject(blob) && blob.mode === 'on' ? 'on' : 'off')
-            : !!(isPlainObject(blob) && blob[flag]),
+            ? mode
+            : mode === 'on' && !!(isPlainObject(blob) && blob[flag]),
     ]));
 }
 
@@ -171,10 +178,13 @@ function isLocalhostReq(req) {
 }
 
 // Canonical state = the full ENFORCEMENT_FLAGS set (absent keys read as their
-// defaults: mode 'off', sub-flags false), so the comparison reports *state*
-// changes, not key ordering or partial-shape noise: a byte-identical re-post
-// is a no-op and stays open to every origin; ANY real change — master engage
-// or a single sub-flag while mode stays 'off' — is an act of authority.
+// defaults: mode 'off', sub-flags false; mode 'off' can never carry a true
+// sub-flag — the master-switch law above canonicalizes them away), so the
+// comparison reports *state* changes, not key ordering or partial-shape noise:
+// a byte-identical re-post is a no-op and stays open to every origin; ANY real
+// change — the master toggle, or a sub-flag while mode stays 'on' — is an act
+// of authority. Stale sub-flags riding a mode:'off' write canonicalize to the
+// unchanged all-false state, so they are a no-op, not a staging lane.
 function enforcementBlobChanged(value, current) {
     return JSON.stringify(canonicalizeEnforcement(value)) !== JSON.stringify(canonicalizeEnforcement(current));
 }
@@ -314,7 +324,7 @@ function describeJsonValue(value) {
 function overlayRowsProblem(rows) {
     const badRow = rows.findIndex((row) => !isValidOverlay(row));
     if (badRow === -1) return null;
-    return 'every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere) and a color string — '
+    return 'every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — '
         + `row ${badRow} does not match (${describeJsonValue(rows[badRow])})`;
 }
 
@@ -478,7 +488,10 @@ export const keyValidators = {
         // (the panel posts its live draft blob, 161ee52c1 zeroes only on a GM
         // master-off click). Engaged is therefore TRUE whenever the write would
         // ALTER enforcement state; the only open LAN lane is the no-op re-post of
-        // byte-identical state (0 change, 200 — guard shape preserved).
+        // byte-identical state (0 change, 200 — guard shape preserved). Under the
+        // master-switch law (2026-12-06) a mode:'off' write carrying stale true
+        // sub-flags canonicalizes to the unchanged all-false state — the staging
+        // lane is now unrepresentable in the stored blob, not just authority-gated.
         enforcementBlobChanged(v, ctx.current?.enforcement))),
     turnState: validateTurnState,
     // activeConditions direct top-level write (improvement 2026-11-10): must be

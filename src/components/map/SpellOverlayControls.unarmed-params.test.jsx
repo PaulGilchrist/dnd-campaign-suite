@@ -20,6 +20,7 @@ const sphereAt = (id, x, y) => ({
     startGridY: y,
     radiusFt: 20,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
 });
 
 const renderControls = (props = {}) => render(<SpellOverlayControls

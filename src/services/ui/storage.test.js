@@ -170,6 +170,56 @@ describe('storage — server-first fetch transport', () => {
             await Promise.all([pC, pD]);
             expect(fetchCalls[3].url).toBe('/api/campaigns/test-campaign-2/combatSummary');
         });
+
+        // Companion logEntries lane (bug-quick-spawn-preack-tear-board-commits-
+        // with-zero-log-rows): the join trio rides the board's OWN POST so the
+        // server commits board + audit rows in one synchronous tick — a tab
+        // torn after the request flushes can no longer leave the board durable
+        // while the rows are never issued. Only NON-EMPTY arrays ship; every
+        // other writer's body bytes stay byte-identical.
+        describe('combatSummary { logEntries } companion', () => {
+            it('rides the companion rows inside the ONE board POST body, co-existing with baseVersion', async () => {
+                const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
+                const board = { round: 1, creatures: [{ name: 'Goblin 1', type: 'npc' }] };
+                const entries = [
+                    { type: 'roll', characterName: 'Goblin 1', rollType: 'initiative', description: 'Goblin 1 rolled initiative' },
+                    { type: 'encounter', action: 'joined', message: 'Encounter Joined — Quick spawn: 1x Goblin' },
+                ];
+
+                await storage.set('combatSummary', board, 'test-campaign', { logEntries: entries, baseVersion: 4 });
+
+                expect(JSON.parse(spy.mock.calls[0][1].body)).toEqual({
+                    value: board,
+                    baseVersion: 4,
+                    logEntries: entries,
+                });
+            });
+
+            it('omits the key entirely for empty/non-array companions and absent opts — historical body bytes untouched', async () => {
+                fetchCalls.length = 0;
+                queueingFetch();
+
+                const p1 = storage.set('combatSummary', { round: 2 }, 'test-campaign', { logEntries: [] });
+                await Promise.resolve();
+                const p2 = storage.set('combatSummary', { round: 3 }, 'test-campaign', { logEntries: 'nope' });
+                await Promise.resolve();
+
+                expect(JSON.parse(fetchCalls[0].opts.body)).toEqual({ value: { round: 2 } });
+                fetchCalls[0].resolve(jsonResponse({}));
+                await p1;
+                expect(JSON.parse(fetchCalls[1].opts.body)).toEqual({ value: { round: 3 } });
+                fetchCalls[1].resolve(jsonResponse({}));
+                await p2;
+            });
+
+            it('never rides the companion onto a non-combatSummary key (server refuses it there)', async () => {
+                const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
+
+                await storage.set('activeCreatureName', 'Goblin 1', 'test-campaign', { logEntries: [{ type: 'roll' }] });
+
+                expect(JSON.parse(spy.mock.calls[0][1].body)).toEqual({ value: 'Goblin 1' });
+            });
+        });
     });
 
     // ── patch(key, value, campaignName) — scoped field-write lane ─────

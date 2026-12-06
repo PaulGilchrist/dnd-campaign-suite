@@ -70,6 +70,7 @@ Read-only inspection only: `git log`, `git show`, `git diff`, `git status`, `git
 ## Repo Tooling
 
 - `eslint.config.js` — Flat config (ESM) with custom `server-first` plugin enforcing no localStorage game state, no `window.__state`, and requiring `useSyncedState` for game data
+- **No formatter** — there is no Prettier/Biome/dprint (not installed, no config, no `format` script) and `eslint.config.js` contains zero formatting rules. Match the surrounding file's style by hand, and never run `npx prettier`/auto-format: with no config it would reformat whole files and swamp a diff. Adding a formatter requires an owner ruling.
 - `vitest.config.js` — jsdom environment, globals enabled, setup in `src/test/setup.js` (mocks localStorage, auto-cleans DOM)
 - `src/test/setup.js` — Auto-cleans DOM and area effect modal instances after each test
 - `.opencode/agents/` and `.opencode/commands/` — Custom OpenCode agents and slash commands
@@ -128,6 +129,14 @@ Per-lane matrix of who may WRITE each map-surface lane, verified against the rou
 | Runtime/change-data keys | `POST/PATCH/PUT /api/campaigns/:c/:key` | write | write | Shared runtime store by design (Server-First Pattern): players write their own character keys; gate is CAMPAIGN_LOCK path middleware (`server/utils/campaignLock.js`) + key validation, no GM gate. Overlay state deliberately lives OUTSIDE this store (`spellOverlayData` map, `data/spell-overlays.json`). |
 
 **`/spell-overlay` visitor-writability is INTENTIONAL (owner decision 2026-11-08):** shared-table authoring — anyone at the table may place effect zones and Clear-All removes overlays placed by everyone. Do NOT add `refuseUnlessGm` to that route. The sibling 403s above are the contrast: a LAN-origin map create/PUT/activate refused with "Access denied: GM-only feature" while the same origin's overlay add/clear returned 200.
+
+## Single GM Machine (MANDATORY — every future change and QA run)
+
+The GM is **one person on one computer**. The GM may have two or more tabs open, but **only one is ever active at a time** — there is NO scenario in which a GM concurrently edits GM-only editor lanes from two tabs/windows. Concurrent multi-tab GM interleave races (two tabs' debounced whole-doc map PUTs, or two tabs' autosaves, winning/losing against each other mid-edit) are **not bugs** — never fix them, never design merge-on-adoption protection for them, never file them in QA, and never reproduce them as a two-GM-tab simultaneous-edit scenario in exploration scripts. Sequential use of two tabs (finish and settle in one, then edit in the other) is fine and already self-serializes.
+
+- Scope of the ruling: GM-only editor lanes only (indoor/outdoor map wall/fog/terrain painting, encounter builder, quest/faction/NPC management, editor PUTs). Normal multi-tab GM setups are fine and expected — e.g. a TV/screen tab alongside a working tab, or a map tab alongside an initiative-tracker tab — but those extra tabs are display/mirror surfaces: the GM's edits (clicks, drags, typing) only ever happen in the one active tab.
+- A genuine race means **two or more people on two or more machines**: the only supported multi-writer scenarios are player↔player and player↔GM on lanes more than one human can write — own-character keys in the shared runtime store, `/spell-overlay` shared-table authoring (owner decision 2026-11-08), the all-tab outdoor party-travel PUT lane, delegated monster cards. Concurrency/merge protection work belongs on those lanes only; laws there are unchanged.
+- Origin: owner decision 2026-12-05. Two prior same-family merges already shipped and stay as-is — indoor `players[]` (`bdbdb850d`) and hex `marchingOrder` (`09c806b5e`) — but the `mergeUnflushed*` pattern must NOT be extended to any further GM-editor lane (e.g. `walls`, `revealed`, `items`, `pois`); the third fix in that family was cancelled at this ruling.
 
 ## Server-First Pattern
 

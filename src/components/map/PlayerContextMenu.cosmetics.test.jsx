@@ -95,10 +95,11 @@ describe('canonical row writes to the character bucket', () => {
         renderMenu({ isLocalhost: true });
         fireEvent.click(swatchFor('Ember'));
         expect(readRow()).toEqual({ ringColor: 'ember', hideLabel: false });
-        // The write rides the character runtime lane (one POST to the bucket).
+        // The write rides the character runtime lane (one scoped PATCH of the
+        // changed field since the two-tab merge fix 2026-12-06).
         expect(fetchMock).toHaveBeenCalledWith(
             `/api/campaigns/${CAMPAIGN}/Thorin`,
-            expect.objectContaining({ method: 'POST' }),
+            expect.objectContaining({ method: 'PATCH' }),
         );
         // The pressed swatch now reads active, and the Label row stayed honest.
         expect(swatchFor('Ember (selected — press to clear)')).toBeInTheDocument();

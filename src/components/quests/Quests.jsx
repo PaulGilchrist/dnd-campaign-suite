@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
+import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import useDeleteRequest from '../common/useDeleteRequest.js';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -86,9 +87,23 @@ function QuestEmptyState({ searchQuery }) {
   );
 }
 
-function QuestFormModal({ editingQuest, formData, setFormData, campaignName, saving, deleting, error, errorConflict, saveDisabled, onChange, onClose, onReloadList, onSave, onDelete }) {
+function QuestFormModal({ editingQuest, formData, setFormData, campaignName, saving, deleting, error, errorConflict, saveDisabled, onChange, onClose, onReloadList, onSave, onDelete, stackedDialogs }) {
+  // Escape + pure-backdrop close (2026-12-05 planner-dismiss backlog): PURE
+  // ALIAS of the × lane via the shared planner dismiss hook (useModalDismiss
+  // lanes + stacked-dialog gate). onClose is the host's handleRequestClose,
+  // so a clean draft closes silently and a dirty draft pays the SAME named
+  // discard toll ×/Cancel pay.
+  const dismiss = useCtModalDismiss(onClose, {
+    panelSelector: '.quests-modal',
+    stackedDialogs,
+  });
   return (
-    <div className="ct-modal-overlay">
+    <div
+      className="ct-modal-overlay"
+      onKeyDown={dismiss.handleKeyDown}
+      onMouseDown={dismiss.handleOverlayMouseDown}
+      onClick={dismiss.handleOverlayClick}
+    >
       <div className="ct-modal quests-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingQuest ? 'Edit Quest' : 'New Quest'}</h3>
@@ -289,7 +304,13 @@ function QuestListRow({ quest, onEdit }) {
 }
 
 function Quests({ campaignName, isLocalhost }) {
-  const { items: quests, loading, loadItems: loadQuestsList, saveItems: saveQuestsList, deleteItem: deleteQuestAction } = useEntityManagement(campaignName, { load: loadQuests, save: saveQuests, delete: deleteQuest });
+  // logError: false — questsService logs every failed leg once itself with
+  // lane-honest copy ("Error saving quests:" / 409 warn), so the shared
+  // funnel stays silent here (improve 2026-12-05 run AS: a failed save used
+  // to log three lines, the funnel one mislabeled "items"). responseKey is
+  // NOT usable as the single-site lever: loadQuests unwraps the envelope to
+  // a bare array, which the funnel would re-unwrap to [].
+  const { items: quests, loading, loadItems: loadQuestsList, saveItems: saveQuestsList, deleteItem: deleteQuestAction } = useEntityManagement(campaignName, { load: loadQuests, save: saveQuests, delete: deleteQuest }, { logError: false });
   const {
     searchQuery, setSearchQuery, filteredItems: filteredQuests,
     modalOpen, editingItem: editingQuest, formData, setFormData,
@@ -428,12 +449,11 @@ function Quests({ campaignName, isLocalhost }) {
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save quest:', err);
-      }
+      // Zero console lines here (improve 2026-12-05 run AS): questsService
+      // owns the ONE log per failed save — console.error for genuine
+      // failures, console.warn for handled 409 conflicts (improve
+      // 2026-10-27-J) — and the funnel is silenced via logError:false. The
+      // banner below owns user feedback.
       missedListBroadcast.current = true;
       showError(err.message || 'Failed to save quests', err.conflict === true);
     } finally {
@@ -554,6 +574,7 @@ function Quests({ campaignName, isLocalhost }) {
           onReloadList={handleReloadList}
           onSave={handleSave}
           onDelete={handleDelete}
+          stackedDialogs={[pendingDelete, discardDialog]}
         />
       )}
 

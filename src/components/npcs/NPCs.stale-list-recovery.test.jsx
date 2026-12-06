@@ -227,11 +227,11 @@ describe('NPCs 409-recovery: close refreshes the stale list', () => {
 
     expect(await screen.findByText(/already exists/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // Genuine failures still log red; warn channel untouched.
-    expect(errorSpy).toHaveBeenCalledWith(
-      'Failed to save NPC:',
-      expect.objectContaining({ message: 'An NPC with that name already exists' })
-    );
+    // improve 2026-12-05 run AV: the component catch logs NOTHING — npcsService
+    // owns the single red "Error saving NPC:" line (service mocked here;
+    // end-to-end census pinned in NPCs.save-error-single-log.test.jsx).
+    // Warn channel untouched.
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });

@@ -21,6 +21,9 @@ function HexMap3D({
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
+    // Set once the FIRST buildMap() has fully populated the scene (see the
+    // build effect below); gates the dev census handle.
+    const [built, setBuilt] = useState(false);
     const [initError, setInitError] = useState(null);
     const [showLabels, setShowLabels] = useState(true);
     const [showWeather, setShowWeather] = useState(true);
@@ -63,7 +66,12 @@ function HexMap3D({
             roads: roads || [],
             pois: pois || [],
             isLocalhost,
-        });
+        })
+            // buildMap resolves `true` only when THIS generation fully
+            // populated the scene; superseded/disposed builds resolve `false`.
+            // A rejected build is an honest console.error, never silent.
+            .then((filled) => { if (filled) setBuilt(true); })
+            .catch((e) => console.error('[HexMap3D] 3D scene build failed:', e));
     }, [ready, hexCols, hexRows, terrain, rivers, roads, pois, isLocalhost]);
 
     // Labels/Weather are visibility flags applied by setToggles — no rebuild.
@@ -98,8 +106,14 @@ function HexMap3D({
     // LIVE census (Hex3DScene.getCensus traverses the scene graph on every
     // read, so patch-lane writes show through with no remount). Behind
     // import.meta.env.DEV so production builds never ship the handle.
+    // Mount-after-first-build (run BF 2026-12-06): init() alone is NOT board
+    // readiness — buildMap awaits the POI GLTF loads, so gating on `ready`
+    // let a naive first census read mid-build return a populated-looking
+    // all-zero object that masqueraded as an empty board. The handle now
+    // exists ONLY once the first successful build has populated the scene;
+    // pre-build reads are an honest `undefined`.
     useEffect(() => {
-        if (!import.meta.env.DEV || !ready) return undefined;
+        if (!import.meta.env.DEV || !built) return undefined;
         globalThis.__hexmap3d = {
             get census() {
                 const scene = sceneRef.current;
@@ -107,7 +121,7 @@ function HexMap3D({
             },
         };
         return () => { delete globalThis.__hexmap3d; };
-    }, [ready]);
+    }, [built]);
 
     const handleTopDown = useCallback(() => {
         sceneRef.current?.topDown();

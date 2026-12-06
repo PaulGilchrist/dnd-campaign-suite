@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
+import { plainSaveError } from '../../services/ui/saveErrorCopy.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 import { loadSettlements, saveSettlement, deleteSettlement } from '../../services/campaign/settlementsService.js';
@@ -42,6 +43,10 @@ const POPULATION_RANGES = {
 };
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+// A size-change refill only counts a field as unfilled when it holds no
+// hand-written text (missing, null, or whitespace-only) — see handleFormChange.
+const isBlankField = (value) => !value || !String(value).trim();
 
 // Named-delete confirm over the shared DeleteConfirmModal role="dialog" tier
 // (backlog 2026-11-16 XD: retires the native `Delete Settlement "X"?`
@@ -190,22 +195,29 @@ function SettlementModal({
   stackedDialogOpen,
 }) {
   // Escape is a PURE ALIAS of the × lane (QA backlog 2026-12-02 run Q): the
-  // shared hook's two listeners route it to the SAME onClose → handleRequestClose
-  // (clean draft silent close, dirty draft the named discard toll). Only the
-  // keydown lanes are wired — unlike the quick-create family, this ct-modal
-  // backdrop has never been a dismiss path, and it stays that way (no
-  // handleOverlayMouseDown/handleOverlayClick). `stackedDialogOpen` rides the
-  // hook's disabled gate: while a role="dialog" tier (delete-confirm or the
-  // discard toll itself) sits above the editor,
-  // Escape answers ONLY that dialog — the editor's rescue lane goes inert.
-  // Mid-save is NOT gated: Escape mirrors the live × button exactly, which
-  // routes through the toll and lets clearDraft answer a still-armed ask KEEP.
+  // shared hook's listeners route it to the SAME onClose → handleRequestClose
+  // (clean draft silent close, dirty draft the named discard toll). The
+  // PURE-BACKDROP lanes joined (2026-12-05 planner-dismiss backlog): a
+  // mousedown+click fully on the overlay closes the clean editor the same
+  // way — the family now honors the full useModalDismiss convention (the
+  // drag guard keeps a selection released over the backdrop from dismissing),
+  // matching quick-create/.pi-modal. `stackedDialogOpen` rides the hook's
+  // disabled gate: while a role="dialog" tier (delete-confirm or the
+  // discard toll itself) sits above the editor, dismiss answers ONLY that
+  // dialog — the editor's lanes go inert. Mid-save is NOT gated: Escape
+  // mirrors the live × button exactly, which routes through the toll and lets
+  // clearDraft answer a still-armed ask KEEP.
   const dismiss = useModalDismiss(onClose, {
     disabled: stackedDialogOpen,
     panelSelector: '.settlements-modal',
   });
   return (
-    <div className="ct-modal-overlay" onKeyDown={dismiss.handleKeyDown}>
+    <div
+      className="ct-modal-overlay"
+      onKeyDown={dismiss.handleKeyDown}
+      onMouseDown={dismiss.handleOverlayMouseDown}
+      onClick={dismiss.handleOverlayClick}
+    >
       <div className="ct-modal settlements-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingSettlement ? 'Edit Settlement' : 'New Settlement'}</h3>
@@ -667,25 +679,34 @@ function Settlements({ campaignName }) {
   // Handle form field changes. Name edits also clear a sticky duplicate-name
   // error surfaced by a server 400 (the derived guard below only re-evaluates
   // against the locally-loaded list); unrelated errors stay until Save/Close.
+  //
+  // A size change only REFILLS BLANK fields with procedural picks (backlog run
+  // AV 2026-12-05): hand-written GM prose in population/description/atmosphere/
+  // government/threat is kept byte-identical, so toggling town↔city never
+  // silently overwrites lore. Fields the GM has cleared count as blank and are
+  // re-filled (this keeps the new-draft and Generate paths, which open with
+  // empty fields, landing full procedural content).
   const handleFormChange = (field, value) => {
     if (field === 'name' && error === DUPLICATE_NAME_ERROR) showError(null);
     if (field === 'size') {
       const descs = descDataRef.current;
       const sizeDescs = (descs && descs[value]) || {};
-      const newPopulation = pick(POPULATION_RANGES[value] || POPULATION_RANGES.village);
-      const newDescription = pick(sizeDescs.descriptions || []);
-      const newAtmosphere = pick(sizeDescs.atmospheres || []);
-      const newGovernment = pick(sizeDescs.governments || '');
-      const newThreat = pick(sizeDescs.threats || []);
-      setFormData((prev) => ({
-        ...prev,
-        size: value,
-        population: newPopulation,
-        description: newDescription,
-        atmosphere: newAtmosphere,
-        government: newGovernment,
-        threat: newThreat,
-      }));
+      const procedural = {
+        population: pick(POPULATION_RANGES[value] || POPULATION_RANGES.village),
+        description: pick(sizeDescs.descriptions || []),
+        atmosphere: pick(sizeDescs.atmospheres || []),
+        government: pick(sizeDescs.governments || ''),
+        threat: pick(sizeDescs.threats || []),
+      };
+      setFormData((prev) => {
+        const next = { ...prev, size: value };
+        for (const key of Object.keys(procedural)) {
+          if (isBlankField(prev[key])) {
+            next[key] = procedural[key];
+          }
+        }
+        return next;
+      });
     } else {
       setFormData((prev) => ({ ...prev, [field]: value }));
     }
@@ -784,16 +805,20 @@ function Settlements({ campaignName }) {
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save settlement:', err);
-      }
+      // Zero console lines here (improve 2026-12-05 run AV, mirrors the
+      // quests/notes lanes e27e96aaa/7e7e872ac): settlementsService owns the
+      // ONE log per failed save leg — console.error for genuine failures
+      // ("Error saving settlement:"), console.warn for handled 409 conflicts
+      // (improve 2026-10-27-J). This lane calls the service directly (it
+      // bypasses the saveItems funnel), so no logError:false is needed. The
+      // banner below owns user feedback.
       // A rejected save means the server row moved on without us — the list
       // is stale; closing refreshes it (see handleCloseModal).
       missedListBroadcast.current = true;
-      showError(err.message || 'Failed to save settlement', err.conflict === true);
+      // Per-row save lane (bypasses the useEntityManagement saveItems
+      // funnel): swap a raw transport string for the shared plain-English
+      // copy; the original error stays console-side, at the service (AR/AV).
+      showError(plainSaveError(err).message || 'Failed to save settlement', err.conflict === true);
     } finally {
       setSaving(false);
     }

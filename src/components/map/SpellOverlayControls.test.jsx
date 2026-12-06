@@ -95,13 +95,55 @@ describe('SpellOverlayControls', () => {
     });
   });
 
-  it('treats non-numeric and empty input values as 0', () => {
+  // Falsy-param law (bug-overlay-falsy-param-placement-silent-ghost): 0 and
+  // below-min values clamp to the field's declared min, non-numeric/empty
+  // input re-coerces to the field's fallback — the face (`value ?? fallback`)
+  // and the placed row always agree, so a placement never POSTs a size the
+  // server refuses with a named 400. (Replaces the old falsy→0 pin.)
+  it('clamps below-min input to the field min and unparseable input to the fallback', () => {
     renderComponent({ selectedShape: OverlayShape.SPHERE, isActive: true });
     const input = screen.getByRole('spinbutton');
-    for (const value of ['not-a-number', '']) {
+    for (const [value, expected] of [['0', 5], ['-3', 5], ['4', 5], ['not-a-number', 20], ['', 20]]) {
       fireEvent.change(input, { target: { value } });
-      expect(appliedParams()).toEqual(expect.objectContaining({ radiusFt: 0 }));
+      expect(appliedParams()).toEqual(expect.objectContaining({ radiusFt: expected }));
     }
+    // At/above the floor the typed value is kept verbatim.
+    fireEvent.change(input, { target: { value: '25' } });
+    expect(appliedParams()).toEqual(expect.objectContaining({ radiusFt: 25 }));
+  });
+
+  // Backlog 2026-12-06 BH: the same seam must enforce the CEILING a field
+  // declares. The cone spread input said max=360 while state (and the placed
+  // row) happily carried 400 — the input face lied and it persisted.
+  it('clamps above-max input to the field max (cone spread 400 → 360)', () => {
+    renderComponent({ selectedShape: OverlayShape.CONE, isActive: true });
+    const input = screen.getByLabelText('Cone Spread (°)');
+    expect(input).toHaveAttribute('max', '360');
+    for (const [value, expected] of [['400', 360], ['361', 360], ['360', 360], ['1', 1], ['0', 1]]) {
+      fireEvent.change(input, { target: { value } });
+      expect(appliedParams()).toEqual(expect.objectContaining({ coneAngle: expected }));
+    }
+  });
+
+  // Criterion parity: every param field's declared [min,max] is honored by
+  // the clamp (fields without a declared max keep the floor-only face).
+  it('honors each field declaration: floors everywhere, ceilings only where declared', () => {
+    renderComponent({ selectedShape: OverlayShape.CONE, isActive: true });
+    const distance = screen.getByLabelText('Distance (ft)');
+    fireEvent.change(distance, { target: { value: '2' } });
+    expect(appliedParams()).toEqual(expect.objectContaining({ distanceFt: 5 }));
+    // No max declared on Distance — the clamp must not fabricate one.
+    fireEvent.change(distance, { target: { value: '600' } });
+    expect(appliedParams()).toEqual(expect.objectContaining({ distanceFt: 600 }));
+  });
+
+  // The input face mirrors STATE, never a fallback lie: a stored 0 (only
+  // reachable via non-panel producers now) must render 0, not 20 — the old
+  // `value || fallback` face promised radius 20 while the placed row
+  // carried 0 (bug-overlay-falsy-param-placement-silent-ghost).
+  it('renders the stored value verbatim, never masking it with the fallback', () => {
+    renderComponent({ selectedShape: OverlayShape.SPHERE, isActive: true, shapeParams: { radiusFt: 0 } });
+    expect(screen.getByRole('spinbutton')).toHaveValue(0);
   });
 
   it('shows the params-apply-to-next-placement hint while armed', () => {
@@ -120,6 +162,7 @@ describe('SpellOverlayControls', () => {
     coneAngle: 53,
     widthFt: 5,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...item,
   });
 

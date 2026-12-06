@@ -18,7 +18,10 @@ vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }))
 
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -29,6 +32,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 // ── Imports ─────────────────────────────────────────────────────
@@ -39,6 +43,7 @@ import {
 } from './encounterToInitiative.js';
 
 import { rollD20 } from '../dice/diceRoller.js';
+import storage from '../ui/storage.js';
 import { addEntry } from '../ui/logService.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { loadCombatSummary } from './combatData.js';
@@ -51,8 +56,13 @@ beforeEach(() => {
   loadCombatSummary.mockResolvedValue(null);
 });
 
+// The trio rides the board POST's { logEntries } companion (torn-window law,
+// bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows) — the honesty
+// census reads the companion rows of the last combatSummary write, never a
+// separate per-row POST.
 function monsterRollRows() {
-  return addEntry.mock.calls.map(([, e]) => e).filter((e) => e.type === 'roll');
+  const call = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1);
+  return (call?.[3]?.logEntries || []).filter((e) => e.type === 'roll');
 }
 
 // The exact defect census from the backlog: a monster roll row dangling with

@@ -49,18 +49,19 @@ describe('L5-001 change-data validation chokepoint', () => {
             expect(characterChangeData.get('test-campaign').combatSummary.round).toBe(2);
         });
 
-        it('enforcement sub-flag staging from a LAN origin is refused even while OFF (2026-10-25)', async () => {
-            // Previously open lane (backlog residual): mode:'off' blobs that never
-            // engaged passed freely from any origin. CLOSED by owner adjudication:
-            // a pre-seeded flag rides into the GM's next engage (the panel posts
-            // its live draft blob), so ANY enforcement state change is GM-only.
+        it('mode-off sub-flag staging from a LAN origin is a stored no-op (master-switch law 2026-12-06)', async () => {
+            // Pre-law this lane was 400-GM-only because a pre-seeded true could
+            // ride into the GM's next engage. The canonicalizer now zeroes EVERY
+            // sub-flag under mode:'off', so an off+true blob carries NO state:
+            // canonical(new) === canonical(current) — authority passes and the
+            // persisted blob is fully-off. Staging is unrepresentable, not gated.
             const res = await request(createTestApp())
                 .post('/api/campaigns/test-campaign/enforcement')
                 .set('Host', '10.0.0.5')
                 .send({ value: { mode: 'off', turnLock: true, autoRewards: true } });
-            expect(res.status).toBe(400);
-            expect(res.body.error).toMatch(/only localhost \(the GM\)/);
-            expect(characterChangeData.get('test-campaign').enforcement).toBeUndefined();
+            expect(res.status).toBe(200);
+            expect(characterChangeData.get('test-campaign').enforcement)
+                .toEqual(canonical()); // every sub-flag false on disk
         });
 
         it('canonical-equal subset no-op re-post from a LAN origin stays 200 AND persists the full canonical blob', async () => {
@@ -79,13 +80,13 @@ describe('L5-001 change-data validation chokepoint', () => {
             expect(characterChangeData.get('test-campaign').enforcement).toEqual(canonical());
         });
 
-        it('localhost keeps the full sub-flag staging lane while OFF (Admin panel unchanged)', async () => {
+        it('localhost master-off writes also store fully-off — stale true sub-flags never survive (2026-12-06)', async () => {
             const res = await request(createTestApp())
                 .post('/api/campaigns/test-campaign/enforcement')
                 .send({ value: { mode: 'off', turnLock: true, autoRewards: true } });
             expect(res.status).toBe(200);
             expect(characterChangeData.get('test-campaign').enforcement)
-                .toEqual(canonical({ turnLock: true, autoRewards: true }));
+                .toEqual(canonical());
         });
     });
 
@@ -129,11 +130,12 @@ describe('L5-001 change-data validation chokepoint', () => {
             expect(characterChangeData.get('test-campaign').enforcement.mode).toBe('on');
         });
 
-        it('sub-flag staging while OFF is also refused from LAN — no partial writes slip through', async () => {
-            // Was "keep-off staging still passes… (no over-tightening)" — the
-            // over-tightening became the fix (2026-10-25): every enforcement write
-            // that CHANGES the blob is GM-only, in either mode. Only a byte-
-            // identical no-op stays open (see pass-through suite above).
+        it('ENGAGE from LAN stays refused; a mode-off staging blob is a zero-state no-op (2026-12-06 law)', async () => {
+            // The 2026-10-25 law ("every enforcement write that CHANGES the blob
+            // is GM-only") stands — but under the master-switch law a mode:'off'
+            // blob carrying stale true sub-flags no longer CHANGES anything: it
+            // canonicalizes to the same all-false state, so it is the open
+            // no-op lane and stores fully-off, never a staged flag.
             const app = createTestApp();
             const engage = await request(app)
                 .post('/api/campaigns/test-campaign/enforcement')
@@ -145,9 +147,9 @@ describe('L5-001 change-data validation chokepoint', () => {
                 .post('/api/campaigns/test-campaign/enforcement')
                 .set('Host', '10.0.0.5')
                 .send({ value: { mode: 'off', autoRewards: true } });
-            expect(staging.status).toBe(400);
-            expect(staging.body.error).toMatch(/only localhost \(the GM\)/);
-            expect(characterChangeData.get('test-campaign').enforcement).toBeUndefined();
+            expect(staging.status).toBe(200);
+            expect(characterChangeData.get('test-campaign').enforcement)
+                .toEqual(canonical()); // autoRewards zeroed by the canonicalizer
         });
     });
 
@@ -195,11 +197,25 @@ describe('L5-001 change-data validation chokepoint', () => {
         });
 
         it('non-canonical subset is applied AND persisted as the full 11-key shape', async () => {
+            // mode:'on' arm — sub-flags persist exactly as written (absent ⇒
+            // false). The master-switch law only zeroes flags under mode:'off'.
             const res = await request(createTestApp())
                 .post('/api/campaigns/test-campaign/enforcement')
-                .send({ value: { turnLock: true, mode: 'off' } });
+                .send({ value: { turnLock: true, mode: 'on' } });
             expect(res.status).toBe(200);
-            expect(characterChangeData.get('test-campaign').enforcement).toEqual(canonical({ turnLock: true }));
+            expect(characterChangeData.get('test-campaign').enforcement).toEqual(canonical({ mode: 'on', turnLock: true }));
+        });
+
+        it('master-switch law: mode:"off" with ALL sub-flags true stores every sub-flag false', async () => {
+            const res = await request(createTestApp())
+                .post('/api/campaigns/test-campaign/enforcement')
+                .send({ value: canonical({ mode: 'off', turnLock: true, actionEconomy: true, movementBudget: true, lineOfSight: true, zones: true, opportunityAttacks: true, serverDice: true, tokenMoving: true, autoEncounters: true, autoRewards: true }) });
+            expect(res.status).toBe(200);
+            expect(characterChangeData.get('test-campaign').enforcement).toEqual(canonical());
+            // The SSE echo carries the same fully-off truth the store holds.
+            expect(publish).toHaveBeenCalledWith(
+                'change-test-campaign-enforcement', canonical(), 'test-campaign',
+            );
         });
 
         it('canonical-equal subset no-op from any origin never clobbers a stored full blob', async () => {
@@ -491,7 +507,11 @@ describe('P4-b enforcement.autoEncounters flag (§10.2)', () => {
     it('accepts autoEncounters with the same honesty contract as the other flags', async () => {
         const good = await post({ mode: 'off', autoEncounters: true });
         expect(good.status).toBe(200);
-        const junk = await post({ mode: 'off', autoEncounters: 'sure' });
+        // Master-switch law (2026-12-06): accepted, but the stored blob is
+        // fully-off — a mode:'off' write can never stage an armed auto-encounter.
+        expect(characterChangeData.get('test-campaign').enforcement)
+            .toEqual(canonical());
+        const junk = await post({ mode: 'on', autoEncounters: 'sure' });
         expect(junk.status).toBe(400);
     });
 });
@@ -503,7 +523,9 @@ describe('P4-c enforcement.autoRewards flag (§10.3)', () => {
             .post('/api/campaigns/test-campaign/enforcement')
             .send({ value: enforcement });
         expect((await post({ mode: 'off', autoRewards: true })).status).toBe(200);
-        expect((await post({ mode: 'off', autoRewards: 'free xp' })).status).toBe(400);
+        expect(characterChangeData.get('test-campaign').enforcement)
+            .toEqual(canonical()); // master-switch law zeroes the stale true
+        expect((await post({ mode: 'on', autoRewards: 'free xp' })).status).toBe(400);
     });
 });
 

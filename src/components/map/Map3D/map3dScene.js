@@ -438,8 +438,14 @@ export class Map3DScene {
         this.wallMat = null;
     }
 
+    // Resolves `true` ONLY when this generation fully populated the scene.
+    // Renderer-less, superseded (a newer buildGen started), and disposed
+    // builds resolve `false` — the Map3D dev-handle readiness gate mounts
+    // globalThis.__map3d only after the first `true` (run BF 2026-12-06:
+    // pre-build census reads must be an honest absence, never an all-zero
+    // census that masquerades as an empty board).
     async buildMap(data) {
-        if (!this.renderer) return;
+        if (!this.renderer) return false;
         const gen = ++this.buildGen;
         const {
             gridSize, walls, items, players, fog, isLocalhost,
@@ -450,18 +456,19 @@ export class Map3DScene {
         this.clearMap();
         await this._loadWallTextures();
         await this._loadFlameTexture();
-        if (gen !== this.buildGen || this.disposed) return;
+        if (gen !== this.buildGen || this.disposed) return false;
         this._buildFloorAndGrid(gridSize, bgFill);
         const effectiveWalls = computeEffectiveWalls(walls, items);
         this._buildWalls(effectiveWalls, fog, isLocalhost);
-        await this._buildPlacedItems(items, fog, isLocalhost);
-        if (gen !== this.buildGen || this.disposed) return;
+        await this._buildPlacedItems(items, fog, isLocalhost, gen);
+        if (gen !== this.buildGen || this.disposed) return false;
         this._buildPlayers(players, fog, isLocalhost, playerAvatars, gen);
         this._buildNpcs(items, fog, isLocalhost, npcImages, gen);
         this._buildLastKnownTokens(items, fog, isLocalhost, lastKnown);
         this._buildPointLights(items, fog, isLocalhost);
         this._buildFog(fog, isLocalhost);
         this._frameCamera(gridSize);
+        return true;
     }
 
     // Dev-only automation handle (backlog 2026-11-10 HD): a machine-readable
@@ -469,7 +476,9 @@ export class Map3DScene {
     // object with userData.census at build time (token-nested avatar discs
     // included, backlog 2026-11-11 IE), so this read is a traversal of the
     // whole graph, never a parallel bookkeeping mirror that could go stale.
-    // Map3D.jsx exposes it as globalThis.__map3d behind import.meta.env.DEV.
+    // Map3D.jsx exposes it as globalThis.__map3d behind import.meta.env.DEV,
+    // mounted only after the first successful buildMap (see buildMap's
+    // boolean contract above).
     getCensus() {
         const census = {
             gridSize: this.gridSize ?? 0,
@@ -594,7 +603,8 @@ export class Map3DScene {
     // of the 180/270 "flip" of the rotation. Wall-mounted props (torch sconce,
     // bookshelf) sit flush against the wall their back faces, moving to a new
     // wall as they rotate (rotation about the cell center).
-    _placePlacedItem(mesh, item, rot) {
+    _placePlacedItem(mesh, item) {
+        const rot = (item.rotation || 0) * Math.PI / 180;
         mesh.scale.setScalar(CELL_SIZE);
         let x = this.cellX(item.gridX);
         let z = this.cellZ(item.gridY);
@@ -614,7 +624,7 @@ export class Map3DScene {
         mesh.rotation.y = -rot + (item.open ? Math.PI / 2 : 0);
     }
 
-    async _buildPlacedItems(items, fog, isLocalhost) {
+    async _buildPlacedItems(items, fog, isLocalhost, gen) {
         for (const item of items || []) {
             if (isCreatureToken(item)) continue; // creatures are rendered as tokens
             // Players never see a secret-door model: hidden it is a wall, discovered
@@ -622,7 +632,12 @@ export class Map3DScene {
             if (item.type === 'secretDoor' && !isLocalhost) continue;
             if (!isItemVisible(item, fog, isLocalhost)) continue;
             const proto = await this._loadAsset(item.type);
-            if (this.disposed) return;
+            // Supersession re-check (buildGen law, twin of buildMap's stage
+            // guards): a foreign whole-doc PUT adopted while this generation
+            // awaited a cold asset load has already clearMap()-swapped
+            // this.mapGroup — appending now would stack a duplicate mesh into
+            // the NEWER generation (census {barrel: 2} for a one-barrel doc).
+            if (gen !== this.buildGen || this.disposed) return;
             // Registered GLB types census under their own name (_cloneAsset
             // tags); unregistered types land in the single `fallback` bucket
             // (_fallbackBox tags) — the HD proof lane for ghost props.
@@ -632,8 +647,7 @@ export class Map3DScene {
                     if (o.isMesh && o.material && o.material.name === 'wallmatch') o.material = this.wallMat;
                 });
             }
-            const rot = (item.rotation || 0) * Math.PI / 180;
-            this._placePlacedItem(mesh, item, rot);
+            this._placePlacedItem(mesh, item);
             if (isLocalhost && item.visible === false) this._setDimmed(mesh);
             this.mapGroup.add(mesh);
         }

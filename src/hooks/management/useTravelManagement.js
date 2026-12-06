@@ -16,11 +16,12 @@ import {
   generateRandomEvent,
 } from '../../services/campaign/randomEventService.js';
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
+import { buildCombatEventProse } from '../../services/campaign/travelEventProse.js';
 import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject } from '../runtime/useRuntimeState.js';
 import { hexNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
-import { claimTripOwner, releaseTripOwner, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
 
 const MODES = {
   INACTIVE: 'inactive',
@@ -46,10 +47,11 @@ const lazyDailyBudget = () => getDailyHexBudget('normal');
 // the pristine/cancelled/idle shape, kept byte-identical to the null the
 // loader lanes seed so a quiet open never dirties the document. Everything
 // else (planning, traveling, paused) publishes in full so buildTravelInit
-// can resume from the file exactly as from change-data. Arrival clears the
-// completed-trip keys (COMPLETED_TRIP_KEYS below), so the post-arrival
-// snapshot falls through to null and the map file sheds the finished trip
-// too (improve 2026-10-26-D arrival-stale-destination).
+// can resume from the file exactly as from change-data. BOTH trip exits
+// clear the completed-trip keys (COMPLETED_TRIP_KEYS below — arrival since
+// improve 2026-10-26-D, cancel since the run-AZ quiet-cancel exit), so the
+// post-exit snapshot falls through to null and the map file sheds the
+// finished trip too (improve 2026-10-26-D arrival-stale-destination).
 const COMPLETED_TRIP_KEYS = ['travel-destination', 'travel-path', 'travel-pathIndex'];
 
 // Max-exhaustion message lane (backlog 2026-10-26-C / 2026-10-30-AN). The
@@ -98,6 +100,71 @@ const resolveInitialTravelState = (initialTravelState) => {
   };
 };
 
+// L5 §10.1 session orchestration: the single phase seam every travel-mode
+// transition flows through. TRAVELING engages the travel phase, INACTIVE
+// returns to exploration (planning/paused keep the current phase — nothing
+// moves yet). Action-driven, never wall-clock (AGENTS.md No Game Timers).
+// Extracted from the setter wrapper (improve 2026-12-05 run-AZ backlog) and
+// hoisted to module scope because BOTH mode exits must pay the same law:
+// the per-key setter lane AND the quiet Cancel exit that writes travel-mode
+// through the batch bucket lane, never the per-key setter.
+function syncSessionPhaseForMode(campaignName, mode) {
+  if (mode === MODES.TRAVELING) {
+    setSessionPhase({ campaignName, phase: 'travel', changedBy: 'travel management', reason: 'travel started' }).catch((e) => { console.error('[useTravelManagement] session phase travel failed:', e); });
+  } else if (mode === MODES.INACTIVE) {
+    // L5 §10.1 phase ownership: travel returns the table to exploration ONLY
+    // while it owns the phase. An `encounter` phase armed by another engine
+    // action must survive — accepting a travel combat event with
+    // enforcement.autoEncounters on spawns its battle map, and opening that
+    // map transiently remounts HexMap, whose tool-sync cancelTravel lands
+    // here AFTER the auto-encounter wrote `encounter` (a blind write here
+    // clobbered it while monsters sat on the tracker). Initiative's Clear
+    // (createCreatureHandlers.handleClear) is the owner of
+    // encounter → exploration.
+    if (readSessionPhase(campaignName) === 'travel') {
+      setSessionPhase({ campaignName, phase: 'exploration', changedBy: 'travel management', reason: 'travel ended' }).catch((e) => { console.error('[useTravelManagement] session phase exploration failed:', e); });
+    }
+  }
+}
+
+// Trip-route key retirement (arrival's proven lane since improve
+// 2026-10-26-D, shared by BOTH trip exits since the run-AZ quiet-cancel
+// backlog): destination/path/pathIndex describe a trip that is over —
+// retaining them left the post-exit bucket self-contradictory
+// (travel-mode:inactive next to a live destination, backlog 2026-10-26-D),
+// and null-POSTing them only leaves `key: null` ghosts (that was the old
+// Cancel face). They are REMOVED from change-data via the per-key DELETE
+// lane (same as savePromptService). The local store parks on idle bytes
+// with skipSync=true: the DELETEs are the only server writes for these
+// keys, so there is no same-tick POST→DELETE ordering hazard, and null/[]
+// (vs the mount-time defaults a bare store.delete would expose) keeps the
+// publisher's snapshot null even after a reload-resumed trip arrives.
+// `presentOnly` is Cancel's arm-only exit: a trip that never committed a
+// plan holds no route keys, and the server honestly 404s DELETEs for absent
+// keys (changedata honesty fix 2026-10-30-AO) — loud but correct noise for
+// an exit with nothing to remove, so Cancel probes the mirrored store and
+// deletes only keys it actually carries. Arrival always follows a committed
+// route, so it keeps the original unconditional trio. The refs arrive as
+// parameters (the hook's own pathRef/pathIndexRef) so this lane stays a
+// module function, not a hook-body statement.
+function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnly) {
+  const deletable = presentOnly
+    ? COMPLETED_TRIP_KEYS.filter((key) => hasRuntimeValue('campaign', key))
+    : COMPLETED_TRIP_KEYS;
+  setRuntimeObject('campaign', {
+    'travel-destination': null,
+    'travel-path': [],
+    'travel-pathIndex': 0,
+  }, campaignName, true);
+  pathRef.current = [];
+  pathIndexRef.current = 0;
+  if (!campaignName) return;
+  deletable.forEach((key) => {
+    fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(key)}`, { method: 'DELETE' })
+      .catch((e) => console.error('[useTravelManagement] Failed to clear completed-trip key:', key, e));
+  });
+}
+
 export default function useTravelManagement({
   hexCols, hexRows, terrain, partyPosition, onPartyMove, weather,
   monsters, playerLevels, roads = [], characters = [], campaignName = '',
@@ -107,29 +174,13 @@ export default function useTravelManagement({
   const init = resolveInitialTravelState(initialTravelState);
 
   const [travelMode, _setTravelModeRaw] = useSyncedState('campaign', 'travel-mode', init.travelMode, campaignName);
-  // L5 §10.1 session orchestration: wrapping the travel-mode setter is the
-  // single seam every call site (startPlanning/cancel/changePace/…) flows
-  // through. TRAVELING engages the travel phase, INACTIVE returns to
-  // exploration (planning/paused keep the current phase — nothing moves yet).
-  // Action-driven, never wall-clock (AGENTS.md No Game Timers).
+  // The per-key setter lane (mid-trip advances, event pause/resume, camp):
+  // park the mode byte through useSyncedState and pay the §10.1 phase law.
+  // The quiet exits (startPlanning, cancelTravel) write the mode via the
+  // batch bucket lane and call syncSessionPhaseForMode directly instead.
   const setTravelMode = useCallback((mode) => {
     _setTravelModeRaw(mode);
-    if (mode === MODES.TRAVELING) {
-      setSessionPhase({ campaignName, phase: 'travel', changedBy: 'travel management', reason: 'travel started' }).catch((e) => { console.error('[useTravelManagement] session phase travel failed:', e); });
-    } else if (mode === MODES.INACTIVE) {
-      // L5 §10.1 phase ownership: travel returns the table to exploration ONLY
-      // while it owns the phase. An `encounter` phase armed by another engine
-      // action must survive — accepting a travel combat event with
-      // enforcement.autoEncounters on spawns its battle map, and opening that
-      // map transiently remounts HexMap, whose tool-sync cancelTravel lands
-      // here AFTER the auto-encounter wrote `encounter` (a blind write here
-      // clobbered it while monsters sat on the tracker). Initiative's Clear
-      // (createCreatureHandlers.handleClear) is the owner of
-      // encounter → exploration.
-      if (readSessionPhase(campaignName) === 'travel') {
-        setSessionPhase({ campaignName, phase: 'exploration', changedBy: 'travel management', reason: 'travel ended' }).catch((e) => { console.error('[useTravelManagement] session phase exploration failed:', e); });
-      }
-    }
+    syncSessionPhaseForMode(campaignName, mode);
   }, [campaignName, _setTravelModeRaw]);
   const [travelPace, setTravelPace] = useSyncedState('campaign', 'travel-pace', init.travelPace, campaignName);
   const [destination, setDestination] = useSyncedState('campaign', 'travel-destination', init.destination, campaignName);
@@ -145,6 +196,15 @@ export default function useTravelManagement({
   const [eventFrequency, setEventFrequency] = useSyncedState('campaign', 'travel-eventFrequency', 'normal', campaignName);
   const [rerollsRemaining, setRerollsRemaining] = useSyncedState('campaign', 'travel-rerollsRemaining', 3, campaignName);
   const [horseback, setHorseback] = useSyncedState('campaign', 'travel-horseback', false, campaignName);
+
+  // Proposer attribution (improve 2026-12-05 run-AY): the shared trip-owner
+  // stamp { token, label } written at arming. Read-only here — startPlanning
+  // is the only claim writer (via the batched bucket write below); cancel
+  // releases the null byte inside its batched exit write, arrival through
+  // the shared releaseTripOwner lane (the same null, one key at a time).
+  // The label is surfaced as `proposedBy` so every auto-opened panel can
+  // attribute the press (see TravelPanel).
+  const [tripOwnerStampValue] = useSyncedState('campaign', TRIP_OWNER_KEY, null, campaignName);
 
   // Seeded from the mount-time SYNCED path (change-data resume): advanceOneHex
   // drives off these refs, so a trip restored into the store (reload resume)
@@ -308,33 +368,6 @@ export default function useTravelManagement({
     return applyExhaustionSpeedPenaltyToBudget(weatherAdjusted, hours);
   }, []);
 
-  // Budget-at-mount weather seed (improve 2026-10-26-E): a FRESH mount (no
-  // travel-dailyBudget key in change-data — the authority probe is the budget
-  // key itself) baked the un-modded lazy base (4) into travel-dailyBudget
-  // before the async map load could surface the file's persisted weather, so
-  // a storm-seeded map showed base 4 until the first pace/camp/reroll seam
-  // re-derived it. Seed the weather-modded effective budget ONCE via the SAME
-  // helper the seams use. Gates, in order: one-shot ref; weather arrived (the
-  // loaded file carries one, or the FIRST TRAVEL auto-roll lands one — the
-  // press that starts a trip clears the day keys but never a budget key, so
-  // by the time that roll lands travel-mode is already in change-data: the
-  // former hasRuntimeValue('travel-mode') gate silently killed the seed on
-  // this lane all day, bug-hex-first-roll-unseeded-budget — dropped; the
-  // budget-key guard covers the resume authority it used to double-cover);
-  // change-data already holds a budget = live/resume day (store-first
-  // authority, navigation-restore + AC2); an in-flight file trip belongs to
-  // the adoption lane, which already carries its stamped budget. Clear
-  // weather (budgetMod 1) writes the same 4 the default baked (valuesEqual
-  // short-circuits the POST). Rides the mount/load effect — no game timers.
-  const weatherBudgetSeedRef = useRef(false);
-  useEffect(() => {
-    if (weatherBudgetSeedRef.current || !weather || !campaignName) return;
-    weatherBudgetSeedRef.current = true;
-    if (hasRuntimeValue('campaign', 'travel-dailyBudget')) return;
-    if (initialTravelState) return;
-    setDailyBudget(effectiveBudgetForPace(travelPace, weather, 0));
-  }, [weather, initialTravelState, campaignName, travelPace, effectiveBudgetForPace]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Move-COST domain (budget units), NOT hours: accruedCost pairs with
   // getDailyHexBudget (floor(hexesPerHour × 8h)), so 1 unit = one cost-1 hex
   // = the pace's hoursPerHex hours — same pace-table law getHexTravelTime
@@ -403,92 +436,143 @@ export default function useTravelManagement({
     if (suggestions.length === 0) return event;
 
     const enc = suggestions[0];
+    const roster = enc.monsters.map(m => ({ index: m.index, name: m.name, qty: m.qty }));
+    // Prose follows the roster (owner ruling 2026-12-06): the static table
+    // title/description named flavor species that the party-matched
+    // substitution routinely contradicted ("a lone hill giant" over 4×
+    // cockatrice). Regenerate title+description from the ACTUAL chosen
+    // monsters at this one seam so every downstream consumer — the event
+    // dialog, travel-lastMessage, the stored travel-pendingEvent bytes, the
+    // advance_with_event / event_reroll / event_accept rows' eventTitle, the
+    // session-phase reason, and the auto-encounter audit — tells the same
+    // true story. When the suggestion carries no countable roster the
+    // seeded prose stays (the dialog then shows no roster rows either).
+    const prose = buildCombatEventProse(terrainType, enc.monsters);
     return {
       ...event,
+      ...(prose ? { title: prose.title, description: prose.description } : {}),
       encounter: {
-        monsters: enc.monsters.map(m => ({ index: m.index, name: m.name, qty: m.qty })),
+        monsters: roster,
         difficultyLabel: enc.difficultyLabel,
         totalXP: enc.totalXP,
       },
     };
   }, [monsters, playerLevels]);
 
-  const startPlanning = useCallback(() => {
-    setTravelMode(MODES.PLANNING);
-    setDestination(null);
-    setPath([]);
-    setPathIndex(0);
-    setLastMessage(null);
-    // Provenance claim (bug-hex-trip-clobbered-by-second-client): the tab
-    // that STARTS a trip stamps itself as owner in the shared store, so a
-    // second client's toggle interactions can adopt-but-never-destroy it.
-    claimTripOwner(campaignName);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Quiet arming (improve 2026-12-05 run-AY backlog; day-pool fold improve
+  // 2026-12-05 run-BA backlog): the press writes ONE batched campaign-bucket
+  // record carrying only REAL state — the planning mode, this tab's proposer
+  // stamp { token, label }, and the fresh day-pool budget WHEN NO
+  // travel-dailyBudget KEY PRE-EXISTS in change-data. The budget byte used to
+  // leave through the per-key weather-seed effect (improve 2026-10-26-E,
+  // bug-hex-first-roll-unseeded-budget) one render behind the batch — half the
+  // press still a solo POST; folding it in makes arm/plan/cancel uniformly
+  // one-batch and the arm census quiet end to end. Value law UNCHANGED: the
+  // SAME effectiveBudgetForPace helper the pace/camp/FM seams use
+  // (weather-modded base, exhaustion hours 0). It takes the FIRST-TRAVEL
+  // auto-roll EXPLICITLY (same idiom as forceCamp's weatherOverride): the
+  // press rolls weather through HexMap's setWeather, which is invisible to
+  // this tick's weather closure — passing the roll keeps the stamp on the
+  // weather the panel will show (roll-before-arm in useTravelToolSync). The
+  // budget-key probe is store-first authority: a carried budget (spent day,
+  // resume, navigation-restore) rides NO arm byte at all — the pre-fold seed
+  // guard's law, unchanged. Clear weather (budgetMod 1) stamps the same base
+  // the lazy default displayed, so the batch is byte-identical to what the
+  // seed lane committed before the fold. The null/[] resets of
+  // destination/path/pathIndex/lastMessage stay DEFERRED to the plan commit
+  // (setDestinationAndPath), where real route bytes replace them anyway; every
+  // trip exit (cancelTravel and arrival both ride the shared key-removal
+  // trio below) already retires those keys, so a fresh arm never inherits a
+  // previous session's route (and the panel suppresses a surviving arrival
+  // sentence). The bytes land via the batch lane's per-key SSE frames,
+  // byte-identical to the old per-key POST storm; the §10.1 seam stays
+  // untouched because PLANNING never moves the session phase (only
+  // TRAVELING/INACTIVE do).
+  const startPlanning = useCallback((rolledWeather) => {
+    const arm = {
+      'travel-mode': MODES.PLANNING,
+      // Provenance claim (bug-hex-trip-clobbered-by-second-client): the tab
+      // that STARTS a trip stamps itself as owner in the shared store, so a
+      // second client's toggle interactions can adopt-but-never-destroy it —
+      // and every other client's auto-opened panel can name the proposer.
+      [TRIP_OWNER_KEY]: tripOwnerStamp(),
+    };
+    if (!hasRuntimeValue('campaign', 'travel-dailyBudget')) {
+      arm['travel-dailyBudget'] = effectiveBudgetForPace(
+        travelPace, rolledWeather ?? weather, 0);
+    }
+    setRuntimeObject('campaign', arm, campaignName);
+  }, [campaignName, travelPace, weather, effectiveBudgetForPace]);
 
+  // Quiet exit (improve 2026-12-05 run-AZ backlog): Cancel used to fire the
+  // six-POST storm the arming press had just retired — one wildcard POST
+  // per travel byte, six SSE frames, and `key: null` ghosts where the route
+  // had lived, asymmetric with arrival's removal trio. The exit now rides
+  // its two sibling lanes: ONE batched campaign-bucket record retires the
+  // mode, the prose, and the ownership stamp (the batch lane's per-key
+  // change-<campaign>-<key> frames are byte-identical to the old POST
+  // sequence's, so every other tab still retires its panel and un-arms the
+  // toolbar live; the travel-started-by null byte is exactly the
+  // releaseTripOwner payload arrival keeps — the same shared face, just
+  // batched), and the route trio leaves through the shared proven DELETE
+  // lane (removeCompletedTripKeys above the hook). Post-exit the travel-*
+  // key set on disk matches arrival's: present — travel-mode 'inactive',
+  // travel-lastMessage (null vs the arrival sentence), travel-started-by
+  // null; absent — destination/path/pathIndex. Day-state keys (pace,
+  // accruedCost, dailyBudget, dayExhausted, forcedMarchHours) survive the
+  // exit exactly as they survive arrival. The trip is gone, so ownership
+  // releases with it (backlog 2026-10-27: both exits must release the stamp
+  // — arrival from clearCompletedTripKeys). The §10.1 phase law is paid
+  // separately: this exit never touches the per-key mode setter, so
+  // syncSessionPhaseForMode is the seam that hands a travel-owned table
+  // back to exploration.
   const cancelTravel = useCallback(() => {
-    setTravelMode(MODES.INACTIVE);
-    setDestination(null);
-    setPath([]);
-    setPathIndex(0);
-    setLastMessage(null);
-    // The trip is gone — ownership releases with it. BOTH trip exits release
-    // the stamp with the same releaseTripOwner call: cancel here, arrival
-    // from clearCompletedTripKeys on the final-hex advance (backlog
-    // 2026-10-27: the pre-fix comment claimed arrival "lands through the
-    // same inactive seam" but never released, leaving a stale owner stamp in
-    // the store until the next trip claimed it).
-    releaseTripOwner(campaignName);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Arrival clears the finished trip (improve 2026-10-26-D): destination/
-  // path/pathIndex describe the trip that just COMPLETED — retaining them
-  // left the post-arrival bucket self-contradictory (travel-mode:inactive
-  // next to a live destination, backlog 2026-10-26-D). They are REMOVED
-  // from change-data via the proven per-key DELETE lane (same as
-  // savePromptService; a null-POST would only leave `key: null` behind).
-  // The local store parks on idle bytes with skipSync=true: the DELETEs
-  // are the only server writes for these keys, so there is no same-tick
-  // POST→DELETE ordering hazard, and null/[] (vs the mount-time defaults
-  // a bare store.delete would expose) keeps the publisher's snapshot null
-  // even after a reload-resumed trip arrives. Day-state keys (pace,
-  // accruedCost, dailyBudget, dayExhausted, forcedMarchHours) survive
-  // arrival exactly as they survive cancelTravel. The trip-owner stamp
-  // releases here too (backlog 2026-10-27): arrival is a trip exit just
-  // like cancel, so it mirrors cancel's lane exactly — the shared
-  // releaseTripOwner null-write (POST {value:null}), never a per-key
-  // DELETE, keeping it clear of the hex-editor null-echo crash lane the
-  // trip-key removals ride.
-  const clearCompletedTripKeys = useCallback(() => {
     setRuntimeObject('campaign', {
-      'travel-destination': null,
-      'travel-path': [],
-      'travel-pathIndex': 0,
-    }, campaignName, true);
-    pathRef.current = [];
-    pathIndexRef.current = 0;
-    // Trip over — release the ownership stamp through the EXACT cancel lane
-    // (shared releaseTripOwner: setRuntimeValue null-POST; the store parks
-    // on null, and a fresh trip's startPlanning re-stamps a live owner).
-    releaseTripOwner(campaignName);
-    if (!campaignName) return;
-    COMPLETED_TRIP_KEYS.forEach((key) => {
-      fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(key)}`, { method: 'DELETE' })
-        .catch((e) => console.error('[useTravelManagement] Failed to clear completed-trip key:', key, e));
-    });
+      'travel-mode': MODES.INACTIVE,
+      'travel-lastMessage': null,
+      [TRIP_OWNER_KEY]: null,
+    }, campaignName);
+    removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, true);
+    syncSessionPhaseForMode(campaignName, MODES.INACTIVE);
   }, [campaignName]);
 
+  // Arrival clears the finished trip through the SAME shared lanes as cancel
+  // (route-trio removal + the trip-owner release below), keeping the two
+  // trip exits converging on one disk face. The ownership stamp releases
+  // via the shared releaseTripOwner null-write (POST {value:null}), never a
+  // per-key DELETE, keeping it clear of the hex-editor null-echo crash lane
+  // the trip-key removals ride; the store parks on null and a fresh trip's
+  // startPlanning re-stamps a live owner.
+  const clearCompletedTripKeys = useCallback(() => {
+    removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, false);
+    releaseTripOwner(campaignName);
+  }, [campaignName]);
+
+  // Plan commit (improve 2026-12-05 run-AY backlog): the full route lands in
+  // ONE batched campaign-bucket write with real values — this is where the
+  // null resets quiet-arming deferred finally ride, retired by the route
+  // bytes they precede (lastMessage nulls the previous session's prose before
+  // a fresh route; destination/path/pathIndex carry the real plan). Mode is
+  // included even when the tool already armed PLANNING: a mid-trip re-plan
+  // flips a paused/traveling mode back to planning through the SAME single
+  // write (the §10.1 wrapper has no PLANNING side-effect to lose).
   const setDestinationAndPath = useCallback((to) => {
     if (!partyPosition) return;
     const newPath = calculatePath(partyPosition, to, { hexCols, hexRows, terrain, roads });
     if (newPath.length === 0) return;
-    setDestination(to);
-    setPath(newPath);
+    setRuntimeObject('campaign', {
+      'travel-destination': to,
+      'travel-path': newPath,
+      'travel-pathIndex': 0,
+      'travel-lastMessage': null,
+      'travel-mode': MODES.PLANNING,
+    }, campaignName);
+    // advanceOneHex drives off the REFS — update them with the same bytes the
+    // batch write just parked in the store (a local press must not wait on
+    // its own echo).
     pathRef.current = newPath;
-    setPathIndex(0);
     pathIndexRef.current = 0;
-    setLastMessage(null);
-    setTravelMode(MODES.PLANNING);
-  }, [partyPosition, hexCols, hexRows, terrain, roads]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [partyPosition, hexCols, hexRows, terrain, roads, campaignName]);
 
   // Takes the post-regen weather EXPLICITLY (same idiom as the hours param
   // above): the weather-regen seams (camp / manual re-roll / weatherChange
@@ -644,17 +728,14 @@ export default function useTravelManagement({
   const hexesRemaining = Math.max(0, safePath.length - 1 - safePathIndex);
 
   // Max-EX display gate (backlog 2026-10-30-AN): one render-time read feeds
-  // both the panel flag and the stale-march-copy swap. The press that LANDS
-  // max is covered without write-time ordering: addExhaustionToAll's
-  // setRuntimeValue updates the store synchronously, so the re-render this
-  // press triggers already reads 6 and the header shows honest copy instead
-  // of "Forced march — 1 exhaustion added…". Other messages (arrival, camp,
-  // events) are honest at max and pass through untouched.
+  // both the panel flag and the stale-march-copy swap (the in-RETURN swap
+  // below). The press that LANDS max is covered without write-time ordering:
+  // addExhaustionToAll's setRuntimeValue updates the store synchronously, so
+  // the re-render this press triggers already reads 6 and the panel shows
+  // honest copy instead of "Forced march — 1 exhaustion added…". Other
+  // messages (arrival, camp, events) are honest at max and pass through
+  // untouched.
   const partyAtMax = partyHasMaxExhaustion();
-  const visibleLastMessage =
-    partyAtMax && typeof lastMessage === 'string' && lastMessage.startsWith(FM_SUCCESS_COPY_PREFIX)
-      ? FM_MAX_EXHAUSTION_MESSAGE
-      : lastMessage;
 
   // resumePausedMode: the SKIP leg re-joins the in-progress route, so it
   // restores the mode the event interrupted (traveling mid-route, planning on
@@ -708,7 +789,9 @@ export default function useTravelManagement({
     dailyBudget,
     dayExhausted,
     travelLog,
-    lastMessage: visibleLastMessage,
+    lastMessage: partyAtMax && typeof lastMessage === 'string' && lastMessage.startsWith(FM_SUCCESS_COPY_PREFIX)
+      ? FM_MAX_EXHAUSTION_MESSAGE
+      : lastMessage,
     pendingEvent,
     eventFrequency,
     rerollsRemaining,
@@ -721,6 +804,7 @@ export default function useTravelManagement({
     exhaustionMultiplier: getExhaustionMultiplierPercent(forcedMarchHours),
     partyHasMaxExhaustion: partyAtMax,
     isTravelActive,
+    proposedBy: tripStampLabel(tripOwnerStampValue),
     MODES,
     startPlanning,
     cancelTravel,

@@ -216,8 +216,9 @@ export async function clearSkipFlag(skipKey, playerStats, campaignName) {
  * Returns the number of latch keys evicted (0 ⇒ zero writes, byte-identical).
  *
  * bug-clear-latch-eviction-resurrects-stamps: the eviction ships as ONE
- * merged write per creature (setRuntimeBatch = a single whole-bucket POST
- * whose body already nulls EVERY matched key). The old per-key
+ * merged write per creature (setRuntimeBatch = a single scoped PATCH whose
+ * changed-slice body nulls EVERY matched key; the lane moved off the
+ * whole-bucket POST with the two-tab field-merge fix 2026-12-06). The old per-key
  * setRuntimeValue loop dispatched one whole-bucket snapshot POST per key in
  * rapid succession; HTTP/1.1 socket fan-out carries no ordering guarantee
  * between them, so a body still carrying the freshest stamp could land LAST

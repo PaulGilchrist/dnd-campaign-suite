@@ -22,7 +22,10 @@ vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }))
 
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -35,6 +38,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 vi.mock('../maps/mapsService.js', () => ({
@@ -75,7 +79,12 @@ beforeEach(() => {
 
 const boardRows = () =>
   storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[1].creatures;
-const loggedEntry = (pred) => addEntry.mock.calls.map(([, entry]) => entry).find(pred);
+// Join rows ride the board POST's { logEntries } companion (torn-window law,
+// bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows) — the census
+// reads the companion of the last combatSummary write, never a per-row POST.
+const loggedEntry = (pred) =>
+  (storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)?.[3]?.logEntries || [])
+    .find(pred);
 
 describe('quickSpawnMonster — spawn through the shared encounter-join lane', () => {
   it('spawns 3 numbered cards with REAL bestiary stats, sorted by initiative', async () => {
@@ -136,8 +145,12 @@ describe('quickSpawnMonster — spawn through the shared encounter-join lane', (
       encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
       monsters: ['5x Goblin'],
     });
-    // Initiative disclosure: exactly one roll row per spawned instance.
-    expect(addEntry.mock.calls.filter(([, e]) => e.rollType === 'initiative')).toHaveLength(5);
+    // Initiative disclosure: exactly one roll row per spawned instance — all
+    // trio rows ride the ONE board POST companion (no per-row POSTs exist).
+    const companion = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[3].logEntries;
+    expect(companion.filter((e) => e.rollType === 'initiative')).toHaveLength(5);
+    expect(companion.at(-1)).toBe(joined);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('a rejected board write THROWS before any log row lands (post-ack honesty)', async () => {
@@ -145,6 +158,8 @@ describe('quickSpawnMonster — spawn through the shared encounter-join lane', (
 
     await expect(quickSpawnMonster(GOBLIN, 2, [], 'test-campaign')).rejects.toThrow();
 
+    // The trio rode the single request the server never accepted, and no
+    // separate per-row POST exists to land on its own.
     expect(addEntry).not.toHaveBeenCalled();
   });
 

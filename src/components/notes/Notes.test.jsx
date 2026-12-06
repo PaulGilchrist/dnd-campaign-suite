@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-11-26
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within, waitFor } from '@testing-library/react';
 import Notes from './Notes.jsx';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 
@@ -236,11 +236,18 @@ describe('Notes', () => {
       expect(screen.getByText(String(expectedLevel))).toBeInTheDocument();
     });
 
-    it('does not close modal via overlay click', () => {
+    // Backdrop close (2026-12-05 planner-dismiss backlog): a full
+    // mousedown+click outside the panel is a pure alias of × — a clean draft
+    // closes silently through the shared handleRequestClose await seam.
+    it('closes modal via a pure backdrop click on a clean draft', async () => {
       renderNotes();
       openNewNote();
-      fireEvent.click(document.querySelector('.ct-modal-overlay'));
-      expect(screen.getByRole('heading', { name: 'New Note' })).toBeInTheDocument();
+      const overlay = document.querySelector('.ct-modal-overlay');
+      fireEvent.mouseDown(overlay);
+      fireEvent.click(overlay);
+      await waitFor(() =>
+        expect(screen.queryByRole('heading', { name: 'New Note' })).not.toBeInTheDocument()
+      );
     });
 
     // Validation-by-disable harmonization (improve 2026-11-12 NN backlog):

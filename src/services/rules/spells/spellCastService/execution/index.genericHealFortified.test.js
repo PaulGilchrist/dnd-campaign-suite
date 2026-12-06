@@ -684,10 +684,12 @@ describe('executeSpellCast generic-heal lane guards and payload precedence', () 
     expect(getRuntimeValue.mock.calls.filter((c) => c[1] === 'hitPoints')).toEqual([[TARGET, 'hitPoints']]);
   });
 
-  it('fix#126 loud-skip (:432-:435): target with NO own resolvable maxHp (runtime unstamped, no snapshot) -> console.error skip, zero combat write, zero heal log, zero latch; cast still pays riders once', async () => {
+  it('fix#126 loud-skip (:432-:435) + monster board law: target with NO own resolvable maxHp (runtime unstamped, no snapshot, combatSummary lookup finds no row) -> console.error skip, zero combat write, zero heal log, zero latch, BUT an honest in-game refusal face (cure_wounds_refused row + automationPopup); cast still pays riders once', async () => {
     // auraOfVitality/prayer loud-skip family (#1393 verdict): unresolvable stays
     // unresolvable — the caster's 138 never stands in. characters:[] removes the
-    // snapshot AND the player classification, so the exact skip byte is the census.
+    // snapshot AND the player classification, so the lane now consults the board
+    // (tier 3, bug-heal-spells-never-heal-board-monsters) — the mocked {round:3}
+    // context carries no creatures, so the skip stands and gains the refusal face.
     getRuntimeValue.mockImplementation((_who, key) => {
       if (key === 'activeConditions' || key === 'targetEffects') return [];
       if (key === 'currentHitPoints') return 100;
@@ -700,16 +702,38 @@ describe('executeSpellCast generic-heal lane guards and payload precedence', () 
 
     const result = await executeSpellCast(diskRow(spells5e, 'Cure Wounds'), { slotLevel: 1, targetName: TARGET }, services);
 
-    // loud-skip -> lane null -> CLA-389 merge keeps the surge popup (:638)
-    expect(result).toBe(SURGE_POPUP);
+    // loud-skip -> refusal envelope (hasVisibleCastPayload true — it outranks the
+    // surge popup: the paid cast now shows its failure in-game, never console-only)
+    expect(result).toStrictEqual({
+      automationPopup: {
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Cure Wounds',
+          description: `Cure Wounds could not heal ${TARGET} — the target's Hit Points maximum is unresolvable. The spell slot was expended; no healing applied.`,
+        },
+      },
+    });
     // displayed roll is harmless memory (diceRoller is pure): one roll, NO writes
     expect(rollExpression).toHaveBeenCalledTimes(1);
-    expect(getCombatContext).toHaveBeenCalledTimes(0);
+    // tier-3 board lookup happened (mocked context holds no creatures row for TARGET)
+    expect(getCombatContext).toHaveBeenCalledTimes(1);
     expect(applyHealingToTarget).toHaveBeenCalledTimes(0);
     expect(markFortifiedHealthUsedIfGranted).toHaveBeenCalledTimes(0);
-    // ONE log — the generic cast log; the hp_change row is never written
-    expect(addEntry).toHaveBeenCalledTimes(1);
+    // TWO logs — the generic cast log + the cure_wounds_refused row; the hp_change
+    // row is never written
+    expect(addEntry).toHaveBeenCalledTimes(2);
     expect(loggedEntries()[0]).toStrictEqual({ ...castLogOf(diskRow(spells5e, 'Cure Wounds')) });
+    expect(loggedEntries()[1]).toStrictEqual({
+      type: 'automation',
+      automationType: 'cure_wounds_refused',
+      reason: 'unresolved_target_max_hp',
+      characterName: CASTER,
+      abilityName: 'Cure Wounds',
+      spellName: 'Cure Wounds',
+      targetName: TARGET,
+      description: `Cure Wounds refused: could not resolve ${TARGET}'s Hit Points maximum (no runtime row, roster snapshot, or combatSummary row) — spell slot expended. No healing.`,
+    });
     // skip byte once; bounds read stops at the unresolved 'hitPoints' tuple
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(consoleError.mock.calls[0][0]).toContain(`Skipping heal of ${TARGET}: unresolved target maxHp`);

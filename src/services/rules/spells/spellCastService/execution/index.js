@@ -1,6 +1,7 @@
 import { setRuntimeValue, getRuntimeValue } from '../../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../ui/logService.js';
 import { executeHandler } from '../../../../automation/index.js';
+import { featureSlug } from '../../../../automation/common/refusalLog.js';
 // SP-026: direct handler import (mirrors targetResolution.js:4) — keeps the heavily-mocked
 // automation/index.js barrel out of the new consumer edge.
 import { checkCompelledDuelAttackExpiry } from '../../../../automation/handlers/spells/compelledDuelHandler.js';
@@ -273,7 +274,13 @@ function computeSpellStats(playerStats, cantripSpellAbility) {
 }
 
 // Generic spell cast log
-async function logGenericSpellCast({ spell, fullSpell, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula }) {
+// 2026-12-04 (run-AO disclosure improve): the cast row stamps the PICKER truth
+// (metaCtx.targetName) over the armed-target getTargetInfo fallback — the same
+// precedence the effect resolvers already use (runGenericHealPath :658-659
+// explicitTarget || getTargetInfo; castHex :718), so a Cure-Wounds radio-picker
+// commit no longer logs a target-less row while its hp_change sibling names the
+// healed creature. Armed stamp stays honest when no picker target exists.
+async function logGenericSpellCast({ spell, fullSpell, metaCtx, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula }) {
     if (spell.name === 'Hex') return;
     // SP-079 (§CLA-208 pay-at-open family): Mass Suggestion's cast log is deferred to the
     // chooser's confirm so a Skip/cancel emits no phantom spell log. The open lane
@@ -283,7 +290,7 @@ async function logGenericSpellCast({ spell, fullSpell, playerStats, campaignName
     // confirmShapechangeTransform logs the ability_use instead.
     if (spell._shapechangeFormChange) return;
     const resolvedTarget = await getTargetInfo();
-    const resolvedTargetName = resolvedTarget?.name || null;
+    const resolvedTargetName = metaCtx?.targetName || resolvedTarget?.name || null;
     const spellDescription = fullSpell.description ? fullSpell.description.join(' ') : '';
     addEntry(campaignName, {
         type: 'spell', characterName: playerStats.name, targetName: resolvedTargetName,
@@ -500,45 +507,87 @@ function parseMaxHp(value) {
 //   1. the target's OWN runtime 'hitPoints' row (PlayerStats single source of truth);
 //   2. LOUD console.error when a player target's row is unstamped (fix#113 loud-refuse
 //      family), then the target's OWN characters snapshot (computedStats.hitPoints /
-//      maxHp — fix#103 census: why unstamped; monster law is its own row maxHp);
-//   3. LOUD-SKIP unresolved (auraOfVitalityHandler.js:49-55 family): maxHp null ->
-//      callers write/log/latch NOTHING. The caster's pool never stands in (#58
-//      NaN-chain canon: unresolvable degrades loudly, never borrows a fake ceiling).
-function resolveTargetHpBounds(target, playerStats, characters) {
-    const isTargetPlayer = target.name === playerStats.name || (characters || []).some(c => c.name === target.name && c.type === 'player');
+//      maxHp — fix#103 census: why unstamped);
+//   3. MONSTER law is its own row maxHp (the promise this docblock always stated, now
+//      implemented — bug-heal-spells-never-heal-board-monsters 2026-12-04): a board
+//      monster/summon gets NO runtime 'hitPoints' bucket from any production lane and
+//      is absent from the PC roster snapshot, so a non-player target resolves against
+//      its OWN combatSummary row (CLA-303 — mirrors hpModifier.js modifyHitPoints'
+//      non-player branch reading creature.maxHp, the same row the write side clamps
+//      against). currentHp falls back to the row's currentHp before the `?? maxHp`
+//      full-HP arm. The fetch happens ONLY when tiers 1-2 fail, so player-targeted
+//      casts keep their exact pre-fix read/write census.
+//   4. LOUD-SKIP unresolved (auraOfVitalityHandler.js:49-55 family): maxHp null ->
+//      callers write/log/latch NOTHING (the lane adds the in-game refusal face —
+//      `<slug>_refused` row + popup — so a paid cast is never silent). The caster's
+//      pool never stands in (#58 NaN-chain canon: unresolvable degrades loudly,
+//      never borrows a fake ceiling).
+function isPlayerHealTarget(target, playerStats, characters) {
+    return target.name === playerStats.name
+        || target.type === 'player'
+        || (characters || []).some(c => c.name === target.name && c.type === 'player');
+}
+
+// Tier 2 of the law: the target's OWN characters snapshot (computedStats.hitPoints
+// / maxHp). LOUD console.error for an unstamped player row (fix#113 family).
+function resolveSnapshotMaxHp(target, characters, isTargetPlayer) {
+    const targetChar = (characters || []).find(c => c.name === target.name);
+    const ownStats = targetChar?.computedStats || targetChar;
+    if (isTargetPlayer) {
+        console.error(`[spellCast] resolveTargetHpBounds: player target ${target.name} has unstamped runtime 'hitPoints' — resolving from its own characters snapshot (caster values are never adopted).`);
+    }
+    return parseMaxHp(ownStats?.hitPoints ?? ownStats?.maxHp);
+}
+
+// Tier 3 of the law: the target's OWN combatSummary row (fetched once, threaded
+// to the write side). Returns the row, its parsed ceiling, and the summary.
+function resolveBoardMaxHp(target, combatSummary) {
+    const boardRow = combatSummary?.creatures?.find(c => c.name === target.name) || null;
+    return { boardRow, maxHp: parseMaxHp(boardRow?.maxHp) };
+}
+
+async function resolveTargetHpBounds(target, playerStats, characters, campaignName) {
+    const isTargetPlayer = isPlayerHealTarget(target, playerStats, characters);
     const ownRuntime = parseMaxHp(getRuntimeValue(target.name, 'hitPoints'));
     let maxHp = ownRuntime;
     if (maxHp == null) {
-        const targetChar = (characters || []).find(c => c.name === target.name);
-        const ownStats = targetChar?.computedStats || targetChar;
-        if (isTargetPlayer) {
-            console.error(`[spellCast] resolveTargetHpBounds: player target ${target.name} has unstamped runtime 'hitPoints' — resolving from its own characters snapshot (caster values are never adopted).`);
-        }
-        maxHp = parseMaxHp(ownStats?.hitPoints ?? ownStats?.maxHp);
+        maxHp = resolveSnapshotMaxHp(target, characters, isTargetPlayer);
+    }
+    let combatSummary;
+    let boardRow = null;
+    if (maxHp == null && !isTargetPlayer) {
+        combatSummary = await getCombatContext(campaignName);
+        ({ boardRow, maxHp } = resolveBoardMaxHp(target, combatSummary));
     }
     if (maxHp == null) {
-        console.error(`[spellCast] Skipping heal of ${target.name}: unresolved target maxHp (runtime 'hitPoints'=${JSON.stringify(ownRuntime)}, own snapshot absent). No clamp, no write, no log, no latch.`);
+        console.error(`[spellCast] Skipping heal of ${target.name}: unresolved target maxHp (runtime 'hitPoints'=${JSON.stringify(ownRuntime)}, own snapshot and combatSummary row absent). No clamp, no write, no log, no latch.`);
         return { maxHp: null, currentHp: null };
     }
-    const currentHp = getRuntimeValue(target.name, 'currentHitPoints') ?? maxHp;
-    return { maxHp, currentHp };
+    const boardCurrent = boardRow ? parseMaxHp(boardRow.currentHp) : null;
+    const currentHp = getRuntimeValue(target.name, 'currentHitPoints') ?? boardCurrent ?? maxHp;
+    return { maxHp, currentHp, combatSummary };
 }
 
-async function applyHealToCombat(actualHeal, targetName, campaignName) {
+async function applyHealToCombat(actualHeal, targetName, campaignName, combatSummary) {
     if (!(actualHeal > 0)) return;
-    const combatSummary = await getCombatContext(campaignName);
-    if (combatSummary) {
-        applyHealingToTarget(combatSummary, targetName, actualHeal, campaignName);
+    // The bounds resolver threads its fetched board summary (monster-law tier 3) so a
+    // clamped board heal costs ONE combatSummary read per cast; when it stayed
+    // undefined (runtime/snapshot resolved) the write side keeps its own read,
+    // exactly as before.
+    const summary = combatSummary !== undefined ? combatSummary : await getCombatContext(campaignName);
+    if (summary) {
+        applyHealingToTarget(summary, targetName, actualHeal, campaignName);
     }
 }
 
 // 'max' expression branch — heals target to full.
 async function applyMaxHeal({ spell, target, playerStats, characters, campaignName, bonusHeal, bonusDetails }) {
-    const { maxHp, currentHp } = resolveTargetHpBounds(target, playerStats, characters);
-    if (maxHp == null) return null; // fix#126 loud-skip (unresolved own maxHp — no 'max' write against a borrowed ceiling)
+    const bounds = await resolveTargetHpBounds(target, playerStats, characters, campaignName);
+    if (bounds.maxHp == null) return { healSkipped: true, targetName: target.name }; // fix#126 loud-skip (unresolved own maxHp — no 'max' write against a borrowed ceiling)
+    const { maxHp, currentHp } = bounds;
     const actualHeal = maxHp - currentHp;
     const genericHealResult = { targetName: target.name, healAmount: Math.max(0, actualHeal), formula: 'max', rolls: [], rawTotal: Math.max(0, actualHeal), bonusHeal, bonusDetails };
-    await applyHealToCombat(actualHeal, target.name, campaignName);
+    await applyHealToCombat(actualHeal, target.name, campaignName, bounds.combatSummary);
     addEntry(campaignName, {
         type: 'hp_change', targetName: target.name, delta: actualHeal,
         currentHp: Math.min(maxHp, currentHp + Math.max(0, actualHeal)), maxHp,
@@ -561,14 +610,15 @@ async function applyRolledHeal({ spell, target, playerStats, characters, campaig
         healingRerollOriginalRolls = originalRolls;
     }
     if (!result) return null;
-    const { maxHp, currentHp } = resolveTargetHpBounds(target, playerStats, characters);
+    const bounds = await resolveTargetHpBounds(target, playerStats, characters, campaignName);
     // fix#126 loud-skip: unresolvable own ceiling -> no clamp, no combat write,
     // no hp_change log, no latch. The displayed roll stays harmless memory — the
     // diceRoller mock seam (and its #1480 reroll-display law) is untouched here.
-    if (maxHp == null) return null;
+    if (bounds.maxHp == null) return { healSkipped: true, targetName: target.name };
+    const { maxHp, currentHp } = bounds;
     const healAmount = result.total + bonusHeal;
     const actualHeal = Math.min(Math.max(0, healAmount), Math.max(0, maxHp - currentHp));
-    await applyHealToCombat(actualHeal, target.name, campaignName);
+    await applyHealToCombat(actualHeal, target.name, campaignName, bounds.combatSummary);
     const genericHealResult = { targetName: target.name, healAmount: actualHeal, formula: resolvedExpression, rolls: displayRolls || result.rolls, rawTotal: result.total + bonusHeal, bonusHeal, bonusDetails, healingRerollOriginalRolls, healingRerollDisplayRolls: displayRolls };
     const formulaParts = [resolvedExpression];
     if (bonusDetails.length > 0) {
@@ -631,6 +681,36 @@ async function runGenericHealPath({ spell, metaCtx, playerStats, campaignName, m
         return {
             type: 'modal', modalName: 'starryChaliceHeal',
             payload: { casterName: playerStats.name, campaignName, amount: chaliceResult.amount, targetNames: pending?.targetNames || [playerStats.name] },
+        };
+    }
+    if (genericHealResult?.healSkipped) {
+        // bug-heal-spells-never-heal-board-monsters: the fix#126 last-resort loud-skip
+        // keeps its zero-write mechanics but gains an in-game face (W13=A refuse-must-
+        // log law, the animalFriendshipHandler dead_target post-payment idiom — the
+        // slot was already spent upstream, so the copy says so instead of the
+        // pre-spend refusalLog 'Nothing spent.' wording). A paid-but-dead cast can
+        // never be silent again.
+        const skippedName = genericHealResult.targetName;
+        await addEntry(campaignName, {
+            type: 'automation',
+            automationType: `${featureSlug(spell.name)}_refused`,
+            reason: 'unresolved_target_max_hp',
+            characterName: playerStats.name,
+            abilityName: spell.name,
+            spellName: spell.name,
+            targetName: skippedName,
+            description: `${spell.name} refused: could not resolve ${skippedName}'s Hit Points maximum (no runtime row, roster snapshot, or combatSummary row) — spell slot expended. No healing.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[spellCast] Error:", e); });
+        return {
+            automationPopup: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: spell.name,
+                    description: `${spell.name} could not heal ${skippedName} — the target's Hit Points maximum is unresolvable. The spell slot was expended; no healing applied.`,
+                },
+            },
         };
     }
     return genericHealResult;
@@ -868,7 +948,7 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
     const cantripSpellAbility = spell.spellCastingAbility || playerStats.spellAbilities?.spellCastingAbility;
     const { spellToHit, spellSaveDc, spellCastingMod } = computeSpellStats(playerStats, cantripSpellAbility);
 
-    await logGenericSpellCast({ spell, fullSpell, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula });
+    await logGenericSpellCast({ spell, fullSpell, metaCtx, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula });
 
     // --- Power Word Heal/Kill, modal spells, generic automation (early returns) ---
     const earlyResult = await runTriggerChain([

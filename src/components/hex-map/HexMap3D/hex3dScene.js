@@ -557,8 +557,13 @@ export class Hex3DScene {
     }
 
     // ---- build ------------------------------------------------------------------
+    // Resolves `true` ONLY when this generation fully populated the scene.
+    // Renderer-less, superseded (a newer buildGen started), and disposed
+    // builds resolve `false` — the HexMap3D dev-handle readiness gate mounts
+    // globalThis.__hexmap3d only after the first `true` (twin of the indoor
+    // map3dScene.js contract, run BF 2026-12-06).
     async buildMap(data) {
-        if (!this.renderer) return;
+        if (!this.renderer) return false;
         const gen = ++this.buildGen;
         const { hexCols, hexRows, terrain, rivers, roads, pois, isLocalhost } = data;
         this._hexCols = hexCols;
@@ -577,15 +582,17 @@ export class Hex3DScene {
         this._buildRivers(rivers);
         this._buildRoads(roads);
         await this._buildPois(pois, isLocalhost, gen);
-        if (gen !== this.buildGen || this.disposed) return;
+        if (gen !== this.buildGen || this.disposed) return false;
         this._frameCamera(`${hexCols}x${hexRows}`);
+        return true;
     }
 
     // Dev-only automation handle (backlog 2026-11-10 HD), twin of
     // Map3DScene.getCensus: reads the LIVE scene graph every call (patch
     // lanes — party/travel path/weather — and rebuilds show through with no
     // remount). Hex3DScene.jsx exposes it as globalThis.__hexmap3d behind
-    // import.meta.env.DEV. `hexes` counts the relief mesh's per-hex centers;
+    // import.meta.env.DEV, mounted only after the first successful buildMap
+    // (see buildMap's boolean contract above). `hexes` counts the relief mesh's per-hex centers;
     // `pois` is a POI-type→placement map; tree/peak lanes are instanced meshes
     // whose census is the instance count.
     getCensus() {

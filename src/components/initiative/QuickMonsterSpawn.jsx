@@ -170,6 +170,10 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
                                     key={monster.index}
                                     className={`qms-row${selected?.index === monster.index ? ' qms-row--selected' : ''}`}
                                     aria-pressed={selected?.index === monster.index}
+                                    // Mirrors the EB bestiary lane (EncounterMonsterTable
+                                    // checkbox `Select ${name}`): the row's accessible name
+                                    // announces the action instead of the glued visible spans.
+                                    aria-label={`Select ${monster.name}`}
                                     onClick={() => handleSelect(monster)}
                                 >
                                     <span className='qms-row-name'>{monster.name}</span>

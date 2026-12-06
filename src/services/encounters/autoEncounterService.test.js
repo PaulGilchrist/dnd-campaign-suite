@@ -49,6 +49,8 @@ import { loadEncounterToInitiative } from './encounterToInitiative.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { loadMonsters } from '../ui/dataLoader.js';
 import { addEntry } from '../ui/logService.js';
+import { resolveEnforcement } from '../combat/canTakeAction.js';
+import { validateRuntimeWrite } from '../../../server/validation/keyValidators.js';
 
 const CN = 'test-campaign';
 const EVENT = {
@@ -80,6 +82,41 @@ describe('autoEncounters disarmed (default OFF)', () => {
             expect(r).toEqual({ started: false, reason: 'autoEncounters off' });
         }
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'enforcement', CN);
+        expect(loadMonsters).not.toHaveBeenCalled();
+        expect(loadEncounterToInitiative).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(logs).toHaveLength(0);
+    });
+});
+
+// Master-switch law regression probe (owner ruling 2026-12-06, backlog
+// 2026-12-06 BG): the invariant lives in the SERVER canonicalizer — a stale
+// write {mode:'off', autoEncounters:true, …} is accepted but PERSISTED with
+// every sub-flag false. This pins the full travel-event accept leg: raw write
+// → canonical value (what the route stores) → what the runtime store serves
+// back → resolveEnforcement → autoStartEncounterFromEvent refusal. Consumers
+// (this service gates on flags.autoEncounters alone) stay unchanged because
+// disk truth always matches the master switch.
+describe('master switch off ⇒ stale sub-flags can never arm the Accept leg', () => {
+    it('canonical mode-off blob disarms resolveEnforcement and the auto-start refusals stay exact', async () => {
+        const stale = {
+            mode: 'off', turnLock: true, actionEconomy: true, movementBudget: true,
+            lineOfSight: true, zones: true, opportunityAttacks: true, serverDice: true,
+            tokenMoving: true, autoEncounters: true, autoRewards: true,
+        };
+        const res = validateRuntimeWrite('enforcement', stale,
+            { req: { hostname: 'localhost' }, current: {} });
+        expect(res.ok).toBe(true);
+        // Leg 1: the canonical value the route persists is fully off.
+        expect(res.value.mode).toBe('off');
+        expect(res.value.autoEncounters).toBe(false);
+        // Leg 2: resolveEnforcement over that stored value reads the sub-flag false.
+        expect(resolveEnforcement(res.value).autoEncounters).toBe(false);
+        // Leg 3: the Accept chain refuses with the exact disarmed reason and
+        // zero traffic — the store hands back exactly what the server persisted.
+        store['campaign::enforcement'] = res.value;
+        const r = await autoStartEncounterFromEvent({ campaignName: CN, event: EVENT, characters: CHARACTERS });
+        expect(r).toEqual({ started: false, reason: 'autoEncounters off' });
         expect(loadMonsters).not.toHaveBeenCalled();
         expect(loadEncounterToInitiative).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();

@@ -694,6 +694,16 @@
   border-color: var(--color-primary);
 }
 
+/* Starter-checklist "Join <wave>" deep link (backlog 2026-12-05, run AT): the
+   row named by the checklist step is pre-highlighted (and scrolled into view)
+   in the auto-opened Load modal, so loading it is exactly one click. Same
+   primary-tint selection face as the QMS row family (.qms-row--selected
+   precedent); the plain toolbar Load never carries a highlight target. */
+.encounter-builder .encounter-list-item--highlighted {
+  border-color: var(--color-primary);
+  background: rgba(76, 175, 80, 0.15);
+}
+
 .encounter-builder .encounter-list-info {
   display: flex;
   flex-direction: column;

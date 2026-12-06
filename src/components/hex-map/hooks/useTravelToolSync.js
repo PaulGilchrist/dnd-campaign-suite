@@ -120,10 +120,12 @@ function useTravelToolSync(tool, travelMgmt, handleGenerateWeather, setTool, { h
     // stamp even on lanes that never touch the server (unit harnesses).
     const startedHereRef = useRef(false);
 
-    // Tool pressed while the LOCAL mirror reads inactive: Leg 1 guard — reset
-    // planning stands only over a trip this session owns (its own cancel→
+    // Tool pressed while the LOCAL mirror reads inactive: Leg 1 guard — the
+    // quiet arming (travel-mode + proposer stamp only, improve 2026-12-05
+    // run-AY) stands only over a trip this session owns (its own cancel→
     // re-press cycle); over a foreign trip the press ADOPTS it (startPlanning
-    // clears travel-destination/-path for every client and is never called).
+    // is never called, and the route bytes a plan commit would batch —
+    // destination/path/pathIndex/lastMessage — stay untouched).
     // Defined inline (not useCallback) — referenced ONLY by the effect below,
     // which re-runs on every value churn anyway; exhaustive-deps is silenced
     // for the call rather than churning the identity into the deps array.
@@ -135,15 +137,18 @@ function useTravelToolSync(tool, travelMgmt, handleGenerateWeather, setTool, { h
             return;
         }
         startedHereRef.current = true;
-        travelMgmt.startPlanning();
         // Backlog 2026-10-26-C: pressing the travel tool is NOT a weather
         // re-roll. Map-file weather is deliberate GM-authored state — it
         // survives the tool mount untouched. Only a map with NO persisted
         // weather (first travel) auto-rolls; the panel's manual re-roll button
         // and the camp (new-day) seam keep their unconditional rolls.
-        if (!hasPersistedWeather) {
-            handleGenerateWeather();
-        }
+        // Day-pool fold (improve 2026-12-05 run-BA backlog): the roll happens
+        // BEFORE the arm and rides into startPlanning EXPLICITLY — the arm
+        // batch stamps travel-dailyBudget from the SAME fresh roll the panel
+        // will show (setWeather is invisible to the hook's weather closure
+        // this tick; same law as the camp-reroll explicit-override idiom).
+        const rolledWeather = hasPersistedWeather ? null : handleGenerateWeather();
+        travelMgmt.startPlanning(rolledWeather);
     }
 
     useEffect(() => {

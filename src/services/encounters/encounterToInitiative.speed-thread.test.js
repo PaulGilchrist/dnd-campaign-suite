@@ -17,7 +17,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../dice/diceRoller.js', () => ({ rollD20: vi.fn() }));
 vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }));
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+// stampAuditText passthrough: the companion lanes stamp their own rows
+// through the real funnel (pinned in logService's own suites).
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
@@ -26,6 +31,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 import {

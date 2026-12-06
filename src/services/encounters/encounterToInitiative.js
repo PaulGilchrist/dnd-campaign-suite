@@ -2,9 +2,9 @@ import utils from '../ui/utils.js'
 import storage from '../ui/storage.js';
 import { cloneDeep } from 'lodash';
 import { rollD20 } from '../dice/diceRoller.js';
-import { addEntry } from '../ui/logService.js';
+import { stampAuditText } from '../ui/logService.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { loadCombatSummary, setCombatSummaryCache } from './combatData.js';
+import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from './combatData.js';
 import { resolveMonsterIRV } from '../npcs/monsterIrvUtils.js';
 import { monsterSpeedToFeet } from '../combat/turnState.js';
 import { clearAllPendingOas } from '../combat/pendingOpportunityAttacks.js';
@@ -60,8 +60,18 @@ function formatInitiativeBonus(bonus) {
 // initiative_while_away disclosure) — initiative rolls have no target, so the
 // row must name itself instead of dangling as a bare `roll | <Monster>` entry
 // in the log API with no description/message/targetName at all.
-function logRoll(campaignName, name, rollResult) {
-    addEntry(campaignName, {
+// Torn-window law (bug-quick-spawn-preack-tear-board-commits-with-zero-log-
+// rows): these builders only BUILD the row — the trio no longer rides separate
+// post-ack POSTs. `addMonstersToInitiative`/`loadEncounterToInitiative` hand
+// the stamped array to the board write's `{ logEntries }` companion, and the
+// SERVER commits board + rows in one synchronous tick. A tab torn after the
+// board POST flushes used to leave the board durable while the trio was never
+// even issued (keepalive can only carry POSTs that were already built); now
+// the single request either reaches the server (all land) or is aborted
+// (nothing lands). Each row still passes through the client `stampAuditText`
+// funnel so its stored bytes match the historical per-row POST shape exactly.
+function buildRollEntry(name, rollResult) {
+    return {
         type: 'roll',
         characterName: name,
         rollType: 'initiative',
@@ -73,32 +83,32 @@ function logRoll(campaignName, name, rollResult) {
         bonus: rollResult.bonus,
         mode: 'normal',
         isNatural20: rollResult.roll === 20,
-        isNatural1: rollResult.roll === 1
-     }).catch((e) => { console.error("[encounterToInitiative] Error:", e); });
+        isNatural1: rollResult.roll === 1,
+    };
 }
 
 // EB join fan-out disclosure (party-alive model): joining an encounter seeds
 // EVERY saved PC onto the initiative board as a type:player combatant (the
 // campaign-select seed plus the Initiative mount merge keep the whole party
 // present). The board silently growing by a dozen rows confused GMs — write
-// ONE automation row naming the fan-out and its size. Counted off the
-// accepted board (PC entries matching a saved character), so a failed join
-// logs nothing (same post-ack contract as the initiative-roll rows) and a
-// join with no saved party writes no row at all.
-function logPartyFanOut(campaignName, combatSummary, characters) {
+// ONE automation row naming the fan-out and its size. Counted off the board
+// being committed (PC entries matching a saved character), so a join whose
+// write the server refused logs nothing (the companion rows commit only when
+// the board does) and a join with no saved party ships no row at all.
+function buildPartyFanOutEntry(combatSummary, characters) {
     const boardPlayers = new Set(
         combatSummary.creatures.filter(c => c.type === 'player').map(c => c.name));
     const memberCount = characters.reduce(
         (count, character) => count + (boardPlayers.has(utils.getName(character.name)) ? 1 : 0),
         0);
-    if (memberCount === 0) return;
-    addEntry(campaignName, {
+    if (memberCount === 0) return null;
+    return {
         type: 'automation',
         automationType: 'party_joined_initiative',
         characterName: 'Party',
         description: `Party joined initiative (${memberCount} members) — the saved PC party is seeded onto the tracker with the encounter.`,
         timestamp: Date.now(),
-    }).catch((e) => { console.error('[encounterToInitiative] Error:', e); });
+    };
 }
 
 export async function expandMonstersToCreatures(selectedMonsters, characters, _campaignName) {
@@ -168,17 +178,82 @@ export async function expandMonstersToCreatures(selectedMonsters, characters, _c
     return { creatures: creatureList, npcRollResults };
 }
 
+// Guarded board-write result classification (storage.js combatSummary opts
+// lane; same local mirrors as the +NPC lane's classifiers in
+// createCreatureHandlers.js — kept module-local so the many storage.js mock
+// factories in this graph keep their default-only shape): a plain-object
+// { ok, status } arrives only from opted-in writers; undefined/true (legacy
+// mocks, fire-and-forget semantics) is success, `false` the honest
+// transport-failure signal (26ffb4aa5 contract).
+function writeConflict(result) {
+    return !!result && typeof result === 'object' && result.ok === false && result.status === 409;
+}
+
+function writeFailed(result) {
+    return result === false || (!!result && typeof result === 'object' && result.ok === false);
+}
+
+/**
+ * Whole-board REPLACE as a guarded writer (bug-two-tab-quick-spawn-lost-update-
+ * audit-divergence): the load lane replaces the board WITHOUT read-modifying it,
+ * but an unguarded replace still loses the last-write race against a
+ * simultaneous join — and each request carries its own audit trio, so the
+ * chronicle kept rows for the clobbered board. The replace therefore reads the
+ * CURRENT board version (strict: a transport failure aborts honestly, EB-join
+ * read-blip doctrine), stamps baseVersion+1 on the board it writes, and POSTs
+ * with baseVersion. A stale base 409s (nothing committed server-side); because
+ * the replace content is base-independent, the single re-apply keeps the SAME
+ * rolled board + rows and only re-bases the stamp. A second conflict or any
+ * transport/HTTP failure THROWS — callers (autoEncounterService → HexMap accept
+ * chain) catch it loudly, so no audit row ever claims a board the server
+ * refused. No timers, no silent retry beyond the single re-apply.
+ */
+async function commitReplacedBoard(combatSummary, stampedEntries, campaignName, attempt) {
+    let current = null;
+    try {
+        current = await loadCombatSummary(campaignName, { strict: true });
+    } catch (e) {
+        console.error('[loadEncounterToInitiative] initiative board version read failed:', e)
+        throw new Error('initiative board could not be read — the encounter was not loaded');
+    }
+    const baseVersion = Number(current?.boardVersion) || 0;
+    combatSummary.boardVersion = baseVersion + 1;
+    const result = await storage.set(
+        'combatSummary', cloneDeep(combatSummary), campaignName,
+        { baseVersion, logEntries: stampedEntries });
+    if (writeConflict(result)) {
+        if (attempt === 0) return commitReplacedBoard(combatSummary, stampedEntries, campaignName, 1);
+        console.error('[loadEncounterToInitiative] board write rejected — the initiative board kept changing in another tab (409)')
+        throw new Error('combatSummary board write rejected — the initiative board kept changing in another tab, the encounter was not loaded');
+    }
+    if (writeFailed(result)) {
+        throw new Error('combatSummary board write failed — the server never received the loaded encounter');
+    }
+    // Board (and, server-side, its companion rows) accepted — publish the
+    // replaced truth to sync cache readers (ack-then-publish law, version-gated:
+    // a newer echo adopted mid-resume is never rewound).
+    setCombatSummaryCacheIfCurrent(combatSummary, campaignName);
+}
+
 export async function loadEncounterToInitiative(selectedMonsters, characters, campaignName) {
     const { creatures, npcRollResults } = await expandMonstersToCreatures(selectedMonsters, characters, campaignName);
     creatures.sort((a, b) => b.initiative - a.initiative);
 
-    for (const { name, rollResult } of npcRollResults) {
-        logRoll(campaignName, name, rollResult);
-     }
-
     const combatSummary = { round: 1, creatures };
 
-    storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
+    // Roll rows ride the board write's companion (see the builder header): the
+    // server commits board + rows in one tick, so this lane can no longer log
+    // rolls for a board the server never accepted either. (This lane keeps
+    // roll rows only — the party disclosure belongs to the join lane, matching
+    // the historical byte contract.)
+    const logEntries = npcRollResults
+        .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
+    // The companion rides a direct POST (not logService.addEntry), so it pays
+    // the same stampAuditText funnel the per-row lane applied (log POST
+    // schema-gate law: every direct /log-shaped writer stamps its own rows).
+    const stampedEntries = logEntries.map(stampAuditText);
+
+    await commitReplacedBoard(combatSummary, stampedEntries, campaignName, 0);
 
     // Per-creature seam law (owner ruling 2026-11-10): loading/joining an
     // encounter is NOT a board-wide new-combat seam — the joining monsters
@@ -260,7 +335,20 @@ export function normalizeMonsterSeries(baseName, creatures) {
     return true;
 }
 
-export async function addMonstersToInitiative(selectedMonsters, characters, campaignName) {
+// `joinLogEntry` (optional): the producer's `encounter/joined` disclosure row
+// (Quick spawn / Encounter Builder Join). Together with the initiative-roll
+// rows and the party-fan-out disclosure it rides the board write's
+// `{ logEntries }` companion (see the builder header): the server commits the
+// board and every row in one synchronous tick, so no tear — pre-ack or
+// post-ack — can ever split the trio from the board. The post-ack law holds
+// stronger than before: a write the server refuses (409/400/validation) stores
+// board AND rows nowhere, so failure toasts and the durable log cannot
+// diverge even if the refusal response itself never reaches the torn client.
+export async function addMonstersToInitiative(selectedMonsters, characters, campaignName, joinLogEntry = null) {
+    return joinMonstersAttempt(selectedMonsters, characters, campaignName, joinLogEntry, 0);
+}
+
+async function joinMonstersAttempt(selectedMonsters, characters, campaignName, joinLogEntry, attempt) {
     // Strict read (bug-eb-join-swallowed-network-fail-phantom-row): a failed
     // READ must surface as an error, never be conflated with "no combat" —
     // otherwise a GET blip + successful POST would silently REPLACE a live
@@ -285,6 +373,12 @@ export async function addMonstersToInitiative(selectedMonsters, characters, camp
         // below later failed. The cache is refreshed only on ack (below).
         combatSummary = cloneDeep(combatSummary);
     }
+    // The version this join's base was built from (+NPC-lane doctrine,
+    // createCreatureHandlers.js spawnNpc): carried on the POST so the server
+    // 409s a stale base instead of letting two simultaneous joins both commit
+    // their audit trios onto one last-write-wins board
+    // (bug-two-tab-quick-spawn-lost-update-audit-divergence).
+    const baseVersion = Number(combatSummary.boardVersion) || 0;
 
     const npcRollResults = [];
 
@@ -347,30 +441,66 @@ export async function addMonstersToInitiative(selectedMonsters, characters, camp
     });
 
     combatSummary.creatures.sort((a, b) => b.initiative - a.initiative);
+    // Stamp the successor version INTO the board (spawnNpc precedent): guarded
+    // writers read this stamp, and full-board writes that carry no stamp of
+    // their own inherit the current one server-side so the chain is never
+    // erased (campaigns-changedata.js stamp-carry).
+    combatSummary.boardVersion = baseVersion + 1;
 
     // Authoritative board write (bug-eb-join-swallowed-network-fail-phantom-row):
-    // storage.set('combatSummary') resolves TRUE only when the server acked.
-    // A rejected write must THROW before the rolls/event below, so
-    // handleJoinEncounter's catch shows the failure toast, suppresses the
-    // `joined` log row, and keeps the draft — no log/board divergence.
+    // storage.set('combatSummary') resolves an ack object/TRUE only when the
+    // server accepted. A rejected write must THROW before the event below, so
+    // handleJoinEncounter's catch shows the failure toast and keeps the draft
+    // — no log/board divergence. The audit trio rides the write's
+    // `{ logEntries }` companion: the server validates every row up-front
+    // (one malformed row 400s the whole request, board untouched) and, on
+    // success, stores the board and appends the rows in the SAME synchronous
+    // tick — the join is now atomic across a torn tab (see the builder header
+    // for the pre-ack tear law).
     // (`false` is the honest-failure signal; legacy mocks resolving
-    // undefined keep the historical success semantics.)
-    const saved = await storage.set('combatSummary', cloneDeep(combatSummary), campaignName);
-    if (saved === false) {
+    // undefined/true keep the historical success semantics.)
+    const logEntries = npcRollResults
+        .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
+    const partyEntry = buildPartyFanOutEntry(combatSummary, characters);
+    if (partyEntry) logEntries.push(partyEntry);
+    if (joinLogEntry) logEntries.push(joinLogEntry);
+    // The companion rides a direct POST (not logService.addEntry), so it pays
+    // the same stampAuditText funnel the per-row lane applied (log POST
+    // schema-gate law: every direct /log-shaped writer stamps its own rows).
+    const stampedEntries = logEntries.map(stampAuditText);
+
+    const result = await storage.set(
+        'combatSummary', cloneDeep(combatSummary), campaignName,
+        { baseVersion, logEntries: stampedEntries });
+    // Guarded-writer doctrine (bug-two-tab-quick-spawn-lost-update-audit-
+    // divergence, mirroring spawnNpc in createCreatureHandlers.js): two GM tabs
+    // clicking the same spawn in one millisecond both read-modify-wrote off
+    // pre-commit boards, so the last POST silently won the board while BOTH
+    // companion trios appended — the chronicle claimed joins and initiative
+    // rolls for a vanished creature and the loser saw success. A stale base now
+    // 409s with NOTHING committed server-side; the loser re-reads the fresh
+    // board and re-applies its join ONCE (the numbering helpers continue the
+    // series off the fresh names — the raced pair lands 'Goblin 1'/'Goblin 2').
+    // A second conflict, or any transport/HTTP failure, THROWS: the callers'
+    // existing failure toasts (handleQuickSpawnMonster, handleJoinEncounter)
+    // can never diverge from the durable log. No timers, no retry beyond the
+    // single re-apply.
+    if (writeConflict(result)) {
+        if (attempt === 0) {
+            return joinMonstersAttempt(selectedMonsters, characters, campaignName, joinLogEntry, 1);
+        }
+        console.error('[addMonstersToInitiative] join write rejected — the initiative board kept changing in another tab (409)');
+        throw new Error('combatSummary board write rejected — the initiative board kept changing in another tab, the joined creatures were not added');
+    }
+    if (writeFailed(result)) {
         throw new Error('combatSummary board write failed — the server never received the joined creatures');
     }
-    // Board accepted — publish the joined truth to sync cache readers.
-    setCombatSummaryCache(combatSummary, campaignName);
+    // Board (and, server-side, its companion rows) accepted — publish the
+    // joined truth to sync cache readers. Version-gated (combatData publish-
+    // current law): when the raced pair's newer echo was already adopted
+    // mid-resume, the stale local clone is never rewound into the cache.
 
-    // Initiative rolls join the durable log only AFTER the board accepted
-    // (same contract as the `joined` row above — a failed join must leave
-    // zero phantom rows behind).
-    for (const { name, rollResult } of npcRollResults) {
-        logRoll(campaignName, name, rollResult);
-    }
-
-    // One disclosure row for the silent PC-party fan-out (see helper).
-    logPartyFanOut(campaignName, combatSummary, characters);
+    setCombatSummaryCacheIfCurrent(combatSummary, campaignName);
 
     const firstName = combatSummary.creatures[0]?.name;
     await storage.set('activeCreatureName', firstName, campaignName);

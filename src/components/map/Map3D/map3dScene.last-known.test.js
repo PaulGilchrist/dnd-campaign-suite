@@ -64,7 +64,7 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         const scene = builtScene();
         // Live monster sits fogged at (8,2); this client last saw it at (2,2).
         const lastKnown = new Map([['m1', { gridX: 2, gridY: 2 }]]);
-        await scene._buildPlacedItems([monster()], new Set(['8,2']), false);
+        await scene._buildPlacedItems([monster()], new Set(['8,2']), false, scene.buildGen);
         scene._buildNpcs([monster()], new Set(['8,2']), false, null, scene.buildGen);
         scene._buildLastKnownTokens([monster()], new Set(['8,2']), false, lastKnown);
 

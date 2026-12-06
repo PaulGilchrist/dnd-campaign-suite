@@ -31,6 +31,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     getActiveCreatureName: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
+    setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 vi.mock('../../services/encounters/quickMonsterSpawn.js', () => ({
     quickSpawnMonster: vi.fn(),

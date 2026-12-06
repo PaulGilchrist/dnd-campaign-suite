@@ -113,7 +113,10 @@ describe('maps - players[] token-id normalization (PUT lane)', () => {
             .put('/api/campaigns/test-campaign/maps/test-map')
             .send({
                 ...storedIndoor(),
-                players: [{ id: '', name: 'FeyRanger' }, { id: 7, name: 'KB' }],
+                players: [
+                    { id: '', name: 'FeyRanger', gridX: 1, gridY: 2 },
+                    { id: 7, name: 'KB', gridX: 3, gridY: 4 },
+                ],
             });
 
         expect(res.status).toBe(200);
@@ -133,8 +136,8 @@ describe('maps - players[] token-id normalization (PUT lane)', () => {
                     { name: 'Thorin', gridX: 1, gridY: 1 },
                     { name: 'Thorin', gridX: 2, gridY: 2 },
                     { name: 'Thorin', gridX: 3, gridY: 3 },
-                    { id: 'p1', name: 'A' },
-                    { id: 'p1', name: 'B' },
+                    { id: 'p1', name: 'A', gridX: 4, gridY: 4 },
+                    { id: 'p1', name: 'B', gridX: 5, gridY: 5 },
                 ],
             });
 

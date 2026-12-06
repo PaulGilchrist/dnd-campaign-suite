@@ -263,9 +263,10 @@ vi.mock('../hex-map/HexMap.jsx', () => ({
 }));
 
 vi.mock('./Map3D/Map3D.jsx', () => ({
-    default: ({ onExit, overlays }) => (
+    default: ({ onExit, overlays, onRemoveOverlay, onClearOverlays }) => (
         <div data-testid="map3d">
             <span data-testid="map3d-overlays">{overlays ? overlays.length : 0}</span>
+            <span data-testid="map3d-manage-lane">{`${typeof onRemoveOverlay}+${typeof onClearOverlays}`}</span>
             <button data-testid="map3d-exit" onClick={onExit}>2D</button>
         </div>
     ),
@@ -407,6 +408,10 @@ describe('Map container — availability & composition', () => {
         fireEvent.click(screen.getByTitle('View map in 3D'));
         expect(screen.getByTestId('map3d')).toBeInTheDocument();
         expect(screen.getByTestId('map3d-overlays')).toHaveTextContent('1');
+        // Manage-lane handoff (backlog 2026-12-06 BI): Map hands the SAME hook
+        // handlers the 2D panel arms down to the 3D tier — real functions from
+        // the useSpellOverlay mock, never an invented 3D-side copy machine.
+        expect(screen.getByTestId('map3d-manage-lane')).toHaveTextContent('function+function');
         expect(screen.queryByTitle('View map in 3D')).not.toBeInTheDocument();
         // Single-keyboard-camera law (WSAD seam): while 3D owns the view the
         // 2D svg lane is armed quiet — both views listening would double-pan.

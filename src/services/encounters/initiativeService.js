@@ -207,6 +207,106 @@ function clearCombat(characters, getName) {
     return { round: 1, creatures }
 }
 
+// ── Skeleton player-row HP re-bake (backlog 2026-12-04 heal descent) ───────
+// The campaign-select fallback bake (App.jsx enter seam) runs before the
+// rules engine has hydrated computedStats, so a fresh board can persist
+// `1/1` SKELETON player rows (the bake's `|| 1` last resort). Every consumer
+// that reads cs-row HP instead of the bucket-first resolver then paints
+// near-dead faces — the interleave family filed as bug-heal-picker-
+// interleaved-hp-pair. When the truth becomes available (enter-seam bucket
+// adoption, roster stats hydration, or the Initiative mount merge re-baking a
+// stored board), every player row STILL carrying the skeleton bake is
+// rewritten to the true bucket-first value. Bucket-first order (owner law
+// 2026-12-04): `currentHitPoints` bucket > `hitPoints` bucket > roster/
+// character stats > the caller's fallback (the bakes' `|| 1` last resort).
+// 0 is a legitimate HP (downed), so each half resolves through a finite-
+// number check, never truthiness. Rows whose maxHp is NOT the skeleton 1 are
+// advanced/engine truth and are NEVER touched; second-turn transport rows
+// keep their granted shape; and this lane only ever returns NEW
+// combatSummary rows — it never writes a character bucket. Returns null when
+// nothing changed, which is what makes every caller one-shot and storm-free:
+// after a successful write no row still matches the fingerprint.
+function hpNumber(value) {
+    if (value == null || value === '') return null
+    const num = Number(value)
+    return Number.isFinite(num) ? num : null
+}
+
+// Reads one stored value along a key path without optional-chain branching
+// (the complexity ceiling bites when a bucket-first ladder chains ?./??).
+function pick(obj, path) {
+    let node = obj
+    for (const key of path) {
+        if (node == null) return null
+        node = node[key]
+    }
+    return node
+}
+
+// First usable stored number in precedence order — null when none carries
+// truth ('' / non-numeric / absent are the app's no-data fingerprint).
+function firstHpNumber(...candidates) {
+    for (const candidate of candidates) {
+        const num = hpNumber(candidate)
+        if (num !== null) return num
+    }
+    return null
+}
+
+function readHpBucket(creatureName) {
+    return {
+        currentHitPoints: getRuntimeValue(creatureName, 'currentHitPoints'),
+        hitPoints: getRuntimeValue(creatureName, 'hitPoints'),
+    }
+}
+
+// Raw bucket-first HP pair for one player row (no display suppression — the
+// resolveLiveTargetHp max-only interleave law is the DISPLAY lane; a re-bake
+// here resolves every half to its strongest available truth so the persisted
+// row never stays a fabricated skeleton). The ONLY stats tier is the caller's
+// `computedStats` field — the live rules-engine output (flat `hitPoints` /
+// `currentHitPoints`; there is no `computedStats.hp` object, and the historic
+// bake read a dead path leaving every row at the `|| 1` skeleton — backlog
+// 2026-12-04 root cause). RAW character files are NOT passed here at the
+// enter seam: they can carry stale embedded computedStats snapshots and stale
+// top-level hitPoints/currentHitPoints mirrors (73-vs-103 witnessed live
+// 2026-12-04) — the seam passes only ADOPTED BUCKETS, and the hydration lane
+// passes the enriched characters once the engine has recomputed them.
+// `maxHp` null ⇒ no max truth at all — the row is left alone (a
+// current-without-max must never mint an invalid current > max pair).
+function resolvePlayerRowHpTruth(character, bucket, fallbackCurrentHp, fallbackMaxHp) {
+    const statsCurrent = pick(character, ['computedStats', 'currentHitPoints'])
+    const statsMax = pick(character, ['computedStats', 'hitPoints'])
+    const bucketCurrent = pick(bucket, ['currentHitPoints'])
+    const bucketMax = pick(bucket, ['hitPoints'])
+    const maxHp = firstHpNumber(bucketMax, statsMax, fallbackMaxHp)
+    const currentHp = firstHpNumber(bucketCurrent, bucketMax, statsCurrent, statsMax, maxHp, fallbackCurrentHp)
+    return { currentHp, maxHp }
+}
+
+function rebakePlayerRowsWithHpTruth(summary, characters, getName, readBucket = readHpBucket) {
+    if (!summary || !Array.isArray(summary.creatures)) return null
+    let changed = false
+    const creatures = summary.creatures.map((row) => {
+        // Only rows still carrying the skeleton bake qualify — maxHp === 1 is
+        // the `|| 1` fingerprint a real character max never reaches.
+        if (row.type !== 'player' || row.secondTurn || row.maxHp !== 1) return row
+        const character = characters.find((ch) => getName(ch.name) === row.name)
+        // No row-value fallbacks here: the row IS the skeleton under test —
+        // its own 1/1 must never masquerade as truth. maxHp null ⇒ no max
+        // truth at all ⇒ leave the skeleton standing.
+        const truth = resolvePlayerRowHpTruth(character, readBucket(row.name), null, null)
+        // No max truth anywhere ⇒ keep the skeleton byte-identical (minting
+        // a current over a fabricated max is exactly the fake the fingerprint
+        // exists to catch); the stats-hydration lane re-bakes it later.
+        if (truth.maxHp === null) return row
+        if (truth.currentHp === row.currentHp && truth.maxHp === row.maxHp) return row
+        changed = true
+        return { ...row, currentHp: truth.currentHp, maxHp: truth.maxHp }
+    })
+    return changed ? { ...summary, creatures } : null
+}
+
 function mergeCombatSummaryWithCharacters(initialSummary, characters, getName) {
     if (!initialSummary?.creatures) {
         const creatures = setupCreatures(characters, getName)
@@ -256,7 +356,19 @@ function mergeCombatSummaryWithCharacters(initialSummary, characters, getName) {
     if (mergedCreatures.some(c => c.name === initialSummary.activeCreatureName)) {
         merged.activeCreatureName = initialSummary.activeCreatureName
     }
-    return merged
+    // Skeleton-row HP re-bake (backlog 2026-12-04 heal descent, owner ruling
+    // "re-bake route"): a stored board baked at campaign-select before the
+    // rules engine hydrated carries `1/1` skeleton player rows, and this
+    // mount-merge re-POSTed them verbatim — every cs-row-reading consumer
+    // then painted near-dead faces (the interleave family of bug-heal-picker-
+    // interleaved-hp-pair). The merge runs against the SETTLED roster (the
+    // mount guard defers an unsettled one), so re-bake those rows bucket-
+    // first here (`currentHitPoints` > `hitPoints` > stats > row value)
+    // before the mount authors the board. Rows combat already advanced past
+    // keep the engine's truth (fingerprint law); nothing matches ⇒ the same
+    // object returns and the mount POST stays byte-identical. This lane only
+    // writes combatSummary rows — it never touches a character bucket.
+    return rebakePlayerRowsWithHpTruth(merged, characters, getName) || merged
 }
 
 export {
@@ -274,4 +386,5 @@ export {
     setTarget,
     clearCombat,
     mergeCombatSummaryWithCharacters,
+    rebakePlayerRowsWithHpTruth,
 }

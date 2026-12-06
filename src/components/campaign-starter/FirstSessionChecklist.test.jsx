@@ -80,11 +80,13 @@ describe('FirstSessionChecklist', () => {
     fireEvent.click(screen.getByText(/the portal of Crypt of X through the fog/));
     expect(onNavigate).toHaveBeenCalledWith('mapsManager');
     // backlog 2026-11-11 KW: the wave step carries the 'load' intent so App
-    // auto-opens the builder's Load modal; sibling steps stay single-arg
-    // (the exact-argument assertions above would fail on a (view, undefined)
-    // call, pinning their byte-unchanged behavior).
+    // auto-opens the builder's Load modal; backlog 2026-12-05 (run AT) it also
+    // forwards the EXACT seeded wave name so the modal pre-highlights that
+    // row. Sibling steps stay single-arg (the exact-argument assertions above
+    // would fail on a (view, undefined) call, pinning their byte-unchanged
+    // behavior).
     fireEvent.click(screen.getByText(/Join Dungeon Wave 1/));
-    expect(onNavigate).toHaveBeenCalledWith('encounter', 'load');
+    expect(onNavigate).toHaveBeenCalledWith('encounter', 'load', 'Dungeon Wave 1');
     fireEvent.click(screen.getByText(/campaign log/));
     expect(onNavigate).toHaveBeenCalledWith('campaignLog');
   });

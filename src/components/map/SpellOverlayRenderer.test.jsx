@@ -14,18 +14,22 @@ import { CELL_SIZE } from '../../config/mapConfig.js';
 const px = (ft) => toGrid(ft) * CELL_SIZE;
 const center = (gridX, gridY) => svgOrigin({ startGridX: gridX, startGridY: gridY });
 
+// Rows carry the board slug (per-map scope law, 2026-12-06) so isValidOverlay
+// — the renderer's own skip screen — keeps them.
 const makeSphere = (overrides = {}) =>
-    createOverlay(OverlayShape.SPHERE, 5, 5, 0, { id: 'sphere-1', ...overrides });
+    createOverlay(OverlayShape.SPHERE, 5, 5, 0, { id: 'sphere-1', mapName: 'test-map', ...overrides });
 const makeCylinder = (overrides = {}) =>
     createOverlay(OverlayShape.CYLINDER, 3, 3, 0, {
         id: 'cylinder-1',
         color: 'rgba(100,150,255,0.07)',
+        mapName: 'test-map',
         ...overrides,
     });
 const makeCube = (overrides = {}) =>
     createOverlay(OverlayShape.CUBE, 4, 4, 0, {
         id: 'cube-1',
         color: 'rgba(255,200,50,0.07)',
+        mapName: 'test-map',
         ...overrides,
     });
 const makeCone = (overrides = {}) =>
@@ -33,10 +37,11 @@ const makeCone = (overrides = {}) =>
         id: 'cone-1',
         coneAngle: 90,
         distanceFt: 60,
+        mapName: 'test-map',
         ...overrides,
     });
 const makeLine = (overrides = {}) =>
-    createOverlay(OverlayShape.LINE, 1, 1, 0, { id: 'line-1', distanceFt: 30, ...overrides });
+    createOverlay(OverlayShape.LINE, 1, 1, 0, { id: 'line-1', distanceFt: 30, mapName: 'test-map', ...overrides });
 
 const renderComponent = (overlays = [], pendingOverlay = null, onRotateStart = null) =>
     render(<SpellOverlayRenderer overlays={overlays} pendingOverlay={pendingOverlay} onRotateStart={onRotateStart} />);

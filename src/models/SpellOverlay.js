@@ -79,11 +79,44 @@ const SHAPE_SIZE_KEYS = {
   [OverlayShape.LINE]: ['distanceFt', 'widthFt'],
 };
 
+// Canonical [min,max] bounds for every panel size param — the SAME numbers the
+// SpellOverlayControls PARAM_FIELDS declare on their inputs (the panel clamps
+// what is typed; validators 400 what is crafted). The coneAngle ceiling was
+// the backlog 2026-12-06 BH hole: the input declared max=360 but neither the
+// clamp nor any validator enforced it, so a typed 400 persisted. Bounds are
+// only ever checked against the row's shape's SHAPE_SIZE_KEYS — the DEFAULTS
+// carry 0 on irrelevant params (a sphere's coneAngle), which must stay valid.
+export const PARAM_BOUNDS = {
+  radiusFt: { min: 5 },
+  sizeFt: { min: 5 },
+  distanceFt: { min: 5 },
+  widthFt: { min: 5 },
+  coneAngle: { min: 1, max: 360 },
+};
+
+export const isParamInBounds = (key, value) => {
+  const bounds = PARAM_BOUNDS[key];
+  if (!bounds) return true;
+  if (value < bounds.min) return false;
+  return bounds.max === undefined || value <= bounds.max;
+};
+
+// Canonical map identity for an overlay row: the map SLUG (fileName minus
+// .json) — the same identifier the map surface threads as Map.jsx's `mapName`
+// prop, the `__map__` activeMapName key, and the map-data SSE event keys.
+// Owner ruling 2026-12-06 (run BH): overlay zones are scoped PER ACTIVE MAP,
+// so every row carries the slug of the board it was placed on. A row without
+// one belongs to no board and is invalid.
+export const isValidMapName = (mapName) =>
+  typeof mapName === 'string' && mapName.trim() !== '';
+
 /**
  * True when an overlay row carries everything the renderer reads: a known
- * shape, finite startGridX/startGridY, a positive size for its shape and a
- * color string. Anything else must be skipped by the board renderer AND the
- * panel (no phantom rows).
+ * shape, finite startGridX/startGridY, a positive size for its shape WITHIN
+ * the declared PARAM_BOUNDS, a color string, and a non-empty mapName (the
+ * per-active-map scope law, owner ruling 2026-12-06). Anything else must be
+ * skipped by the board renderer AND the panel (no phantom rows) — and the
+ * server GET/boot screens drop pre-existing mapless rows automatically.
  * @param {unknown} overlay
  * @returns {boolean}
  */
@@ -92,8 +125,10 @@ export const isValidOverlay = (overlay) => {
   const sizeKeys = SHAPE_SIZE_KEYS[overlay.shape];
   if (!sizeKeys) return false;
   if (!Number.isFinite(overlay.startGridX) || !Number.isFinite(overlay.startGridY)) return false;
-  if (!sizeKeys.every((key) => Number.isFinite(overlay[key]) && overlay[key] > 0)) return false;
-  return typeof overlay.color === 'string' && overlay.color.trim() !== '';
+  if (!sizeKeys.every((key) => Number.isFinite(overlay[key]) && overlay[key] > 0
+        && isParamInBounds(key, overlay[key]))) return false;
+  if (typeof overlay.color !== 'string' || overlay.color.trim() === '') return false;
+  return isValidMapName(overlay.mapName);
 };
 
 export const createOverlay = (shape, gridX, gridY, angle = 0, params = {}) => ({

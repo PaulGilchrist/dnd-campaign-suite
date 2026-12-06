@@ -20,6 +20,9 @@ export const saveNPC = async (campaignName, npc, oldName) => {
     // sanctioned discriminator) is a benign rejected edit: the editor banner +
     // "Reload list" affordance already tell the user, so keep it off the red
     // ERROR channel. Genuine failures (network, 4xx/5xx) still log at error.
+    // This service line is the ONE console line per failed per-row NPC save
+    // leg — the NPCs lane adds no component catch line (improve 2026-12-05
+    // run AV; copy must stay lane-honest).
     if (error.conflict) {
       console.warn('Concurrent-edit conflict saving NPC:', error.message);
     } else {

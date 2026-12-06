@@ -207,7 +207,7 @@ describe('maps PUT — orphaned token-art prune (deferred D)', () => {
         // placedItems drops the row, but a players[] row carries the same path.
         const res = await putIndoor({
             placedItems: [],
-            players: [{ id: 'p1', name: 'Paladin', imagePath: ART_A }],
+            players: [{ id: 'p1', name: 'Paladin', imagePath: ART_A, gridX: 1, gridY: 1 }],
         });
 
         expect(res.status).toBe(200);

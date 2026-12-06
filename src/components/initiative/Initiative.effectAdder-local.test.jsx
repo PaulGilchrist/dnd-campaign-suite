@@ -77,6 +77,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     getActiveCreatureName: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
+    setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),

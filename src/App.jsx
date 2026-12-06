@@ -13,7 +13,8 @@ import SidebarShell from './components/sidebar/SidebarShell.jsx';
 import Map from './components/map/Map.jsx';
 import MapUnavailable from './components/map/MapUnavailable.jsx';
 import MapsManager from './components/maps-manager/MapsManager.jsx';
-import { loadCombatSummary, setCombatSummaryCache } from './services/encounters/combatData.js';
+import { loadCombatSummary, getCombatSummary, setCombatSummaryCache } from './services/encounters/combatData.js';
+import { rebakePlayerRowsWithHpTruth } from './services/encounters/initiativeService.js';
 import { beginCampaignChangeDataEntry, readCampaignChangeData, abandonCampaignChangeDataEntry } from './services/campaign/changeDataSnapshot.js';
 import CampaignEnterFailed from './components/campaign-enter-failed/CampaignEnterFailed.jsx';
 import storage from './services/ui/storage.js';
@@ -32,7 +33,7 @@ import Subscriber from './components/common/Subscriber.jsx';
 import CombatCues from './components/common/CombatCues.jsx';
 import CampaignReloadNotice from './components/common/CampaignReloadNotice/CampaignReloadNotice.jsx';
 import MapContextSync from './components/common/MapContextSync.jsx';
-import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores } from './hooks/runtime/useRuntimeState.js';
+import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores, markCharBucketServerPresence } from './hooks/runtime/useRuntimeState.js';
 import { applyServerOverride, trackedResourcesToStoreEntries } from './services/rules/trackedResources.js';
 import { usePostRestoreNotice } from './hooks/ui/usePostRestoreNotice.js';
 import { useBattleMasterSelectionVersion, battleMasterSelectionSerial } from './hooks/combat/battleMaster.js';
@@ -176,6 +177,15 @@ function handleChangeKeyEvent(event, campaignName) {
   if (!event.key.startsWith(prefix)) return;
   const storeKey = event.key.slice(prefix.length);
   syncCombatSummaryCache(storeKey, event.data, campaignName);
+  // Keep the serverBucketPresence tri-state current with the echo (see
+  // markCharBucketServerPresence, useRuntimeState.js): an OBJECT echo means
+  // the server holds a bucket under this key (adopted or created by any tab),
+  // a NULL echo is the authoritative eviction. Campaign-lane keys never ride
+  // the char-bucket PATCH lane, so they stay out of the map.
+  if (!isCampaignKey(storeKey)) {
+    if (event.data === null) markCharBucketServerPresence(campaignName, storeKey, false);
+    else if (typeof event.data === 'object') markCharBucketServerPresence(campaignName, storeKey, true);
+  }
   if (event.data === null || typeof event.data !== 'object') {
     // Null payloads are cleared-key echoes (POST null / key DELETE both publish
     // null from campaigns-changedata.js) and scalars are plain value updates
@@ -260,6 +270,27 @@ function isMountedMapActive(activeMapName, mountedMapName) {
     && mapSlug(activeMapName) === mapSlug(mountedMapName);
 }
 
+// Active-map authority (owner ruling 2026-12-06, run BI): the change-data
+// '__map__' pointer is CANONICAL for "the table's map" — the fog/overlay/POI
+// lanes all read it, and MapContextSync force-stamps it on every GM OPEN. The
+// server list 'isActive' flag moves ONLY on PUT …/activate, so a GM open-only
+// leaves the two authorities disagreeing; a client that followed isActive
+// alone dwelled a board none of the table lanes track (and the "View the new
+// map" advisory could never fire, mount self-matching the isActive seed).
+// 'tableMapName' is the pointer this tab knows (enter-snapshot '__map__' or
+// the live SSE-mirrored store); it wins ONLY when it names a map this
+// campaign's list actually carries — absent, null, or a stale name for a
+// deleted/foreign map falls back to the isActive map (never a blank board).
+// Returns the winning map entry or null (no table map at all).
+function resolveTableMap(maps, tableMapName) {
+  const wanted = mapSlug(tableMapName);
+  if (wanted) {
+    const known = maps.find(m => mapSlug(m.fileName) === wanted);
+    if (known) return known;
+  }
+  return maps.find(m => m.isActive) || null;
+}
+
 // Level-up celebration handoff (roadmap Item 8): opens the EXISTING edit
 // wizard for the crossing character — the same lane the sheet's "Edit"
 // button uses (the edit wizard's first visible step is Basic Information,
@@ -311,13 +342,18 @@ export const CAMPAIGN_ENTER_TIMEOUT_MS = 10000;
  * Memory-only set-if-absent adoption (seedCharServerKeys, the same lane the
  * character seed effect uses — skipSync law: an adopted snapshot is never
  * re-POSTed); it JOINS the settled entry read (zero extra GETs, single-GET
- * law). A null snapshot (failed read) seeds nothing: unknown ≠ empty.
+ * law). A null snapshot (failed read) seeds nothing: unknown ≠ empty. The
+ * same walk marks each creature's serverBucketPresence (useRuntimeState.js)
+ * so first writes into buckets the snapshot proves ABSENT ride the creation
+ * POST directly instead of eating the PATCH probe's honest-404 console line.
  */
 async function adoptCharBucketsFromEntry(campaignName, loaded) {
   const snapshot = await fetchCampaignChangeData(campaignName);
   if (!snapshot) return;
   for (const char of loaded) {
-    seedCharServerKeys(char.name, snapshot[char.name]);
+    const bucket = snapshot[char.name];
+    markCharBucketServerPresence(campaignName, char.name, serverBucketPresent(bucket));
+    seedCharServerKeys(char.name, bucket);
   }
   // Board-creature buckets (bug-visitor-delegated-runner-skips-friendly-fire-
   // confirm): an EB-joined monster/NPC has no character file, so it is absent
@@ -341,7 +377,9 @@ async function adoptCharBucketsFromEntry(campaignName, loaded) {
   // candidate-list law excludes them so no phantom store materializes.
   for (const row of snapshot.combatSummary?.creatures || []) {
     if (isSecondTurnEntry(row)) continue;
-    seedCharServerKeys(row.name, snapshot[row.name]);
+    const rowBucket = snapshot[row.name];
+    markCharBucketServerPresence(campaignName, row.name, serverBucketPresent(rowBucket));
+    seedCharServerKeys(row.name, rowBucket);
   }
 }
 
@@ -418,25 +456,42 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
       return;
     }
     if (attempt !== attemptRef.current) return;
-    if (cs) {
-      setCombatSummaryCache(cs, name);
-    } else if (loaded.length > 0) {
-      // No combat data on server yet — initialize from player characters
-      const creatures = loaded.map(c => ({
-        name: c.name,
-        type: 'player',
-        currentHp: c.computedStats?.hp?.current || c.hp?.current || 1,
-        maxHp: c.computedStats?.hp?.max || c.hp?.max || 1,
-      }));
-      const initial = { round: 1, creatures };
-      setCombatSummaryCache(initial, name);
-      storage.set('combatSummary', initial, name);
-    }
     // Ordering law: character buckets are adopted from the entry snapshot
     // BEFORE the gate opens, so no sheet-mount seed can ever flush a
     // partially-hydrated store as a whole-bucket replace (see the helper).
+    // The adoption also PRECEDES the board lanes below (backlog 2026-12-04
+    // heal descent): the skeleton re-bake reads the just-adopted HP buckets,
+    // so a re-select over a skeleton-baked board adopts server truth in ONE
+    // POST instead of re-persisting 1/1 rows.
     await adoptCharBucketsFromEntry(name, loaded);
     if (attempt !== attemptRef.current) return;
+    if (cs) {
+      // A stored board whose player rows still carry the select-baked 1/1
+      // skeleton is re-baked from the ADOPTED BUCKETS (bucket-first) — the
+      // raw roster is deliberately NOT a truth tier here (files can embed
+      // stale computedStats snapshots; initiativeService fingerprint law).
+      // Rows combat already advanced past are never touched. No skeleton ⇒
+      // the helper returns the same object ⇒ no extra POST.
+      const board = rebakePlayerRowsWithHpTruth(cs, [], (n) => n) || cs;
+      setCombatSummaryCache(board, name);
+      if (board !== cs) storage.set('combatSummary', board, name);
+    } else if (loaded.length > 0) {
+      // No combat data on server yet — initialize from player characters.
+      // The historic `c.computedStats?.hp?.current || c.hp?.current || 1`
+      // read a DEAD shape (the rules engine publishes flat `hitPoints` /
+      // `currentHitPoints`, never a `computedStats.hp` object), so every row
+      // stuck at the `|| 1` skeleton (backlog 2026-12-04 root cause). Bake
+      // the skeleton constant and re-bake it in the same statement from the
+      // adopted buckets only; rows with no bucket truth yet keep the `1/1`
+      // last resort until the stats-hydration re-bake lands the engine truth.
+      const skeleton = {
+        round: 1,
+        creatures: loaded.map(c => ({ name: c.name, type: 'player', currentHp: 1, maxHp: 1 })),
+      };
+      const initial = rebakePlayerRowsWithHpTruth(skeleton, [], (n) => n) || skeleton;
+      setCombatSummaryCache(initial, name);
+      storage.set('combatSummary', initial, name);
+    }
     setCombatSummaryLoaded(true);
     if (loaded.length > 0) {
       charMgmtRef.current.setActiveCharacter(cloneDeep(loaded[0]));
@@ -480,6 +535,78 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
   }, [runEnter, campaignRef, charMgmtRef]);
 
   return { enterError, retryEnter, backToCampaigns };
+}
+
+/**
+ * Stats-hydration skeleton re-bake (backlog 2026-12-04 heal descent, owner
+ * ruling: re-bake route). The enter-seam fallback bake runs against the RAW
+ * roster files — the rules engine has not hydrated `computedStats` yet and a
+ * fresh campaign has no HP buckets — so the board it persists carries the
+ * `|| 1` skeleton player rows. Once the roster stats hydrate AND the enter
+ * seam has settled the combatSummary cache (`combatSummaryLoaded`), every
+ * row still holding the skeleton is rewritten bucket-first (`currentHitPoints`
+ * > `hitPoints` > stats > the row's own values) and re-POSTed through the
+ * same runtime-store lane the bake used. One-shot by construction: the
+ * helper returns null when no row matches the skeleton fingerprint, so
+ * settled boards, cleared/new-combat boards (rows carry no HP fields at all
+ * — not the `maxHp === 1` fingerprint), and mid-combat rows the engine
+ * advanced all produce zero writes; no write-storm on re-renders or roster
+ * re-bakes. GM-origin only (the Initiative authoring law — a visitor tab
+ * mirrors the GM's board over SSE, it never authors it). Lives in the seed
+ * hook below (App sits at the statement ceiling — EmptyCampaignStage
+ * precedent).
+ */
+function useCombatSummaryHydrationRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded) {
+  useEffect(() => {
+    if (!campaignName || !isLocalhost || !combatSummaryLoaded || computedCharacters.length === 0) return;
+    const board = getCombatSummary(campaignName);
+    if (!board) return;
+    const rebaked = rebakePlayerRowsWithHpTruth(board, computedCharacters, (n) => n);
+    if (!rebaked) return;
+    // Adopt locally first (skipSync law — this tab authored the write, the
+    // SSE echo re-adopts the same bytes) then ship the full board.
+    setCombatSummaryCache(rebaked, campaignName);
+    storage.set('combatSummary', rebaked, campaignName);
+  }, [campaignName, computedCharacters, isLocalhost, combatSummaryLoaded]);
+}
+
+/**
+ * Runtime data seed + skeleton re-bake seam (App's statement ceiling): seeds
+ * each computed character's runtime store from its tracked resources, then
+ * applies server overrides, arms the level-up celebration only once the seed
+ * has landed, and re-bakes persisted skeleton HP rows once party stats
+ * hydrate (see the rebake law above).
+ */
+function useRuntimeSeedAndRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded) {
+  const seededCampaignRef = useRef('');
+  const [runtimeSeeded, setRuntimeSeeded] = useState(false);
+  useEffect(() => {
+    if (!computedCharacters.length || !campaignName) return;
+    if (seededCampaignRef.current === campaignName && computedCharacters.length > 0) return;
+    seededCampaignRef.current = campaignName;
+    setRuntimeSeeded(false);
+    (async () => {
+      const serverData = await fetchCampaignChangeData(campaignName);
+      // Also seed arbitrary runtime keys (weapon mastery choices, etc.) from server data,
+      // excluding transient prompt keys that should not persist across refreshes
+      for (const char of computedCharacters) {
+        seedCharacterRuntimeData(char, serverData);
+      }
+      setRuntimeSeeded(true);
+    })();
+  }, [computedCharacters, campaignName]);
+  useCombatSummaryHydrationRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded);
+  return runtimeSeeded;
+}
+
+// Server-PATCH-merge-lane premise (campaigns-changedata.js): a bucket is
+// PATCHable exactly when the change-data store holds a PLAIN OBJECT under the
+// key — null/absent (never created, or evicted by an Admin clear) and arrays/
+// scalars (phantom wildcard dust) all answer the PATCH with the honest 404
+// creation refusal. The enter-seam snapshot carries exactly this truth, so
+// the adopt lane marks serverBucketPresence with it (zero extra GETs).
+function serverBucketPresent(bucket) {
+  return bucket !== null && typeof bucket === 'object' && !Array.isArray(bucket);
 }
 
 function seedCharServerKeys(storeName, charServerData) {
@@ -674,10 +801,12 @@ function EmptyCampaignStage({ activeView, characters, showCharacterWizard, showE
 // Starter-checklist deep links (backlog 2026-11-11 KW): plain steps just
 // switch views exactly like the sidebar handlers; the "Join <wave>" step
 // additionally fires the EncounterBuilder Load-modal signal so the saved-wave
-// list opens automatically (per-client UI intent, never synced).
-function handleChecklistNavigate(view, intent, setActiveView) {
+// list opens automatically (per-client UI intent, never synced). Backlog
+// 2026-12-05 (run AT): the step's named wave rides along so the builder
+// pre-highlights that row in the auto-opened modal.
+function handleChecklistNavigate(view, intent, target, setActiveView) {
   if (view === 'encounter' && intent === 'load') {
-    requestEncounterLoad();
+    requestEncounterLoad(target);
   }
   setActiveView(view);
 }
@@ -805,8 +934,10 @@ function App() {
       return () => { cancelled = true; };
     }, [characters, maneuverSelectionVersion, classes, classes2024, equipment, magicItems, magicItems2024, races, races2024, spells, spells2024]); // eslint-disable-line react-hooks/exhaustive-deps
 
-   // Seed runtime store with computed tracked resources, then apply server overrides
-    const seededCampaignRef = useRef('');
+   // Seed runtime store with computed tracked resources, then apply server
+   // overrides — and re-bake persisted skeleton HP rows once stats hydrate.
+   // The whole seam lives in a module-scope hook (App's statement ceiling —
+   // EmptyCampaignStage precedent; the rebake law rides with it).
     // Campaign-store rescope on every entry + character-store eviction on a
     // campaign CHANGE (bug-campaign-store-ghost-keys-survive-campaign-switch
     // and its character-scope follow-up). The full law lives with the
@@ -822,22 +953,7 @@ function App() {
     // `xp` → runtime `xp` jump on cold boot) can never read as an XP award.
     // The celebration watches runtime values only once armed (per-client UI
     // gate — no game state).
-    const [runtimeSeeded, setRuntimeSeeded] = useState(false);
-    useEffect(() => {
-      if (!computedCharacters.length || !campaignName) return;
-      if (seededCampaignRef.current === campaignName && computedCharacters.length > 0) return;
-      seededCampaignRef.current = campaignName;
-      setRuntimeSeeded(false);
-      (async () => {
-        const serverData = await fetchCampaignChangeData(campaignName);
-        // Also seed arbitrary runtime keys (weapon mastery choices, etc.) from server data,
-        // excluding transient prompt keys that should not persist across refreshes
-        for (const char of computedCharacters) {
-          seedCharacterRuntimeData(char, serverData);
-        }
-        setRuntimeSeeded(true);
-      })();
-    }, [computedCharacters, campaignName]);
+    const runtimeSeeded = useRuntimeSeedAndRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded);
 
   const [mapsView, setMapsView] = useState({ type: 'none' });
   const [activeMapName, setActiveMapName] = useState(null);
@@ -956,10 +1072,17 @@ function App() {
     let cancelled = false;
     (async () => {
       try {
-        const result = await mapsService.loadMaps(campaignName);
+        // The snapshot read JOINS the enter-seam's one change-data GET
+        // (changeDataSnapshot adoption — single-GET law, zero extra fetches),
+        // so the seed arms from '__map__', the canonical table-map pointer
+        // (resolveTableMap), instead of the activate-only isActive flag.
+        const [result, snapshot] = await Promise.all([
+          mapsService.loadMaps(campaignName),
+          fetchCampaignChangeData(campaignName),
+        ]);
         if (cancelled) return;
-        const active = result.maps.find(m => m.isActive);
-        if (active) setActiveMapName(active.fileName.replace(/\.json$/, ''));
+        const table = resolveTableMap(result.maps, snapshot?.__map__?.activeMapName);
+        if (table) setActiveMapName(mapSlug(table.fileName));
       } catch { /* ignore */ }
     })();
     return () => { cancelled = true; };
@@ -1028,13 +1151,21 @@ function App() {
   const loadActiveMapAndOpen = async () => {
     try {
       const result = await mapsService.loadMaps(campaignName);
-      const activeMap = result.maps.find(m => m.isActive);
-      if (activeMap) {
-        const mapName = activeMap.fileName.replace(/\.json$/, '');
-        setMapsView({ type: 'map', mapName, mapDisplayName: activeMap.name });
+      // The mount follows the SAME authority as the enter seed: the live
+      // SSE-mirrored '__map__' store first (the enter connect replay primes
+      // it, a GM open or activate keeps it current), with the isActive list
+      // flag as the fallback — a pointer naming a deleted/unknown map never
+      // blanks the board (resolveTableMap). The tab's armed activeMapName is
+      // deliberately NOT a tier here: a stale locally-armed name must never
+      // outrank fresh server truth on this re-resolve lane (App.map-navigation
+      // law — a GM activation made while the player was away is honored).
+      const tableMap = resolveTableMap(result.maps, getRuntimeValue('__map__', 'activeMapName'));
+      if (tableMap) {
+        const mapName = mapSlug(tableMap.fileName);
+        setMapsView({ type: 'map', mapName, mapDisplayName: tableMap.name });
         setActiveMapName(mapName);
       }
-      // No active map: the MapsAreaView waiting placeholder stays visible —
+      // No table map: the MapsAreaView waiting placeholder stays visible —
       // no blocking alert. A later map-activate SSE (or "Check Again") opens it.
     } catch (err) {
       console.error('Error loading maps:', err);
@@ -1216,10 +1347,11 @@ function App() {
           onHelpClick={() => setHelpOpen(true)}
            />
         <ErrorBoundary resetKey={`${campaignName}|${activeView}`}>
-        {/* onNavigate forwards the step's optional intent (see the wave step
-            in FirstSessionChecklist) — 'load' auto-opens the builder's
-            saved-wave list; every other step navigates as before. */}
-        <FirstSessionChecklist key={checklistEpoch} campaignName={campaignName} onNavigate={(view, intent) => handleChecklistNavigate(view, intent, setActiveView)} onBuildHeroes={handleAddCharacter} isLocalhost={isLocalhost} />
+        {/* onNavigate forwards the step's optional intent + target name (see the
+            wave step in FirstSessionChecklist) — 'load' auto-opens the builder's
+            saved-wave list with the named row pre-highlighted; every other step
+            navigates as before. */}
+        <FirstSessionChecklist key={checklistEpoch} campaignName={campaignName} onNavigate={(view, intent, target) => handleChecklistNavigate(view, intent, target, setActiveView)} onBuildHeroes={handleAddCharacter} isLocalhost={isLocalhost} />
         {/* Playtest session ribbon (playtest plan 2026-11-25): app-level so it
             follows the GM across every view while the server-first `playtest`
             stamp is active — including a tab reloaded mid-test. GM-only. */}

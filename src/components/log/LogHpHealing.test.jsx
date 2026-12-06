@@ -57,7 +57,7 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
       { delta: 11, sourceName: 'Cleric', note: 'Cure Wounds', maximizeHealingDice: true,
         rollInfo: '2d8+5 (13)', formula: '2d8+5', bonusDetails: [{ amount: 2, name: 'Fortified Health' }] },
       'log-entry log-hp-change log-healing', 'fa-heart',
-      'Healed (Cleric)Cure Wounds — Dice maximized by Supreme Healing', [],
+      'Healed (Cleric), Cure Wounds — Dice maximized by Supreme Healing', [],
       '+11 HP 20/25 remaining (2d8+5 (13))2d8+5 plus 2 [Fortified Health]'],
     ['zero delta at full HP with producer context — neutral arm, source paren + rollInfo (#880)',
       { delta: 0, currentHp: 25, sourceName: 'Cleric', rollInfo: '2d8+5 (13)' },
@@ -88,7 +88,7 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
     expect(q('.log-entry').className).toBe('log-entry log-hp-change log-healing log-resurrection');
     expect(q('.log-icon i')).toHaveClass('fa-dove');
     expect(q('.log-character').textContent).toBe('Gimli');
-    expect(q('.log-name').textContent).toBe('Brought Back to LifeHand of Ultimate Mercy');
+    expect(q('.log-name').textContent).toBe('Brought Back to Life, Hand of Ultimate Mercy');
     expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
       .toEqual(['Resurrection']);
     expect(q('.log-hp-details').textContent).toBe('+31 HP 31/112 remaining');

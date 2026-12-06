@@ -186,24 +186,67 @@ describe('auraOfVitalityHandler', () => {
         it.each([
             ['npc', { type: 'npc', maxHp: null, currentHp: 30 }],
             ['player', { type: 'player', maxHp: null, currentHp: 30 }],
-        ])('returns error popup when maxHp is null for a %s creature', async (_label, creature) => {
+        ])('refuses a null-maxHp %s creature with the post-payment refusal face: paid-honest popup + exactly one aura_of_vitality_refused row, zero effect writes', async (_label, creature) => {
             mockCreatures([{ name: 'Ally1', ...creature }]);
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            // getRuntimeValue is unmocked here → the caster carries no aura targetEffect,
+            // so this press is the activation cast: the honest copy names the expended slot.
             expect(result).toEqual({
                 type: 'popup',
-                payload: expect.objectContaining({
+                payload: {
                     type: 'automation_info',
-                    description: expect.stringContaining('Could not determine max HP'),
-                }),
+                    name: 'Aura of Vitality',
+                    description: "Aura of Vitality could not heal Ally1 — the target's Hit Points maximum could not be resolved. The spell slot was expended; no healing applied.",
+                },
             });
+            // ONE log row — the refusal audit row; no hp_change, no ability_use.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry.mock.calls[0][0]).toBe(campaignName);
+            expect(logService.addEntry.mock.calls[0][1]).toEqual({
+                type: 'automation',
+                automationType: 'aura_of_vitality_refused',
+                reason: 'unresolved_target_max_hp',
+                characterName: casterName,
+                abilityName: 'Aura of Vitality',
+                spellName: 'Aura of Vitality',
+                targetName: 'Ally1',
+                description: "Aura of Vitality refused: could not resolve Ally1's Hit Points maximum (no runtime row or combatSummary row) — spell slot expended. No healing.",
+                timestamp: expect.any(Number),
+            });
+            // zero effect writes on the skip face
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(registerTargetEffect).not.toHaveBeenCalled();
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            // console belt stays BEHIND the user-facing disclosure (converted-sibling pattern)
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy.mock.calls[0][0]).toContain('Cannot determine maxHp for Ally1');
+            consoleSpy.mockRestore();
+        });
+
+        it('activation-cast disclosure differential: aura-active caster gets the free-recast copy on both the row and the popup', async () => {
+            mockCreatures([{ name: 'Ally1', type: 'npc', maxHp: null, currentHp: 30 }]);
+            // The caster carries the aura targetEffect → this press is a FREE bonus-action
+            // recast (auraOfVitalityFreeCast); the copy must NOT claim a new slot was paid.
+            useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
+                if (entity === 'campaign' && key === 'targetEffects') {
+                    return [{ effect: 'aura_of_vitality', target: casterName }];
+                }
+                return null;
+            });
+            const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+            const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(result.payload.description).toBe("Aura of Vitality could not heal Ally1 — the target's Hit Points maximum could not be resolved. No additional spell slot was expended (the aura stays active); no healing applied.");
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry.mock.calls[0][1].description).toBe("Aura of Vitality refused: could not resolve Ally1's Hit Points maximum (no runtime row or combatSummary row) — aura still active, no additional spell slot expended. No healing.");
             consoleSpy.mockRestore();
         });
 
         it.each([
             ['npc', { type: 'npc', maxHp: 50, currentHp: null }],
             ['player', { type: 'player', maxHp: 50, currentHp: null }],
-        ])('returns error popup when currentHp is null for a %s creature', async (_label, creature) => {
+        ])('refuses a null-currentHp %s creature with the refusal face: popup + exactly one aura_of_vitality_refused row (unresolved_target_current_hp)', async (_label, creature) => {
             mockCreatures([{ name: 'Ally1', ...creature }]);
             // Player path reads HP from the runtime store — give it a valid
             // maxHp so the test exercises the currentHp guard, not maxHp's.
@@ -215,11 +258,24 @@ describe('auraOfVitalityHandler', () => {
             const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
             expect(result).toEqual({
                 type: 'popup',
-                payload: expect.objectContaining({
+                payload: {
                     type: 'automation_info',
-                    description: expect.stringContaining('Could not determine current HP'),
-                }),
+                    name: 'Aura of Vitality',
+                    description: "Aura of Vitality could not heal Ally1 — the target's current Hit Points could not be resolved. The spell slot was expended; no healing applied.",
+                },
             });
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            const row = logService.addEntry.mock.calls[0][1];
+            expect(row).toMatchObject({
+                type: 'automation',
+                automationType: 'aura_of_vitality_refused',
+                reason: 'unresolved_target_current_hp',
+                targetName: 'Ally1',
+            });
+            expect(row.description).toContain('could not resolve Ally1\'s current Hit Points');
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy.mock.calls[0][0]).toContain('Cannot determine currentHp for Ally1');
             consoleSpy.mockRestore();
         });
 

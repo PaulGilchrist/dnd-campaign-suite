@@ -164,7 +164,7 @@ function HexMapToolbar({
             >
                 <i className="fa-solid fa-people-group"></i>
                 {marchingOrder.length > 0 && (
-                    <span className="hex-map-poi-indicator">{marchingOrder.length}</span>
+                    <span className="hex-map-marching-indicator">{marchingOrder.length}</span>
                 )}
             </button>
 

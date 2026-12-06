@@ -79,7 +79,10 @@ const fetchRouter = vi.fn(async (url) => {
   else if (url.includes('/maps/')) body = JSON.parse(JSON.stringify(network.map ?? {}));
   return { ok: true, status: 200, statusText: 'OK', json: async () => body, text: async () => JSON.stringify(body) };
 });
-const posts = () => fetchRouter.mock.calls.filter(([, o]) => o?.method === 'POST');
+// Char-bucket commits are scoped PATCH slices since the two-tab field-merge
+// fix (bug-two-tab-char-bucket-post-reverts-acked-field-edit, 2026-12-06) —
+// this census counts the persistence lane's requests.
+const posts = () => fetchRouter.mock.calls.filter(([, o]) => o?.method === 'PATCH');
 
 const ranger = (extra = {}) => ({
   name: 'Ranger1', level: 1, class: { name: 'Ranger' },
@@ -197,7 +200,7 @@ describe('superiorHuntersPrey — integration', () => {
     expect(off.setSecondaryTargetModal).not.toHaveBeenCalled();
   });
 
-  it('selection chain at round 4: rolls 1d6, damages with store-sourced characters, logs exactly, updates popup, stamps the REAL latch and persists it via campaign POST', async () => {
+  it('selection chain at round 4: rolls 1d6, damages with store-sourced characters, logs exactly, updates popup, stamps the REAL latch and persists it via a scoped bucket PATCH', async () => {
     network.cs = { round: 4, creatures: [ranger(), { name: 'Orc1' }, { name: 'Goblin1', currentHp: 5, maxHp: 10 }] };
     setCombatSummaryCache({ round: 4, creatures: network.cs.creatures }, CAMPAIGN);
     setCombatSummaryCache({ round: 9, creatures: [] }, 'other-campaign'); // planted decoy — must not leak (#1050)

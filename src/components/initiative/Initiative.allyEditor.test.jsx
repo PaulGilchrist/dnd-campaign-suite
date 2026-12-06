@@ -68,6 +68,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     getActiveCreatureName: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
+    setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({

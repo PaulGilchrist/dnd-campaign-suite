@@ -4,6 +4,40 @@ import { isCampaignKey } from '../../services/automation/common/campaignKeys.js'
 const stores = new Map();
 export const listeners = new Map();
 
+// Server-bucket presence knowledge (benign-404-noise improve 2026-12-06):
+// `${campaign}\u0000${characterKey}` → does the server hold an object bucket
+// under this change-data key? Blindly PATCHing a bucket the server does not
+// hold is answered by the documented honest 404 ("no object stored under this
+// key", campaigns-changedata.js), which the creation fallback below converts
+// into the whole-mirror POST — functionally correct, but the browser logs a
+// red `Failed to load resource … 404` line for every such probe (witnessed
+// once per cold enter on the auto-mounted sheet's hitPoints seed, run BH).
+// The enter-seam snapshot ALREADY carries this truth (the changeDataSnapshot
+// single-GET law — the data arrives, the old lane just never consulted it),
+// so App.jsx's adoptCharBucketsFromEntry marks presence for every roster char
+// and board row, and the write/echo lanes below keep the map current.
+// Tri-state law: UNDEFINED (never observed) ⇒ PATCH as before; FALSE ⇒ go
+// straight to the creation POST (zero probe); TRUE ⇒ PATCH merge lane.
+// A stale TRUE costs at most the old probe+fallback (fail-safe direction);
+// a stale FALSE ships the same whole-mirror bytes the fallback POST always
+// shipped (creation-race LWW face unchanged).
+const serverBucketPresence = new Map();
+
+function bucketPresenceKey(campaignName, characterKey) {
+    return `${campaignName}\u0000${characterKey}`;
+}
+
+/**
+ * Record whether the server holds a whole-bucket for a character/creature key
+ * in a campaign. Sole authoritative feeder is the enter-seam snapshot adopt
+ * (App.jsx adoptCharBucketsFromEntry, zero extra GETs); the write lanes and
+ * the SSE echo lane (App.jsx handleChangeKeyEvent) maintain it afterwards.
+ */
+export function markCharBucketServerPresence(campaignName, characterKey, present) {
+    if (!campaignName || !characterKey) return;
+    serverBucketPresence.set(bucketPresenceKey(campaignName, characterKey), !!present);
+}
+
 function valuesEqual(a, b) {
     if (a === b) return true;
     if (a === null || b === null) return a === b;
@@ -117,21 +151,105 @@ export function setRuntimeValue(characterKey, propertyName, value, campaignName)
       }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
     }
 
-   const obj = Object.fromEntries(store);
-
    // When characterKey === propertyName, the server would extract the wrong value
    // from the full store object (it would get value[characterKey] instead of value[propertyName]).
    // Send the value directly in this case.
-   const bodyValue = characterKey === propertyName ? { value } : { value: obj };
-
+   if (characterKey === propertyName) {
      fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
        method: 'POST',
        mode: 'cors',
        headers: { 'Content-Type': 'application/json' },
-       body: JSON.stringify(bodyValue)
+       body: JSON.stringify({ value })
      }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
+     notify(characterKey);
+     return;
+   }
+
+    // An `undefined` value drops out of JSON, so only the whole-mirror REPLACE
+    // POST can express "key gone" through this writer (the PATCH lane would
+    // silently keep the stored field). Rare face — keep the legacy lane for it.
+    if (value === undefined) {
+      postCharacterBucketMirror(characterKey, store, campaignName)
+        .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+      notify(characterKey);
+      return;
+    }
+
+    patchCharacterBucket(characterKey, store, { [propertyName]: value }, campaignName);
 
     notify(characterKey);
+}
+
+/**
+ * Whole-mirror REPLACE POST to a character bucket. Since the two-tab field-merge
+ * fix this is only the CREATION / undefined-value lane (see patchCharacterBucket);
+ * setRuntimeObject's character-bucket batch still owns the full-store replace POST.
+ * An acknowledged creation means the server now holds the bucket — record it so
+ * subsequent commits ride the PATCH merge lane instead of re-probing.
+ */
+function postCharacterBucketMirror(characterKey, store, campaignName) {
+  return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
+    method: 'POST',
+    mode: 'cors',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: Object.fromEntries(store) })
+  }).then((res) => {
+    if (res && res.ok) markCharBucketServerPresence(campaignName, characterKey, true);
+    return res;
+  });
+}
+
+/**
+ * Two-tab same-character field-merge protection (bug-two-tab-char-bucket-post-
+ * reverts-acked-field-edit, owner ruling: player↔player own-character keys on
+ * the shared runtime store are the supported multi-writer class where merge
+ * protection belongs). Character-bucket commits from setRuntimeValue /
+ * setRuntimeBatch ride the EXISTING scoped PATCH lane (/api/campaigns/:c/<Name>)
+ * carrying ONLY the changed slice: the server merges it into its own current
+ * truth and the SSE echo carries the FULL merged bucket, so every mounted tab —
+ * the writer included — adopts byte-true merged state (adoption + skipSync laws
+ * unchanged). Before this, every commit POSTed the WRITING TAB'S WHOLE LOCAL
+ * MIRROR as a bucket REPLACE: two tabs playing the same character that committed
+ * DIFFERENT fields inside the echo window last-writer-won, silently reverting
+ * the earlier already-ACKed edit to the winner's stale bytes (a lost HP commit
+ * also left a ghost hp_change ledger row for a transition that never persisted).
+ *
+ * Array-carrying writes (deathSaves, activeBuffs, selectedAllies) ride this same
+ * lane: the PATCH merge REPLACES non-named-record array fields wholesale — the
+ * exact per-field semantics these writers ask for (pinned general-lane doctrine
+ * in server/routes/campaigns-changedata.combatsummary-patch.test.js). Only
+ * STRUCTURAL eviction of a nested key ("key gone") cannot ride PATCH — that
+ * stays on the mirror POST above.
+ *
+ * A bucket the server does not hold yet refuses PATCH with 404 ("no object
+ * stored under this key") — the creation case (fresh campaign whose bucket the
+ * select-bake never wrote, post-admin-clear resurrection, popup lanes writing
+ * the paid key pre-creation) then rides the whole-mirror POST exactly once,
+ * landing the same bytes the old lane did. Success is still ONE request per
+ * commit. When the enter-seam snapshot already told us the bucket is ABSENT
+ * (serverBucketPresence false — see markCharBucketServerPresence), the doomed
+ * probe is skipped and the commit rides the creation POST directly: the
+ * browser never logs the probe's honest-404 resource line.
+ */
+function patchCharacterBucket(characterKey, store, changed, campaignName) {
+  const url = `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
+  if (campaignName && serverBucketPresence.get(bucketPresenceKey(campaignName, characterKey)) === false) {
+    return postCharacterBucketMirror(characterKey, store, campaignName)
+      .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+  }
+  return fetch(url, {
+    method: 'PATCH',
+    mode: 'cors',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: changed })
+  })
+    .then((res) => {
+      if (res && res.status === 404) {
+        return postCharacterBucketMirror(characterKey, store, campaignName);
+      }
+      return res;
+    })
+    .catch((e) => { console.error("[useRuntimeState] Error:", e); });
 }
 
 /**
@@ -210,11 +328,34 @@ export function setRuntimeObject(characterKey, fullObject, campaignName, skipSyn
     }
     if (changed) {
         if (campaignName && !skipSync) {
-            fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
+            // The campaign bucket has NO wildcard POST lane — the server 400s
+            // the deprecated `campaign` key (campaigns-changedata.js), which is
+            // why every existing skipSync=false caller here used to be a
+            // character bucket. A multi-key campaign write (quiet travel
+            // arming, improve 2026-12-05 run-AY) rides the batch lane carrying
+            // JUST the changed partial; the server merges the named top-level
+            // keys and publishes the same per-key change-<c>-<key> frames the
+            // equivalent POST sequence would have broadcast. Character buckets
+            // keep the full-store replace POST byte-identically.
+            const isCampaignBucket = characterKey === 'campaign';
+            const url = isCampaignBucket
+                ? `/api/campaigns/${encodeURIComponent(campaignName)}/batch-change-data`
+                : `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
+            const body = isCampaignBucket
+                ? { value: Object.fromEntries(changedKeys.map((key) => [key, store.get(key)])) }
+                : { value: Object.fromEntries(store) };
+            fetch(url, {
                 method: 'POST',
                 mode: 'cors',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ value: Object.fromEntries(store) })
+                body: JSON.stringify(body)
+            }).then((res) => {
+                // An acknowledged char-bucket replace means the server holds
+                // the bucket now (creation via this lane included) — later
+                // slice commits ride the PATCH merge lane (presence law).
+                if (res && res.ok && !isCampaignBucket) {
+                    markCharBucketServerPresence(campaignName, characterKey, true);
+                }
             }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
         }
 
@@ -301,25 +442,35 @@ export function setRuntimeBatch(characterKey, properties, campaignName) {
     if (!properties || typeof properties !== 'object') return;
     const store = getStore(characterKey);
     let changed = false;
+    const changedSlice = {};
+    let hasUndefined = false;
     for (const [key, value] of Object.entries(properties)) {
         if (!valuesEqual(store.get(key), value)) {
             store.set(key, value);
             changed = true;
+            changedSlice[key] = value;
+            if (value === undefined) hasUndefined = true;
         }
     }
     if (!changed) return;
 
-    const obj = Object.fromEntries(store);
     if (!campaignName) {
         console.error('setRuntimeBatch called with undefined campaignName', { characterKey, properties, stack: new Error().stack });
     }
 
-    fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
-        method: 'POST',
-        mode: 'cors',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value: obj })
-    }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
+    // See patchCharacterBucket (two-tab field-merge law): a multi-key commit
+    // ships ONLY the changed keys as one scoped PATCH — still exactly ONE
+    // request (the single-write law that killed the old sequential-bucket-post
+    // churn is preserved), and unchanged mirror siblings no longer ride the
+    // wire to stomp a fresher value another tab just committed. An `undefined`
+    // in the batch needs whole-mirror REPLACE semantics (JSON drops the key),
+    // so that rare face keeps the legacy POST.
+    if (hasUndefined) {
+        postCharacterBucketMirror(characterKey, store, campaignName)
+            .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+    } else {
+        patchCharacterBucket(characterKey, store, changedSlice, campaignName);
+    }
 
     notify(characterKey);
 }

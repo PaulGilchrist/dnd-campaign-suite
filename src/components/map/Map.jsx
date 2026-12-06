@@ -62,6 +62,7 @@ import RulerOverlay from './RulerOverlay.jsx';
 import CoordinateLegend from './CoordinateLegend.jsx';
 import MapSnapToast from './MapSnapToast.jsx';
 import MapNoticeToast from './MapNoticeToast.jsx';
+import MapSaveStatus from './MapSaveStatus.jsx';
 import { OverlayShape, DEFAULTS } from '../../models/SpellOverlay.js';
 import HexMap from '../hex-map/HexMap';
 import '../hex-map/HexMap.css';
@@ -92,9 +93,16 @@ function getCursor({ panning, rulerMode, tool, moveOffset }) {
     return 'default';
 }
 
-function buildPendingOverlay(spellDraft, spellMode, shapeParams) {
+// Drag-hint-shape (cone/line/cube) render draft. The shared
+// SpellOverlayRenderer guard (isValidOverlay, per-active-map scope law
+// 2026-12-06) screens this draft like every committed row, so it carries the
+// active map's slug too (bug-overlay-pending-draft-missing-mapname). The
+// draft is board-local render input only — the committed add builds its own
+// fresh row via createOverlay and useSpellOverlay stamps mapName at the wire
+// seam, so the placed bytes are untouched.
+function buildPendingOverlay(spellDraft, spellMode, shapeParams, mapName) {
     if (!spellDraft) return null;
-    return { ...spellDraft, shape: spellMode, ...shapeParams, id: 'pending' };
+    return { ...spellDraft, shape: spellMode, ...shapeParams, id: 'pending', mapName };
 }
 
 // Click-select discriminator for placed items (backlog 2026-10-25: token
@@ -208,7 +216,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         dismiss: dismissMapNotice,
     } = useEphemeralToast(4000);
 
-    const { mapData, setMapData, placedItems, setPlacedItems, flushSave } = useMapLoader({
+    const {
+        mapData, setMapData, placedItems, setPlacedItems, flushSave,
+        saveFailed, saveFailureCopy, saveRetryExhausted, retrySave, mergeUnflushedPlayers,
+    } = useMapLoader({
         campaignName, characters, mapName, mapDisplayName, gridSize, setGridSize, isLocalhost,
         onLoadRejected: showMapNotice,
         onTokensEvicted: showMapNotice,
@@ -289,7 +300,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         cancelOverlayAction,
         confirmOverlayAction,
         handleSSEEvent: handleSpellOverlayEvent,
-    } = useSpellOverlay(campaignName, mapName);
+        // Named-refusal surface (bug-overlay-falsy-param-placement-silent-
+        // ghost): a refused overlay write rolls back its optimistic row and
+        // the server's plain-English 400 copy shows on the shared
+        // map-notice toast (same producer pattern as useMapLoader's
+        // onLoadRejected/onTokensEvicted above).
+    } = useSpellOverlay(campaignName, mapName, { onWriteRejected: showMapNotice });
 
     const {
         spellDraft,
@@ -333,6 +349,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     const { handleSSEEvent: handleMapSSEEvent } = useSSESync({
         campaignName, mapName, setGridSize, setMapData, setPlacedItems,
+        mergeUnflushedPlayers,
     });
 
     const handleSSEEvent = useCallback((event) => {
@@ -581,11 +598,28 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
     }, [dragging, flushSave, handlePointerUp, handleItemPointerUpHook, handleGridPointerUp, handleSelectPointerUp, handlePanEnd, handleSpellPointerUp, handleSpellDragEnd, handleRulerPointerUp, placedItems, mapData, setMapData, setPlacedItems, spellDraft, spellMode, addOverlay, shapeParams, dragOverlay, rotateOverlay, overlays, getGridFromEvent, clientToSVG, updateOverlayImmediate, rulerMode, svgRef]);
 
     const handleToolPointerLeave = useCallback((e) => {
-        flushSave();
+        // ONE flush per stroke (backlog 2026-12-06 run BF twin census, live-
+        // proved): the pointer-up above already committed the stroke document,
+        // and a pointerleave that follows a completed up — an inter-stroke
+        // harness/pointer move, or the boundary events a pointer-capture
+        // release re-fires — must NEVER flush a second time. On a healthy lane
+        // the up-flush consumes pendingSaveRef and the leave flush was an
+        // invisible no-op; on a FAILING lane `requeueFailedSave` has restored
+        // the rejected document to the queue and the 2 s ladder owns it, so the
+        // unconditional leave flush re-PUT the SAME bytes ~20–40 ms after the
+        // up leg — doubling the red console and eating ladder rung 1. Only a
+        // leave that IS the gesture's commit seam (a gesture still live when the
+        // pointer left the canvas — the capture-loss fallback) may flush.
+        // Persistence is otherwise unchanged: every queued document still rides
+        // the 1 s autosave debounce, the unmount flush and the pagehide
+        // keepalive safety net.
+        if (painting || dragging || itemDragging || selectStart.current || moveStartGrid.current) {
+            flushSave();
+        }
         handleItemPointerLeave();
         handleGridPointerLeave(e);
         handleSelectPointerUp(e, placedItems, mapData, setMapData, setPlacedItems);
-    }, [flushSave, handleItemPointerLeave, handleGridPointerLeave, handleSelectPointerUp, placedItems, mapData, setMapData, setPlacedItems]);
+    }, [painting, dragging, itemDragging, selectStart, moveStartGrid, flushSave, handleItemPointerLeave, handleGridPointerLeave, handleSelectPointerUp, placedItems, mapData, setMapData, setPlacedItems]);
 
     const handleSetRulerMode = useCallback((value) => {
         setRulerMode(value);
@@ -656,6 +690,14 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     fog={fog}
                     npcImages={npcImages}
                     overlays={overlays}
+                    // Overlay manage lane (backlog 2026-12-06 BI): the 3D card
+                    // removes/clears through the SAME hook handlers the 2D
+                    // panel arms — the overlays prop is already the hook's
+                    // board-scoped view, and the named-confirm modal mounts at
+                    // this root outside the viewMode branch. Manage-only: the
+                    // wand/params placement lanes stay 2D.
+                    onRemoveOverlay={removeOverlay}
+                    onClearOverlays={clearOverlays}
                     // Hoisted last-known lane (Item 7): the exact ghostCells
                     // value the 2D PlacedItems receives — the 3D ghost face is
                     // the same derived memory, never a second tracker.
@@ -959,7 +1001,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
                 <SpellOverlayRenderer
                     overlays={overlays}
-                    pendingOverlay={buildPendingOverlay(spellDraft, spellMode, shapeParams)}
+                    pendingOverlay={buildPendingOverlay(spellDraft, spellMode, shapeParams, mapName)}
                     onRotateStart={handleSpellRotateStart}
                 />
 
@@ -1061,6 +1103,11 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 three move lanes' setPopupHtml sink (enforcement advisories
                 arrive sticky — dismiss ×, no auto-hide). */}
             <MapNoticeToast message={mapNotice} sticky={mapNoticeSticky} onDismiss={dismissMapNotice} />
+            {/* Unsaved-changes strip (bug-map-autosave-silent-write-loss): the
+                board's honest flag that a whole-doc autosave was REFUSED — the
+                loader keeps the document queued and retries, and this clears
+                itself the moment a flush succeeds. */}
+            <MapSaveStatus saveFailed={saveFailed} failureCopy={saveFailureCopy} retryExhausted={saveRetryExhausted} onRetry={retrySave} />
         </div>
     );
 }

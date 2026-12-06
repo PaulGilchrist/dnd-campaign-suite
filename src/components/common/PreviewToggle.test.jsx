@@ -159,5 +159,20 @@ describe('PreviewToggle', () => {
             fireEvent.click(toggleButton());
             expect(document.querySelector('.preview-toggle-preview')).toHaveStyle({ minHeight: '200px' });
         });
+
+        // autofocus passthrough (2026-12-05 planner-dismiss backlog): the
+        // Notes editor's first field takes focus on open so the
+        // useModalDismiss Escape lanes have an in-panel target (the live leg
+        // caught Escape dead when focus stayed on the toolbar button).
+        it('focuses the textarea on mount when autoFocus is passed', () => {
+            render(<PreviewToggle value="" onChange={() => {}} autoFocus />);
+            expect(document.activeElement).toBe(screen.getByRole('textbox'));
+        });
+
+        it('does not steal focus by default', () => {
+            const before = document.activeElement;
+            render(<PreviewToggle value="" onChange={() => {}} />);
+            expect(document.activeElement).toBe(before);
+        });
     });
 });

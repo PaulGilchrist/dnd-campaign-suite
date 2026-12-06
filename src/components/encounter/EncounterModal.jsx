@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { formatEncounterName, loadEncounter } from '../../services/encounters/encountersService.js';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import MarkdownPreview from '../common/MarkdownPreview.jsx';
@@ -86,7 +86,7 @@ function EncounterPrintPreview({ campaignName, encounter, monsters, playerLevels
   );
 }
 
-function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRename, encounters, loading, renameTarget: renameTargetProp, monsters, playerLevels, campaignName }) {
+function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRename, encounters, loading, highlightName, renameTarget: renameTargetProp, monsters, playerLevels, campaignName }) {
   const [name, setName] = useState('');
   const [newName, setNewName] = useState('');
   const [error, setError] = useState('');
@@ -98,6 +98,22 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
   // columns. Display-only — closing the Load modal resets it like the
   // transient rename state.
   const [printTarget, setPrintTarget] = useState(null);
+  const loadListRef = useRef(null);
+
+  // Starter-checklist "Join <wave>" deep link (backlog 2026-12-05, run AT):
+  // the builder hands us the step's exact wave name, so the matching row is
+  // pre-highlighted and scrolled into view — loading it is one click. The
+  // effect re-runs when the async list lands (rows mount after `loading`
+  // clears). A name with no matching row (deleted/renamed) highlights nothing
+  // — the modal opens honestly. The plain toolbar Load never sets
+  // highlightName, so the generic face stays un-highlighted.
+  useEffect(() => {
+    if (!isOpen || mode !== 'load' || renameTarget || !highlightName || !loadListRef.current) return;
+    loadListRef.current
+      .querySelector('.encounter-list-item--highlighted')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [isOpen, mode, renameTarget, highlightName, encounters]);
+
 
   useEffect(() => {
     if (mode === 'save') {
@@ -356,9 +372,16 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
                 // the kit .ct-list-item carries the clickable-row cursor, while
                 // these rows act ONLY through their (now kit-styled) action
                 // buttons.
-                <ul className="encounter-list">
+                <ul className="encounter-list" ref={loadListRef}>
                   {[...encounters].sort((a, b) => (a.effectiveXP || 0) - (b.effectiveXP || 0)).map((enc) => (
-                    <li key={enc.name} className="encounter-list-item">
+                    <li
+                      key={enc.name}
+                      className={
+                        highlightName && enc.name === highlightName
+                          ? 'encounter-list-item encounter-list-item--highlighted'
+                          : 'encounter-list-item'
+                      }
+                    >
                       <div className="encounter-list-info">
                         <span className="encounter-list-name">{formatEncounterName(enc.name)}</span>
                         {enc.effectiveXP != null && (

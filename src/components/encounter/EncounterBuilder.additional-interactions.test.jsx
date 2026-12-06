@@ -163,29 +163,29 @@ describe('EncounterBuilder - additional interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Increase quantity of Goblin' }));
     fireEvent.click(screen.getByRole('button', { name: 'Join Encounter' }));
 
-    // Exact campaign log payload (qty propagated).
-    await waitFor(() => {
-      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-        type: 'encounter',
-        action: 'joined',
-        encounterName: 'Encounter Builder',
-        monsters: ['2x Goblin'],
-      });
-    });
-
-    // Exact initiative dispatch: full selected monster objects, party, campaign.
+    // Exact initiative dispatch: full selected monster objects, party,
+    // campaign + the exact `joined` log payload (qty propagated) HANDED to
+    // the join lane, which rides it as the board write's { logEntries }
+    // companion (bugs-quick-spawn-encounter-joined-row-lost-mid-ack-window +
+    // preack-tear-board-commits-with-zero-log-rows).
     expect(addMonstersToInitiative).toHaveBeenCalledTimes(1);
     expect(addMonstersToInitiative).toHaveBeenCalledWith(
       [{ index: 'goblin', name: 'Goblin', xp: 50, challenge_rating: 0.25, type: 'humanoid', environments: ['forest'], qty: 2 }],
       [{ name: 'Thorin', level: 5 }, { name: 'Elara', level: 3 }],
-      'test-campaign'
+      'test-campaign',
+      {
+        type: 'encounter',
+        action: 'joined',
+        encounterName: 'Encounter Builder',
+        monsters: ['2x Goblin'],
+      }
     );
 
-    // Join-order contract (owned here; join-failure.test.jsx defers the full
-    // ordering to this lane): the durable `joined` row is written only AFTER
-    // the board accepts the creatures, never pre-emptively.
-    expect(addMonstersToInitiative.mock.invocationCallOrder[0])
-      .toBeLessThan(addEntry.mock.invocationCallOrder[0]);
+    // Join-order contract (moved with the row; join-failure.test.jsx defers
+    // the full ordering to this lane): the component NEVER writes the joined
+    // row itself — only the join lane commits it, atomically with the board
+    // (pinned in encounterToInitiative.joined-row-ack-window.test.js).
+    expect(addEntry).not.toHaveBeenCalled();
 
     // Selection cleared and app notified.
     await waitFor(() => {

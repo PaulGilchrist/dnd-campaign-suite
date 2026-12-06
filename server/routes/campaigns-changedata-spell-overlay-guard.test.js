@@ -52,9 +52,9 @@ const validSphere = (overrides = {}) => ({
     distanceFt: 0,
     sizeFt: 0,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...overrides,
 });
-
 // The exact doc BE stored at the wildcard for a 200 — the premise this guard closes.
 const JUNK_DOC = { campaign: 'x', overlays: [{ x: 1, y: 2, radius: 3 }] };
 
@@ -106,6 +106,7 @@ describe('wildcard POST /:campaign/spell-overlay — reject leg (malformed docs)
         ['a string row inside the array', ['Fireball']],
         ['a row with an unknown shape', [{ shape: 'blob', startGridX: 1, startGridY: 1 }]],
         ['a row without color', [{ shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 20 }]],
+        ['a valid-shape row without mapName (per-map scope law, 2026-12-06)', [{ shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 20, color: 'red' }]],
     ])('400s %s under the reserved key', async (_label, value) => {
         const res = await postKey('spell-overlay', { value });
         expect(res.status).toBe(400);

@@ -42,6 +42,7 @@ const validOverlay = (item) => ({
     startGridY: 0,
     radiusFt: 20,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...item,
 });
 
@@ -155,6 +156,29 @@ describe('spell-overlay - campaign lock (out-of-namespace write guard)', () => {
             errSpy.mockRestore();
         });
 
+        it('403s a locked off-target POST missing payload fields — lock before the payload 400s', async () => {
+            // Improvement 2026-12-05 BD added missing-field 400s; the lock 403
+            // still wins for every off-target write, payload-missing or not.
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            for (const body of [
+                { action: 'add' },
+                { action: 'update', overlays: [] },
+                { action: 'remove' },
+            ]) {
+                const res = await request(createTestApp())
+                    .post('/spell-overlay?campaign=other-campaign')
+                    .send(body);
+                expect(res.status, JSON.stringify(body)).toBe(403);
+                expect(res.body).toEqual({
+                    error: 'Campaign locked to "test-campaign" — POST /spell-overlay denied',
+                });
+            }
+            expect(store.has('other-campaign')).toBe(false);
+            expect(publish).not.toHaveBeenCalled();
+            expect(markDirty).not.toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+
         it('validates actions on on-target writes while locked: unknown action 400s silently', async () => {
             const res = await request(createTestApp())
                 .post('/spell-overlay?campaign=test-campaign')
@@ -191,6 +215,7 @@ describe('spell-overlay - campaign lock (out-of-namespace write guard)', () => {
                 startGridY: 1,
                 radiusFt: 20,
                 color: 'rgba(255,80,60,0.07)',
+                mapName: 'test-map',
             }]);
             const onTarget = await request(createTestApp())
                 .get('/spell-overlay?campaign=test-campaign');

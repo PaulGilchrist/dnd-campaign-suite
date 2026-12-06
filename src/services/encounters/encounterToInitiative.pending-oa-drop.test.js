@@ -32,7 +32,12 @@ vi.mock('../ui/utils.js', () => ({
   default: { getName: vi.fn((n) => n || 'Unknown'), guid: vi.fn(() => 'probe-guid') },
 }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+// stampAuditText passthrough: the companion lanes stamp their own rows
+// through the real funnel (pinned in logService's own suites).
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 // The runtime-store transport: getRuntimeValue primes the pendingOAs bucket,
 // deleteRuntimeKey is the drain-to-evict write the drop law must produce.
@@ -46,6 +51,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 // ── Imports ─────────────────────────────────────────────────────

@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-11-17: 2026-11-17
+// @maintained-by-ai 2026-11-17: 2026-12-05
 // Regression (bug-player-currency-give-is-one-way-invisible): Give wrote currency into
 // the character file (inventory.currency) and audited the move, but the From Players
 // pane listed backpack items only — coins were write-only with zero read/return UI.
 // The pane now renders one row per non-zero coin (purse resolution mirrors the
 // server's characterCurrency rule: {pp,gp,sp,cp} block, else positive gold as gp)
 // whose `To Party` rides the existing atomic player-to-party transfer lane with the
-// same confirm + directional audit idioms as the item return.
+// same confirm + directional audit idioms as the item return. Improve 2026-12-05
+// (run BD): the row button no longer force-moves the ENTIRE purse — it opens a
+// Give-mirrored amount modal; the confirm + POST carry only the entered sum.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -148,17 +150,38 @@ describe('PartyInventory From Players currency rows (read-back)', () => {
 });
 
 describe('PartyInventory currency `To Party` return lane', () => {
+  // Improve 2026-12-05 run BD: the fixed-amount whole-purse move is retired — the
+  // row button opens the MoveCurrencyToPartyModal (Give's mirror) where a per-coin
+  // amount is entered; only that entered sum arms the confirm and rides the POST.
   function copperToParty() {
-    // The accessible name now names the exact row + destination (improve 2026-11-17 CD),
-    // so the Copper row resolves screen-wide without ancestor-text scoping.
     return screen.getByRole('button', {
-      name: 'Move 1 cp from War Cleric to party inventory', exact: true,
+      name: 'Move Copper from War Cleric to party inventory', exact: true,
     });
   }
 
-  it('confirms naming coin, amount, source player and party destination before any write', async () => {
-    await selectPlayer('War Cleric');
+  function openMoveModal() {
     fireEvent.click(copperToParty());
+    return screen.getByText('Move Currency to Party').closest('.pi-modal');
+  }
+
+  function moveInputs(modal) {
+    return [...modal.querySelectorAll('.pi-currency-give-row input')];
+  }
+
+  function moveSubmit(modal) {
+    return within(modal).getByRole('button', { name: /Move to Party/ });
+  }
+
+  // CURRENCIES order: [pp, gp, sp, cp].
+  function draftCopperOne() {
+    const modal = openMoveModal();
+    fireEvent.change(moveInputs(modal)[3], { target: { value: '1' } });
+    fireEvent.click(moveSubmit(modal));
+  }
+
+  it('confirms naming coin, entered amount, source player and party destination before any write', async () => {
+    await selectPlayer('War Cleric');
+    draftCopperOne();
     no(openPartyConfirm('Move 1 cp from War Cleric to party inventory?'));
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(mockTransferInventory).not.toHaveBeenCalled();
@@ -167,7 +190,7 @@ describe('PartyInventory currency `To Party` return lane', () => {
 
   it('accepting transfers via the atomic player-to-party lane with a cp-only currency payload', async () => {
     await selectPlayer('War Cleric');
-    fireEvent.click(copperToParty());
+    draftCopperOne();
     yes(openPartyConfirm('Move 1 cp from War Cleric to party inventory?'));
     expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
@@ -179,10 +202,15 @@ describe('PartyInventory currency `To Party` return lane', () => {
     });
   });
 
-  it('writes NO client-side duplicate — the server stamps the single inventory_transfer audit row — and refreshes the party pool', async () => {
+  it('writes NO client-side duplicate — the server stamps the single inventory_transfer audit row — and credits the party pool from the ack', async () => {
     await selectPlayer('War Cleric');
-    mockLoadInventory.mockResolvedValueOnce(poolAfterCopperReturn());
-    fireEvent.click(copperToParty());
+    // Give-lane mirror (2026-12-05 run BD): the accepted /transfer response IS the
+    // new party doc; the lane applies that ack instead of re-loading.
+    mockTransferInventory.mockResolvedValue({
+      inventory: poolAfterCopperReturn(),
+      character: { name: 'War Cleric', inventory: {} },
+    });
+    draftCopperOne();
     yes(openPartyConfirm());
     await waitFor(() => {
       expect(mockTransferInventory).toHaveBeenCalled();

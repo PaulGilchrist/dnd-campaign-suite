@@ -19,7 +19,7 @@ import Quests from './Quests.jsx';
 const mockUseQuestsManagement = vi.fn();
 
 vi.mock('../../hooks/useEntityManagement.js', () => ({
-  useEntityManagement: (campaignName, config) => mockUseQuestsManagement(campaignName, config),
+  useEntityManagement: (...args) => mockUseQuestsManagement(...args),
 }));
 
 vi.mock('../common/PreviewToggle.jsx', () => ({
@@ -141,7 +141,7 @@ describe('Quests', () => {
     expect(screen.queryByText(/No quests found matching/)).not.toBeInTheDocument();
   });
 
-  it('opens and closes the new-quest modal via Cancel or Close (X) on a clean draft, but not via overlay click', async () => {
+  it('opens and closes the new-quest modal via Cancel, Close (X), or a pure backdrop click on a clean draft', async () => {
     renderWithQuests([]);
 
     openNewModal();
@@ -161,9 +161,16 @@ describe('Quests', () => {
       expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument()
     );
 
+    // Backdrop close (2026-12-05 planner-dismiss backlog): a full
+    // mousedown+click outside the panel is the third pure alias of ×.
     openNewModal();
-    fireEvent.click(document.querySelector('.ct-modal-overlay'));
-    expect(screen.getByRole('heading', { name: 'New Quest' })).toBeInTheDocument();
+    const overlay = document.querySelector('.ct-modal-overlay');
+    fireEvent.mouseDown(overlay);
+    fireEvent.click(overlay);
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument()
+    );
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
   });
 
   it('disables the save button until the name is non-blank', () => {
@@ -220,17 +227,32 @@ describe('Quests', () => {
     expectFormValues(DEFAULT_FORM);
   });
 
-  it('logs the error, keeps the modal open, and re-enables save when saving fails', async () => {
-    const errorSpy = vi.spyOn(console, 'error');
+  it('passes logError:false to the funnel — questsService owns the ONE console line per failed leg (improve 2026-12-05 run AS)', () => {
+    renderWithQuests([]);
+    // The shared funnel's own `Failed to save items:` line mislabeled the
+    // quests lane, so the lane silences it: the service logs once with
+    // lane-honest copy ("Error saving quests:", 409 → warn).
+    expect(mockUseQuestsManagement).toHaveBeenCalledWith(
+      'test-campaign',
+      expect.objectContaining({ load: expect.any(Function), save: expect.any(Function) }),
+      { logError: false }
+    );
+  });
+
+  it('keeps the modal open and re-enables save when saving fails, adding no component console line of its own', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderWithQuests([], { saveItems: vi.fn().mockRejectedValue(new Error('Save failed')) });
 
     openNewModal();
     fillQuestForm({ name: 'New Quest' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to save quest:', expect.any(Error)));
-    expect(screen.getByRole('heading', { name: 'New Quest' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'New Quest' })).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    // The banner owns user feedback; questsService owns the single log line
+    // (pinned in questsService.test.js). The component adds nothing (improve
+    // 2026-12-05 run AS — the old third "Failed to save quest:" line is gone).
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('renders each quest row with its name and status pill', () => {

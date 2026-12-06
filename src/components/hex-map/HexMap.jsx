@@ -50,8 +50,9 @@ import usePoiManagement from './hooks/usePoiManagement.js';
 import useMapLoader from './hooks/useMapLoader.js';
 import useTravelToolSync from './hooks/useTravelToolSync.js';
 import useArrivalEchoNotice from './hooks/useArrivalEchoNotice.js';
-import { TRIP_ARRIVAL_TOAST_MESSAGE } from '../../services/maps/travelSession.js';
+import { TRIP_ARRIVAL_TOAST_MESSAGE, VISITOR_COMBAT_ACCEPT_REFUSAL } from '../../services/maps/travelSession.js';
 import useEncounterGeneration from './hooks/useEncounterGeneration.js';
+import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import './HexMap.css';
 
 function HexHoverPreview({ hoveredHex, tool, rivers }) {
@@ -220,6 +221,32 @@ function applyHexViewPass({
     if (clamped.y !== panY) setPanY(clamped.y);
 }
 
+// Audit-seam terrain label shared by the three event resolutions (accept /
+// skip / reroll): the destination/event hex's authored terrain, same
+// "q,r" key + 'plains' fallback as the advance row derivation — so an
+// event_skip/event_reroll row names its hex like event_accept/advance do
+// (bug-travel-event-skip-reroll-rows-null-terrain). File-local pure helper;
+// a null/absent pos keeps the historical null terrain.
+function hexTerrainAt(terrain, pos) {
+    const terrainKey = pos ? hexKey(pos.q, pos.r) : null;
+    return terrainKey ? terrain[terrainKey] || 'plains' : null;
+}
+
+// Visitor-origin combat-accept gate (bug-visitor-travel-event-accept-half-
+// applies): a combat event's Accept consequences straddle gated and open
+// server lanes — the battle-map spawn 403s and the activeCreatureName write
+// 400s for network origins, while the shared combatSummary replace, the
+// sessionState phase flip and the event consumption all LAND. One visitor
+// click used to half-apply (GM roster evicted, ghost turn pointer, zero
+// visible feedback). The handler refuses these presses BEFORE anything
+// consumes travel-pendingEvent; Skip/Reroll stay shared adjudication by
+// design, and non-combat Accept is unchanged on every origin. Hoisted to
+// module scope (file-local pure predicate) to keep the handler inside the
+// eslint complexity ceiling.
+function isVisitorCombatAccept(pendingEvent, isLocalhost) {
+    return !!pendingEvent && pendingEvent.type === 'combat' && !isLocalhost;
+}
+
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
@@ -274,6 +301,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         panY, setPanY,
         heldFitVersion, claimMountFitStamp,
         needsResetViewRef, storedViewRef,
+        mergeUnflushedMarchingOrder,
     } = mapLoader;
 
     const hexCols = gridSize * GRID_COLS_MULTIPLIER;
@@ -530,6 +558,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois,
         setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData,
         setWeather,
+        mergeUnflushedMarchingOrder,
         onTravelStateChange: (ts) => {
             if (ts) {
                 setTravelInit(ts);
@@ -617,10 +646,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
 
     // ── Event handlers ──
     const handleEventAccept = useCallback(() => {
+        // Fail-fast BEFORE anything consumes the shared event (see the
+        // isVisitorCombatAccept law above): refuse a visitor-origin combat
+        // Accept with a visible named refusal + one advisory audit row, and
+        // write NOTHING else — the event stays pending for the GM.
+        const pending = travelMgmt.pendingEvent;
+        if (isVisitorCombatAccept(pending, isLocalhost)) {
+            const pos = travelMgmt.currentPosition || partyPosition;
+            showMapToast(VISITOR_COMBAT_ACCEPT_REFUSAL, 4000);
+            logTravel('event_accept_refused', pos, hexTerrainAt(terrain, pos), weather,
+                { evt: pending, refusal: 'gm-only' });
+            return;
+        }
         const evt = travelMgmt.acceptEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
-        const terrainKey = pos ? hexKey(pos.q, pos.r) : null;
-        const tileTerrain = terrainKey ? terrain[terrainKey] || 'plains' : null;
+        const tileTerrain = hexTerrainAt(terrain, pos);
         if (evt?.type === 'combat') {
             // The spawn seam resolves with the authored battle-map display name
             // (null when nothing spawned) so the auto-encounter audit can name
@@ -670,21 +710,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             }
         }
         logTravel('event_accept', pos, tileTerrain, weather, { evt });
-    }, [travelMgmt, partyPosition, handleStartEncounter, generateMonsterPlacements, handleGenerateWeather, terrain, weather, logTravel, campaignName, characters]);
+    }, [travelMgmt, partyPosition, handleStartEncounter, generateMonsterPlacements, handleGenerateWeather, terrain, weather, logTravel, campaignName, characters, isLocalhost, showMapToast]);
 
     const handleEventSkip = useCallback(() => {
         const evt = travelMgmt.pendingEvent;
         travelMgmt.skipEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('event_skip', pos, null, weather, { evt });
-    }, [travelMgmt, partyPosition, weather, logTravel]);
+        logTravel('event_skip', pos, hexTerrainAt(terrain, pos), weather, { evt });
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
     const handleEventReroll = useCallback(() => {
         const evt = travelMgmt.pendingEvent;
         travelMgmt.rerollEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('event_reroll', pos, null, weather, { evt });
-    }, [travelMgmt, partyPosition, weather, logTravel]);
+        logTravel('event_reroll', pos, hexTerrainAt(terrain, pos), weather, { evt });
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
     const handleForcedMarch = useCallback(() => {
         travelMgmt.forcedMarch();
@@ -980,6 +1020,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     dailyBudget={travelMgmt.dailyBudget}
                     dayExhausted={travelMgmt.dayExhausted}
                     lastMessage={travelMgmt.lastMessage}
+                    proposedBy={travelMgmt.proposedBy}
                     paceInfo={travelMgmt.paceInfo}
                     hexesRemaining={travelMgmt.hexesRemaining}
                     // One committed state (improve JT 2026-11-11 parity): the
@@ -1013,6 +1054,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 <EventDialog
                     event={travelMgmt.pendingEvent}
                     rerollsRemaining={travelMgmt.rerollsRemaining}
+                    isLocalhost={isLocalhost}
                     onAccept={handleEventAccept}
                     onSkip={handleEventSkip}
                     onReroll={handleEventReroll}
@@ -1025,6 +1067,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             <div className="no-print">
                 <TravelToast message={mapToast} />
             </div>
+            {/* Unsaved-changes strip (hex twin of bug-map-autosave-silent-
+                write-loss): the board's honest flag that a whole-doc autosave
+                was REFUSED — the loader keeps the document queued and retries
+                on the bounded ladder, and this clears itself the moment a
+                flush succeeds. Shared indoor component; hex-scoped CSS twin in
+                MapSaveStatus.css. */}
+            <MapSaveStatus saveFailed={mapLoader.saveFailed} failureCopy={mapLoader.saveFailureCopy} retryExhausted={mapLoader.saveRetryExhausted} onRetry={mapLoader.retrySave} />
         </div>
     );
 }

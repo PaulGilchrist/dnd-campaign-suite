@@ -39,7 +39,7 @@
     color: var(--color-text-inverse);
 }
 
-.hex-map-toolbar .hex-map-poi-indicator {
+.hex-map-toolbar .hex-map-marching-indicator {
     color: #ccc;
     font-size: 12px;
     padding: 0 4px;

@@ -110,18 +110,19 @@ describe('hasExplicitAllyList (Phase 3.2 override lanes)', () => {
 });
 
 describe('server persistence', () => {
-  it('posts the saved selection to the creature endpoint under the campaign', () => {
+  it('patches the saved selection to the creature endpoint under the campaign', () => {
     setAllyList('Hero', ['Mia', 'Bran'], CAMPAIGN);
 
     // The only assertion here that the store suite cannot make: that this
     // helper forwards creature + campaign scope and the selection value into
-    // the runtime store's POST (its documented "persist to server" half).
+    // the runtime store's persist lane (scoped PATCH field-merge slice since
+    // the two-tab fix 2026-12-06 — the array replaces wholesale server-side).
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toBe(
       `/api/campaigns/${encodeURIComponent(CAMPAIGN)}/${encodeURIComponent('Hero')}`
     );
-    expect(opts.method).toBe('POST');
+    expect(opts.method).toBe('PATCH');
     expect(JSON.parse(opts.body).value.selectedAllies).toEqual(['Mia', 'Bran']);
   });
 });

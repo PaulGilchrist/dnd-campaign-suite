@@ -55,7 +55,11 @@ const BUCKET_URL = `/api/campaigns/${CAMPAIGN}/${CHARACTER}`;
 let fetchCalls;
 
 function postsToBucket() {
-  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'POST');
+  // Lane amended 2026-12-06 (two-tab field-merge fix): the merged batch now
+  // rides the scoped PATCH lane as a changed-field slice — still ONE request
+  // per roll, and unchanged mirror siblings never re-ship (nothing stale can
+  // ride along and revert a fresher server byte).
+  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'PATCH');
 }
 
 function loggedEntries() {
@@ -113,10 +117,11 @@ describe('DeathSavingThrows — roll lane is one write per outcome (no bucket di
     expect(rollPosts.length).toBe(1);
     const value = JSON.parse(rollPosts[0].body).value;
     expect(value.isDead).toBe(1);
-    expect(value.deathSaves).toEqual(EMPTY_TRACK);
     expect(value.deathFailures).toEqual([true, true, true]);
-    // Other bucket fields ride through byte-untouched (never restored here).
-    expect(value.currentHitPoints).toBe(0);
+    // Other bucket fields stay server-side byte-untouched (never restored
+    // here): unchanged bytes are ABSENT from the slice on the merge lane.
+    expect(value).not.toHaveProperty('currentHitPoints');
+    expect(value).not.toHaveProperty('deathSaves'); // track unchanged ⇒ not re-shipped
 
     // Log rows keep their current order/shape: roll row, then the dead
     // summary row — exactly one roll and one finality row per click.
@@ -151,8 +156,9 @@ describe('DeathSavingThrows — roll lane is one write per outcome (no bucket di
     expect(rollPosts.length).toBe(1);
     const value = JSON.parse(rollPosts[0].body).value;
     expect(value.currentHitPoints).toBe(1);
-    expect(value.deathSaves).toEqual(EMPTY_TRACK);
     expect(value.deathFailures).toEqual(EMPTY_TRACK);
+    // deathSaves was already [false,false,false] — unchanged, not re-shipped.
+    expect(value).not.toHaveProperty('deathSaves');
   });
 
   it('a non-terminal roll is still exactly ONE bucket POST carrying the mutated track only', () => {
@@ -172,8 +178,10 @@ describe('DeathSavingThrows — roll lane is one write per outcome (no bucket di
     expect(rollPosts.length).toBe(1);
     const value = JSON.parse(rollPosts[0].body).value;
     expect(value.deathSaves).toEqual([true, false, false]);
-    expect(value.deathFailures).toEqual([true, false, false]);
-    expect(value.currentHitPoints).toBe(0);
-    expect(value.isDead).toBeUndefined();
+    // Literally "the mutated track only": deathFailures answered identical,
+    // so the merge lane never re-ships it (HP/isDead were never written).
+    expect(value).not.toHaveProperty('deathFailures');
+    expect(value).not.toHaveProperty('currentHitPoints');
+    expect(value).not.toHaveProperty('isDead');
   });
 });

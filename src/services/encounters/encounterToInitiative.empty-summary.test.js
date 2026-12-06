@@ -18,7 +18,12 @@ vi.mock('../ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }))
 
 vi.mock('../ui/utils.js', () => ({ default: { getName: vi.fn((n) => n || 'Unknown') } }));
 
-vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
+// stampAuditText passthrough: the companion lanes stamp their own rows
+// through the real funnel (pinned in logService's own suites).
+vi.mock('../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+  stampAuditText: vi.fn((entry) => entry),
+}));
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -29,6 +34,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('./combatData.js', () => ({
   loadCombatSummary: vi.fn(() => null),
   setCombatSummaryCache: vi.fn(),
+  setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
 import { addMonstersToInitiative } from './encounterToInitiative.js';
@@ -57,11 +63,13 @@ describe('addMonstersToInitiative — corrupted creature-less combatSummary', ()
     expect(result.round).toBe(1);
     expect(result.creatures).toHaveLength(1);
     expect(result.creatures[0]).toMatchObject({ name: 'Goblin', type: 'npc', ac: 13 });
-    // The healed board reaches the store — no silent half-write.
+    // The healed board reaches the store — no silent half-write. (The roll
+    // row rides the write's { logEntries } companion — torn-window law.)
     expect(storage.set).toHaveBeenCalledWith(
       'combatSummary',
       expect.objectContaining({ round: 1, creatures: [expect.objectContaining({ name: 'Goblin' })] }),
-      'TestCampaign');
+      'TestCampaign',
+      expect.objectContaining({ logEntries: expect.any(Array) }));
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Goblin', 'TestCampaign');
   });
 });

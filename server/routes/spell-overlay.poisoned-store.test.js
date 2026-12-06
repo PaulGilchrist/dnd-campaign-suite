@@ -51,6 +51,7 @@ const validSphere = (overrides = {}) => ({
     distanceFt: 0,
     sizeFt: 0,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...overrides,
 });
 
@@ -117,12 +118,14 @@ describe('spell-overlay - poisoned store never obstructs valid writes', () => {
         expect(stored.filter(o => !o || typeof o !== 'object' || !o.id)).toEqual(junkRows());
     });
 
-    it('clear still blanket-resets a poisoned store to [] with a 200', async () => {
+    it('clear drops the named map\'s rows over the poison — mapless junk rows survive (screened by GET)', async () => {
         poisonStore();
 
-        const res = await post({ action: 'clear' });
+        const res = await post({ action: 'clear', mapName: 'test-map' });
 
         expect(res.status).toBe(200);
-        expect(spellOverlayData.get('test-campaign')).toEqual([]);
+        // The valid bg-valid row (mapName test-map) is gone; the four
+        // mapless poison rows are never dereferenced and stay byte-kept.
+        expect(spellOverlayData.get('test-campaign')).toEqual(junkRows());
     });
 });

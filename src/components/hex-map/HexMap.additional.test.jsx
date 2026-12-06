@@ -256,7 +256,9 @@ function renderEventAccept({ pendingEvent, travelOverrides = {}, mapOverrides = 
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
     useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: { q: 10, r: 5 }, ...mapOverrides }));
     useEncounterGeneration.mockReturnValue(encounter);
-    render(<HexMap campaignName="test" mapName="test-map" />);
+    // GM origin: the combat-accept chain is gated to localhost (visitor
+    // refusal pinned in HexMap.visitor-event-accept.test.jsx).
+    render(<HexMap campaignName="test" mapName="test-map" isLocalhost />);
     return { tm, addEntry };
 }
 
@@ -499,12 +501,19 @@ describe('HexMap event & command wiring', () => {
             });
             useTravelManagement.mockReturnValue(tm);
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
-            useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: { q: 10, r: 5 }, weather: { label: weather } }));
+            // The event hex carries authored terrain: skip/reroll rows must
+            // name it exactly like the sibling accept/advance rows do
+            // (bug-travel-event-skip-reroll-rows-null-terrain).
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { q: 10, r: 5 },
+                terrain: { '12,6': 'forest' },
+                weather: { label: weather },
+            }));
             render(<HexMap campaignName="test" mapName="test-map" />);
             fireEvent.click(screen.getByTestId(btnTestId));
             expect(tm[handler]).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith({
-                type: 'travel', action, hex: { q: 12, r: 6 }, terrain: null,
+                type: 'travel', action, hex: { q: 12, r: 6 }, terrain: 'forest',
                 weather, weatherIcon: null, eventType, eventTitle,
             });
         });

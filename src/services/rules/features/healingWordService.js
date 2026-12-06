@@ -41,20 +41,36 @@ function rollHealingWordExpression(healExpression, maximize, rerollOnes) {
     return { result, displayRolls, healingRerollOriginalRolls };
 }
 
-// Current HP from the runtime store, falling back to maxHp when unset.
-// Internal-only (#1371 export-keyword-drop): ZERO external importers — the
-// same-named functions in handlePlainDamage.js:396 and automation
-// healingHandler.js:170 are private twins, not imports of this one.
-function resolveCurrentHp(targetName, maxHp, campaignName) {
-    const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
-    return storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
+// fix#126 (#1484)-family parse-or-null mirror (execution/index.js:489): unset/
+// blank/non-numeric NEVER coerces to a fabricated value.
+// Internal-only: ZERO external importers — the same-named functions in
+// hooks/combat/handlers/handlePlainDamage.js and automation
+// healingHandler.js are private twins, not imports of this one.
+function parseHp(value) {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
 }
 
-// Target's current/max HP: max from combat summary (falling back to the
-// caster's hit points), current from the runtime store.
+// Target's current/max HP — mirrors the shipped tier law of the shared
+// resolveTargetHpBounds (spellCastService/execution/index.js, fix 300e39c24)
+// and its healService.js:76 sibling (bug-healing-word-fabricates-monster-full-
+// hp-never-heals-board-monsters, 2026-12-04):
+//   max: the target's OWN combatSummary row maxHp (fallback: the caster's hit
+//        points, then 0);
+//   current: the runtime 'currentHitPoints' bucket first; a NON-player board
+//        row is then the law — monsters get NO runtime HP bucket from any
+//        production lane, so the retired `?? maxHp`-only arm fabricated every
+//        board monster at full HP and dead-cast the heal (CLA-303 monster law:
+//        currentHp falls back to the row's currentHp BEFORE the maxHp full-HP
+//        arm). Player rows keep the maxHp fallback — a select-baked skeleton
+//        row's 1 HP is never adopted for a PC.
 function resolveTargetHp(combatSummary, targetName, playerStats, campaignName) {
-    const maxHp = combatSummary.creatures.find(c => c.name === targetName)?.maxHp || playerStats.hitPoints || 0;
-    return { maxHp, currentHp: resolveCurrentHp(targetName, maxHp, campaignName) };
+    const boardRow = combatSummary.creatures.find(c => c.name === targetName) || null;
+    const maxHp = parseHp(boardRow?.maxHp) ?? parseHp(playerStats.hitPoints) ?? 0;
+    const storedHp = parseHp(getRuntimeValue(targetName, 'currentHitPoints', campaignName));
+    const boardCurrent = boardRow && boardRow.type !== 'player' ? parseHp(boardRow.currentHp) : null;
+    return { maxHp, currentHp: storedHp ?? boardCurrent ?? maxHp };
 }
 
 function buildHealingWordFormula(healExpression, bonusDetails) {

@@ -92,7 +92,9 @@ describe('getChosenRuntimeValue / setChosenRuntimeValue', () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
         const [url, options] = fetchSpy.mock.calls[0];
         expect(url).toContain('/api/campaigns/TestCampaign/alice');
-        expect(options.method).toBe('POST');
+        // Char-bucket commits ride the scoped PATCH field-merge lane
+        // (bug-two-tab-char-bucket-post-reverts-acked-field-edit).
+        expect(options.method).toBe('PATCH');
         expect(getChosenRuntimeValue(stats, 'Fire Shield', 'chosenType')).toBe('Fire');
     });
 

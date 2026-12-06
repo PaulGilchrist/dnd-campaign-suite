@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
+import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { loadNotes, saveNotes, deleteNote } from '../../services/campaign/notesService.js';
 import utils from '../../services/ui/utils.js';
@@ -115,11 +116,27 @@ function NoteListItem({ note, onEdit }) {
 function NoteModal({
   formData, editingNote, partyLevel, isLocalhost, saving, deleting, error,
   errorConflict, onClose, onFieldChange, onReloadList, onSave, onDelete,
+  stackedDialogs,
 }) {
+  // Escape + pure-backdrop close (2026-12-05 planner-dismiss backlog): PURE
+  // ALIAS of the × lane via the shared planner dismiss hook. onClose is the
+  // host's handleRequestClose, so a clean draft closes silently and a dirty
+  // draft pays the SAME named discard toll ×/Cancel pay; the stacked tiers
+  // (delete-confirm, discard toll) silence the editor lanes while open.
+  // Hook runs before the null-guard so it stays unconditional.
+  const dismiss = useCtModalDismiss(onClose, {
+    panelSelector: '.notes-modal',
+    stackedDialogs,
+  });
   if (!formData) return null;
 
   return (
-    <div className="ct-modal-overlay">
+    <div
+      className="ct-modal-overlay"
+      onKeyDown={dismiss.handleKeyDown}
+      onMouseDown={dismiss.handleOverlayMouseDown}
+      onClick={dismiss.handleOverlayClick}
+    >
       <div className="ct-modal notes-modal">
         <div className="ct-modal-header no-print">
           <h3>{editingNote ? 'Edit Note' : 'New Note'}</h3>
@@ -150,7 +167,11 @@ function NoteModal({
             </div>
           )}
 
-          {/* Description (largest input) */}
+          {/* Description (largest input). autofocus: the Notes editor has no
+              name input like the sibling planner lanes — without a field that
+              takes focus on open, Escape aimed at the toolbar button behind
+              the overlay reaches neither useModalDismiss lane (the 2026-12-05
+              planner-dismiss live leg caught this). */}
           <PreviewToggle
             id="note-description"
             value={formData.description}
@@ -158,6 +179,7 @@ function NoteModal({
             placeholder="Write your note here…"
             label="Description"
             minHeight="200px"
+            autoFocus
           />
 
           {/* Party Location */}
@@ -256,8 +278,13 @@ function NoteModal({
 }
 
 function Notes({ campaignName, characters, isLocalhost }) {
+  // logError: false — notesService logs every failed leg once itself with
+  // lane-honest copy ("Error saving notes:" / 409 warn / "Error loading
+  // notes:" / "Error deleting note:"), so the shared funnel stays silent
+  // here (improve 2026-12-05, mirrors the quests lane e27e96aaa: a failed
+  // save used to log three lines, the funnel one with near-duplicate copy).
   const { items: notes, loading, loadItems: loadNotesList, saveItems: saveNotesList, deleteItem: deleteNoteAction } =
-    useEntityManagement(campaignName, { load: loadNotes, save: saveNotes, delete: deleteNote }, { responseKey: 'notes', loadOnMount: false });
+    useEntityManagement(campaignName, { load: loadNotes, save: saveNotes, delete: deleteNote }, { responseKey: 'notes', loadOnMount: false, logError: false });
 
   const {
     searchQuery, setSearchQuery, filteredItems: filteredNotes,
@@ -430,12 +457,11 @@ function Notes({ campaignName, characters, isLocalhost }) {
       missedListBroadcast.current = false;
       handleCloseModal();
     } catch (error) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!error.conflict) {
-        console.error('Failed to save note:', error);
-      }
+      // Zero console lines here (improve 2026-12-05, mirrors the quests lane
+      // e27e96aaa): notesService owns the ONE log per failed save —
+      // console.error for genuine failures, console.warn for handled 409
+      // conflicts (improve 2026-10-27-J) — and the funnel is silenced via
+      // logError:false. The banner below owns user feedback.
       // Server-side conflicts (409 "changed elsewhere") and failures surface
       // verbatim in the modal so a stale tab never silently loses its edit.
       missedListBroadcast.current = true;
@@ -552,6 +578,7 @@ function Notes({ campaignName, characters, isLocalhost }) {
           onReloadList={handleReloadList}
           onSave={handleSave}
           onDelete={handleDelete}
+          stackedDialogs={[pendingDelete, discardDialog]}
         />
       )}
       {/* Delete Confirm — shared role="dialog" tier riding ABOVE the editor as

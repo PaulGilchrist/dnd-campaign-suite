@@ -22,7 +22,9 @@ vi.mock('../../../services/maps/spellOverlayService.js', () => ({
 
 describe('useSpellOverlay null-row fail-soft', () => {
   const campaignName = 'test-campaign';
-  // Canonical createOverlay-shape sphere (valid enough to render).
+  // Canonical createOverlay-shape sphere (valid enough to render). Rows carry
+  // the active board's slug (per-map scope law, 2026-12-06) so the hook's
+  // map filter passes them to the verbatim-adoption assertions.
   const valid = {
     id: 'valid-1',
     shape: 'sphere',
@@ -35,10 +37,11 @@ describe('useSpellOverlay null-row fail-soft', () => {
     distanceFt: 0,
     sizeFt: 0,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
   };
-  const junkObj = { x: 1, y: 2, radius: 3 };
+  const junkObj = { x: 1, y: 2, radius: 3, mapName: 'test-map' };
   const junkStr = 'a bare string';
-  const coneJunk = { shape: 'cone', startGridX: 5 };
+  const coneJunk = { shape: 'cone', startGridX: 5, mapName: 'test-map' };
 
   let consoleSpy;
 
@@ -59,8 +62,12 @@ describe('useSpellOverlay null-row fail-soft', () => {
     const { result } = renderHook(() => useSpellOverlay(campaignName, 'test-map'));
     await act(async () => {});
 
-    // The view lives: nulls are the ONLY dropped class, every other row merges verbatim.
-    expect(result.current.overlays).toEqual([valid, junkObj, junkStr, coneJunk]);
+    // Nulls are dropped with the skip log at the merge lane. Of the rows that
+    // merge, the hook's per-map view shows every row stamped for this board —
+    // including shape-junk, whose fail-soft skip the renderer/Controls own —
+    // while the bare string names NO map and so can never surface on any
+    // board (the per-map filter is its screen now).
+    expect(result.current.overlays).toEqual([valid, junkObj, coneJunk]);
     expect(consoleSpy).toHaveBeenCalledWith(
       'useSpellOverlay: skipping 2 null overlay row(s) (load)'
     );

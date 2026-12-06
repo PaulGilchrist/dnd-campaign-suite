@@ -33,6 +33,7 @@ import createServerConfigRouter from './server/routes/server-config.js';
 import { createCampaignLockMiddleware, createCampaignCreateGuard, createCampaignRenameGuard, setCampaignLock } from './server/utils/campaignLock.js';
 import { noStoreCampaignGets } from './server/utils/noStoreApi.js';
 import { createMissingCampaignFolderGuard } from './server/utils/campaignReadGuard.js';
+import { createJsonParseErrorHandler } from './server/utils/jsonParseErrorHandler.js';
 
 const PORT = process.env.PORT || 80;
 
@@ -299,3 +300,14 @@ app.use(logRoutes);
 
 // Spell overlay routes (transient, broadcast only)
 app.use(spellOverlayRoutes);
+
+// ====== APP-LEVEL ERROR HANDLING (mounted LAST — an error middleware never
+// reorders the routes above: normal requests skip it, only next(err) visits) ==
+// express.json() rejects malformed bodies with an entity.parse.failed 400
+// BEFORE any route runs (playbook §14). Without this handler every lane —
+// entity PUTs (settlements/npcs/factions/…), the log POST, and the wildcard
+// change-data write lane — answered Express's default HTML SyntaxError page
+// (stack frames + absolute paths included). This one handler converts parse
+// failures to the plain-English JSON { error } shape every route already
+// uses; all other errors pass through to Express's existing handling.
+app.use(createJsonParseErrorHandler());

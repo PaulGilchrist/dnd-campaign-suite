@@ -54,6 +54,23 @@ function AbsorbNote({ absorb }) {
   );
 }
 
+// Header note segment (backlog 2026-12-04): the note byte (the spell name —
+// spellCastService/execution/index.js:594/:631 and helpers.js:481 author
+// `note: spell.name` beside `sourceName: <caster>`) used to glue straight onto
+// the source paren: 'Healed (FixtureLandDruid)Cure Wounds', mashed for AT.
+// rowAriaLabel idiom (comma-separated segments, CreatureSelectionModal.jsx:119
+// law): the note rides as its own ', <note>' segment. The separator is a plain
+// text node so the span keeps the authored note bytes verbatim (the
+// note-distinguishability pins in LogHpChange.test.jsx stay honest).
+function HeaderNote({ note }) {
+  return (
+    <>
+      {', '}
+      <span className="log-dice-formula">{note}</span>
+    </>
+  );
+}
+
 function SignChangeName({ entry, isDamage, isZero, isTemp, absorb }) {
   const label = isZero && absorb
     ? 'Damage Absorbed by Temp HP'
@@ -68,7 +85,7 @@ function SignChangeName({ entry, isDamage, isZero, isTemp, absorb }) {
     <>
       {entry.isUnconscious && (entry.isPlayer ? 'Knocked Unconscious — ' : 'Defeated — ')}
       {label}
-      {entry.note && <span className="log-dice-formula">{entry.note}</span>}
+      {entry.note && <HeaderNote note={entry.note} />}
       {entry.maximizeHealingDice && !isDamage && ' — Dice maximized by Supreme Healing'}
     </>
   );
@@ -168,7 +185,7 @@ export function HpChangeEntry({ entry }) {
           {isThresholdRow ? (
             <ThresholdChangeName entry={entry} />
           ) : isResurrection ? (
-            <>Brought Back to Life{entry.note && <span className="log-dice-formula">{entry.note}</span>}</>
+            <>Brought Back to Life{entry.note && <HeaderNote note={entry.note} />}</>
           ) : (
             <SignChangeName entry={entry} isDamage={isDamage} isZero={isZero} isTemp={isTemp} absorb={absorbInfo} />
           )}

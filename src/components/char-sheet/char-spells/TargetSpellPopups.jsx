@@ -3,6 +3,7 @@ import SecondaryTargetModal from '../modals/shared/SecondaryTargetModal.jsx';
 import SingleResistanceSelectionModal from '../modals/SingleResistanceSelectionModal.jsx';
 import HexAbilityModal from '../modals/HexAbilityModal.jsx';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
+import { reanchorTargetsToLiveBoard } from '../../../services/automation/handlers/healing/liveTargetHp.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import utils from '../../../services/ui/utils.js';
 
@@ -129,10 +130,18 @@ function LesserRestorationTargetPicker({ pendingLesserRestorationTarget, handleL
 }
 
 const TARGET_SPELL_POPUP_RENDERERS = [
+    // Heal lanes (2026-12-04 run AO vacancy-cue improve): candidates re-anchor
+    // onto live board HP (reanchorTargetsToLiveBoard) and the picker arms
+    // liveHp + fullHpCue, so a zero-vacancy candidate is disclosed `At full
+    // HP` BEFORE the commit CTA. Rows, CTA and slot-payment stay as-is — the
+    // cue informs only; the post-commit disclosure remains the enforcement.
     (p) => p.pendingAuraOfVitality && (
         <SecondaryTargetModal
             title="Aura of Vitality"
-            targets={p.pendingAuraOfVitality.creatureTargets.map(name => ({ name, type: 'creature' }))}
+            targets={reanchorTargetsToLiveBoard(p.pendingAuraOfVitality.creatureTargets.map(name => ({ name, type: 'creature' })), p.campaignName)}
+            campaignName={p.campaignName}
+            liveHp={true}
+            fullHpCue={true}
             onTargetSelected={(targetName) => p.handleAuraOfVitalityConfirm([targetName])}
             onSkip={p.handleAuraOfVitalitySkip}
             description="Choose a creature within 30 feet of you to heal for 2d6 HP. While concentrating on this spell, you can free cast it again once per turn to heal another creature."
@@ -335,7 +344,10 @@ const TARGET_SPELL_POPUP_RENDERERS = [
     (p) => p.pendingHeal && (
         <SecondaryTargetModal
             title="Heal"
-            targets={p.pendingHeal.creatureTargets.map(name => ({ name, type: 'creature' }))}
+            targets={reanchorTargetsToLiveBoard(p.pendingHeal.creatureTargets.map(name => ({ name, type: 'creature' })), p.campaignName)}
+            campaignName={p.campaignName}
+            liveHp={true}
+            fullHpCue={true}
             onTargetSelected={(targetName) => p.handleHealConfirm({ targetName })}
             onSkip={p.handleHealSkip}
             description="A surge of positive energy washes through the creature, causing it to regain 70 hit points. This spell also ends blindness, deafness, and any diseases affecting the target."
@@ -357,7 +369,10 @@ const TARGET_SPELL_POPUP_RENDERERS = [
     (p) => p.pendingHealingWord && (
         <SecondaryTargetModal
             title="Healing Word"
-            targets={p.pendingHealingWord.creatureTargets.map(name => ({ name, type: 'creature' }))}
+            targets={reanchorTargetsToLiveBoard(p.pendingHealingWord.creatureTargets.map(name => ({ name, type: 'creature' })), p.campaignName)}
+            campaignName={p.campaignName}
+            liveHp={true}
+            fullHpCue={true}
             onTargetSelected={(targetName) => p.handleHealingWordConfirm({ targetName })}
             onSkip={p.handleHealingWordSkip}
             description="Choose a creature within range. The target regains hit points equal to the roll of your dice plus your spellcasting ability modifier."
@@ -368,7 +383,10 @@ const TARGET_SPELL_POPUP_RENDERERS = [
     (p) => p.pendingCureWounds && (
         <SecondaryTargetModal
             title="Cure Wounds"
-            targets={p.pendingCureWounds.creatureTargets.map(name => ({ name, type: 'creature' }))}
+            targets={reanchorTargetsToLiveBoard(p.pendingCureWounds.creatureTargets.map(name => ({ name, type: 'creature' })), p.campaignName)}
+            campaignName={p.campaignName}
+            liveHp={true}
+            fullHpCue={true}
             onTargetSelected={(targetName) => p.handleCureWoundsConfirm({ targetName })}
             onSkip={p.handleCureWoundsSkip}
             description="Choose a creature within touch range. The target regains hit points equal to the roll of your dice plus your spellcasting ability modifier."

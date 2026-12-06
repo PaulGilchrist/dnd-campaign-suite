@@ -39,6 +39,7 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getActiveCreatureName: vi.fn(),
     getCombatSummary: vi.fn(),
     setCombatSummaryCache: vi.fn(),
+    setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 vi.mock('../../services/rules/effects/expirations.js', () => ({
     expireStaleEffects: vi.fn(),

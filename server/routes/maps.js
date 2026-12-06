@@ -5,6 +5,7 @@ import lodash from 'lodash';
 import { publish, activeMaps, characterChangeData, markDirty, warnIfNewTopLevelKey } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { campaignMapsDir, campaignImagesDir, normalizeMapFile } from '../utils/campaignPaths.js';
+import { addEntry as addLogEntry } from './log.js';
 // Shared with the client hex editor (hex-map/hooks/useMapLoader.js seeds the
 // same centre when a stored document carries no partyPosition) so the create
 // stamp and the editor fallback can never drift (backlog JT 2026-11-11).
@@ -56,6 +57,31 @@ function resolveMapFileName(mapsDir, mapname) {
 // outdoorEditorDelta below and bug-lan-player-terrain-paint-persists.
 const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '127.0.0.1';
 
+// Audit seam for refused whole-doc map PUT writes (backlog 2026-12-05 run BA):
+// mirrors the write_rejected pattern in campaigns-changedata.js — same addEntry
+// log pipeline, same {origin, key, reason, description} shape — so a refused
+// map save lands in the campaign log (visible via GET /log and the Log view's
+// write-rejected Type filter) instead of leaving only a transient strip on the
+// mounted tab. `audit` is the refusal's {campaign, mapName} target, `key`
+// names the map lane, the description carries the map name beside the verbatim
+// refusal copy. ONE canonical helper: every refusal branch stamps through
+// here, once, at the refusal itself. Fire-safe by contract: an audit append
+// must never change or delay the refusal response, so any failure is
+// console.error'd, never thrown.
+function auditWriteRejected({ campaign, mapName }, reason, origin = 'server-validator') {
+  try {
+    addLogEntry(campaign, {
+      type: 'write_rejected',
+      origin,
+      key: `maps/${mapName}`,
+      reason,
+      description: `Server rejected map save to "${mapName}": ${reason}`,
+    });
+  } catch (e) {
+    console.error(`[maps] write_rejected audit append failed for "${mapName}":`, e);
+  }
+}
+
 function refuseUnlessGm(req, res) {
   if (isLocalhost(req)) return true;
   console.log(`[maps] BLOCKED non-localhost ${req.method} ${req.originalUrl} — GM-only`);
@@ -91,10 +117,22 @@ function refuseOutdoorEditorWriteUnlessGm(req, res) {
 // it was extracted from): indoor docs are wholly GM-only; outdoor docs keep
 // the narrow all-tab party-travel lane and 403 only editor-scope deltas
 // (see outdoorEditorDelta). Returns true when the response was refused.
-function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor) {
-  if (!isOutdoor) return !refuseUnlessGm(req, res);
+// Both 403 legs stamp one write_rejected audit row (gm-guard origin — an
+// authority refusal) naming the map; the refusal only ever fires from the
+// whole-doc PUT, so the row can never misattribute a read or a parse failure.
+function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit) {
+  if (!isOutdoor) {
+    if (refuseUnlessGm(req, res)) return false;
+    auditWriteRejected(audit, 'Access denied: GM-only feature', 'gm-guard');
+    return true;
+  }
   if (isLocalhost(req) || !outdoorEditorDelta(storedData, req.body)) return false;
   refuseOutdoorEditorWriteUnlessGm(req, res);
+  auditWriteRejected(
+    audit,
+    'Access denied: GM-only feature — outdoor editor fields (terrain/rivers/roads/pois/gridSize) are GM-only',
+    'gm-guard'
+  );
   return true;
 }
 
@@ -104,11 +142,12 @@ function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor) {
 // (outdoorEditorDelta above answers any terrain delta with the GM-only 403),
 // so its legitimate party-travel echo of an EXISTING stored doc must not gain
 // a refusal the editor never asked for.
-function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc) {
+function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc, audit) {
   if (!isOutdoor || !isLocalhost(req)) return false;
   const error = outdoorTerrainBoundsError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
+  auditWriteRejected(audit, error);
   res.status(400).json({ error });
   return true;
 }
@@ -120,11 +159,12 @@ function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc) {
 // docs skip the check — the hex builder never stores walls, and their
 // party-travel echo lane must not gain a refusal the editor never asked for
 // (the terrain doctrine).
-function refuseIndoorWallsBounds(req, res, isOutdoor, doc) {
+function refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit) {
   if (isOutdoor) return false;
   const error = indoorWallsBoundsError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
+  auditWriteRejected(audit, error);
   res.status(400).json({ error });
   return true;
 }
@@ -407,7 +447,10 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //     paintCells, items, players, fog, parentHex, parentTerrain, bgFill,
 //     and rooms — the dungeon layout room list legacy stored docs carry and
 //     the whole-doc spread echoes (no current consumer strips it, so a
-//     GET→PUT round-trip must not 400 on it);
+//     GET→PUT round-trip must not 400 on it) + the two veil-toggle document
+//     flags lighting / lastKnownMode (Map.jsx toolbar presses spread them
+//     into mapData so they ride the autosave PUT by design — a GM-authored
+//     boolean, absent-means-OFF);
 //   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
 //     roads, marchingOrder, partyPosition, weather, travelState + the
 //     mount-fit stamp fitVersion (hexViewMath.js).
@@ -417,6 +460,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'zoom', 'panX', 'panY',
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
   'parentHex', 'parentTerrain', 'bgFill', 'rooms',
+  'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion',
 ]));
@@ -546,6 +590,47 @@ function roadsShapeError(roads) {
 // honest outdoor travel lane always does).
 export function outdoorRowsShapeError(body) {
   return riversShapeError(body?.rivers) || roadsShapeError(body?.roads);
+}
+
+// players[] ENTRY-shape guard (backlog 2026-12-06 run BF): the top-level
+// whitelist (MAP_DOC_TOP_LEVEL_KEYS) and the erasure guard police the
+// `players` FIELD, but the shape of its entries was the whole-doc lanes'
+// blind spot — a hand-authored token with `x`/`y` (or string/NaN coords)
+// persisted verbatim, and the mounted board then flooded ~68 `Received NaN
+// for the cx/cy attribute` console errors per render (Players.jsx feeds
+// gridX/gridY straight into <circle>/<text> geometry). Mirrors the rivers/
+// roads register: refuse BEFORE any write with the canonical "Map save
+// rejected: …" 400 naming EVERY offending token (capped, rest counted) —
+// named by `name`, else `id`, else the entry index — so one refusal teaches
+// the whole fix. Runs on BOTH write lanes AFTER normalizePlayerIds, where
+// route-fed entries are already objects carrying ids; the helper stays
+// standalone-safe for null/array/primitive entries too. Only PRESENCE on the
+// grid is policed, not bounds — an off-grid token renders outside the board
+// but never as NaN (the walls/terrain bounds gates cover those fields).
+// Absent/null `players` passes — the erasure guard owns the omission-vs-null
+// protocol, this guard never over-validates documents that carry no tokens.
+const isTokenCoord = (value) => typeof value === 'number' && Number.isFinite(value);
+const tokenLabel = (entry, i) => {
+  const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+  const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
+  return name || id ? `player token "${name || id}" (entry ${i})` : `player token entry ${i}`;
+};
+
+export function playerTokenCoordsError(mapData) {
+  const players = mapData?.players;
+  if (players === undefined || players === null) return null;
+  if (!Array.isArray(players)) {
+    return 'Map save rejected: "players" must be a list of token objects carrying numeric gridX/gridY coordinates — got '
+      + rowKind(players) + '.';
+  }
+  const offenders = players
+    .map((entry, i) => ({ entry, i }))
+    .filter(({ entry }) => !(isTokenCoord(entry?.gridX) && isTokenCoord(entry?.gridY)))
+    .map(({ entry, i }) => `${tokenLabel(entry, i)}: numeric gridX/gridY required`);
+  if (offenders.length === 0) return null;
+  const listed = offenders.slice(0, 5).join('; ');
+  const more = offenders.length > 5 ? ` (+${offenders.length - 5} more)` : '';
+  return `Map save rejected: ${listed}${more}.`;
 }
 
 // Terrain-bounds guard (QD backlog 2026-11-24): outdoor terrain is keyed
@@ -840,6 +925,19 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
     return res.status(400).json({ error: normalizedCreate.error });
   }
 
+  // players[] ENTRY-shape guard (backlog 2026-12-06 run BF, twin of the PUT
+  // leg): a token without numeric gridX/gridY would be stored verbatim and
+  // flood the mounted board with NaN render errors. Refusal writes no file.
+  // The refusal stamps its write_rejected audit row through the one shared
+  // helper — the run BA seam was PUT-scoped, but the run BF criterion asks
+  // every refused whole-doc write, create included, to be audit-visible.
+  const createCoordsError = playerTokenCoordsError(normalizedCreate.mapData);
+  if (createCoordsError) {
+    console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${createCoordsError}`);
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, createCoordsError);
+    return res.status(400).json({ error: createCoordsError });
+  }
+
   // Bounds guard on the create lane (terrain keys for outdoor docs, walls
   // rows for indoor docs — see refuseCreateBoundsError). No file is written
   // on refusal.
@@ -1051,7 +1149,10 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // unreadable file falls back to the claimed body type (deny-safe on unknown).
   const storedData = readStoredMapDocument(filePath);
   const isOutdoor = storedData ? storedData.type === 'outdoor' : req.body?.type === 'outdoor';
-  if (refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor)) return;
+  // Audit target naming the map (fileName minus .json) every write_rejected
+  // row this refusal lane stamps below carries.
+  const audit = { campaign, mapName: slugFromFileName(fileName) };
+  if (refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit)) return;
 
   // Unknown-field guard (owner ruling 2026-11-30): AFTER the authority gates
   // (so the GM-only 403s above stay byte-identical) and BEFORE every write
@@ -1061,6 +1162,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const unknownFieldError = wholeMapUnknownFieldError(req.body);
   if (unknownFieldError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${unknownFieldError}`);
+    auditWriteRejected(audit, unknownFieldError);
     return res.status(400).json({ error: unknownFieldError });
   }
 
@@ -1073,12 +1175,14 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const erasureError = wholeMapErasureError(storedData, req.body, isOutdoor);
   if (erasureError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — body without required stored fields would flatten the map document`);
+    auditWriteRejected(audit, erasureError);
     return res.status(400).json({ error: erasureError });
   }
 
   const rowsError = outdoorRowsShapeError(req.body);
   if (rowsError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${rowsError}`);
+    auditWriteRejected(audit, rowsError);
     return res.status(400).json({ error: rowsError });
   }
 
@@ -1088,7 +1192,19 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const normalizedPlayers = normalizePlayerIds(req.body);
   if (normalizedPlayers.error) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${normalizedPlayers.error}`);
+    auditWriteRejected(audit, normalizedPlayers.error);
     return res.status(400).json({ error: normalizedPlayers.error });
+  }
+
+  // players[] ENTRY-shape guard (backlog 2026-12-06 run BF) — runs on the
+  // normalized doc, where every entry is an object carrying an id, so the
+  // refusal always names the offending token. A coordinate-less token would
+  // persist verbatim and flood the mounted board with NaN render errors.
+  const coordsError = playerTokenCoordsError(normalizedPlayers.mapData);
+  if (coordsError) {
+    console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${coordsError}`);
+    auditWriteRejected(audit, coordsError);
+    return res.status(400).json({ error: coordsError });
   }
 
   // One canonical gridSize rule for BOTH write lanes (backlog JII 2026-11-21):
@@ -1111,8 +1227,8 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // the sibling gate (refuseIndoorWallsBounds), the indoor twin — fed by the
   // walls hygiene pass first (dedupe + shrink-prune, see sanitizeIndoorWalls).
   const wallsDoc = sanitizeIndoorWalls(isOutdoor, clampedDoc, storedData);
-  if (refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, wallsDoc)) return;
-  if (refuseIndoorWallsBounds(req, res, isOutdoor, wallsDoc)) return;
+  if (refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, wallsDoc, audit)) return;
+  if (refuseIndoorWallsBounds(req, res, isOutdoor, wallsDoc, audit)) return;
 
   const mapData = preserveAuthoredNames(
     storedData,
@@ -1144,6 +1260,71 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   res.json(saveResponse(bodyDoc, mapData));
 }));
 
+// Dangling portal-link resolution (backlog 2026-12-05 run BB): mirrors the
+// two-face routing resolveMapFileName above uses (and the client probe in
+// HexMap.jsx, `m.slug === toKebabCase(linkedMap) || m.name === linkedMap`) —
+// a POI link written as a slug ('bb-indoor-sbx') or a display name
+// ('BB Indoor Sbx') both resolve to the same file, so both are dangling once
+// that file is gone. Only non-empty strings can ever be links (baseline docs
+// carry `linkedMap: null` — those rows stay byte-identical).
+const poiLinkTargetsFile = (linkedMap, deletedFileName) =>
+  typeof linkedMap === 'string' && linkedMap.trim() !== '' && (
+    normalizeMapFile(linkedMap.trim()) === deletedFileName ||
+    normalizeMapFile(sanitizeMapName(linkedMap.trim())) === deletedFileName
+  );
+
+// DELETE-seam dangling POI-link sweep (backlog 2026-12-05 run BB): before this
+// sweep existed, deleting a linked map only LIVE-HID the Enter badge (fresh
+// validity probe) while every stored doc kept the stale `pois[i].linkedMap`
+// until a GM happened to click the hidden badge and the client's lazy clear
+// fired — and a mounted hex tab could even RESURRECT the dangling link by
+// autosaving its stale pois (party-marker/travel PUTs). Sweep every OTHER map
+// document in the campaign at delete time: rewrite `linkedMap` to `null` — the
+// canonical no-link shape the baseline/seeded rows already carry — on POIs
+// that resolve to the just-deleted file (the POI shape carries no other link
+// field — display-name caches don't exist), leave every other field and every
+// valid link untouched, and publish each swept document over its `map-data-`
+// SSE lane so mounted tabs adopt the honest doc instead of replaying stale
+// pois. Same fail-safe doctrine as pruneStrandedTokenArt: no disk condition
+// ever fails the delete; every error is console.error'd, never silent.
+function sweepDanglingPoiLinks(mapsDir, deletedFileName, campaign) {
+  if (!fs.existsSync(mapsDir)) return;
+  let names;
+  try {
+    // Same plain-readdir idiom as pruneStrandedTokenArt: a stray *.json
+    // DIRECTORY simply fails the parse below and is skipped with a warning.
+    names = fs.readdirSync(mapsDir);
+  } catch (e) {
+    console.error('[maps] dangling POI-link sweep could not read the maps directory:', e);
+    return;
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json') || name === deletedFileName) continue;
+    const filePath = path.join(mapsDir, name);
+    let doc;
+    try {
+      doc = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    } catch (e) {
+      console.error(`[maps] dangling POI-link sweep skipped unreadable map document ${name}:`, e);
+      continue;
+    }
+    if (!Array.isArray(doc.pois)) continue;
+    const sweptPois = doc.pois.map(poi => {
+      if (!poi || !poiLinkTargetsFile(poi.linkedMap, deletedFileName)) return poi;
+      return { ...poi, linkedMap: null };
+    });
+    if (sweptPois.every((poi, i) => poi === doc.pois[i])) continue;
+    doc.pois = sweptPois;
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(doc, null, 2));
+    } catch (e) {
+      console.error(`[maps] dangling POI-link sweep failed to save ${name}:`, e);
+      continue;
+    }
+    publish(`map-data-${campaign}-${slugFromFileName(name)}`, doc, campaign);
+  }
+}
+
 // DELETE /api/campaigns/:campaign/maps/:mapname - Delete a map
 router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => {
   const { campaign, mapname } = req.params;
@@ -1163,6 +1344,12 @@ router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) 
   // (Admin Regenerate inherits this through the same route). Never fails the
   // delete; see pruneStrandedTokenArt.
   pruneStrandedTokenArt(campaign);
+
+  // Proactive dangling-link sweep (run BB backlog): null every surviving
+  // document's POIs' `linkedMap` that still portals into the just-deleted file
+  // before any tab can lazy-repair or resurrect them. Runs AFTER the unlink so
+  // the deleted document is out of the keep set; never fails the delete.
+  sweepDanglingPoiLinks(mapsDir, fileName, campaign);
 
   // If this was the active map, clear it. Reconcile BOTH sources of truth:
   // the in-memory activeMaps (written by /activate) AND the persisted '__map__'

@@ -1,4 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { isLocalhostBrowser } from '../ui/isLocalhostBrowser.js';
 
 /**
  * Per-tab identity for shared-state provenance
@@ -11,6 +12,14 @@ import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntime
  * the server-first rule is untouched; the SHARED half of the stamp
  * (`travel-started-by`) rides the campaign change-data store like every
  * other travel byte.
+ *
+ * The shared stamp is a { token, label } record (improve 2026-12-05 run-AY
+ * proposer attribution): `token` stays the ownership byte every guard
+ * compares against getSessionId(), and `label` is this client's honest
+ * display name — 'GM' on a localhost tab, `Client <short-id>` on a network
+ * tab (the same trust-tier read isLocalhostBrowser gives every other shared-
+ * table lane) — so a panel auto-opened by ANOTHER client can show "travel
+ * proposed by …" instead of feeling like a hijack.
  */
 const TOKEN_KEY = 'dnd-session-token';
 export const TRIP_OWNER_KEY = 'travel-started-by';
@@ -24,17 +33,31 @@ export function getSessionId() {
     return id;
 }
 
+/** This tab's display label for shared-table attribution. */
+export function getClientLabel() {
+    if (isLocalhostBrowser()) return 'GM';
+    return `Client ${getSessionId().slice(0, 4)}`;
+}
+
+/** The stamped value the quiet-arming press writes into TRIP_OWNER_KEY. */
+export function tripOwnerStamp() {
+    return { token: getSessionId(), label: getClientLabel() };
+}
+
+/** Token half of a stored stamp ('' when absent or malformed). */
+export function tripStampToken(stored) {
+    return stored && typeof stored === 'object' && typeof stored.token === 'string' ? stored.token : '';
+}
+
+/** Label half of a stored stamp ('' when absent or malformed). */
+export function tripStampLabel(stored) {
+    return stored && typeof stored === 'object' && typeof stored.label === 'string' ? stored.label : '';
+}
+
 /** The tab that owns the live trip, per the shared stamp ('' = unclaimed). */
 export function getTripOwner(campaignName) {
     if (!campaignName) return '';
-    const owner = getRuntimeValue('campaign', TRIP_OWNER_KEY);
-    return typeof owner === 'string' ? owner : '';
-}
-
-/** Publish this tab's ownership stamp over the shared trip. */
-export function claimTripOwner(campaignName) {
-    if (!campaignName) return;
-    setRuntimeValue('campaign', TRIP_OWNER_KEY, getSessionId(), campaignName);
+    return tripStampToken(getRuntimeValue('campaign', TRIP_OWNER_KEY));
 }
 
 /** Shared stamp cleared ⇒ no session owns the trip anymore. */
@@ -54,3 +77,20 @@ export function releaseTripOwner(campaignName) {
  */
 export const TRIP_ARRIVAL_MESSAGE = 'The party has arrived at their destination.';
 export const TRIP_ARRIVAL_TOAST_MESSAGE = 'Arrived at destination — travel complete';
+
+/**
+ * Visitor-origin combat-accept refusal copy (bug-visitor-travel-event-accept-
+ * half-applies): a combat event's Accept consequences (battle-map spawn, the
+ * initiative-board replace, the turn pointer, the session phase) ride GM-only
+ * server lanes, so a network-origin Accept now refuses BEFORE anything
+ * consumes the shared event. The EventDialog advisory line and the HexMap
+ * refusal toast share this module so the two faces stay honest (arrival-copy
+ * precedent above; exporting copy from a component file would also trip
+ * react-refresh). The toast anchors on the server's lane refusal wording
+ * ("Access denied: GM-only feature", maps.js/gmGuard) — the app's posture on
+ * every visitor-denied affordance.
+ */
+export const VISITOR_COMBAT_ACCEPT_REFUSAL =
+    'Access denied: GM-only feature — only the GM can Accept a combat encounter. Nothing was changed.';
+export const VISITOR_COMBAT_ACCEPT_HINT =
+    'Only the GM can Accept a combat encounter — the battle-map spawn and initiative start are GM-only. Skip and Re-roll are available to everyone at the table.';

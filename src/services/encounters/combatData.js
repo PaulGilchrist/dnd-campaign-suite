@@ -20,6 +20,32 @@ export function setCombatSummaryCache(summary, campaignName) {
   }
 }
 
+/**
+ * Ack-time cache publish for GUARDED board writers (bug-two-tab-quick-spawn-
+ * lost-update-audit-divergence): the join/load/+NPC lanes publish their
+ * accepted board to sync cache readers after the POST acks — but when another
+ * tab's guarded commit (a HIGHER boardVersion, e.g. a 409 re-apply) is echoed
+ * into this tab while the ack-resume chain is still running, a blind publish
+ * rewinds the cache to the stale local clone and the tab keeps rendering its
+ * own board forever (no further echo ever arrives) while the server moved on.
+ * Publish only when the incoming board is at least as new as the cache —
+ * boardVersion is monotonic across guarded writers (server stamp-carry keeps
+ * the chain alive through unguarded writes). A board or cache WITHOUT a numeric
+ * stamp (legacy lanes, mocks, pre-version campaigns) never blocks: the
+ * historical publish semantics are unchanged for them. Returns whether the
+ * publish happened so callers gate their paired React state write identically.
+ */
+export function setCombatSummaryCacheIfCurrent(summary, campaignName) {
+  const incoming = Number(summary?.boardVersion)
+  const live = campaignName ? cachedCombatSummaries.get(campaignName) : null
+  const liveVersion = Number(live?.boardVersion)
+  if (Number.isFinite(liveVersion) && Number.isFinite(incoming) && incoming < liveVersion) {
+    return false
+  }
+  setCombatSummaryCache(summary, campaignName)
+  return true
+}
+
 function resolveActiveCreatureName(fromApi, campaignName) {
   if (fromApi.activeCreatureName) return
   if (fromApi.creatures?.length > 0) {

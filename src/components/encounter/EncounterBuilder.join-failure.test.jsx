@@ -122,20 +122,26 @@ describe('EncounterBuilder — Join Encounter failure honesty', () => {
     expect(screen.getByRole('checkbox', { name: 'Select Goblin' })).toBeChecked();
   });
 
-  it('successful join writes the joined row only AFTER the board accepts, then navigates', async () => {
+  it('successful join hands the joined row to the ack-gated join lane, then navigates', async () => {
     const { onJoinEncounter } = mountBuilder();
 
     await checkGoblinAndJoin();
 
-    // Row lands (post-join ordering is owned in full by
-    // additional-interactions.test.jsx; here pin the no-regression pair).
-    await waitFor(() => {
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+    // Row rides the join lane (the board-write { logEntries } companion
+    // commit is owned by encounterToInitiative.joined-row-ack-window.test.js;
+    // here pin the no-regression pair: the exact entry is handed to the join
+    // lane and the component never writes it itself).
+    expect(addMonstersToInitiative).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.any(Array),
+      CAMPAIGN,
+      expect.objectContaining({
         type: 'encounter',
         action: 'joined',
         monsters: ['1x Goblin'],
-      }));
-    });
+      })
+    );
+    expect(addEntry).not.toHaveBeenCalled();
     expect(onJoinEncounter).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
