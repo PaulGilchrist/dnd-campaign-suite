@@ -349,6 +349,10 @@ function GiveCurrencyModal({ currency, characters, giveState, onChange, onClose,
             autoFocus
             onChange={(e) => onChange(prev => ({ ...prev, playerName: e.target.value }))}
           >
+            {/* Same empty-value placeholder idiom as the sibling From-Players picker
+                (QA backlog 2026-12-05): the Give CTA stays disabled until an
+                explicit pick, mirroring the existing amount gate. */}
+            <option value="">Choose a player…</option>
             {characters.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
           {CURRENCIES.map(({ key, label }) => (
@@ -1258,7 +1262,10 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
       <CurrencyCard
         currency={inventory.currency}
         onAdjust={handleCurrencyAdjust}
-        onGiveOpen={() => setGiveState({ playerName: characters[0]?.name || '', amounts: {} })}
+        // QA backlog 2026-12-05 (run BD): no pre-selected destination — opening Give
+        // defaults to the placeholder option below, so a type-amount-and-confirm
+        // keystroke can never silently move coins to the first roster character.
+        onGiveOpen={() => setGiveState({ playerName: '', amounts: {} })}
         disabled={saving || modalOpen}
         isLocalhost={isLocalhost}
         inert={modalOpen}

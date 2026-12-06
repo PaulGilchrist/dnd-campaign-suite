@@ -123,7 +123,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **PartyInventory Give modal defaults the destination purse silently (2026-12-05, run BD)** — `#pi-give-player` opens pre-selected on the FIRST roster character with no `Choose a player…` placeholder, while the sibling From-Players picker DOES carry the placeholder; a GM who opens Give → types an amount → confirms moves coins to an unintended character (the named confirm is honest, but only if read). Recommend a placeholder/empty default or disabling the Give CTA until an explicit pick. `src/components/party-inventory/PartyInventory.jsx`.
 - **From-Players currency `To Party` moves the WHOLE purse (2026-12-05, run BD)** — the currency button is fixed-amount (`Move 60 gp from <char> to party inventory`), unlike the per-quantity item lanes; contributing a fixed sum from a rich purse is impossible without first splitting gold elsewhere. Minor authoring gap; consider an amount field mirroring the Give modal. `src/components/party-inventory/PartyInventory.jsx`.
 
 
