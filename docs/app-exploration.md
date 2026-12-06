@@ -118,6 +118,4 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-05 run BC] `hex-map-poi-indicator` badge actually renders the MARCHING-ORDER count.** `HexMapToolbar.jsx:167` renders `{marchingOrder.length}` inside `span.hex-map-poi-indicator` on the marching-order toggle — a POI-named CSS class + CSS block (`HexMap.css:42`) carried over from the POI badge and misreadable as a broken POI counter (run BC burned a probe assuming it counted the 3 seeded POIs, read "15"). Rename to `hex-map-marching-indicator` (JSX + CSS, zero behavior change).
-
 
