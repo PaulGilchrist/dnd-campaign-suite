@@ -270,6 +270,27 @@ function isMountedMapActive(activeMapName, mountedMapName) {
     && mapSlug(activeMapName) === mapSlug(mountedMapName);
 }
 
+// Active-map authority (owner ruling 2026-12-06, run BI): the change-data
+// '__map__' pointer is CANONICAL for "the table's map" — the fog/overlay/POI
+// lanes all read it, and MapContextSync force-stamps it on every GM OPEN. The
+// server list 'isActive' flag moves ONLY on PUT …/activate, so a GM open-only
+// leaves the two authorities disagreeing; a client that followed isActive
+// alone dwelled a board none of the table lanes track (and the "View the new
+// map" advisory could never fire, mount self-matching the isActive seed).
+// 'tableMapName' is the pointer this tab knows (enter-snapshot '__map__' or
+// the live SSE-mirrored store); it wins ONLY when it names a map this
+// campaign's list actually carries — absent, null, or a stale name for a
+// deleted/foreign map falls back to the isActive map (never a blank board).
+// Returns the winning map entry or null (no table map at all).
+function resolveTableMap(maps, tableMapName) {
+  const wanted = mapSlug(tableMapName);
+  if (wanted) {
+    const known = maps.find(m => mapSlug(m.fileName) === wanted);
+    if (known) return known;
+  }
+  return maps.find(m => m.isActive) || null;
+}
+
 // Level-up celebration handoff (roadmap Item 8): opens the EXISTING edit
 // wizard for the crossing character — the same lane the sheet's "Edit"
 // button uses (the edit wizard's first visible step is Basic Information,
@@ -1051,10 +1072,17 @@ function App() {
     let cancelled = false;
     (async () => {
       try {
-        const result = await mapsService.loadMaps(campaignName);
+        // The snapshot read JOINS the enter-seam's one change-data GET
+        // (changeDataSnapshot adoption — single-GET law, zero extra fetches),
+        // so the seed arms from '__map__', the canonical table-map pointer
+        // (resolveTableMap), instead of the activate-only isActive flag.
+        const [result, snapshot] = await Promise.all([
+          mapsService.loadMaps(campaignName),
+          fetchCampaignChangeData(campaignName),
+        ]);
         if (cancelled) return;
-        const active = result.maps.find(m => m.isActive);
-        if (active) setActiveMapName(active.fileName.replace(/\.json$/, ''));
+        const table = resolveTableMap(result.maps, snapshot?.__map__?.activeMapName);
+        if (table) setActiveMapName(mapSlug(table.fileName));
       } catch { /* ignore */ }
     })();
     return () => { cancelled = true; };
@@ -1123,13 +1151,21 @@ function App() {
   const loadActiveMapAndOpen = async () => {
     try {
       const result = await mapsService.loadMaps(campaignName);
-      const activeMap = result.maps.find(m => m.isActive);
-      if (activeMap) {
-        const mapName = activeMap.fileName.replace(/\.json$/, '');
-        setMapsView({ type: 'map', mapName, mapDisplayName: activeMap.name });
+      // The mount follows the SAME authority as the enter seed: the live
+      // SSE-mirrored '__map__' store first (the enter connect replay primes
+      // it, a GM open or activate keeps it current), with the isActive list
+      // flag as the fallback — a pointer naming a deleted/unknown map never
+      // blanks the board (resolveTableMap). The tab's armed activeMapName is
+      // deliberately NOT a tier here: a stale locally-armed name must never
+      // outrank fresh server truth on this re-resolve lane (App.map-navigation
+      // law — a GM activation made while the player was away is honored).
+      const tableMap = resolveTableMap(result.maps, getRuntimeValue('__map__', 'activeMapName'));
+      if (tableMap) {
+        const mapName = mapSlug(tableMap.fileName);
+        setMapsView({ type: 'map', mapName, mapDisplayName: tableMap.name });
         setActiveMapName(mapName);
       }
-      // No active map: the MapsAreaView waiting placeholder stays visible —
+      // No table map: the MapsAreaView waiting placeholder stays visible —
       // no blocking alert. A later map-activate SSE (or "Check Again") opens it.
     } catch (err) {
       console.error('Error loading maps:', err);
