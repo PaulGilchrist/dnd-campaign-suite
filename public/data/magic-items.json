@@ -3006,31 +3006,6 @@
               "duration": "10 minutes"
        },
        {
-              "index": "giant_fly",
-              "name": "Giant Fly",
-              "description": "<p>Large Beast, Unaligned</p><p>AC 11<br/>Initiative +1 (11)<br/>HP 19 (3d10 + 3)<br/>Speed 30 ft., Fly 60 ft.</p><table class='table table-condensed table-striped table-hover'><tr><td>STR</td><td>+2</td><td>DEX</td><td>+1</td><td>CON</td><td>+1</td></tr><tr><td>INT</td><td>-4</td><td>WIS</td><td>+0</td><td>CHA</td><td>-4</td></tr></table><p>Senses: Darkvision 60 ft., Passive Perception 10<br/>Languages: None<br/>CR 0 (XP 0; BP +2)</p>",
-              "rarity": "",
-              "type": "Beast",
-              "size": "Large",
-              "alignment": "Unaligned",
-              "armor_class": 11,
-              "hit_points": 19,
-              "speed": {
-                     "base_speed": 30,
-                     "fly_speed": 60
-              },
-              "darkvision": 60,
-              "ability_scores": {
-                     "strength": 14,
-                     "dexterity": 12,
-                     "constitution": 12,
-                     "intelligence": 6,
-                     "wisdom": 10,
-                     "charisma": 6
-              },
-              "requiresAttunement": false
-       },
-       {
               "index": "giant_slayer",
               "name": "Giant Slayer",
               "description": "<p>Weapon (Any Simple or Martial), Rare</p><p>You gain a +1 bonus to attack rolls and damage rolls made with this magic weapon.</p><p>When you hit a Giant with this weapon, the Giant takes an extra 2d6 damage of the weapon's type and must succeed on a DC 15 Strength saving throw or have the Prone condition.</p>",
