@@ -34,6 +34,7 @@ const validSphere = (overrides = {}) => ({
     distanceFt: 0,
     sizeFt: 0,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...overrides,
 });
 
@@ -49,6 +50,7 @@ const validCone = (overrides = {}) => ({
     distanceFt: 60,
     sizeFt: 0,
     color: 'rgba(80,160,255,0.07)',
+    mapName: 'test-map',
     ...overrides,
 });
 
@@ -134,6 +136,36 @@ describe('spell-overlay - GET read-path filter', () => {
         expect(stored).toHaveLength(4);
         expect(stored).toEqual(junk);
     });
+    it('drops a persisted out-of-range row (cone coneAngle 400) from the response, disk/memory kept (backlog 2026-12-06 BH)', async () => {
+        const outOfRange = validCone({ id: 'cone-400', coneAngle: 400 });
+        const doc = [validSphere({ id: 'sph-1' }), outOfRange];
+        spellOverlayData.set('test-campaign', doc);
+
+        const res = await get();
+
+        expect(res.status).toBe(200);
+        expect(res.body.overlays.map(o => o.id)).toEqual(['sph-1']);
+        // Response-only screen: the stored doc keeps its row for honest
+        // removal lanes (same law as the junk rows above).
+        expect(spellOverlayData.get('test-campaign')).toEqual(doc);
+    });
+
+    // Cold migration of the per-active-map scope law (owner ruling
+    // 2026-12-06, run BH): rows persisted BEFORE every row learned its
+    // mapName belong to no board — the same GET screen drops them, memory
+    // and disk stay byte-kept.
+    it('drops a persisted mapless row (pre-ruling disk doc) from the response, memory kept', async () => {
+        const { mapName, ...mapless } = validSphere({ id: 'ghost-1' });
+        void mapName;
+        const doc = [validSphere({ id: 'sph-1' }), mapless];
+        spellOverlayData.set('test-campaign', doc);
+
+        const res = await get();
+
+        expect(res.status).toBe(200);
+        expect(res.body.overlays.map(o => o.id)).toEqual(['sph-1']);
+        expect(spellOverlayData.get('test-campaign')).toEqual(doc);
+    });
 });
 
 describe('spell-overlay - filterRenderableOverlays helper', () => {
@@ -153,6 +185,7 @@ describe('spell-overlay - filterRenderableOverlays helper', () => {
             { id: 'b', shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 0, color: 'red' },
             { id: 'c', shape: 'sphere', startGridX: 'x', startGridY: 1, radiusFt: 5, color: 'red' },
             { id: 'd', shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 5 },
+            { id: 'e', shape: 'cone', startGridX: 1, startGridY: 1, distanceFt: 60, coneAngle: 400, color: 'red' },
         ];
         expect(filterRenderableOverlays('c', bad)).toEqual([]);
     });

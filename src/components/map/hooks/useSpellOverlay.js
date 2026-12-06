@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import useSSEEqualityGuard from '../../../hooks/runtime/useSSEEqualityGuard.js';
 import useDeleteRequest from '../../common/useDeleteRequest.js';
 import { fetchSpellOverlays } from '../../../services/maps/spellOverlayService.js';
@@ -38,11 +38,11 @@ const skipNullRows = (rows, lane) => {
 // derefs .id. Non-array payloads pass through — the lanes' own
 // `newOverlays?.length` gates own them.
 const parseOverlayEvent = (data) => {
-    const { action, overlays, overlayId } = data || {};
-    return { action, overlayId, newOverlays: Array.isArray(overlays) ? skipNullRows(overlays, 'SSE') : overlays };
+    const { action, overlays, overlayId, mapName } = data || {};
+    return { action, overlayId, mapName, newOverlays: Array.isArray(overlays) ? skipNullRows(overlays, 'SSE') : overlays };
 };
 
-function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
+function useSpellOverlay(campaignName, mapName, { onWriteRejected } = {}) {
     const [overlays, setOverlays] = useState([]);
     const setOverlaysG = useSSEEqualityGuard(setOverlays);
     const [pendingOverlay, setPendingOverlay] = useState(null);
@@ -50,10 +50,23 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
     const pendingRef = useRef(null);
     const campaignRef = useRef(campaignName);
     campaignRef.current = campaignName;
-    // Mirror of current overlays so the destructive-lane confirms can name the
-    // count/shape at click time without re-binding the useCallbacks.
-    const overlaysRef = useRef(overlays);
-    overlaysRef.current = overlays;
+    // Per-active-map scope law (owner ruling 2026-12-06, run BH): the
+    // transport is campaign-wide, but every row carries the slug of the
+    // board it was placed on and this board's view is the rows stamped with
+    // ITS mapName. The ref keeps the write lanes stable across map switches.
+    const mapRef = useRef(mapName);
+    mapRef.current = mapName;
+    const withMap = useCallback((overlay) => ({ ...overlay, mapName: mapRef.current }), []);
+
+    const visibleOverlays = useMemo(
+        () => (mapName ? overlays.filter(o => o.mapName === mapName) : []),
+        [overlays, mapName],
+    );
+    // Mirror of this board's overlays so the destructive-lane confirms can
+    // name the count/shape at click time without re-binding the useCallbacks
+    // — and so Clear All arms with the count the panel actually shows.
+    const overlaysRef = useRef(visibleOverlays);
+    overlaysRef.current = visibleOverlays;
 
     useEffect(() => {
         if (!campaignName) return;
@@ -105,24 +118,27 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
     // fail-fast-4xx posture every other write lane carries: roll the ghost
     // back by id and surface the server's own copy on the shared map-notice
     // toast (Map.jsx wires showMapNotice as onWriteRejected).
+    // The placing client stamps the active map's slug (per-map scope law).
     const addOverlay = useCallback((overlay) => {
-        setOverlays(prev => [...prev, overlay]);
-        sendAction('add', { overlays: [overlay] }).then(refusal => {
+        const row = withMap(overlay);
+        setOverlays(prev => [...prev, row]);
+        sendAction('add', { overlays: [row] }).then(refusal => {
             if (!refusal) return;
-            setOverlays(prev => prev.filter(o => o.id !== overlay.id));
+            setOverlays(prev => prev.filter(o => o.id !== row.id));
             onWriteRejected?.(refusal);
         });
-    }, [sendAction, onWriteRejected]);
+    }, [sendAction, onWriteRejected, withMap]);
 
     const updateOverlay = useCallback((overlay) => {
-        setOverlays(prev => prev.map(o => o.id === overlay.id ? overlay : o));
-        pendingRef.current = overlay;
+        const row = withMap(overlay);
+        setOverlays(prev => prev.map(o => o.id === row.id ? row : o));
+        pendingRef.current = row;
         if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = setTimeout(() => {
             pendingRef.current = null;
-            sendAction('update', { overlays: [overlay] });
+            sendAction('update', { overlays: [row] });
         }, UPDATE_DEBOUNCE_MS);
-    }, [sendAction]);
+    }, [sendAction, withMap]);
 
     // Benign UI-category timer cleanup (fix#337S #914): a pending debounce must
     // never POST after unmount — clear the timer and drop the pending payload.
@@ -135,14 +151,15 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
     }, []);
 
     const updateOverlayImmediate = useCallback((overlay) => {
-        setOverlays(prev => prev.map(o => o.id === overlay.id ? overlay : o));
+        const row = withMap(overlay);
+        setOverlays(prev => prev.map(o => o.id === row.id ? row : o));
         if (debounceTimerRef.current) {
             clearTimeout(debounceTimerRef.current);
             debounceTimerRef.current = null;
         }
         pendingRef.current = null;
-        sendAction('update', { overlays: [overlay] });
-    }, [sendAction]);
+        sendAction('update', { overlays: [row] });
+    }, [sendAction, withMap]);
 
     // The board is a party-collab space (owner ruling 2026-10-30): every tab
     // may remove/clear, but both lanes are destructive to EVERYONE's overlays,
@@ -174,15 +191,18 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
     }, [requestDelete, sendAction]);
 
     const clearOverlays = useCallback(() => {
-        // Count read at arm time; the count-noun gate (cosmetic, backlog
-        // 2026-10-30) lives in the modal copy: 1 overlay reads "1 spell
-        // overlay", never "1 spell overlays".
+        // Count read at arm time from THIS board's view — Clear All is
+        // board-scoped (owner ruling 2026-12-06): it clears only the active
+        // map's rows, other maps' rows survive. The count-noun gate
+        // (cosmetic, backlog 2026-10-30) lives in the modal copy: 1 overlay
+        // reads "1 spell overlay", never "1 spell overlays".
         requestDelete({
             kind: 'clear',
             count: overlaysRef.current.length,
             confirm: () => {
-                setOverlays([]);
-                sendAction('clear');
+                const clearedMap = mapRef.current;
+                setOverlays(prev => prev.filter(o => o.mapName !== clearedMap));
+                sendAction('clear', { mapName: clearedMap });
             },
         });
     }, [requestDelete, sendAction]);
@@ -191,7 +211,7 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
         if (!event || !event.key || !event.key.startsWith(SSE_EVENT_KEY_PREFIX)) return;
         if (event.key !== `${SSE_EVENT_KEY_PREFIX}${campaignName}`) return;
 
-        const { action, newOverlays, overlayId } = parseOverlayEvent(event.data);
+        const { action, newOverlays, overlayId, mapName: eventMapName } = parseOverlayEvent(event.data);
         switch (action) {
             case 'add':
                 if (newOverlays?.length) {
@@ -216,7 +236,11 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
                   }
                 break;
             case 'clear':
-                setOverlaysG([]);
+                // Board-scoped clear (owner ruling 2026-12-06): the frame
+                // names the map that was cleared, so other maps' rows stay.
+                if (eventMapName) {
+                    setOverlaysG(prev => prev.filter(o => o.mapName !== eventMapName));
+                }
                 break;
             default:
                 break;
@@ -224,7 +248,9 @@ function useSpellOverlay(campaignName, _mapName, { onWriteRejected } = {}) {
         }, [campaignName, setOverlaysG]);
 
     return {
-        overlays,
+        // This board's view: campaign-wide store filtered to rows stamped
+        // with the active map's slug (per-map scope law).
+        overlays: visibleOverlays,
         pendingOverlay,
         setPendingOverlay,
         addOverlay,

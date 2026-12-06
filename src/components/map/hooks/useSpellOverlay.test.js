@@ -51,8 +51,10 @@ vi.mock('../../../services/maps/spellOverlayService.js', () => ({
 describe('useSpellOverlay', () => {
   const campaignName = 'test-campaign';
   const URL = '/spell-overlay?campaign=test-campaign';
-  const o1 = { id: 'o1', name: 'Fireball', radius: 20 };
-  const o2 = { id: 'o2', name: 'Cone', angle: 60 };
+  // Per-map scope law (owner ruling 2026-12-06): the hook's `overlays` view
+  // is the rows stamped with the active board's slug, so fixtures ride it.
+  const o1 = { id: 'o1', name: 'Fireball', radius: 20, mapName: 'test-map' };
+  const o2 = { id: 'o2', name: 'Cone', angle: 60, mapName: 'test-map' };
 
   let fetchSpy;
   let confirmSpy;
@@ -76,8 +78,8 @@ describe('useSpellOverlay', () => {
     renderHook(() => useSpellOverlay(campaign, map));
 
   it('adopts server overlays verbatim on mount, deduping by id against local adds', async () => {
-    const srv1 = { id: 's1', name: 'Server', radius: 10 };
-    const srv2 = { id: 's2', name: 'Server2', radius: 15 };
+    const srv1 = { id: 's1', name: 'Server', radius: 10, mapName: 'test-map' };
+    const srv2 = { id: 's2', name: 'Server2', radius: 15, mapName: 'test-map' };
     fetchSpellOverlays.mockResolvedValue([srv1, srv2]);
     const { result } = getHook();
     expect(fetchSpellOverlays).toHaveBeenCalledTimes(1);
@@ -87,7 +89,8 @@ describe('useSpellOverlay', () => {
     });
     await act(async () => {});
     expect(result.current.overlays).toEqual([
-      { id: 's1', name: 'Local', radius: 20 },
+      // addOverlay stamps the active map's slug on the optimistic row.
+      { id: 's1', name: 'Local', radius: 20, mapName: 'test-map' },
       srv2,
     ]);
 
@@ -103,9 +106,9 @@ describe('useSpellOverlay', () => {
   // shape-derived label with the honest generic fallback, and the count
   // frozen from the board at arm time — plus that arming writes nothing.
   it('applies local mutations immediately and derives exact destructive-lane descriptors without writing on arm', () => {
-    const sphere = { id: 'sp1', shape: 'sphere', radiusFt: 20 };
-    const cube = { id: 'cb1', shape: 'cube', sizeFt: 15 };
-    const sphereV2 = { id: 'sp1', shape: 'sphere', radiusFt: 40 };
+    const sphere = { id: 'sp1', shape: 'sphere', radiusFt: 20, mapName: 'test-map' };
+    const cube = { id: 'cb1', shape: 'cube', sizeFt: 15, mapName: 'test-map' };
+    const sphereV2 = { id: 'sp1', shape: 'sphere', radiusFt: 40, mapName: 'test-map' };
     const { result } = getHook();
     act(() => {
       result.current.addOverlay(sphere);
@@ -163,7 +166,7 @@ describe('useSpellOverlay', () => {
     ).toEqual([
       [URL, 'POST', { action: 'add', overlays: [o1] }],
       [URL, 'POST', { action: 'remove', overlayId: 'o1' }],
-      [URL, 'POST', { action: 'clear' }],
+      [URL, 'POST', { action: 'clear', mapName: 'test-map' }],
     ]);
     expect(result.current.overlays).toEqual([]);
     // Every leg stayed native-confirm-free.
@@ -203,7 +206,7 @@ describe('useSpellOverlay', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy).toHaveBeenCalledWith(
       URL,
-      expect.objectContaining({ body: JSON.stringify({ action: 'update', overlays: [{ id: 'o1', name: 'Fireball', radius: 50 }] }) }),
+      expect.objectContaining({ body: JSON.stringify({ action: 'update', overlays: [{ id: 'o1', name: 'Fireball', radius: 50, mapName: 'test-map' }] }) }),
     );
     act(() => {
       vi.advanceTimersByTime(500);
@@ -240,13 +243,13 @@ describe('useSpellOverlay', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy).toHaveBeenCalledWith(
       URL,
-      expect.objectContaining({ body: JSON.stringify({ action: 'update', overlays: [{ id: 'o1', name: 'Fireball', radius: 40 }] }) }),
+      expect.objectContaining({ body: JSON.stringify({ action: 'update', overlays: [{ id: 'o1', name: 'Fireball', radius: 40, mapName: 'test-map' }] }) }),
     );
     act(() => {
       vi.advanceTimersByTime(500);
     });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(result.current.overlays).toEqual([{ id: 'o1', name: 'Fireball', radius: 40 }]);
+    expect(result.current.overlays).toEqual([{ id: 'o1', name: 'Fireball', radius: 40, mapName: 'test-map' }]);
   });
 
   it('adopts SSE add/update/remove/clear payloads verbatim and survives echoed events', () => {
@@ -255,7 +258,7 @@ describe('useSpellOverlay', () => {
       result.current.addOverlay(o1);
     });
     const sse = (data) => ({ key: 'spell-overlay-test-campaign', data });
-    const o1v2 = { id: 'o1', name: 'Fireball Updated', radius: 30 };
+    const o1v2 = { id: 'o1', name: 'Fireball Updated', radius: 30, mapName: 'test-map' };
 
     act(() => {
       // add: appends new verbatim, dedupes existing id (first bytes win)
@@ -279,7 +282,9 @@ describe('useSpellOverlay', () => {
     expect(result.current.overlays).toEqual([o1v2]);
 
     act(() => {
-      result.current.handleSSEEvent(sse({ action: 'clear' }));
+        // Board-scoped clear frames carry the cleared map's slug (other
+        // maps' rows survive — pinned in useSpellOverlay.map-scope.test.js).
+      result.current.handleSSEEvent(sse({ action: 'clear', mapName: 'test-map' }));
     });
     expect(result.current.overlays).toEqual([]);
   });

@@ -46,6 +46,7 @@ const validSphere = (overrides = {}) => ({
     distanceFt: 0,
     sizeFt: 0,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...overrides,
 });
 
@@ -95,6 +96,70 @@ describe('spell-overlay - transport-shape guard', () => {
         expect(spellOverlayData.has('test-campaign')).toBe(false);
     });
 
+    // Backlog 2026-12-06 BH: the panel declares [min,max] per param (the cone
+    // spread 1–360) and clamps typing there, but a crafted POST used to sail
+    // past the positive-only guard and PERSIST (a coneAngle:400 row lived on
+    // disk). Out-of-range params are refused with the same named-400 family,
+    // the shared PARAM_BOUNDS table, and zero mutation.
+    it('400s the witnessed crafted cone coneAngle:400, naming the ceiling — nothing stored or published', async () => {
+        const res = await post({
+            action: 'add',
+            overlays: [validSphere({ shape: 'cone', coneAngle: 400, distanceFt: 60 })],
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/Spell overlay rejected/);
+        expect(res.body.error).toMatch(/coneAngle must be at most 360 for a cone \(got 400\)/);
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['cone coneAngle 0.5 (below min)', { shape: 'cone', coneAngle: 0.5, distanceFt: 60 }, /coneAngle must be at least 1 for a cone/],
+        ['sphere radiusFt 2 (below min)', { radiusFt: 2 }, /radiusFt must be at least 5 for a sphere/],
+        ['cube sizeFt 4 (below min)', { shape: 'cube', sizeFt: 4 }, /sizeFt must be at least 5 for a cube/],
+        ['line widthFt 1 (below min)', { shape: 'line', distanceFt: 60, widthFt: 1 }, /widthFt must be at least 5 for a line/],
+        ['cone distanceFt 3 (below min)', { shape: 'cone', coneAngle: 53, distanceFt: 3 }, /distanceFt must be at least 5 for a cone/],
+    ])('400s a %s row', async (_label, transport, copy) => {
+        const res = await post({ action: 'add', overlays: [validSphere(transport)] });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(copy);
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
+    });
+
+    it('accepts the boundary values the panel clamps TO: coneAngle 360 and radiusFt 5 land', async () => {
+        const wideCone = validSphere({ id: 'cone-max', shape: 'cone', coneAngle: 360, distanceFt: 60, radiusFt: 0 });
+        const tinySphere = validSphere({ id: 'sph-min', radiusFt: 5 });
+
+        expect((await post({ action: 'add', overlays: [wideCone] })).status).toBe(200);
+        expect((await post({ action: 'add', overlays: [tinySphere] })).status).toBe(200);
+        expect(spellOverlayData.get('test-campaign').map(o => o.id)).toEqual(['cone-max', 'sph-min']);
+    });
+
+    it('never bounds-checks shape-irrelevant params — a sphere row keeps its DEFAULTS coneAngle:0 verbatim', async () => {
+        const res = await post({ action: 'add', overlays: [validSphere({ radiusFt: 20, coneAngle: 400 })] });
+
+        expect(res.status).toBe(200);
+        expect(spellOverlayData.get('test-campaign')[0].coneAngle).toBe(400);
+    });
+
+    it('400s an out-of-range UPDATE payload and leaves the stored row byte-unchanged', async () => {
+        const original = validSphere({ id: 'cone-1', shape: 'cone', coneAngle: 53, distanceFt: 60, radiusFt: 0 });
+        spellOverlayData.set('test-campaign', [original]);
+
+        const res = await post({
+            action: 'update',
+            overlays: [validSphere({ id: 'cone-1', shape: 'cone', coneAngle: 720, distanceFt: 60, radiusFt: 0 })],
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/coneAngle must be at most 360 for a cone \(got 720\)/);
+        expect(spellOverlayData.get('test-campaign')).toEqual([original]);
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
     it('400s a non-array overlays value on add/update instead of iterating it', async () => {
         for (const action of ['add', 'update']) {
             const res = await post({ action, overlays: 'not-an-array' });
@@ -133,6 +198,27 @@ describe('spell-overlay - transport-shape guard', () => {
         expect(publishSpy).not.toHaveBeenCalled();
     });
 
+    // Per-active-map scope law (owner ruling 2026-12-06, run BH): every row
+    // names the map (slug) it was placed on. An otherwise-perfect row with a
+    // missing/empty/non-string mapName belongs to no board and is refused
+    // with the same named-400 family, persisting nothing.
+    it.each([
+        ['absent mapName', {}],
+        ['empty mapName', { mapName: '' }],
+        ['blank mapName', { mapName: '   ' }],
+        ['non-string mapName', { mapName: 42 }],
+        ['null mapName', { mapName: null }],
+    ])('400s an add with %s, naming the mapName field — nothing stored or published', async (_label, extra) => {
+        // undefined drops the key entirely through JSON serialization.
+        const res = await post({ action: 'add', overlays: [validSphere({ mapName: undefined, ...extra })] });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/mapName must be a non-empty string naming the map the overlay is placed on/);
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
     it('valid-shape writes are byte-identical in behavior: add appends verbatim, update replaces, remove/clear stay open', async () => {
         const sphere = validSphere();
         const addRes = await post({ action: 'add', overlays: [sphere] });
@@ -154,22 +240,32 @@ describe('spell-overlay - transport-shape guard', () => {
         expect(removeRes.status).toBe(200);
         expect(spellOverlayData.get('test-campaign')).toEqual([]);
 
-        const clearRes = await post({ action: 'clear' });
+        const clearRes = await post({ action: 'clear', mapName: 'test-map' });
         expect(clearRes.status).toBe(200);
     });
 
-    it('remove/clear lanes never shape-validate — a legacy corrupt row on the board is still liftable', async () => {
+    it('remove never shape-validates — a legacy corrupt row on the board is still liftable', async () => {
         const legacyJunk = { id: 'legacy-1', name: 'Fireball', level: 3 };
         spellOverlayData.set('test-campaign', [legacyJunk]);
 
         const removeRes = await post({ action: 'remove', overlayId: 'legacy-1' });
         expect(removeRes.status).toBe(200);
         expect(spellOverlayData.get('test-campaign')).toEqual([]);
+    });
 
-        spellOverlayData.set('test-campaign', [legacyJunk]);
-        const clearRes = await post({ action: 'clear' });
-        expect(clearRes.status).toBe(200);
-        expect(spellOverlayData.get('test-campaign')).toEqual([]);
+    // Board-scoped clear (owner ruling 2026-12-06): a map-scoped clear drops
+    // ONLY the named map's rows — other maps' rows AND rows naming no map (a
+    // corrupt shape that survives only because the GET/boot screens already
+    // hide it) stay byte-unchanged.
+    it('clear drops only the named map\'s rows — foreign-map and mapless rows survive', async () => {
+        const onA = validSphere({ id: 'a-1', mapName: 'map-a' });
+        const onB = validSphere({ id: 'b-1', mapName: 'map-b' });
+        const mapless = { id: 'junk-1', name: 'Fireball', level: 3 };
+        spellOverlayData.set('test-campaign', [onA, onB, mapless]);
+
+        const res = await post({ action: 'clear', mapName: 'map-a' });
+        expect(res.status).toBe(200);
+        expect(spellOverlayData.get('test-campaign')).toEqual([onB, mapless]);
     });
 
     it('400s absent/null/empty overlays payloads, naming the overlays field (2026-12-05 BD)', async () => {

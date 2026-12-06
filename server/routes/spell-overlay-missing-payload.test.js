@@ -49,6 +49,7 @@ const validSphere = (overrides = {}) => ({
     startGridY: 4,
     radiusFt: 20,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...overrides,
 });
 
@@ -86,6 +87,8 @@ describe('spell-overlay - missing-payload 400s', () => {
         ['remove without overlayId', { action: 'remove' }],
         ['remove with null overlayId', { action: 'remove', overlayId: null }],
         ['remove with empty-string overlayId', { action: 'remove', overlayId: '' }],
+        ['clear without mapName (board-scope law, 2026-12-06)', { action: 'clear' }],
+        ['clear with empty mapName', { action: 'clear', mapName: '' }],
     ])('a refused %s request mutates nothing — no store entry, no markDirty, no publish', async (_label, body) => {
         const res = await post(body);
 
@@ -125,7 +128,7 @@ describe('spell-overlay - missing-payload 400s', () => {
         expect(res.body).toEqual({ error: 'Unknown spell-overlay action: "frobnicate"' });
     });
 
-    it('happy paths are untouched: valid add/update/remove answer 200, clear needs no payload', async () => {
+    it('happy paths are untouched: valid add/update/remove answer 200; clear needs its mapName', async () => {
         const sphere = validSphere();
         const addRes = await post({ action: 'add', overlays: [sphere] });
         expect(addRes.status).toBe(200);
@@ -141,7 +144,7 @@ describe('spell-overlay - missing-payload 400s', () => {
         expect(removeRes.status).toBe(200);
         expect(spellOverlayData.get('test-campaign')).toEqual([]);
 
-        const clearRes = await post({ action: 'clear' });
+        const clearRes = await post({ action: 'clear', mapName: 'test-map' });
         expect(clearRes.status).toBe(200);
         expect(clearRes.body).toEqual({ ok: true });
         expect(publishSpy).toHaveBeenCalledTimes(4);

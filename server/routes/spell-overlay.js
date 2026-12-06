@@ -2,6 +2,7 @@ import express from 'express';
 import { publish, spellOverlayData, markDirty } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getCampaignLock, activeCampaignLockAllows, blockRequest } from '../utils/campaignLock.js';
+import { PARAM_BOUNDS, isParamInBounds, isValidMapName } from '../../src/models/SpellOverlay.js';
 
 const router = express.Router();
 
@@ -67,6 +68,19 @@ const SHAPE_SIZE_KEYS = {
 
 const isPositiveNumber = (value) => Number.isFinite(value) && value > 0;
 
+// Names a size-param bounds violation (shared PARAM_BOUNDS table), or null
+// when every size key sits inside its declared [min,max]. The panel clamps
+// typed input to these, and a crafted POST outside them is refused with the
+// same named-400 family, never persisted (backlog 2026-12-06 BH: a coneAngle
+// of 400 used to sail past the positive-only guard and persist on disk).
+function paramBoundsProblem(overlay, sizeKeys) {
+    const key = sizeKeys.find((k) => !isParamInBounds(k, overlay[k]));
+    if (!key) return null;
+    const { min, max } = PARAM_BOUNDS[key];
+    const limit = max !== undefined && overlay[key] > max ? `at most ${max}` : `at least ${min}`;
+    return `${key} must be ${limit} for a ${overlay.shape} (got ${overlay[key]})`;
+}
+
 // Names the first thing a renderable overlay is missing, or null when the
 // item matches the canonical transport shape.
 function overlayShapeProblem(overlay) {
@@ -84,8 +98,19 @@ function overlayShapeProblem(overlay) {
     if (badSize) {
         return `${badSize} must be a positive number for a ${overlay.shape}`;
     }
+    const boundsProblem = paramBoundsProblem(overlay, sizeKeys);
+    if (boundsProblem) {
+        return boundsProblem;
+    }
     if (typeof overlay.color !== 'string' || overlay.color.trim() === '') {
         return 'color must be a color string';
+    }
+    // Per-active-map scope law (owner ruling 2026-12-06, run BH): every row
+    // names the map (slug) it was placed on. A mapless row belongs to no
+    // board, so it is invalid — the GET/boot screens drop pre-existing ones
+    // through this same guard.
+    if (!isValidMapName(overlay.mapName)) {
+        return 'mapName must be a non-empty string naming the map the overlay is placed on';
     }
     return null;
 }
@@ -128,7 +153,7 @@ const storedId = (overlay) => overlay?.id;
 // it wrote the shared board. Rows themselves ride the shared shape guard.
 function overlayPayloadError(action, overlays) {
     if (overlays !== undefined && overlays !== null && !Array.isArray(overlays)) {
-        return `Spell overlay rejected: overlays must be an array of overlay objects — got ${typeof overlays}. Expected { id, shape, startGridX, startGridY, … } with finite coordinates and a positive size for the shape (e.g. radiusFt for a sphere).`;
+        return `Spell overlay rejected: overlays must be an array of overlay objects — got ${typeof overlays}. Expected { id, shape, startGridX, startGridY, mapName, … } with finite coordinates, a positive size for the shape (e.g. radiusFt for a sphere), and the map slug the zone is placed on.`;
     }
     if (!overlays || overlays.length === 0) {
         return `Spell overlay rejected: the ${action} action requires a non-empty overlays array — the payload carried no overlays. Expected { action: "${action}", overlays: [{ id, shape, startGridX, startGridY, … }] }.`;
@@ -136,7 +161,7 @@ function overlayPayloadError(action, overlays) {
     for (const overlay of overlays) {
         const problem = overlayShapeProblem(overlay);
         if (problem) {
-            return `Spell overlay rejected: every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere) and a color string — ${problem}.`;
+            return `Spell overlay rejected: every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — ${problem}.`;
         }
     }
     return null;
@@ -147,12 +172,13 @@ function overlayPayloadError(action, overlays) {
 // field (backlog 2026-11-02 BD: arbitrary coord keys like x/y/radius used to
 // 200 and NaN-poison every tab's board; 2026-12-05 BD run: absent/empty
 // payloads used to answer a silent 200 no-op), removes without an overlayId,
-// and removes of ids absent from the campaign's list. Returns an error
-// message, or null when accepted. Runs AFTER the campaign 400 and the lock
-// 403 (ordering is pinned by tests); a rejected request must never touch
-// spellOverlayData, markDirty, or publish(), so it mutates nothing in memory
-// or on disk.
-function overlayValidationError(campaign, action, overlayId, overlays) {
+// removes of ids absent from the campaign's list, and clears without a
+// mapName (per-active-map scope law, owner ruling 2026-12-06: Clear All is
+// board-scoped, so it must name the board). Returns an error message, or
+// null when accepted. Runs AFTER the campaign 400 and the lock 403 (ordering
+// is pinned by tests); a rejected request must never touch spellOverlayData,
+// markDirty, or publish(), so it mutates nothing in memory or on disk.
+function overlayValidationError(campaign, action, overlayId, overlays, mapName) {
     if (typeof action !== 'string' || !VALID_ACTIONS.has(action)) {
         return `Unknown spell-overlay action: ${JSON.stringify(action) ?? String(action)}`;
     }
@@ -168,14 +194,19 @@ function overlayValidationError(campaign, action, overlayId, overlays) {
             return `No overlay with id ${overlayId}`;
         }
     }
+    if (action === 'clear' && !isValidMapName(mapName)) {
+        return 'Spell overlay rejected: the clear action requires a mapName naming the map whose overlays to clear — the payload carried no mapName.';
+    }
     return null;
 }
 
 // Accepted mutations only — validation already guaranteed a non-empty
-// overlays array for add/update and a live overlayId for remove, so no
-// defensive length/truthiness gates remain here. Persists overlay state
-// in-memory so it survives view switches.
-function applyOverlayAction(campaign, action, overlays, overlayId) {
+// overlays array for add/update, a live overlayId for remove, and a mapName
+// for clear, so no defensive length/truthiness gates remain here. Persists
+// overlay state in-memory so it survives view switches. CLEAR IS BOARD-SCOPED
+// (owner ruling 2026-12-06): it drops only the named map's rows; every other
+// map's rows survive untouched.
+function applyOverlayAction(campaign, action, overlays, overlayId, mapName) {
     if (!spellOverlayData.has(campaign)) {
         spellOverlayData.set(campaign, []);
     }
@@ -200,7 +231,10 @@ function applyOverlayAction(campaign, action, overlays, overlayId) {
             spellOverlayData.set(campaign, spellOverlayData.get(campaign).filter(o => storedId(o) !== overlayId));
             break;
         case 'clear':
-            spellOverlayData.set(campaign, []);
+            // `?.` keeps the traversal safe against a legacy corrupt row in
+            // the stored array (the storedId() law above); such a row names no
+            // map and survives — read-path screens already hide it.
+            spellOverlayData.set(campaign, spellOverlayData.get(campaign).filter(o => o?.mapName !== mapName));
             break;
     }
 }
@@ -213,21 +247,24 @@ router.post('/spell-overlay', asyncHandler((req, res) => {
     if (refuseLockedOffTargetWrite(req, res, campaign)) {
         return;
     }
-    const { action, overlays, overlayId } = req.body || {};
+    const { action, overlays, overlayId, mapName } = req.body || {};
 
-    const validationError = overlayValidationError(campaign, action, overlayId, overlays);
+    const validationError = overlayValidationError(campaign, action, overlayId, overlays, mapName);
     if (validationError) {
         return res.status(400).json({ error: validationError });
     }
 
-    applyOverlayAction(campaign, action, overlays, overlayId);
+    applyOverlayAction(campaign, action, overlays, overlayId, mapName);
 
     // Ride the shared debounced cache→disk lane (same as change-data) so
     // placed zones survive an API restart. Locked off-target writes and
     // invalid requests already returned and never reach this.
     markDirty(campaign);
 
-    publish(`spell-overlay-${campaign}`, { action, overlays, overlayId }, campaign);
+    // mapName rides the frame so client filters scope add/update/remove/clear
+    // merges per board (rows carry their map; the transport stays
+    // campaign-wide by design).
+    publish(`spell-overlay-${campaign}`, { action, overlays, overlayId, mapName }, campaign);
     res.json({ ok: true });
 }));
 

@@ -104,7 +104,7 @@ describe('spell-overlay confirm dialog mount (Map.jsx)', () => {
     // being armed — and unmounts again at zero overlays + disarmed.
     it('surfaces the overlay management panel while overlays exist, never armed', async () => {
         overlayState = defaultOverlayState({
-            overlays: [createOverlay('sphere', 2, 2)],
+            overlays: [createOverlay('sphere', 2, 2, 0, { mapName: 'test-map' })],
         });
         const { container } = renderMap();
         await waitFor(() => expect(document.querySelector('svg.grid-svg')).toBeTruthy());
@@ -119,7 +119,7 @@ describe('spell-overlay confirm dialog mount (Map.jsx)', () => {
 
     it('hides the management panel again once the last overlay is gone (still disarmed)', async () => {
         overlayState = defaultOverlayState({
-            overlays: [createOverlay('sphere', 2, 2)],
+            overlays: [createOverlay('sphere', 2, 2, 0, { mapName: 'test-map' })],
         });
         const { container, rerender } = renderMap();
         await waitFor(() => expect(document.querySelector('svg.grid-svg')).toBeTruthy());

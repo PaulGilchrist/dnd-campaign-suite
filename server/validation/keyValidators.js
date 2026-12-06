@@ -324,7 +324,7 @@ function describeJsonValue(value) {
 function overlayRowsProblem(rows) {
     const badRow = rows.findIndex((row) => !isValidOverlay(row));
     if (badRow === -1) return null;
-    return 'every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere) and a color string — '
+    return 'every overlay needs a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — '
         + `row ${badRow} does not match (${describeJsonValue(rows[badRow])})`;
 }
 

@@ -30,18 +30,21 @@ function createTestApp() {
 }
 
 // The route now 400s add/update items that are not renderable overlays
-// (improvement 2026-11-02 BD — junk coord keys used to poison every board).
-// POSTed fixtures ride a real createOverlay-style sphere under their probe
-// fields. In-memory spellOverlayData.set seeding ALSO uses renderable rows:
-// since improvement 2026-11-02 BF, GET screens its snapshot through the same
-// shape guard (read-path filter), so bare name/level rows would be dropped
-// from the response (the drop itself is pinned in spell-overlay-get-filter.test.js).
+// (improvement 2026-11-02 BD — junk coord keys used to poison every board),
+// and every row must name its map (per-active-map scope law, owner ruling
+// 2026-12-06). POSTed fixtures ride a real createOverlay-style sphere under
+// their probe fields. In-memory spellOverlayData.set seeding ALSO uses
+// renderable rows: since improvement 2026-11-02 BF, GET screens its snapshot
+// through the same shape guard (read-path filter), so bare name/level rows
+// would be dropped from the response (the drop itself is pinned in
+// spell-overlay-get-filter.test.js).
 const overlay = (item) => ({
     shape: 'sphere',
     startGridX: 0,
     startGridY: 0,
     radiusFt: 20,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...item,
 });
 
@@ -658,12 +661,12 @@ describe('spell-overlay - POST /spell-overlay', () => {
         });
     });
 
-    describe('clear action', () => {
-        it('should clear all overlays for a campaign', async () => {
+    describe('clear action (board-scoped — owner ruling 2026-12-06)', () => {
+        it('should clear every overlay placed on the named map', async () => {
             spellOverlayData.set('test-campaign', [
-                { id: 'overlay-1', name: 'Fireball', level: 3 },
-                { id: 'overlay-2', name: 'Shield', level: 1 },
-                { id: 'overlay-3', name: 'Mage Armor', level: 1 },
+                overlay({ id: 'overlay-1', name: 'Fireball', level: 3 }),
+                overlay({ id: 'overlay-2', name: 'Shield', level: 1 }),
+                overlay({ id: 'overlay-3', name: 'Mage Armor', level: 1 }),
             ]);
 
             const app = createTestApp();
@@ -671,6 +674,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
                 .post('/spell-overlay?campaign=test-campaign')
                 .send({
                     action: 'clear',
+                    mapName: 'test-map',
                 });
 
             expect(res.status).toBe(200);
@@ -687,6 +691,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
                 .post('/spell-overlay?campaign=test-campaign')
                 .send({
                     action: 'clear',
+                    mapName: 'test-map',
                 });
 
             expect(res.status).toBe(200);
@@ -695,9 +700,9 @@ describe('spell-overlay - POST /spell-overlay', () => {
             expect(spellOverlayData.get('test-campaign')).toEqual([]);
         });
 
-        it('should clear all overlays leaving the campaign key in the store', async () => {
+        it('should clear leaving the campaign key in the store', async () => {
             spellOverlayData.set('test-campaign', [
-                { id: 'overlay-1', name: 'Fireball', level: 3 },
+                overlay({ id: 'overlay-1', name: 'Fireball', level: 3 }),
             ]);
 
             const app = createTestApp();
@@ -705,6 +710,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
                 .post('/spell-overlay?campaign=test-campaign')
                 .send({
                     action: 'clear',
+                    mapName: 'test-map',
                 });
 
             expect(res.status).toBe(200);
@@ -712,6 +718,23 @@ describe('spell-overlay - POST /spell-overlay', () => {
             // The campaign key should still exist in the Map (with empty array)
             expect(spellOverlayData.has('test-campaign')).toBe(true);
             expect(spellOverlayData.get('test-campaign')).toEqual([]);
+        });
+
+        it('400s a clear without a mapName, naming the missing field', async () => {
+            spellOverlayData.set('test-campaign', [
+                overlay({ id: 'overlay-1', name: 'Fireball', level: 3 }),
+            ]);
+
+            const app = createTestApp();
+            const res = await request(app)
+                .post('/spell-overlay?campaign=test-campaign')
+                .send({ action: 'clear' });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/^Spell overlay rejected: the clear action requires a mapName/);
+            expect(publishSpy).not.toHaveBeenCalled();
+            expect(markDirtySpy).not.toHaveBeenCalled();
+            expect(spellOverlayData.get('test-campaign')).toHaveLength(1);
         });
     });
 
@@ -752,17 +775,18 @@ describe('spell-overlay - POST /spell-overlay', () => {
             expect(markDirtySpy).toHaveBeenCalledWith('test-campaign');
         });
 
-        it('should publish clear action without overlays or overlayId', async () => {
+        it('should publish clear action with its mapName and no overlays or overlayId', async () => {
             const app = createTestApp();
             await request(app)
                 .post('/spell-overlay?campaign=test-campaign')
                 .send({
                     action: 'clear',
+                    mapName: 'test-map',
                 });
 
             expect(publishSpy).toHaveBeenCalledWith(
                 'spell-overlay-test-campaign',
-                { action: 'clear', overlays: undefined, overlayId: undefined },
+                { action: 'clear', overlays: undefined, overlayId: undefined, mapName: 'test-map' },
                 'test-campaign'
             );
             expect(markDirtySpy).toHaveBeenCalledWith('test-campaign');
@@ -864,7 +888,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
 
         it('should not affect other campaigns when clearing one', async () => {
             spellOverlayData.set('campaign-a', [
-                { id: 'a-1', name: 'Fireball', level: 3 },
+                overlay({ id: 'a-1', name: 'Fireball', level: 3 }),
             ]);
             spellOverlayData.set('campaign-b', [
                 { id: 'b-1', name: 'Shield', level: 1 },
@@ -875,6 +899,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
                 .post('/spell-overlay?campaign=campaign-a')
                 .send({
                     action: 'clear',
+                    mapName: 'test-map',
                 });
 
             const storedA = spellOverlayData.get('campaign-a');
@@ -902,7 +927,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
             const app = createTestApp();
             const res = await request(app)
                 .post('/spell-overlay?campaign=test-campaign')
-                .send({ action: 'clear' });
+                .send({ action: 'clear', mapName: 'test-map' });
 
             expect(res.headers['content-type']).toMatch(/application\/json/);
         });
@@ -1192,6 +1217,7 @@ describe('spell-overlay - POST /spell-overlay', () => {
                 .post('/spell-overlay?campaign=test-campaign')
                 .send({
                     action: 'clear',
+                    mapName: 'test-map',
                 });
 
             stored = spellOverlayData.get('test-campaign');

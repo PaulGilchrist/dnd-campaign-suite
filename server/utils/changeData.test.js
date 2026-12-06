@@ -451,6 +451,7 @@ describe('changeData - spell overlay persistence', () => {
                 distanceFt: 0,
                 sizeFt: 0,
                 color: 'rgba(255,80,60,0.07)',
+                mapName: 'boot-map',
             }];
             vi.spyOn(fs, 'readdirSync').mockReturnValue([
                 { name: 'overlay-campaign', isDirectory: () => true },

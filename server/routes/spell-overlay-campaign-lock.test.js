@@ -42,6 +42,7 @@ const validOverlay = (item) => ({
     startGridY: 0,
     radiusFt: 20,
     color: 'rgba(255,80,60,0.07)',
+    mapName: 'test-map',
     ...item,
 });
 
@@ -214,6 +215,7 @@ describe('spell-overlay - campaign lock (out-of-namespace write guard)', () => {
                 startGridY: 1,
                 radiusFt: 20,
                 color: 'rgba(255,80,60,0.07)',
+                mapName: 'test-map',
             }]);
             const onTarget = await request(createTestApp())
                 .get('/spell-overlay?campaign=test-campaign');

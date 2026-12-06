@@ -26,8 +26,9 @@ const DRAG_HINT_SHAPES = [OverlayShape.CONE, OverlayShape.LINE, OverlayShape.CUB
 // input re-displayed the fallback (bug-overlay-falsy-param-placement-silent-
 // ghost), so a placement click committed a zero-size ghost row that only the
 // server's named 400 ever refused — silently. `??` (never `||`) keeps 0 a
-// visible value, and handleParamChange below makes falsy/below-min input
-// unreachable: the declared `min` is enforced at the input lane.
+// visible value, and handleParamChange below makes falsy/below-min/above-max
+// input unreachable: the field's declared [min,max] is enforced at the input
+// lane.
 const ShapeParamField = ({ field, value, onChange, disabled }) => (
     <label>
         {field.label}&nbsp;
@@ -116,16 +117,24 @@ const SpellOverlayControls = ({
     onCancelMode,
     isActive,
 }) => {
-    // Enforce each field's declared floor at the input lane: `0`, negatives
-    // and unparseable text used to land in state (and then in the placed
-    // row) while the input kept showing the fallback, so the next click
-    // POSTed a size the server refuses with a named 400.
+    // Enforce each field's declared floor AND ceiling at the input lane:
+    // `0`, negatives and unparseable text used to land in state (and then in
+    // the placed row) while the input kept showing the fallback, so the next
+    // click POSTed a size the server refuses with a named 400. An over-max
+    // value (a typed 400 into the cone's 1–360 spread) used to persist past
+    // the declared ceiling (backlog 2026-12-06 BH) — the clamp keeps state,
+    // face, and the placed row all inside the field's [min,max]. The numbers
+    // mirror PARAM_BOUNDS in src/models/SpellOverlay.js, which validators
+    // 400-crafts against.
     const handleParamChange = (param, value) => {
         const field = (PARAM_FIELDS[selectedShape] || []).find(f => f.param === param);
         const fallback = field ? field.fallback : 0;
         const numValue = parseFloat(value);
         const floor = field ? parseFloat(field.min) : 0;
-        const safeValue = Number.isFinite(numValue) ? Math.max(floor, numValue) : fallback;
+        const ceiling = field && field.max !== undefined ? parseFloat(field.max) : Infinity;
+        const safeValue = Number.isFinite(numValue)
+            ? Math.min(ceiling, Math.max(floor, numValue))
+            : fallback;
         setShapeParams(prev => ({ ...prev, [param]: safeValue }));
     };
 
