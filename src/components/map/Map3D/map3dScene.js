@@ -460,7 +460,7 @@ export class Map3DScene {
         this._buildFloorAndGrid(gridSize, bgFill);
         const effectiveWalls = computeEffectiveWalls(walls, items);
         this._buildWalls(effectiveWalls, fog, isLocalhost);
-        await this._buildPlacedItems(items, fog, isLocalhost);
+        await this._buildPlacedItems(items, fog, isLocalhost, gen);
         if (gen !== this.buildGen || this.disposed) return false;
         this._buildPlayers(players, fog, isLocalhost, playerAvatars, gen);
         this._buildNpcs(items, fog, isLocalhost, npcImages, gen);
@@ -603,7 +603,8 @@ export class Map3DScene {
     // of the 180/270 "flip" of the rotation. Wall-mounted props (torch sconce,
     // bookshelf) sit flush against the wall their back faces, moving to a new
     // wall as they rotate (rotation about the cell center).
-    _placePlacedItem(mesh, item, rot) {
+    _placePlacedItem(mesh, item) {
+        const rot = (item.rotation || 0) * Math.PI / 180;
         mesh.scale.setScalar(CELL_SIZE);
         let x = this.cellX(item.gridX);
         let z = this.cellZ(item.gridY);
@@ -623,7 +624,7 @@ export class Map3DScene {
         mesh.rotation.y = -rot + (item.open ? Math.PI / 2 : 0);
     }
 
-    async _buildPlacedItems(items, fog, isLocalhost) {
+    async _buildPlacedItems(items, fog, isLocalhost, gen) {
         for (const item of items || []) {
             if (isCreatureToken(item)) continue; // creatures are rendered as tokens
             // Players never see a secret-door model: hidden it is a wall, discovered
@@ -631,7 +632,12 @@ export class Map3DScene {
             if (item.type === 'secretDoor' && !isLocalhost) continue;
             if (!isItemVisible(item, fog, isLocalhost)) continue;
             const proto = await this._loadAsset(item.type);
-            if (this.disposed) return;
+            // Supersession re-check (buildGen law, twin of buildMap's stage
+            // guards): a foreign whole-doc PUT adopted while this generation
+            // awaited a cold asset load has already clearMap()-swapped
+            // this.mapGroup — appending now would stack a duplicate mesh into
+            // the NEWER generation (census {barrel: 2} for a one-barrel doc).
+            if (gen !== this.buildGen || this.disposed) return;
             // Registered GLB types census under their own name (_cloneAsset
             // tags); unregistered types land in the single `fallback` bucket
             // (_fallbackBox tags) — the HD proof lane for ghost props.
@@ -641,8 +647,7 @@ export class Map3DScene {
                     if (o.isMesh && o.material && o.material.name === 'wallmatch') o.material = this.wallMat;
                 });
             }
-            const rot = (item.rotation || 0) * Math.PI / 180;
-            this._placePlacedItem(mesh, item, rot);
+            this._placePlacedItem(mesh, item);
             if (isLocalhost && item.visible === false) this._setDimmed(mesh);
             this.mapGroup.add(mesh);
         }
