@@ -4,6 +4,40 @@ import { isCampaignKey } from '../../services/automation/common/campaignKeys.js'
 const stores = new Map();
 export const listeners = new Map();
 
+// Server-bucket presence knowledge (benign-404-noise improve 2026-12-06):
+// `${campaign}\u0000${characterKey}` → does the server hold an object bucket
+// under this change-data key? Blindly PATCHing a bucket the server does not
+// hold is answered by the documented honest 404 ("no object stored under this
+// key", campaigns-changedata.js), which the creation fallback below converts
+// into the whole-mirror POST — functionally correct, but the browser logs a
+// red `Failed to load resource … 404` line for every such probe (witnessed
+// once per cold enter on the auto-mounted sheet's hitPoints seed, run BH).
+// The enter-seam snapshot ALREADY carries this truth (the changeDataSnapshot
+// single-GET law — the data arrives, the old lane just never consulted it),
+// so App.jsx's adoptCharBucketsFromEntry marks presence for every roster char
+// and board row, and the write/echo lanes below keep the map current.
+// Tri-state law: UNDEFINED (never observed) ⇒ PATCH as before; FALSE ⇒ go
+// straight to the creation POST (zero probe); TRUE ⇒ PATCH merge lane.
+// A stale TRUE costs at most the old probe+fallback (fail-safe direction);
+// a stale FALSE ships the same whole-mirror bytes the fallback POST always
+// shipped (creation-race LWW face unchanged).
+const serverBucketPresence = new Map();
+
+function bucketPresenceKey(campaignName, characterKey) {
+    return `${campaignName}\u0000${characterKey}`;
+}
+
+/**
+ * Record whether the server holds a whole-bucket for a character/creature key
+ * in a campaign. Sole authoritative feeder is the enter-seam snapshot adopt
+ * (App.jsx adoptCharBucketsFromEntry, zero extra GETs); the write lanes and
+ * the SSE echo lane (App.jsx handleChangeKeyEvent) maintain it afterwards.
+ */
+export function markCharBucketServerPresence(campaignName, characterKey, present) {
+    if (!campaignName || !characterKey) return;
+    serverBucketPresence.set(bucketPresenceKey(campaignName, characterKey), !!present);
+}
+
 function valuesEqual(a, b) {
     if (a === b) return true;
     if (a === null || b === null) return a === b;
@@ -150,6 +184,8 @@ export function setRuntimeValue(characterKey, propertyName, value, campaignName)
  * Whole-mirror REPLACE POST to a character bucket. Since the two-tab field-merge
  * fix this is only the CREATION / undefined-value lane (see patchCharacterBucket);
  * setRuntimeObject's character-bucket batch still owns the full-store replace POST.
+ * An acknowledged creation means the server now holds the bucket — record it so
+ * subsequent commits ride the PATCH merge lane instead of re-probing.
  */
 function postCharacterBucketMirror(characterKey, store, campaignName) {
   return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
@@ -157,6 +193,9 @@ function postCharacterBucketMirror(characterKey, store, campaignName) {
     mode: 'cors',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ value: Object.fromEntries(store) })
+  }).then((res) => {
+    if (res && res.ok) markCharBucketServerPresence(campaignName, characterKey, true);
+    return res;
   });
 }
 
@@ -187,10 +226,17 @@ function postCharacterBucketMirror(characterKey, store, campaignName) {
  * select-bake never wrote, post-admin-clear resurrection, popup lanes writing
  * the paid key pre-creation) then rides the whole-mirror POST exactly once,
  * landing the same bytes the old lane did. Success is still ONE request per
- * commit.
+ * commit. When the enter-seam snapshot already told us the bucket is ABSENT
+ * (serverBucketPresence false — see markCharBucketServerPresence), the doomed
+ * probe is skipped and the commit rides the creation POST directly: the
+ * browser never logs the probe's honest-404 resource line.
  */
 function patchCharacterBucket(characterKey, store, changed, campaignName) {
   const url = `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
+  if (campaignName && serverBucketPresence.get(bucketPresenceKey(campaignName, characterKey)) === false) {
+    return postCharacterBucketMirror(characterKey, store, campaignName)
+      .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+  }
   return fetch(url, {
     method: 'PATCH',
     mode: 'cors',
@@ -303,6 +349,13 @@ export function setRuntimeObject(characterKey, fullObject, campaignName, skipSyn
                 mode: 'cors',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body)
+            }).then((res) => {
+                // An acknowledged char-bucket replace means the server holds
+                // the bucket now (creation via this lane included) — later
+                // slice commits ride the PATCH merge lane (presence law).
+                if (res && res.ok && !isCampaignBucket) {
+                    markCharBucketServerPresence(campaignName, characterKey, true);
+                }
             }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
         }
 

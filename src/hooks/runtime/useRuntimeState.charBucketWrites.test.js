@@ -23,6 +23,7 @@ import {
   getAllStoreKeys,
   getRuntimeValue,
   listeners,
+  markCharBucketServerPresence,
   setRuntimeBatch,
   setRuntimeValue,
   addStorageChangeListener,
@@ -203,5 +204,51 @@ describe('useRuntimeState — char-bucket commits ride the scoped PATCH lane', (
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(getRuntimeValue('AasimarTest', 'gold')).toBe(8888);
+  });
+
+  // Benign-404-noise improve (2026-12-06): the enter-seam snapshot already
+  // tells the client whether the server holds a bucket (markCharBucketServerPresence,
+  // fed by App.jsx adoptCharBucketsFromEntry — zero extra GETs). When it says
+  // ABSENT, the first commit must skip the doomed PATCH probe (whose honest
+  // 404 dirties the console) and ride the whole-mirror creation POST directly,
+  // then fall back onto the PATCH merge lane once the bucket exists.
+  it('a bucket marked ABSENT skips the PATCH probe: exactly ONE creation POST, zero PATCH, zero GETs', () => {
+    mockFetch();
+    markCharBucketServerPresence(CN, 'AasimarTest', false);
+
+    setRuntimeValue('AasimarTest', 'hitPoints', 143, CN);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].url).toBe(CHAR_URL);
+    expect(reqs[0].method).toBe('POST');
+    expect(reqs[0].body).toEqual({ value: { hitPoints: 143 } });
+  });
+
+  it('the marked-absent creation POST lands merge-lane parity: the NEXT commit PATCHes (presence re-armed by the acknowledged POST)', async () => {
+    mockFetch();
+    markCharBucketServerPresence(CN, 'AasimarTest', false);
+
+    setRuntimeValue('AasimarTest', 'hitPoints', 143, CN);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    global.fetch.mockClear();
+
+    setRuntimeValue('AasimarTest', 'gold', 8888, CN);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe('PATCH');
+    expect(reqs[0].body).toEqual({ value: { gold: 8888 } });
+  });
+
+  it('a bucket marked PRESENT keeps the plain PATCH merge lane (mark never suppresses a live lane)', () => {
+    mockFetch();
+    markCharBucketServerPresence(CN, 'AasimarTest', true);
+
+    setRuntimeValue('AasimarTest', 'gold', 42, CN);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe('PATCH');
   });
 });

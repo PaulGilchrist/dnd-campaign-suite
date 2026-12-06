@@ -168,7 +168,10 @@ describe('useRuntimeState — setRuntimeObject', () => {
     const consoleErrorSpy = vi.spyOn(console, 'error');
     global.fetch.mockRejectedValueOnce(new Error('network down'));
     expect(() => setRuntimeObject('test-char', { hp: 15 }, 'test-campaign')).not.toThrow();
-    await Promise.resolve(); // flush the .catch microtask
+    // Two hops now: the presence-marking .then sits before the .catch
+    // (benign-404-noise improve 2026-12-06), so the rejection reaches the
+    // error logger one microtask later.
+    await Promise.resolve(); await Promise.resolve();
     expect(consoleErrorSpy).toHaveBeenCalledWith('[useRuntimeState] Error:', expect.any(Error));
     consoleErrorSpy.mockRestore();
     expect(getRuntimeValue('test-char', 'hp')).toBe(15);

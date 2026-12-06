@@ -33,7 +33,7 @@ import Subscriber from './components/common/Subscriber.jsx';
 import CombatCues from './components/common/CombatCues.jsx';
 import CampaignReloadNotice from './components/common/CampaignReloadNotice/CampaignReloadNotice.jsx';
 import MapContextSync from './components/common/MapContextSync.jsx';
-import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores } from './hooks/runtime/useRuntimeState.js';
+import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores, markCharBucketServerPresence } from './hooks/runtime/useRuntimeState.js';
 import { applyServerOverride, trackedResourcesToStoreEntries } from './services/rules/trackedResources.js';
 import { usePostRestoreNotice } from './hooks/ui/usePostRestoreNotice.js';
 import { useBattleMasterSelectionVersion, battleMasterSelectionSerial } from './hooks/combat/battleMaster.js';
@@ -177,6 +177,15 @@ function handleChangeKeyEvent(event, campaignName) {
   if (!event.key.startsWith(prefix)) return;
   const storeKey = event.key.slice(prefix.length);
   syncCombatSummaryCache(storeKey, event.data, campaignName);
+  // Keep the serverBucketPresence tri-state current with the echo (see
+  // markCharBucketServerPresence, useRuntimeState.js): an OBJECT echo means
+  // the server holds a bucket under this key (adopted or created by any tab),
+  // a NULL echo is the authoritative eviction. Campaign-lane keys never ride
+  // the char-bucket PATCH lane, so they stay out of the map.
+  if (!isCampaignKey(storeKey)) {
+    if (event.data === null) markCharBucketServerPresence(campaignName, storeKey, false);
+    else if (typeof event.data === 'object') markCharBucketServerPresence(campaignName, storeKey, true);
+  }
   if (event.data === null || typeof event.data !== 'object') {
     // Null payloads are cleared-key echoes (POST null / key DELETE both publish
     // null from campaigns-changedata.js) and scalars are plain value updates
@@ -312,13 +321,18 @@ export const CAMPAIGN_ENTER_TIMEOUT_MS = 10000;
  * Memory-only set-if-absent adoption (seedCharServerKeys, the same lane the
  * character seed effect uses — skipSync law: an adopted snapshot is never
  * re-POSTed); it JOINS the settled entry read (zero extra GETs, single-GET
- * law). A null snapshot (failed read) seeds nothing: unknown ≠ empty.
+ * law). A null snapshot (failed read) seeds nothing: unknown ≠ empty. The
+ * same walk marks each creature's serverBucketPresence (useRuntimeState.js)
+ * so first writes into buckets the snapshot proves ABSENT ride the creation
+ * POST directly instead of eating the PATCH probe's honest-404 console line.
  */
 async function adoptCharBucketsFromEntry(campaignName, loaded) {
   const snapshot = await fetchCampaignChangeData(campaignName);
   if (!snapshot) return;
   for (const char of loaded) {
-    seedCharServerKeys(char.name, snapshot[char.name]);
+    const bucket = snapshot[char.name];
+    markCharBucketServerPresence(campaignName, char.name, serverBucketPresent(bucket));
+    seedCharServerKeys(char.name, bucket);
   }
   // Board-creature buckets (bug-visitor-delegated-runner-skips-friendly-fire-
   // confirm): an EB-joined monster/NPC has no character file, so it is absent
@@ -342,7 +356,9 @@ async function adoptCharBucketsFromEntry(campaignName, loaded) {
   // candidate-list law excludes them so no phantom store materializes.
   for (const row of snapshot.combatSummary?.creatures || []) {
     if (isSecondTurnEntry(row)) continue;
-    seedCharServerKeys(row.name, snapshot[row.name]);
+    const rowBucket = snapshot[row.name];
+    markCharBucketServerPresence(campaignName, row.name, serverBucketPresent(rowBucket));
+    seedCharServerKeys(row.name, rowBucket);
   }
 }
 
@@ -560,6 +576,16 @@ function useRuntimeSeedAndRebake(campaignName, computedCharacters, isLocalhost, 
   }, [computedCharacters, campaignName]);
   useCombatSummaryHydrationRebake(campaignName, computedCharacters, isLocalhost, combatSummaryLoaded);
   return runtimeSeeded;
+}
+
+// Server-PATCH-merge-lane premise (campaigns-changedata.js): a bucket is
+// PATCHable exactly when the change-data store holds a PLAIN OBJECT under the
+// key — null/absent (never created, or evicted by an Admin clear) and arrays/
+// scalars (phantom wildcard dust) all answer the PATCH with the honest 404
+// creation refusal. The enter-seam snapshot carries exactly this truth, so
+// the adopt lane marks serverBucketPresence with it (zero extra GETs).
+function serverBucketPresent(bucket) {
+  return bucket !== null && typeof bucket === 'object' && !Array.isArray(bucket);
 }
 
 function seedCharServerKeys(storeName, charServerData) {

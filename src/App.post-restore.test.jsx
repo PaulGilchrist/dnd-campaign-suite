@@ -61,6 +61,7 @@ vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
   notify: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
+  markCharBucketServerPresence: vi.fn(),
 }));
 
 // useAppData is mocked (not the hook under test) so App renders instantly

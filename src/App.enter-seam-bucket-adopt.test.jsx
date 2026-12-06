@@ -362,6 +362,40 @@ describe('App — enter-seam character-bucket adoption (reload must never mutate
     expect(getStore('AasimarTest').has('currentHitPoints')).toBe(false);
     expect(getStore('AasimarTest').has('hitPoints')).toBe(false);
   });
+
+  it('the adopt marks a snapshot-absent bucket ABSENT — the mount lane issues ZERO bare-<Name> GETs and ZERO doomed PATCH probes, one creation POST instead', async () => {
+    // Benign-404-noise improve (2026-12-06): cold-enter census witness — the
+    // auto-mounted sheet's first bucket commit used to PATCH the absent bucket,
+    // eat the server's honest 404 (red console line every QA run), then fall
+    // back to the whole-mirror POST. The enter snapshot already carries the
+    // existence truth (single-GET law), so the adopt marks it and the write
+    // lane skips the probe entirely.
+    SNAPSHOTS['test-campaign'] = {};
+    const requests = [];
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, init = {}) => {
+      requests.push({ url: String(url), method: (init && init.method) || 'GET' });
+      return baseFetch(url, init);
+    });
+    render(<App />);
+    await selectCampaign();
+
+    // Exactly what CharSheet.jsx's mount effect does once its stats compute.
+    await act(async () => {
+      setRuntimeValue('AasimarTest', 'hitPoints', 143, 'test-campaign');
+      await flushEffects();
+    });
+
+    const bare = requests.filter((r) => r.url === '/api/campaigns/test-campaign/AasimarTest');
+    expect(bare.filter((r) => r.method === 'GET')).toHaveLength(0);
+    expect(bare.filter((r) => r.method === 'PATCH')).toHaveLength(0);
+    expect(bare.map((r) => r.method)).toEqual(['POST']);
+    // The creation body is the byte-identical whole-mirror POST the 404
+    // fallback always shipped — creation semantics unchanged, only the probe
+    // is gone.
+    const created = posts.find((p) => p.url.endsWith('/AasimarTest'));
+    expect(JSON.parse(created.body)).toEqual({ value: { hitPoints: 143 } });
+  });
 });
 
 /**

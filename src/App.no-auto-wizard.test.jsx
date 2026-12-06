@@ -85,6 +85,7 @@ vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
   notify: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
+  markCharBucketServerPresence: vi.fn(),
 }));
 
 vi.mock('./services/campaign/campaignService.js', () => ({

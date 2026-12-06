@@ -38,6 +38,7 @@ import {
   hasRuntimeValue,
   replaceRuntimeObject,
   setRuntimeObject,
+  setRuntimeValue,
   addStorageChangeListener,
   listeners,
 } from './hooks/runtime/useRuntimeState.js';
@@ -300,8 +301,33 @@ describe('App — character-bucket cleared-key (null) echo self-heal', () => {
     expect(global.fetch.mock.calls.length).toBe(fetchesBefore);
   });
 
-  it('actor tab: the same echo self-heals a bucket this tab wrote locally (no local DELETE lane)', async () => {
+  it('echo maintenance keeps the write lane honest: object echo → PATCH merge; null echo → next commit skips the probe (creation POST)', async () => {
+    // Benign-404-noise improve (2026-12-06): handleChangeKeyEvent maintains the
+    // serverBucketPresence tri-state off every character-key echo, so a bucket
+    // the server evicted (DELETE null echo) never costs this tab another
+    // doomed PATCH probe, and an adopted object echo keeps the merge lane.
     await renderInCampaign();
+
+    await dispatch({
+      key: 'change-test-campaign-ElderPaladin',
+      data: { currentHitPoints: 224 },
+    });
+    global.fetch.mockClear();
+    setRuntimeValue('ElderPaladin', 'gold', 30, 'test-campaign');
+    expect(global.fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['/api/campaigns/test-campaign/ElderPaladin', 'PATCH'],
+    ]);
+
+    // Server-side eviction echo → the next commit goes straight to creation.
+    await dispatch({ key: 'change-test-campaign-ElderPaladin', data: null });
+    global.fetch.mockClear();
+    setRuntimeValue('ElderPaladin', 'gold', 40, 'test-campaign');
+    expect(global.fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['/api/campaigns/test-campaign/ElderPaladin', 'POST'],
+    ]);
+  });
+
+  it('actor tab: the same echo self-heals a bucket this tab wrote locally (no local DELETE lane)', async () => {    await renderInCampaign();
 
     // This tab's own store write (setRuntimeValue/setRuntimeObject lane) —
     // exactly how the acting tab's mirror holds the bucket before a DELETE
