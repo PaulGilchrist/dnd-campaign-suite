@@ -55,8 +55,14 @@ function seedCharStore(seed) {
 }
 
 function renderSheet() {
+  // max set high enough (50) that every commit value below (25, 12, 0, 50)
+  // is IN-RANGE: this file is a network-shape lock for the merged revive
+  // PATCH, not an over-max test. The sheet clamp (backlog 2026-12-06 BG)
+  // would otherwise rewrite an over-max commit to max, which is not the
+  // one-PATCH census behaviour pinned here — over-max clamp behaviour is
+  // owned by CharHitPoints.over-max-clamp.test.jsx.
   return render(
-    <CharHitPoints playerStats={{ name: NAME, hitPoints: 10 }} campaignName={CAMPAIGN} />
+    <CharHitPoints playerStats={{ name: NAME, hitPoints: 50 }} campaignName={CAMPAIGN} />
   );
 }
 
@@ -127,12 +133,12 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
       sourceName: 'sheet editor',
       delta: 25,
       currentHp: 25,
-      maxHp: 10,
+      maxHp: 50,
       isHealing: true,
     }));
 
     // Store updated immediately (UI reflects the merge without a reload).
-    expect(screen.getByText(/Hit Points:/).parentElement).toHaveTextContent('25/10');
+    expect(screen.getByText(/Hit Points:/).parentElement).toHaveTextContent('25/50');
   });
 
   it('revive with an armed prompt mirror still DELETEs the prompt key (still one char POST)', () => {

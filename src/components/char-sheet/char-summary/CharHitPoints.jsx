@@ -5,6 +5,7 @@ import { clearDeathSavePrompt } from '../../../services/combat/conditions/savePr
 import { addEntry } from '../../../services/ui/logService.js'
 import HiddenInput from '../../common/HiddenInput.jsx'
 import DeathSavingThrows from './DeathSavingThrows.jsx'
+import './CharHitPoints.css'
 
 // Per-roll death-save result chip (2 s dwell), hosted HERE rather than inside
 // DeathSavingThrows (bug-death-save-terminal-roll-chip-never-renders): a
@@ -42,14 +43,35 @@ function CharHitPoints({ playerStats, campaignName, isLocalhost }) {
          setLastRoll(result);
          setTimeout(() => setLastRoll(null), 2000);
      }, []);
+     // Over-max clamp advisory (backlog 2026-12-06 BG owner ruling): an
+     // absurd over-max commit (143120 against 143) used to land verbatim.
+     // The commit now clamps to effectiveMaxHp and names the clamp on a
+     // display-only toast — the 2500 ms auto-hide mirrors the .music-toast /
+     // .travel-toast idiom (benign UI category in the no-timers guard; the
+     // clamped game-state write lands immediately, only the toast face
+     // outlives it). The GM initiative-card override lane stays raw.
+     const [hpToast, setHpToast] = React.useState(null);
+     const showHpToast = React.useCallback((message) => {
+         setHpToast({ message });
+         setTimeout(() => setHpToast(null), 2500);
+     }, []);
      const handleInputToggleCurrentHitPoints = () => {
          setShowInputCurrentHitPoints((showInputCurrentHitPoints) => !showInputCurrentHitPoints);
      };
       const handleValueChangeCurrentHitPoints = (value) => {
           const numValue = Number(value);
           if (Number.isNaN(numValue)) return;
+          // Upper-bound clamp on the sheet editor lane. HiddenInput's lower
+          // bound (Math.max(numVal, 0)) already rides the incoming value; we
+          // do NOT pass its `max` prop here because its silent clamp would
+          // hide the over-max edit from this advisory. Every write and log
+          // byte below uses the clamped number.
+          const clampedValue = Math.min(numValue, effectiveMaxHp);
+          if (clampedValue !== numValue) {
+              showHpToast(`HP clamped to max (${effectiveMaxHp}).`);
+          }
           const oldHp = currentHitPoints;
-          const delta = numValue - oldHp;
+          const delta = clampedValue - oldHp;
           // Merged full-store write (backlog 2026-11-14 MM): ONE
           // setRuntimeBatch POST replaces the old four separate
           // setRuntimeValue calls (currentHitPoints + deathSaves +
@@ -60,8 +82,8 @@ function CharHitPoints({ playerStats, campaignName, isLocalhost }) {
           // revive transition), and setRuntimeBatch's valuesEqual
           // self-skip mirrors the four individual calls — nothing POSTs
           // when no property differs from the mirror.
-          const writes = { currentHitPoints: numValue };
-          if (numValue > 0) {
+          const writes = { currentHitPoints: clampedValue };
+          if (clampedValue > 0) {
               writes.deathSaves = [false, false, false];
               writes.deathFailures = [false, false, false];
               writes.isDead = 0;
@@ -77,10 +99,10 @@ function CharHitPoints({ playerStats, campaignName, isLocalhost }) {
                   // manual-edit row families are distinguishable in the log.
                   sourceName: 'sheet editor',
                   delta,
-                  currentHp: value,
+                  currentHp: clampedValue,
                   maxHp: effectiveMaxHp,
                   isHealing: delta > 0,
-                  isUnconscious: value <= 0,
+                  isUnconscious: clampedValue <= 0,
                   // The canonical player stamp (mirrors logDamageApplication's
                   // `if (creature.type === 'player') entry.isPlayer = true`):
                   // this lane only ever edits a player sheet, and the log's
@@ -92,7 +114,7 @@ function CharHitPoints({ playerStats, campaignName, isLocalhost }) {
           // The bucket reset above already covers this face; only the
           // mirror-gated prompt evict stays (DELETE lane, never a char
           // POST — evict laws 4015d88d4 / 3a99fd08a).
-          if (value > 0) {
+          if (clampedValue > 0) {
               clearDeathSavePrompt(campaignName, playerStats.name);
           }
       };
@@ -128,10 +150,17 @@ function CharHitPoints({ playerStats, campaignName, isLocalhost }) {
           return () => window.removeEventListener('death-save-result', handler);
       }, [playerStats.name, campaignName, showDeathSaveResult]);
     return (
-        <div>
+        <div className="char-hit-points">
             <div className="clickable" onClick={handleInputToggleCurrentHitPoints} onKeyDown={handleInputToggleCurrentHitPoints} tabIndex={0}>
                 <b>Hit Points: </b><HiddenInput handleInputToggle={handleInputToggleCurrentHitPoints} handleValueChange={(value) => handleValueChangeCurrentHitPoints(value)} showInput={showInputCurrentHitPoints} value={currentHitPoints}></HiddenInput>/{effectiveMaxHp} <span className="text-muted">(cur/max)</span>
             </div>
+            {/* Display-only over-max clamp advisory; role=status announces it
+                to AT, the 2.5 s auto-hide timer lives above (benign UI). */}
+            {hpToast && (
+                <div className="hp-clamp-toast" role="status">
+                    <i className="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {hpToast.message}
+                </div>
+            )}
             {tempHp > 0 && (
                 <div className="temp-hp-display">
                     <i className="fa-solid fa-shield"></i> Temp HP: {tempHp}
