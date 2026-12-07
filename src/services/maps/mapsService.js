@@ -120,6 +120,28 @@ export const carveMap = async (campaignName, body) => {
   }
 };
 
+// Re-publish the published world-map overview into this campaign (plan
+// .opencode/plans/faerun-world-map.md). Sections are re-carved from the atlas;
+// the overview is a COPY, so refreshing it is its own lane: the server replaces
+// the geography the atlas owns and keeps whatever this campaign authored on top
+// of it (view, party position, weather, description).
+export const refreshWorldMap = async (campaignName) => {
+  try {
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/maps/world-map`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to refresh the world map');
+    }
+    return data;
+  } catch (error) {
+    console.error('Error refreshing world map:', error);
+    throw error;
+  }
+};
+
 export const deleteMap = async (campaignName, mapName) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

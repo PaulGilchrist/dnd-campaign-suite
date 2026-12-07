@@ -247,6 +247,81 @@ sanity report.
   uncommitted pending owner commit approval.
 - Open follow-ups (found during the ride, out of Phase-1 scope): legend chip
   hardcodes "1 hex = 6 miles" (HexMap.jsx:987) — wrong copy on a 24 mi/hex
-  overview; beach strips hug the plate's north/south edges; terrain
-  classification speckle needs the visual QA pass (correction-zone file
-  ready); RoadLayer has no name labels.
+  overview; terrain classification speckle needs the visual QA pass
+  (correction-zone file ready); RoadLayer has no name labels.
+
+- 2026-12-07 — Plate frame + generated rim coasts (owner bug report: Icewind
+  Dale's north edge was a dead straight line, the western side looked real):
+  ROOT CAUSE was the plate being a PRINTED POSTER. Its cream margin + two ink
+  rules (~176–188 px of non-geography on all four sides) were being k-means
+  classified as terrain, so every atlas rim led with dead-straight solid bands
+  (a full-width row of forest, then desert, then forest) and land ran to the
+  north-west corner that is open ocean on the plate. Fixes, all in the
+  generator so every slice is corrected from one source:
+  1. `plateFrame` (measured world-defs.json: L176 T188 R8014 B5140) — hex
+     centres out here read as open sea. Replaces the four crude rectangle
+     correction zones (which stopped at y=136/x=150 and left the inner ink rule
+     in as forest/desert); `correctionZones` is now empty and stays as the
+     speckle-QA hook.
+  2. `naturalizeRimCoasts` — where land genuinely reaches the poster crop, the
+     sea is given a generated fringe (bays/headlands/coves) from deterministic
+     layered value noise, normalised per rim onto a 14–56 mi depth band at a
+     210 mi wavelength so the coast is never a long straight run of hexes.
+     Authored in MILES, so the atlas (6 mi/hex) and overview (24 mi/hex) grow
+     the same geography at their own resolutions. Only ever floods land→water,
+     and stops at a POI/road hex, so a drawn inland coast and every settlement
+     survive; mid-continent sections keep their (correct) straight board edges.
+  3. Section preset rects are clamped inside the frame, so a preset can never
+     carve a section whose first rows are poster stock. `--preview` now renders
+     the EMITTED grid as real hexes (whole world, one image) instead of a pixel
+     downsample, so rim work is QA-able without a browser.
+  Evidence: anchor drift unchanged (≤5.6%); atlas rim coast +5102 / overview
+  +261 hexes; longest identical-depth run on the atlas north rim 10 hexes
+  (was the full 462-column width); no POI newly drowned (the 9 sitting on water
+  were on water before this change — Underdark entrances and the Maelstrom) and
+  0 road hexes on water; regeneration byte-identical.
+- 2026-12-07 — World-map overview REGENERATION lane (owner: carved sections
+  could be re-carved, the overview had no refresh path — a campaign's copy is a
+  snapshot and goes stale the moment the atlas is re-generated, live-measured
+  528 differing hexes against the published doc). New GM-only
+  `POST /api/campaigns/:c/maps/world-map` re-publishes the canonical overview
+  into the campaign: it replaces the atlas-owned geography (gridSize/terrain/
+  pois/roads/rivers) and carries every campaign-authored key through verbatim
+  (name, description, stored view + fitVersion, partyPosition, marchingOrder,
+  weather, travelState), then broadcasts `map-data-<c>-faerun-overview` so an
+  open board adopts it live. The atlas's own dropdown entry ships in
+  `faerun-sections.json` (`overview`), and the Carve World modal lists the World
+  Map first with a `Refresh World Map` CTA (no name field — the published doc
+  owns the file name). `campaigns-admin.js` now imports the seed path/filename
+  from the maps lane instead of re-deriving it, so seed and refresh cannot
+  drift. Gates: lint zero warnings, no-timers guard OK (49 sites), carve/generator/
+  modal suites green (carve 17 incl. 5 new world-map lanes, generator 18 incl. 6
+  new rim/frame cases, modal 8 new).
+- Still owed after this change (owner action, NOT done by the generator): every
+  campaign's published copies are stale snapshots. Re-carve the sections and
+  press `Carve World → Faerûn — World Map → Refresh World Map` per campaign
+  (test-campaign's Icewind Dale + overview already refreshed in place).
+- 2026-12-07 — Production overview copies re-published (owner chose the cold
+  path for this batch). First attempt preserved each campaign's authored keys;
+  the owner then flagged that the world map had been hand-edited ONCE and
+  cold-copied to the other campaigns, so that "state" was cross-campaign
+  contamination, not per-campaign authoring — proved it: Frostfall / Testing G1 /
+  G2 / G3 carried byte-identical `zoom` 3.1420244969799276 / `panX` 2520.487230540052
+  / `panY` 2649.2140803556867 / `partyPosition` {58,43} and the SAME
+  `marchingOrder` (test-campaign's 15-character roster) as test-campaign. Final
+  action on COLD disk: all four replaced with the published document VERBATIM
+  (byte-identical md5), which also drops the foreign `marchingOrder`,
+  `travelState`, `weather` and a `fitVersion` whose stored view was fitted to the
+  pre-fix geography — with no fit stamp each re-fits once on first mount, so they
+  open correctly on the new coastlines. test-campaign keeps its own view + fit
+  stamp + marching order (verified: its order is its own roster, and its
+  zoom/pan/party are distinct from the copied group). 528 stale hexes per
+  campaign corrected; all five copies validate against the route's own guards
+  (`MAP_DOC_TOP_LEVEL_KEYS` unknown 0, out-of-bounds hexes 0,
+  `outdoorRowsShapeError` ok, 15,138/15,138 hexes). No `.bak` left behind — the
+  superseded bytes are recoverable from `git show HEAD:public/data/world-maps/`.
+  LESSON for the refresh lane: preserving campaign keys is right for state the
+  campaign actually authored, but a cold-copied map doc carries another
+  campaign's state, so a copy-based rollout must ship the published document
+  verbatim. Carved SECTIONS in production campaigns are still stale snapshots:
+  re-carve (or delete + re-carve) per campaign when wanted.

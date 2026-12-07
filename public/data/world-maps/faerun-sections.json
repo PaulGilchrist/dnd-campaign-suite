@@ -4,14 +4,22 @@
   "miPerHex": 6,
   "hexCols": 462,
   "hexRows": 345,
+  "overview": {
+    "id": "world-map",
+    "name": "faerun-overview",
+    "displayName": "Faerûn — World Map",
+    "miPerHex": 24,
+    "rows": 87,
+    "cols": 174
+  },
   "sections": [
     {
       "id": "icewind-dale",
       "name": "Icewind Dale",
       "displayName": "Faerûn — Icewind Dale & the Spine",
-      "q": 111,
-      "r": 9,
-      "rows": 56,
+      "q": 114,
+      "r": 13,
+      "rows": 53,
       "widthFits": true
     },
     {
@@ -54,7 +62,7 @@
       "id": "tethyr",
       "name": "Tethyr",
       "displayName": "Faerûn — Tethyr",
-      "q": 39,
+      "q": 40,
       "r": 273,
       "rows": 62,
       "widthFits": true
@@ -63,25 +71,25 @@
       "id": "vilhon-west",
       "name": "Vilhon Reach West",
       "displayName": "Faerûn — Vilhon Reach (West)",
-      "q": 136,
+      "q": 141,
       "r": 280,
-      "rows": 59,
+      "rows": 55,
       "widthFits": true
     },
     {
       "id": "vilhon-east",
       "name": "Vilhon Reach East",
       "displayName": "Faerûn — Vilhon Reach (East)",
-      "q": 201,
+      "q": 206,
       "r": 280,
-      "rows": 59,
+      "rows": 55,
       "widthFits": true
     },
     {
       "id": "moonsea-dales",
       "name": "Moonsea & the Dalelands",
       "displayName": "Faerûn — Moonsea & the Dalelands",
-      "q": 255,
+      "q": 253,
       "r": 143,
       "rows": 72,
       "widthFits": true

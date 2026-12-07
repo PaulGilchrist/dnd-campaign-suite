@@ -26,12 +26,9 @@
     "20": "desert",
     "21": "tundra"
   },
-  "correctionZones": [
-    { "terrain": "water", "polygon": [[0, 0], [8192, 0], [8192, 136], [0, 136]] },
-    { "terrain": "water", "polygon": [[0, 5168], [8192, 5168], [8192, 5301], [0, 5301]] },
-    { "terrain": "water", "polygon": [[0, 0], [150, 0], [150, 5301], [0, 5301]] },
-    { "terrain": "water", "polygon": [[8042, 0], [8192, 0], [8192, 5301], [8042, 5301]] }
-  ],
+  "plateFrame": { "left": 176, "top": 188, "right": 8014, "bottom": 5140 },
+  "rimCoast": { "minDepthMi": 14, "maxDepthMi": 56, "wavelengthMi": 210 },
+  "correctionZones": [],
   "hiddenPois": ["maelstrom", "shadowtop-cathedral"],
   "roads": [
     {

@@ -1151,6 +1151,74 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
   });
 }));
 
+// ─── World-map overview regeneration ─────────────────────────────────────────
+// Section presets are CARVED from the atlas on demand, but the whole-plate
+// overview is COPIED into campaigns (seed hook at creation, cold copies for
+// existing ones). A copy goes stale the moment the master is re-generated, and
+// there was no way to refresh it short of deleting the map by hand. This lane
+// re-publishes the canonical overview document into the campaign, replacing the
+// geography the atlas owns (terrain/pois/roads/rivers/grid size) and keeping
+// everything the campaign authored on top of it — its name and description, the
+// stored view and its fit stamp, where the party stands, marching order, weather
+// and travel state.
+//
+// Exported because the campaign-creation seed hook (campaigns-admin.js) writes
+// the SAME file: one definition of "where the published world map lives and what
+// it is called in a campaign", so the two lanes can never drift.
+export const WORLD_OVERVIEW_FILE = path.join(WORLD_MAPS_DIR, 'faerun-overview.json');
+export const WORLD_OVERVIEW_MAP_FILE = 'faerun-overview.json';
+
+// The keys the world atlas owns. Every OTHER top-level key of the campaign's
+// existing document is campaign-authored state and carries through untouched.
+const WORLD_OVERVIEW_GEOGRAPHY_KEYS = ['gridSize', 'terrain', 'pois', 'rivers', 'roads'];
+
+router.post('/api/campaigns/:campaign/maps/world-map', asyncHandler((req, res) => {
+  const { campaign } = req.params;
+  if (!refuseUnlessGm(req, res)) return;
+
+  if (!fs.existsSync(WORLD_OVERVIEW_FILE)) {
+    return res.status(404).json({
+      error: 'No world-map overview is published — public/data/world-maps/faerun-overview.json is missing. Re-run scripts/generate-faerun-world-map.mjs.',
+    });
+  }
+  const canonical = JSON.parse(fs.readFileSync(WORLD_OVERVIEW_FILE, 'utf-8'));
+
+  const mapsDir = campaignMapsDir(campaign);
+  if (!fs.existsSync(mapsDir)) fs.mkdirSync(mapsDir, { recursive: true });
+  const filePath = path.join(mapsDir, WORLD_OVERVIEW_MAP_FILE);
+  const existing = fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf-8')) : null;
+
+  // Published geography wins; campaign state survives. A brand-new copy takes
+  // the canonical document verbatim (fit stamp included, so the mount settles
+  // on the fitted view instead of re-fitting and re-dirtying the envelope).
+  const mapData = existing
+    ? { ...existing, ...Object.fromEntries(WORLD_OVERVIEW_GEOGRAPHY_KEYS.map((key) => [key, canonical[key]])) }
+    : canonical;
+
+  const rowsError = outdoorRowsShapeError(mapData);
+  if (rowsError) {
+    console.log(`[maps] BLOCKED POST ${campaign} (world-map) — ${rowsError}`);
+    return res.status(400).json({ error: rowsError });
+  }
+
+  fs.writeFileSync(filePath, JSON.stringify(mapData, null, 2));
+
+  const map = {
+    name: mapData.displayName,
+    fileName: WORLD_OVERVIEW_MAP_FILE,
+    slug: slugFromFileName(WORLD_OVERVIEW_MAP_FILE),
+  };
+  // A campaign that never got the seed hook gains the map; one that had it keeps
+  // its row and just sees new geography. Both publish so the list is honest.
+  if (!existing) publish(`maps-list-${campaign}`, { action: 'created', map }, campaign);
+  // A board already open on the world map adopts the new geography live.
+  publish(`map-data-${campaign}-${map.slug}`, mapData, campaign);
+  res.status(existing ? 200 : 201).json({
+    ...saveResponse(mapData, mapData, existing ? 'World map refreshed from the atlas' : 'World map added from the atlas'),
+    map,
+  });
+}));
+
 // GET /api/world-maps — published world-map atlases and their carve presets.
 // Read-only metadata (names, rects, scale): open to every origin like the
 // other read lanes; the atlas terrain itself never ships to clients.

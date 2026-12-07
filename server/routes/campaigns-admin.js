@@ -2,7 +2,6 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { fileURLToPath } from 'url';
 import * as archiverLib from 'archiver';
 import extractZip from 'extract-zip';
 import multerLib from 'multer';
@@ -13,6 +12,9 @@ import { createSnapshot, listSnapshotFiles } from '../utils/campaignSnapshots.js
 import { characterChangeData, spellOverlayData, activeMaps, saveFile, markDirty, publish, readFile } from '../utils/changeData.js';
 import { bucketKeySlug, censusChangeDataKeys } from '../utils/changeDataKeys.js';
 import { CAMPAIGN_TYPES, writeCampaignMeta } from './campaigns-meta.js';
+// The published world-map path and its campaign file name live in the maps lane
+// (which also serves the refresh route), so seed and refresh cannot drift.
+import { WORLD_OVERVIEW_FILE, WORLD_OVERVIEW_MAP_FILE } from './maps.js';
 import { logCache, flushLogs } from './log.js';
 
 const router = express.Router();
@@ -21,16 +23,15 @@ const router = express.Router();
 // campaign starts holding the shared world-overview map so the world map is
 // the primary map everywhere without a per-campaign authoring step. A missing
 // asset is a deployment problem, not a creation failure — log it and carry on.
-// ESM has no __dirname (vitest shims it, Node does not); resolve from this
-// module's file URL instead.
-const WORLD_OVERVIEW_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/data/world-maps/faerun-overview.json');
+// The published path + campaign file name are the maps lane's constants, so the
+// creation seed and the refresh lane can never disagree about the same file.
 
 function seedWorldOverviewMap(campaignName) {
     if (!fs.existsSync(WORLD_OVERVIEW_FILE)) {
         console.error(`[campaigns] world-map overview asset missing (${WORLD_OVERVIEW_FILE}) — new campaign "${campaignName}" starts without the Faerûn world map`);
         return;
     }
-    fs.copyFileSync(WORLD_OVERVIEW_FILE, path.join(campaignMapsDir(campaignName), 'faerun-overview.json'));
+    fs.copyFileSync(WORLD_OVERVIEW_FILE, path.join(campaignMapsDir(campaignName), WORLD_OVERVIEW_MAP_FILE));
     console.log(`[campaigns] seeded Faerûn world overview map into "${campaignName}"`);
 }
 

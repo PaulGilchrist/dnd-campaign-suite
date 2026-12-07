@@ -204,6 +204,122 @@ describe('GET /api/world-maps', () => {
     });
 });
 
+// ─── The overview refresh lane ───────────────────────────────────────────────
+// Sections are re-carved from the atlas; the whole-world overview is a COPY that
+// goes stale when the atlas is re-generated, so it has its own lane. The law it
+// pins: the atlas's geography always wins, the campaign's own state always
+// survives.
+describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
+    const OVERVIEW_FILE = path.join(WORLD_MAPS_DIR, 'faerun-overview.json');
+    const CAMPAIGN_OVERVIEW = `${MAPS_DIR}/faerun-overview.json`;
+
+    const CANONICAL = {
+        displayName: 'Faerûn — World Map',
+        name: 'faerun-overview',
+        type: 'outdoor',
+        gridSize: 3,
+        terrain: { '0,0': 'forest', '1,1': 'water' },
+        pois: [{ id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 1, r: 1, visible: true }],
+        rivers: ['0,0', '1,0'],
+        roads: [{ id: 'trade-way', hexes: ['0,0', '1,0'] }],
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        partyPosition: { q: 1, r: 1 },
+    };
+
+    beforeEach(() => {
+        mockFsState.files.set(OVERVIEW_FILE, JSON.stringify(CANONICAL));
+    });
+
+    it('seeds a campaign that has no world map yet, verbatim, and publishes created', async () => {
+        const { publish } = await import('../utils/changeData.js');
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/world-map');
+        expect(res.status).toBe(201);
+        expect(res.body.message).toBe('World map added from the atlas');
+        expect(readMockFile(CAMPAIGN_OVERVIEW)).toEqual(CANONICAL);
+        expect(publish).toHaveBeenCalledWith(
+            'maps-list-test-campaign',
+            { action: 'created', map: { name: 'Faerûn — World Map', fileName: 'faerun-overview.json', slug: 'faerun-overview' } },
+            'test-campaign',
+        );
+    });
+
+    it('replaces atlas-owned geography and keeps every campaign-authored key', async () => {
+        mockFsState.files.set(CAMPAIGN_OVERVIEW, JSON.stringify({
+            ...CANONICAL,
+            displayName: 'My World Map',
+            description: 'Where the party starts',
+            gridSize: 9,
+            terrain: { '0,0': 'desert' },
+            pois: [],
+            rivers: [],
+            roads: [],
+            zoom: 2.5,
+            panX: 130,
+            panY: -40,
+            fitVersion: 1,
+            partyPosition: { q: 7, r: 4 },
+            weather: 'rain',
+            travelState: { pace: 'Fast' },
+            marchingOrder: ['AasimarTest', 'HexWarlock'],
+        }));
+
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/world-map');
+        expect(res.status).toBe(200);
+        expect(res.body.message).toBe('World map refreshed from the atlas');
+
+        const doc = readMockFile(CAMPAIGN_OVERVIEW);
+        // Geography: the stale copy's desert/empty layers are gone, the
+        // published atlas content is in.
+        expect(doc.gridSize).toBe(3);
+        expect(doc.terrain).toEqual(CANONICAL.terrain);
+        expect(doc.pois).toEqual(CANONICAL.pois);
+        expect(doc.rivers).toEqual(CANONICAL.rivers);
+        expect(doc.roads).toEqual(CANONICAL.roads);
+        // Campaign state: all of it survives the refresh.
+        expect(doc.displayName).toBe('My World Map');
+        expect(doc.description).toBe('Where the party starts');
+        expect(doc.zoom).toBe(2.5);
+        expect(doc.panX).toBe(130);
+        expect(doc.panY).toBe(-40);
+        expect(doc.fitVersion).toBe(1);
+        expect(doc.partyPosition).toEqual({ q: 7, r: 4 });
+        expect(doc.weather).toBe('rain');
+        expect(doc.travelState).toEqual({ pace: 'Fast' });
+        expect(doc.marchingOrder).toEqual(['AasimarTest', 'HexWarlock']);
+    });
+
+    it('broadcasts the new document to a board already open on the world map', async () => {
+        const { publish } = await import('../utils/changeData.js');
+        await request(createTestApp()).post('/api/campaigns/test-campaign/maps/world-map');
+        expect(publish).toHaveBeenCalledWith(
+            'map-data-test-campaign-faerun-overview',
+            expect.objectContaining({ terrain: CANONICAL.terrain }),
+            'test-campaign',
+        );
+    });
+
+    it('refuses plainly when no overview is published', async () => {
+        mockFsState.files.delete(OVERVIEW_FILE);
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/world-map');
+        expect(res.status).toBe(404);
+        expect(res.body.error).toContain('generate-faerun-world-map.mjs');
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
+    });
+
+    it('rejects a network client with 403 and writes nothing', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/world-map')
+            .set('Host', FOREIGN_HOST);
+        expect(res.status).toBe(403);
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
+    });
+});
+
 describe('carveAtlasWindow (pure slice)', () => {
     it('re-keys terrain, pois and rivers into the window and drops road stubs', () => {
         const sliced = carveAtlasWindow(ATLAS, { q: 2, r: 3, cols: 10, rows: 5 });

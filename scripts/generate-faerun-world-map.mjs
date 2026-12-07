@@ -283,10 +283,11 @@ function dist2(a, b) {
 // ─── Rasterization ───────────────────────────────────────────────────────────
 // Nearest-cluster terrain per hex centre (3×3 pixel average to soften art
 // texture), then correction zones (plate-px polygons) override the classification.
-export function classifyTerrain(image, clusters, clusterToTerrain, correctionZones, q, r, miPerHex) {
+export function classifyTerrain(image, defs, q, r, miPerHex) {
   const center = hexCenterMiles(q, r, miPerHex);
   const px = Math.round(center.x / MI_PER_PX);
   const py = Math.round(center.y / MI_PER_PX);
+  if (!insidePlateFrame(px, py, defs.plateFrame)) return 'water';
   let rr = 0;
   let gg = 0;
   let bb = 0;
@@ -306,17 +307,34 @@ export function classifyTerrain(image, clusters, clusterToTerrain, correctionZon
   if (n === 0) return 'plains';
   const rgb = [rr / n, gg / n, bb / n];
 
-  for (const zone of correctionZones) {
+  for (const zone of defs.correctionZones) {
     if (pointInPolygon(px, py, zone.polygon)) return zone.terrain;
   }
 
   let best = 0;
   let bestD = Infinity;
-  for (let c = 0; c < clusters.length; c++) {
-    const d = dist2(rgb, clusters[c].rgb);
+  for (let c = 0; c < defs.clusters.length; c++) {
+    const d = dist2(rgb, defs.clusters[c].rgb);
     if (d < bestD) { bestD = d; best = c; }
   }
-  return clusterToTerrain[String(best)] ?? 'plains';
+  return defs.clusterToTerrain[String(best)] ?? 'plains';
+}
+
+// The plate is a PRINTED POSTER: a cream margin and two ink rules frame the art
+// on all four sides. That stock is not geography — classifying it as terrain is
+// what put dead-straight solid bands (a full-width row of forest, then of
+// desert) along every section's rim. Hex centres out here read as open sea.
+export function insidePlateFrame(px, py, frame) {
+  return px >= frame.left && px < frame.right && py >= frame.top && py < frame.bottom;
+}
+
+export function plateFrameMiles(framePx) {
+  return {
+    leftMi: framePx.left * MI_PER_PX,
+    rightMi: framePx.right * MI_PER_PX,
+    topMi: framePx.top * MI_PER_PX,
+    bottomMi: framePx.bottom * MI_PER_PX,
+  };
 }
 
 export function pointInPolygon(x, y, polygon) {
@@ -335,18 +353,155 @@ export function rasterizeTerrain(image, defs, miPerHex) {
   const terrain = {};
   for (let r = 0; r < hexRows; r++) {
     for (let q = 0; q < hexCols; q++) {
-      // Hex centres that fall off the plate edge read as water (open sea).
-      const center = hexCenterMiles(q, r, miPerHex);
-      const px = center.x / MI_PER_PX;
-      const py = center.y / MI_PER_PX;
-      if (px < 0 || py < 0 || px >= image.width || py >= image.height) {
-        terrain[`${q},${r}`] = 'water';
-        continue;
-      }
-      terrain[`${q},${r}`] = classifyTerrain(image, defs.clusters, defs.clusterToTerrain, defs.correctionZones, q, r, miPerHex);
+      terrain[`${q},${r}`] = classifyTerrain(image, defs, q, r, miPerHex);
     }
   }
   return { hexCols, hexRows, terrain };
+}
+
+// ─── Rim coasts ──────────────────────────────────────────────────────────────
+// The plate is a POSTER, and a poster crops: north of the Spine of the World the
+// art simply STOPS. The land it drew therefore meets the plate edge in a
+// dead-straight pixel line, and every section carved from that rim inherited the
+// straight edge. Where land genuinely reaches the crop, the sea is given a
+// generated fringe — bays, headlands, coves and islets — so the rim reads as a
+// coast. Where the art already keeps water inland (the western Sword Coast, the
+// Vilhon, the interior), nothing is flooded and the drawn coastline survives
+// untouched; mid-continent sections keep their straight board edges, which is
+// correct, because those are map boundaries, not shores.
+//
+// Everything here is authored in MILES, not hexes, so the atlas (6 mi/hex) and
+// the overview (24 mi/hex) grow the SAME geography at their own resolutions —
+// otherwise the overview would flood 4× as far inland as the atlas.
+//
+// The shape comes from layered value noise: a large-scale term sets where the
+// bays and headlands are, a finer term breaks the coastline into coves so no
+// stretch of it is a straight run of hexes. It is deterministic (no RNG), so the
+// same inputs always emit the same bytes.
+const FNV_OFFSET = 2166136261;
+const FNV_PRIME = 16777619;
+
+function hashUnit(n) {
+  let x = (n | 0) ^ FNV_OFFSET;
+  x = Math.imul(x, FNV_PRIME);
+  x ^= x >>> 15;
+  x = Math.imul(x, FNV_PRIME);
+  x ^= x >>> 13;
+  return (x >>> 0) / 4294967296;
+}
+
+// Smooth 0…1 value noise on a unit lattice: hash the integers either side of t
+// and smoothstep between them.
+function valueNoise(t, seed) {
+  const i = Math.floor(t);
+  const f = t - i;
+  const u = f * f * (3 - 2 * f);
+  const a = hashUnit(i * 15731 + seed * 789221);
+  const b = hashUnit((i + 1) * 15731 + seed * 789221);
+  return a + (b - a) * u;
+}
+
+// Fractal sum, octave weights summing to 1. Ratios are not powers of two so the
+// octaves never re-align into a repeating pattern along the rim, and the finest
+// octave lands at ~1–2 hexes — which is what stops the coastline from ever
+// running straight for a long stretch of the board.
+export function coastNoise(alongMi, wavelengthMi, seed) {
+  return (
+    0.4 * valueNoise(alongMi / wavelengthMi, seed) +
+    0.27 * valueNoise(alongMi / (wavelengthMi * 0.37) + 7.1, seed + 101) +
+    0.2 * valueNoise(alongMi / (wavelengthMi * 0.13) + 19.7, seed + 202) +
+    0.13 * valueNoise(alongMi / (wavelengthMi * 0.045) + 41.3, seed + 303)
+  );
+}
+
+// One scan line running inward from a rim: [{ key, id, mi }] ordered away from
+// the edge, `mi` = miles from the rim. Floods inward to this line's coast depth
+// and stops dead on a protected hex — a town on a headland keeps its land
+// instead of drowning mid-flood. Only ever writes water over land, so a bay the
+// art already drew can never be filled in.
+function floodRimLine(terrain, line, depthMi, protectedKeys) {
+  let firstLand = -1;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i].id !== 'water') { firstLand = i; break; }
+  }
+  if (firstLand < 0) return 0;
+  // Land starting deeper than this line's sea means the art drew its own coast
+  // further in — that coastline is the authority, leave it alone.
+  if (line[firstLand].mi >= depthMi) return 0;
+  let flooded = 0;
+  for (let i = firstLand; i < line.length; i++) {
+    const hex = line[i];
+    if (hex.mi > depthMi) break;
+    if (protectedKeys.has(hex.key)) break;
+    if (hex.id === 'water') continue;
+    terrain[hex.key] = 'water';
+    flooded += 1;
+  }
+  return flooded;
+}
+
+// The four rims as scan-line builders. A scan line runs inward, perpendicular
+// to its rim, through hex NEIGHBOURS: fixed q for the north/south rims (each
+// step is +r), fixed r for the west/east rims (each step is ±q, and x moves by
+// exactly one hex because x = miPerHex × (q + r/2) at constant r). `mi` is the
+// distance from the plate's printed frame line and `alongMi` the position ALONG
+// it — the coordinate the coastline noise samples. Lines stop at maxDepthMi:
+// nothing deeper is reachable. Negative-`mi` hexes sit on the frame stock and
+// already read as open sea, so they lead every line as water.
+function rimScanLines(grid, frameMi, axis, maxDepthMi) {
+  const { hexCols, hexRows, terrain, miPerHex } = grid;
+  const rowMi = (r) => miPerHex * (SQRT3 / 2) * r;
+  const colMi = (q, r) => miPerHex * (q + r / 2);
+  const acrossRim = axis === 'north' || axis === 'south';
+  const lineCount = acrossRim ? hexCols : hexRows;
+  const stepCount = acrossRim ? hexRows : hexCols;
+  const lines = [];
+  for (let i = 0; i < lineCount; i++) {
+    const line = [];
+    for (let s = 0; s < stepCount; s++) {
+      const q = acrossRim ? i : axis === 'east' ? stepCount - 1 - s : s;
+      const r = acrossRim ? (axis === 'south' ? stepCount - 1 - s : s) : i;
+      const key = `${q},${r}`;
+      const id = terrain[key];
+      if (id === undefined) continue;
+      const mi =
+        axis === 'north' ? rowMi(r) - frameMi.topMi
+        : axis === 'south' ? frameMi.bottomMi - rowMi(r)
+        : axis === 'west' ? colMi(q, r) - frameMi.leftMi
+        : frameMi.rightMi - colMi(q, r);
+      if (mi > maxDepthMi) break;
+      line.push({ key, id, mi });
+    }
+    if (line.length) lines.push({ alongMi: acrossRim ? miPerHex * i : rowMi(i), line });
+  }
+  return lines;
+}
+
+// The rim coast, per axis: every scan line's depth comes from one noise field
+// sampled along the rim, then NORMALISED to that rim's own observed range before
+// being mapped onto [minDepthMi, maxDepthMi]. Normalising is what makes the
+// coast irregular rather than merely wobbly — a sum of octaves clusters around
+// its mean, so without it every line lands a hex or two apart and the result
+// reads as a straight edge again. Two lines sharing a value are fine (that is a
+// headland); one value across the whole rim is the bug this exists to kill.
+export function naturalizeRimCoasts(grid, framePx, coast, protectedKeys = new Set()) {
+  const frameMi = plateFrameMiles(framePx);
+  const span = coast.maxDepthMi - coast.minDepthMi;
+  const axes = { north: 1, south: 2, west: 3, east: 4 };
+  let flooded = 0;
+  for (const [axis, seed] of Object.entries(axes)) {
+    const lines = rimScanLines(grid, frameMi, axis, coast.maxDepthMi);
+    const raw = lines.map(({ alongMi }) => coastNoise(alongMi, coast.wavelengthMi, seed));
+    const floor = Math.min(...raw);
+    const ceil = Math.max(...raw);
+    const spread = ceil - floor;
+    lines.forEach(({ line }, i) => {
+      // spread === 0 only when a rim has a single scan line — nothing to shape.
+      const shaped = spread === 0 ? 0.5 : (raw[i] - floor) / spread;
+      flooded += floodRimLine(grid.terrain, line, coast.minDepthMi + span * shaped, protectedKeys);
+    });
+  }
+  return flooded;
 }
 
 // Coast pass: water hexes hemmed in by land read as beach (the plate's pale
@@ -505,37 +660,45 @@ function loadPng() {
   return decodePNG(fs.readFileSync(pngPath));
 }
 
-// --preview: downsampled classification map (app terrain colours) so the
-// cluster→terrain mapping and correction zones can be eyeballed against the
-// plate. Writes scripts/data/faerun/.preview.png (gitignored cache).
-function writePreview(image, defs, stride = 4) {
-  const w = Math.floor(image.width / stride);
-  const h = Math.floor(image.height / stride);
+// --preview: the EMITTED atlas grid drawn as real pointy-top hexes in the app's
+// terrain colours (the same hexToPixel geometry the renderer uses), so the
+// classification, the plate-frame trim and the generated rim coasts can all be
+// eyeballed in one image — the whole world at once, which no browser board can
+// show. Writes scripts/data/faerun/.preview.png (gitignored cache).
+function writePreview(grid, size = 4) {
+  const { hexCols, hexRows, terrain } = grid;
+  const w = Math.ceil(size * SQRT3 * (hexCols + hexRows / 2 + 1));
+  const h = Math.ceil(size * (1.5 * (hexRows - 1) + 2));
+  // Prime with the board's own off-map tone (not black) so the silhouette of
+  // the landmass reads at a glance.
   const rgb = Buffer.alloc(w * h * 3);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const px = x * stride;
-      const py = y * stride;
-      const rgbPixel = image.pixel(px, py);
-      let terrain = 'plains';
-      let zoned = false;
-      for (const zone of defs.correctionZones) {
-        if (pointInPolygon(px, py, zone.polygon)) { terrain = zone.terrain; zoned = true; break; }
-      }
-      if (!zoned) {
-        let best = 0;
-        let bestD = Infinity;
-        for (let c = 0; c < defs.clusterCount; c++) {
-          const d = dist2(rgbPixel, defs.centers[c]);
-          if (d < bestD) { bestD = d; best = c; }
+  const offboard = hexToRgbBytes(TERRAIN_FILLS.water);
+  for (let i = 0; i < w * h; i++) {
+    rgb[i * 3] = offboard[0]; rgb[i * 3 + 1] = offboard[1]; rgb[i * 3 + 2] = offboard[2];
+  }
+  const put = (x, y, bytes) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = (y * w + x) * 3;
+    rgb[i] = bytes[0]; rgb[i + 1] = bytes[1]; rgb[i + 2] = bytes[2];
+  };
+  // Cube-space distance against the unit circumradius: ≤1 is inside the hex.
+  const insideHex = (dx, dy) => {
+    const fq = (SQRT3 / 3) * dx - dy / 3;
+    const fr = (2 / 3) * dy;
+    return Math.max(Math.abs(fq), Math.abs(fr), Math.abs(-fq - fr)) <= 0.97;
+  };
+  for (let r = 0; r < hexRows; r++) {
+    for (let q = 0; q < hexCols; q++) {
+      const fill = TERRAIN_FILLS[terrain[`${q},${r}`]];
+      if (!fill) continue;
+      const rgbBytes = hexToRgbBytes(fill);
+      const cx = size * SQRT3 * (q + r / 2) + size * SQRT3;
+      const cy = size * 1.5 * r + size;
+      for (let dy = -size; dy <= size; dy++) {
+        for (let dx = -size; dx <= size; dx++) {
+          if (insideHex(dx, dy)) put(Math.round(cx + dx), Math.round(cy + dy), rgbBytes);
         }
-        terrain = defs.clusterToTerrain[String(best)] ?? 'plains';
       }
-      const [r, g, b] = hexToRgbBytes(TERRAIN_FILLS[terrain] || '#ff00ff');
-      const i = (y * w + x) * 3;
-      rgb[i] = r;
-      rgb[i + 1] = g;
-      rgb[i + 2] = b;
     }
   }
   fs.writeFileSync(path.join(DATA_DIR, '.preview.png'), encodePNG(w, h, rgb));
@@ -549,82 +712,83 @@ function main() {
   const markersDoc = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'markers.json'), 'utf-8'));
   const markers = markersDoc.markers;
   const markersById = Object.fromEntries(markers.map((m) => [m.id, m]));
+  const hiddenPois = defs.hiddenPois || [];
   const image = loadPng();
 
-  // One k-means run per generation: the cluster table feeds both the raster
-  // passes and (via --preview) the classification preview.
+  // One k-means run per generation: the cluster table feeds every raster pass.
   defs.clusters = kmeans(image, { k: defs.k });
 
-  if (preview) {
-    defs.clusterCount = defs.k;
-    defs.centers = defs.clusters.map((c) => c.rgb);
-    writePreview(image, defs);
-    return;
-  }
-
   if (probe) {
-    const clusters = kmeans(image, { k: defs.k ?? 14 });
-    for (const c of clusters) {
+    for (const c of defs.clusters) {
       console.log(`cluster ${String(c.cluster).padStart(2)} ${c.hex} rgb(${c.rgb.join(',')}) count=${c.count} centroid=(${c.centroid.join(',')})`);
     }
     return;
   }
 
-  const masterMi = defs.master.miPerHex;
-  const master = rasterizeTerrain(image, defs, masterMi);
-  const beaches = addBeaches(master.terrain);
-
-  const roads = (defs.roads || []).map((road) => ({
-    id: road.id,
-    name: road.name,
-    hexes: traceChain(road.waypoints, markersById, masterMi),
-  })).filter((road) => road.hexes.length >= 2);
-
-  const rivers = [];
-  for (const river of defs.rivers || []) {
-    rivers.push(...traceChain(river.waypoints, markersById, masterMi));
+  // One scale-parameterized pipeline, so the atlas and the overview can never
+  // drift apart: classify → protect authored content → generate rim coasts →
+  // fringe every coast with beach. Roads and POIs are traced FIRST because the
+  // coast pass must not drown a settlement or sever a road.
+  function buildGrid(miPerHex) {
+    const grid = rasterizeTerrain(image, defs, miPerHex);
+    grid.miPerHex = miPerHex;
+    const pois = buildPois(markers, hiddenPois, miPerHex);
+    const roads = (defs.roads || []).map((road) => ({
+      id: road.id,
+      name: road.name,
+      hexes: traceChain(road.waypoints, markersById, miPerHex),
+    })).filter((road) => road.hexes.length >= 2);
+    const rivers = [];
+    for (const river of defs.rivers || []) {
+      rivers.push(...traceChain(river.waypoints, markersById, miPerHex));
+    }
+    const protectedKeys = new Set([
+      ...pois.map((poi) => `${poi.q},${poi.r}`),
+      ...roads.flatMap((road) => road.hexes),
+    ]);
+    const rim = naturalizeRimCoasts(grid, defs.plateFrame, defs.rimCoast, protectedKeys);
+    const beaches = addBeaches(grid.terrain);
+    return { grid, pois, roads, rivers, rim, beaches };
   }
 
-  const pois = buildPois(markers, defs.hiddenPois || [], masterMi);
+  const masterMi = defs.master.miPerHex;
+  const master = buildGrid(masterMi);
+  if (preview) {
+    writePreview(master.grid);
+    return;
+  }
+
+  const { pois, roads, rivers } = master;
 
   const atlas = {
     type: 'worldAtlas',
     id: 'faerun',
     displayName: 'Faerûn World Atlas',
     miPerHex: masterMi,
-    hexCols: master.hexCols,
-    hexRows: master.hexRows,
-    terrain: master.terrain,
+    hexCols: master.grid.hexCols,
+    hexRows: master.grid.hexRows,
+    terrain: master.grid.terrain,
     pois,
     roads,
     rivers,
   };
 
   // Overview: one normal campaign map doc at a strategic scale so the whole
-  // plate fits a single board inside the engine's 20k-hex ceiling.
+  // plate fits a single board inside the engine's 20k-hex ceiling. Same
+  // pipeline, different scale — its rim coasts are generated at 24 mi/hex too.
   const overviewMi = defs.overview.miPerHex;
-  const overviewGrid = rasterizeTerrain(image, defs, overviewMi);
-  const overviewBeaches = addBeaches(overviewGrid.terrain);
+  const overviewBuilt = buildGrid(overviewMi);
+  const overviewGrid = overviewBuilt.grid;
   const overviewPadded = padToTwoByOne(overviewGrid);
-  const overviewPois = buildPois(markers, defs.hiddenPois || [], overviewMi);
-  const overviewRoads = (defs.roads || []).map((road) => ({
-    id: road.id,
-    name: road.name,
-    hexes: traceChain(road.waypoints, markersById, overviewMi),
-  })).filter((road) => road.hexes.length >= 2);
-  const overviewRivers = [];
-  for (const river of defs.rivers || []) {
-    overviewRivers.push(...traceChain(river.waypoints, markersById, overviewMi));
-  }
   const overview = {
     displayName: defs.overview.displayName,
     name: 'faerun-overview',
     type: 'outdoor',
     gridSize: overviewGrid.hexRows,
     terrain: overviewPadded.terrain,
-    pois: overviewPois,
-    rivers: overviewRivers,
-    roads: overviewRoads,
+    pois: overviewBuilt.pois,
+    rivers: overviewBuilt.rivers,
+    roads: overviewBuilt.roads,
     zoom: 1,
     panX: 0,
     panY: 0,
@@ -634,9 +798,18 @@ function main() {
     },
   };
 
-  // Carve presets: px rects → 2:1 windows.
+  // Carve presets: px rects → 2:1 windows. Rects are clamped inside the plate's
+  // printed frame first: a preset that reached into the margin would carve a
+  // section whose first rows are poster stock, not geography.
+  const frame = defs.plateFrame;
   const sections = (defs.sections || []).map((section) => {
-    const window = windowForPxRect(section.rect, masterMi);
+    const rect = [
+      Math.max(section.rect[0], frame.left),
+      Math.max(section.rect[1], frame.top),
+      Math.min(section.rect[2], frame.right),
+      Math.min(section.rect[3], frame.bottom),
+    ];
+    const window = windowForPxRect(rect, masterMi);
     return {
       id: section.id,
       name: section.name,
@@ -652,8 +825,20 @@ function main() {
     atlas: 'faerun-world',
     displayName: 'Faerûn',
     miPerHex: masterMi,
-    hexCols: master.hexCols,
-    hexRows: master.hexRows,
+    hexCols: master.grid.hexCols,
+    hexRows: master.grid.hexRows,
+    // The whole-plate overview is published alongside the section presets: it is
+    // the one world map that is COPIED into campaigns rather than carved, so it
+    // needs its own regeneration lane and its own dropdown entry (the campaign
+    // copy goes stale the moment the master is re-generated).
+    overview: {
+      id: 'world-map',
+      name: overview.name,
+      displayName: overview.displayName,
+      miPerHex: overviewMi,
+      rows: overviewGrid.hexRows,
+      cols: overviewPadded.hexCols,
+    },
     sections,
   };
 
@@ -678,10 +863,10 @@ function main() {
     report.push(`${ok ? 'OK  ' : 'FAIL'} ${anchor.label}: ${miles.toFixed(0)} mi vs canon ${anchor.miles} mi (${(drift * 100).toFixed(1)}% drift)`);
   }
   const terrainCounts = {};
-  for (const id of Object.values(master.terrain)) terrainCounts[id] = (terrainCounts[id] || 0) + 1;
+  for (const id of Object.values(master.grid.terrain)) terrainCounts[id] = (terrainCounts[id] || 0) + 1;
 
-  console.log(`atlas ${master.hexCols}×${master.hexRows} = ${Object.keys(master.terrain).length} hexes @ ${masterMi} mi/hex (beaches: ${beaches})`);
-  console.log(`overview ${overviewPadded.hexCols}×${overviewPadded.hexRows} = ${Object.keys(overviewPadded.terrain).length} hexes @ ${overviewMi} mi/hex (beaches: ${overviewBeaches})`);
+  console.log(`atlas ${master.grid.hexCols}×${master.grid.hexRows} = ${Object.keys(master.grid.terrain).length} hexes @ ${masterMi} mi/hex (rim coast +${master.rim} · beaches +${master.beaches})`);
+  console.log(`overview ${overviewPadded.hexCols}×${overviewPadded.hexRows} = ${Object.keys(overviewPadded.terrain).length} hexes @ ${overviewMi} mi/hex (rim coast +${overviewBuilt.rim} · beaches +${overviewBuilt.beaches})`);
   console.log(`pois ${pois.length} · roads ${roads.length} · river hexes ${rivers.length} · sections ${sections.length}`);
   console.log(`terrain: ${JSON.stringify(terrainCounts)}`);
   for (const line of report) console.log(line);
