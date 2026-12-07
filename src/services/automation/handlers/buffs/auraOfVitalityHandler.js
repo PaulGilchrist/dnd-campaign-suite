@@ -48,10 +48,23 @@ function resolveHealExpression(auto, action) {
     return auto.healExpression || '2d6';
 }
 
+// HP-truth resolution mirrors the display-side twin resolveLiveTargetHp
+// (liveTargetHp.js — the exact law the heal picker arms rows with, so the
+// commit lane can never contradict the chooser, bug-aov-free-recast-refuses-
+// thin-bucket-target-picker-promised 2026-12-07): player buckets read FIRST,
+// the combatSummary row only as FALLBACK. A thin {currentHitPoints} bucket —
+// the app-documented legitimate shape (liveTargetHp.js "thin {currentHitPoints}
+// buckets must tolerate a missing max") — previously read maxHp null with no
+// row fallback and refused a heal the picker had honestly armed
+// (`Select HexWarlock, 20 of 103 HP`). currentHp stays bucket-only: the max-only
+// bucket direction is SUPPRESSED by the twin's interleave guard (never armed
+// by the picker), so the commit lane keeps failing closed there with the
+// unresolved_target_current_hp refusal. Monsters carry their HP truth on the cs
+// row and have no runtime HP keys at all — the row read is unchanged (CLA-303).
 function targetHpValues(creature, targetName, campaignName) {
     const isPlayer = creature.type === 'player';
     return {
-        maxHp: isPlayer ? getRuntimeValue(targetName, 'hitPoints') : creature.maxHp,
+        maxHp: isPlayer ? (getRuntimeValue(targetName, 'hitPoints') ?? creature.maxHp) : creature.maxHp,
         currentHp: isPlayer ? getRuntimeValue(targetName, 'currentHitPoints', campaignName) : creature.currentHp,
     };
 }
@@ -68,7 +81,21 @@ function targetHpValues(creature, targetName, campaignName) {
 // concentration stamp. The console.error stays as the data-hole belt BEHIND the
 // user-facing disclosure, mirroring the converted sibling (:557, pinned by
 // index.genericHealFortified.test.js:738).
-function unresolvedHpRefusal({ action, casterName, targetName, campaignName, reason, what, consoleMessage }) {
+// MISSING-SOURCE HONESTY (bug-aov-free-recast-refuses-thin-bucket-target-picker-
+// promised, 2026-12-07): the copy previously hardcoded "(no runtime row or
+// combatSummary row)" regardless of which source actually resolved — a lie when
+// the combatSummary row DID carry the value (the belt printed creature.maxHp=103
+// while the log claimed no row existed). It now names only the source(s) that
+// genuinely lack a usable value, derived from the runtime bucket + row values.
+function missingSourceClause(bucketValue, rowValue) {
+    const unusable = (v) => v === null || v === undefined || v === '' || Number.isNaN(Number(v));
+    const missing = [];
+    if (unusable(bucketValue)) missing.push('runtime row');
+    if (unusable(rowValue)) missing.push('combatSummary row');
+    return missing.length ? `no ${missing.join(' or ')}` : 'no resolvable value';
+}
+
+function unresolvedHpRefusal({ action, casterName, targetName, campaignName, reason, what, bucketValue, rowValue, consoleMessage }) {
     console.error(consoleMessage);
     const freeRecast = isAuraOfVitalityActive(casterName, campaignName);
     const paidClause = freeRecast
@@ -82,7 +109,7 @@ function unresolvedHpRefusal({ action, casterName, targetName, campaignName, rea
         abilityName: action.name,
         spellName: action.name,
         targetName,
-        description: `${action.name} refused: could not resolve ${targetName}'s ${what} (no runtime row or combatSummary row) — ${paidClause}. No healing.`,
+        description: `${action.name} refused: could not resolve ${targetName}'s ${what} (${missingSourceClause(bucketValue, rowValue)}) — ${paidClause}. No healing.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[auraOfVitality] Error:', e); });
     return {
@@ -199,6 +226,7 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
     const { maxHp, currentHp } = targetHpValues(creature, targetName, campaignName);
 
     if (maxHp == null) {
+        const bucketMaxHp = getRuntimeValue(targetName, 'hitPoints');
         return unresolvedHpRefusal({
             action,
             casterName,
@@ -206,11 +234,14 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
             campaignName,
             reason: 'unresolved_target_max_hp',
             what: 'Hit Points maximum',
-            consoleMessage: `[auraOfVitality] Cannot determine maxHp for ${targetName} (creature.maxHp=${creature.maxHp}, hitPoints=${getRuntimeValue(targetName, 'hitPoints')})`,
+            bucketValue: bucketMaxHp,
+            rowValue: creature.maxHp,
+            consoleMessage: `[auraOfVitality] Cannot determine maxHp for ${targetName} (creature.maxHp=${creature.maxHp}, hitPoints=${bucketMaxHp})`,
         });
     }
 
     if (currentHp == null) {
+        const bucketCurrentHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
         return unresolvedHpRefusal({
             action,
             casterName,
@@ -218,7 +249,9 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
             campaignName,
             reason: 'unresolved_target_current_hp',
             what: 'current Hit Points',
-            consoleMessage: `[auraOfVitality] Cannot determine currentHp for ${targetName} (creature.currentHp=${creature.currentHp}, currentHitPoints=${getRuntimeValue(targetName, 'currentHitPoints', campaignName)})`,
+            bucketValue: bucketCurrentHp,
+            rowValue: creature.currentHp,
+            consoleMessage: `[auraOfVitality] Cannot determine currentHp for ${targetName} (creature.currentHp=${creature.currentHp}, currentHitPoints=${bucketCurrentHp})`,
         });
     }
 

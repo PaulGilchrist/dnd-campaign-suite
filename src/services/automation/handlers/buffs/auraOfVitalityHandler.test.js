@@ -279,6 +279,86 @@ describe('auraOfVitalityHandler', () => {
             consoleSpy.mockRestore();
         });
 
+        // bug-aov-free-recast-refuses-thin-bucket-target-picker-promised
+        // (2026-12-07): the free-recast commit lane must honor the SAME HP-truth
+        // law the picker arms with (liveTargetHp.resolveLiveTargetHp: bucket
+        // current + combatSummary row MAX FALLBACK). A thin {currentHitPoints}
+        // bucket — the app-documented legitimate shape — previously resolved
+        // maxHp null with no row fallback, refused a heal the picker had
+        // honestly armed (`Select HexWarlock, 20 of 103 HP`), and the refusal
+        // row additionally claimed "(no runtime row or combatSummary row)"
+        // while the belt printed creature.maxHp=103.
+        describe('thin-bucket row-max fallback (picker-vs-commit parity)', () => {
+            const thinCreature = { name: 'HexWarlock', type: 'player', maxHp: 103, currentHp: 103 };
+
+            function mockThinBucket() {
+                useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
+                    if (entity === 'HexWarlock' && key === 'currentHitPoints') return 20;
+                    return null; // no 'hitPoints' in the bucket; caster carries no aura row
+                });
+            }
+
+            it('heals a thin-{currentHitPoints} player bucket against the row max: roll 10 commits min(10, 103-20) with an honest hp_change, zero refusal row', async () => {
+                mockCreatures([thinCreature]);
+                mockThinBucket();
+                mockHealDice(10);
+                const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['HexWarlock']);
+                expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'HexWarlock', 10, campaignName);
+                expect(result.payload.description).toContain('Target heals 10 HP');
+                const hpRow = logService.addEntry.mock.calls[0][1];
+                expect(hpRow).toMatchObject({ type: 'hp_change', targetName: 'HexWarlock', delta: 10, currentHp: 30, maxHp: 103, isHealing: true });
+                expect(logService.addEntry.mock.calls.map(c => c[1].automationType)).not.toContain('aura_of_vitality_refused');
+            });
+
+            it('clamps a big roll at the row-max headroom: roll 90 against a 20-current thin bucket heals exactly 83 (103-20), never past the row ceiling', async () => {
+                mockCreatures([thinCreature]);
+                mockThinBucket();
+                mockHealDice(90, [5, 4]);
+                await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['HexWarlock']);
+                expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'HexWarlock', 83, campaignName);
+                const hpRow = logService.addEntry.mock.calls[0][1];
+                expect(hpRow).toMatchObject({ type: 'hp_change', delta: 83, currentHp: 103, maxHp: 103 });
+            });
+
+            it('free-recast face: aura-active caster commits the thin-bucket heal for zero slots and writes no refusal row', async () => {
+                mockCreatures([thinCreature]);
+                useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
+                    if (entity === 'campaign' && key === 'targetEffects') {
+                        return [{ effect: 'aura_of_vitality', target: casterName }];
+                    }
+                    if (entity === 'HexWarlock' && key === 'currentHitPoints') return 20;
+                    return null;
+                });
+                mockHealDice(6);
+                const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['HexWarlock']);
+                expect(result.payload.description).toContain('Target heals 6 HP');
+                expect(logService.addEntry.mock.calls.map(c => c[1].automationType)).not.toContain('aura_of_vitality_refused');
+                expect(registerTargetEffect).toHaveBeenCalledTimes(2);
+            });
+
+            it('max-only bucket refusal copy names ONLY the genuinely missing source: bucket hitPoints + row current, missing currentHitPoints → "(no runtime row)" — the combatSummary row is never misclaimed', async () => {
+                mockCreatures([thinCreature]);
+                useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
+                    if (entity === 'HexWarlock' && key === 'hitPoints') return 103;
+                    return null; // currentHitPoints absent — the twin's interleave-suppressed direction stays fail-closed
+                });
+                const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+                const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['HexWarlock']);
+                expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+                expect(logService.addEntry).toHaveBeenCalledTimes(1);
+                expect(logService.addEntry.mock.calls[0][1]).toMatchObject({
+                    type: 'automation',
+                    automationType: 'aura_of_vitality_refused',
+                    reason: 'unresolved_target_current_hp',
+                });
+                expect(logService.addEntry.mock.calls[0][1].description).toBe(
+                    "Aura of Vitality refused: could not resolve HexWarlock's current Hit Points (no runtime row) — spell slot expended. No healing."
+                );
+                expect(result.payload.description).toContain('current Hit Points could not be resolved');
+                consoleSpy.mockRestore();
+            });
+        });
+
         // bug-heal-lanes-revive-dead-creatures (2026-12-06): the live witness
         // healed a defeated 0/7 Goblin back to 7/7 — a free resurrection via a
         // 3rd-level concentration heal. The lane now refuses BEFORE the roll
