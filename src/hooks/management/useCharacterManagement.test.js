@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-08
 // Deterministic unit contract for useCharacterManagement (file upload/download,
 // active-character selection). Stable leaf hook — see note in useCharacterManagement.js:
 // intentionally NOT refactored onto useEntityManagement, so these tests ride along with
 // the hook's own handler signatures. App-level deletion/wizard flows are covered
 // separately in src/App.runtime-events.test.jsx.
+// Upload doctrine (bug-character-upload-door-never-persists): the door PERSISTS
+// through the wizard's lanes — existing name → updateCharacter with the
+// roster-loaded updatedAt echo, new name → createCharacter + disk refresh — and
+// a malformed/nameless pick is a named fail-closed refusal with zero writes.
 // Delete-lane splits (do not re-add here): the create===delete filename recipe is
 // pinned for every name shape in useCharacterManagement.delete-filename.test.js
 // (incl. "no campaign → throw, API untouched") and the failed-delete error state
@@ -27,6 +31,11 @@ vi.mock('../../services/ui/utils.js', () => {
 
 vi.mock('../../services/campaign/campaignService.js', () => ({
   deleteCharacter: vi.fn().mockResolvedValue(undefined),
+  // The real POST 201 body is `{ character: <stored> }`; tests needing a
+  // different echo override with mockResolvedValueOnce.
+  createCharacter: vi.fn(async (_campaign, characterData) => ({ character: JSON.parse(JSON.stringify(characterData)) })),
+  // The real PUT body is `{ message, updatedAt }` with the server's fresh stamp.
+  updateCharacter: vi.fn(async () => ({ updatedAt: 999 })),
 }));
 
 describe('useCharacterManagement', () => {
@@ -125,6 +134,7 @@ describe('useCharacterManagement', () => {
 
     class MockFileReader {
       onload = null;
+      onerror = null;
 
       readAsText(file) {
         file.text().then((content) => {
@@ -135,61 +145,179 @@ describe('useCharacterManagement', () => {
       }
     }
 
+    // Stubbed roster-GET lane (create refresh / conflict re-adopt): the list
+    // GET answers the file names, each per-file GET echoes the roster row.
+    function stubRosterFetch(roster) {
+      const fetchMock = vi.fn(async (url) => ({
+        json: async () => {
+          if (url === '/api/campaigns/test-campaign') {
+            return { files: roster.map(c => `${c.name}.json`) };
+          }
+          return roster.find(c => url === `/api/campaigns/test-campaign/${encodeURIComponent(`${c.name}.json`)}`);
+        },
+      }));
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
     beforeEach(() => {
       vi.stubGlobal('FileReader', MockFileReader);
     });
 
     afterEach(() => {
       vi.unstubAllGlobals();
+      vi.clearAllMocks();
     });
 
-    it('merges uploaded JSON into the roster by name and selects the first upload when none is active', async () => {
-      const existing = [{ name: 'Merry' }, { name: 'Pippin' }];
-      const uploaded = [{ name: 'Pippin', level: 5 }, { name: 'Legolas' }];
-      const files = uploaded.map((c) => createMockFile(`${c.name}.json`, JSON.stringify(c)));
+    it('persists an existing-name upload through updateCharacter, echoing the loaded stamp, and adopts the server stamp', async () => {
+      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+      const existing = [{ name: 'Pippin', level: 2, updatedAt: 111 }];
+      const uploaded = { name: 'Pippin', level: 5 };
 
-      const { result } = renderHook(() => useCharacterManagement());
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
       act(() => {
         result.current.setCharacters(existing);
+        result.current.setActiveCharacter({ name: 'Pippin', level: 2, updatedAt: 111 });
       });
 
       await act(async () => {
-        result.current.handleUploadChange(createMockEvent(files));
+        result.current.handleUploadChange(createMockEvent([createMockFile('Pippin.json', JSON.stringify(uploaded))]));
       });
 
-      // Merge-by-name in place, new names appended, order preserved.
-      expect(result.current.characters).toEqual([
-        { name: 'Merry' },
-        { name: 'Pippin', level: 5 },
-        { name: 'Legolas' },
-      ]);
-      // No prior selection → first uploaded character becomes active (as a clone).
-      expect(result.current.activeCharacter).toEqual({ name: 'Pippin', level: 5 });
+      // The PUT carries the roster-loaded stamp (111), never an invented one.
+      expect(createCharacter).not.toHaveBeenCalled();
+      expect(updateCharacter).toHaveBeenCalledWith(
+        'test-campaign', 'Pippin.json', { name: 'Pippin', level: 5, updatedAt: 111 }, 'Pippin.json',
+      );
+      // Local state adopts the SERVER stamp (999), not the raw file bytes.
+      expect(result.current.characters).toEqual([{ name: 'Pippin', level: 5, updatedAt: 999 }]);
+      expect(result.current.activeCharacter).toEqual({ name: 'Pippin', level: 5, updatedAt: 999 });
+      // Success face names the persisted import.
+      expect(result.current.uploadDialog?.props.title).toBe('Upload Complete');
+      expect(result.current.uploadDialog?.props.children).toBe('Imported "Pippin". The character is saved to the campaign.');
     });
 
-    it('updates activeCharacter when uploaded file matches the active character by name', async () => {
-      const existing = [{ name: 'Gandalf', level: 1 }];
-      const uploaded = [{ name: 'Gandalf', level: 10 }];
-      const files = uploaded.map((c) => createMockFile(`${c.name}.json`, JSON.stringify(c)));
+    it('creates a new-name upload through createCharacter and refreshes the roster from disk', async () => {
+      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+      const serverRow = { name: 'Legolas', level: 3, updatedAt: 555 };
+      const fetchMock = stubRosterFetch([serverRow]);
+      createCharacter.mockResolvedValueOnce({ character: serverRow });
 
-      const { result } = renderHook(() => useCharacterManagement());
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
       act(() => {
-        result.current.setCharacters(existing);
-        result.current.setActiveCharacter({ name: 'Gandalf', level: 1 });
+        result.current.setCharacters([{ name: 'Merry' }]);
       });
 
       await act(async () => {
-        result.current.handleUploadChange(createMockEvent(files));
+        result.current.handleUploadChange(createMockEvent([createMockFile('Legolas.json', JSON.stringify({ name: 'Legolas', level: 3 }))]));
       });
 
-      expect(result.current.activeCharacter).toEqual({ name: 'Gandalf', level: 10 });
-      expect(result.current.characters).toEqual([{ name: 'Gandalf', level: 10 }]);
+      expect(updateCharacter).not.toHaveBeenCalled();
+      expect(createCharacter).toHaveBeenCalledWith('test-campaign', { name: 'Legolas', level: 3 });
+      // Create lane rides the full disk refresh (roster mirrors server truth).
+      expect(fetchMock).toHaveBeenCalled();
+      expect(result.current.characters).toEqual([serverRow]);
+      // No prior selection → first imported character becomes active (clone).
+      expect(result.current.activeCharacter).toEqual(serverRow);
+      expect(result.current.activeCharacter).not.toBe(serverRow);
+    });
+
+    it('drops an uploaded updatedAt for an un-stamped roster entry (server bootstraps the stamp)', async () => {
+      const { updateCharacter } = await import('../../services/campaign/campaignService.js');
+
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+      act(() => {
+        result.current.setCharacters([{ name: 'Merry' }]);
+      });
+
+      await act(async () => {
+        result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', updatedAt: 777 }))]));
+      });
+
+      // A stale backup stamp never echoes over an un-stamped file.
+      expect(updateCharacter).toHaveBeenCalledWith('test-campaign', 'Merry.json', { name: 'Merry' }, 'Merry.json');
+    });
+
+    it('shows the conflict face and merges nothing when the server 409s a stale echo', async () => {
+      const { updateCharacter } = await import('../../services/campaign/campaignService.js');
+      const conflict = new Error('Character "Merry" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.');
+      conflict.conflict = true;
+      updateCharacter.mockRejectedValueOnce(conflict);
+      stubRosterFetch([{ name: 'Merry', level: 1, updatedAt: 333 }]);
+
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+      act(() => {
+        result.current.setCharacters([{ name: 'Merry', level: 1, updatedAt: 111 }]);
+        result.current.setActiveCharacter({ name: 'Merry', level: 1, updatedAt: 111 });
+      });
+
+      await act(async () => {
+        result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 }))]));
+      });
+
+      expect(updateCharacter).toHaveBeenCalledTimes(1);
+      const dialog = result.current.uploadDialog;
+      expect(dialog?.props.title).toBe('Save Conflict');
+      expect(dialog?.props.confirmLabel).toBe('Reload list');
+      expect(dialog?.props.children).toContain('was modified in another tab');
+      // Fail-CLOSED: the uploaded bytes never merged — the roster re-adopted
+      // disk truth (level 1, stamp 333) instead of the refused upload.
+      expect(result.current.characters).toEqual([{ name: 'Merry', level: 1, updatedAt: 333 }]);
+    });
+
+    it('refuses a malformed pick with a named dialog and zero writes (the whole batch)', async () => {
+      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+      // Regression lock: the pre-fix handler hung forever here (JSON.parse
+      // threw inside reader.onload, resolve skipped) — this await settling at
+      // all is part of the assertion.
+      await act(async () => {
+        result.current.handleUploadChange(createMockEvent([
+          createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 3 })),
+          createMockFile('bad.json', 'this is not json {{{'),
+        ]));
+      });
+
+      expect(updateCharacter).not.toHaveBeenCalled();
+      expect(createCharacter).not.toHaveBeenCalled();
+      expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
+      expect(result.current.uploadDialog?.props.children).toBe('"bad.json" is not valid JSON — nothing was imported.');
+      expect(result.current.characters).toEqual([]);
+      expect(result.current.activeCharacter).toBeNull();
+    });
+
+    it('refuses a nameless character file by name with zero writes', async () => {
+      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+      await act(async () => {
+        result.current.handleUploadChange(createMockEvent([createMockFile('x.json', JSON.stringify({ level: 3 }))]));
+      });
+
+      expect(updateCharacter).not.toHaveBeenCalled();
+      expect(createCharacter).not.toHaveBeenCalled();
+      expect(result.current.uploadDialog?.props.children).toBe('"x.json" is not a character file (missing a character name) — nothing was imported.');
+    });
+
+    it('refuses with a named error when no campaign is selected', async () => {
+      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+
+      const { result } = renderHook(() => useCharacterManagement());
+      await act(async () => {
+        result.current.handleUploadChange(createMockEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin' }))]));
+      });
+
+      expect(updateCharacter).not.toHaveBeenCalled();
+      expect(createCharacter).not.toHaveBeenCalled();
+      expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
+      expect(result.current.uploadDialog?.props.children).toBe('No campaign selected — nothing was imported.');
     });
 
     it('leaves characters and active selection untouched when no files are provided', async () => {
       const existing = [{ name: 'Merry' }];
 
-      const { result } = renderHook(() => useCharacterManagement());
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
       act(() => {
         result.current.setCharacters(existing);
         result.current.setActiveCharacter({ name: 'Merry' });
@@ -201,6 +329,7 @@ describe('useCharacterManagement', () => {
 
       expect(result.current.characters).toEqual([{ name: 'Merry' }]);
       expect(result.current.activeCharacter).toEqual({ name: 'Merry' });
+      expect(result.current.uploadDialog).toBeNull();
     });
   });
 

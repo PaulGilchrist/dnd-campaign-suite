@@ -909,7 +909,7 @@ function App() {
   });
 
   const { showCampaignSelection, campaignName, isLocalhost, handleRenameCampaign: handleRenameCampaignRaw, handleDeleteCampaign: handleDeleteCampaignRaw } = campaignMgmt;
-  const { characters, activeCharacter, setCharacters, setActiveCharacter, handleUploadChange, handleSaveClick, handleUploadClick, handleDeleteCharacter: handleDeleteCharacterRaw, deleteErrorName, dismissDeleteError, inputRef } = charMgmt;
+  const { characters, activeCharacter, setCharacters, setActiveCharacter, handleUploadChange, handleSaveClick, handleUploadClick, handleDeleteCharacter: handleDeleteCharacterRaw, deleteErrorName, dismissDeleteError, uploadDialog, inputRef } = charMgmt;
   const { showCharacterWizard, showEditCharacterWizard, editingCharacter, closeWizards, handleAddCharacter, handleWizardComplete, handleWizardCancel, handleEditCharacter, handleEditWizardComplete, handleEditWizardCancel, wizardDialog } = wizard;
 
    // Compute full stats for all characters through the rules engine
@@ -1494,6 +1494,11 @@ function App() {
             confirm / save-failure dialogs (null when idle) — host-mounted
             sibling so the wizard overlay stays untouched underneath. */}
         {wizardDialog}
+        {/* Upload-door feedback (useCharacterManagement): named parse/save
+            refusals, the 409 conflict face with Reload list recovery, and the
+            persisted-import success confirm (null when idle) — same
+            host-mounted sibling tier as the wizard dialogs. */}
+        {uploadDialog}
         <SavePromptModal campaignName={campaignName} characters={computedCharacters} activeMapName={activeMapName} />
         <DeathSavePromptModal campaignName={campaignName} characters={computedCharacters} />
         <ConcentrationPromptModal campaignName={campaignName} characters={computedCharacters} activeMapName={activeMapName} />

@@ -1,11 +1,50 @@
 // NOTE: This hook has a completely different shape (file upload/download, active character
 // selection) and is not refactored to useEntityManagement.
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState, createElement } from 'react';
 import cloneDeep from 'lodash/cloneDeep';
 import { saveAs } from 'file-saver';
 import * as campaignService from '../../services/campaign/campaignService.js';
-import { characterFileName } from '../../services/campaign/characterFileName.js';
+import { characterFileName, normalizeCharacterName } from '../../services/campaign/characterFileName.js';
 import utils from '../../services/ui/utils.js';
+import DeleteConfirmModal from '../../components/common/DeleteConfirmModal.jsx';
+
+// Read one picked file to text. A failed read must REJECT (never strand the
+// awaiting loop): the pre-fix handler parsed INSIDE reader.onload, so a
+// malformed file threw an uncaught SyntaxError there, resolve was skipped,
+// and the handler waited forever on a promise that could never settle.
+function readFileText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (evt) => resolve(evt.target.result);
+    reader.onerror = () => reject(reader.error || new Error('the file could not be read'));
+    reader.readAsText(file);
+  });
+}
+
+// Read + parse EVERY picked file (fail-closed pre-flight): returns the parsed
+// character list plus a named refusal line per bad file, so one malformed
+// pick rejects the whole batch BEFORE any write fires.
+async function readAndParseUploads(files) {
+  const uploads = [];
+  const rejected = [];
+  for (const file of files) {
+    let parsed;
+    try {
+      parsed = JSON.parse(await readFileText(file));
+    } catch (error) {
+      rejected.push(error instanceof SyntaxError
+        ? `"${file.name}" is not valid JSON`
+        : `"${file.name}" could not be imported (${error.message})`);
+      continue;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !normalizeCharacterName(parsed.name)) {
+      rejected.push(`"${file.name}" is not a character file (missing a character name)`);
+      continue;
+    }
+    uploads.push(parsed);
+  }
+  return { uploads, rejected };
+}
 
 function useCharacterManagement(campaignName) {
   const [characters, setCharacters] = useState([]);
@@ -18,6 +57,70 @@ function useCharacterManagement(campaignName) {
   const [deleteErrorName, setDeleteErrorName] = useState(null);
   const inputRef = useRef(null);
 
+  // Upload-door feedback face (display-only, never game state): the sheet
+  // lane's in-app dialog family (Item 7 native-dialog retirement, mirrors the
+  // useCharacterWizard wizardDialog toll) — kind 'error' (named parse/save
+  // refusals), 'conflict' (server 409 concurrent-edit guard, offers the
+  // planner-family "Reload list" recovery) or 'success' (the import actually
+  // persisted). Null when idle.
+  const [uploadNotice, setUploadNotice] = useState(null);
+  const closeUploadNotice = useCallback(() => setUploadNotice(null), []);
+
+  // Roster refetch straight from disk truth (mirrors useCharacterWizard's
+  // refetchCharacters — shared by the create-lane refresh, the post-refusal
+  // re-adoption, and the conflict "Reload list" recovery).
+  const refetchCharacters = useCallback(async () => {
+    const encodedCampaign = encodeURIComponent(campaignName);
+    const characterFiles = await fetch(`/api/campaigns/${encodedCampaign}`).then(res => res.json()).then(data => data.files);
+    return Promise.all(
+      characterFiles.map(file => fetch(`/api/campaigns/${encodedCampaign}/${encodeURIComponent(file)}`).then(res => res.json()))
+    );
+  }, [campaignName]);
+
+  // "Reload list" on the conflict face (wizard pattern): re-adopt server truth
+  // for the roster and the open sheet — the dialog named that loss up front.
+  // Cancel closes the dialog only; the never-merged upload simply never lands.
+  const handleUploadConflictReload = useCallback(() => {
+    setUploadNotice(null);
+    refetchCharacters().then((newCharacters) => {
+      setCharacters(newCharacters);
+      setActiveCharacter(prev => {
+        if (!prev) return prev;
+        const fresh = newCharacters.find(char => char.name === prev.name);
+        return fresh ? cloneDeep(fresh) : prev;
+      });
+    }).catch((error) => {
+      console.error('Error reloading character roster:', error);
+      setUploadNotice({ kind: 'error', message: error.message });
+    });
+  }, [refetchCharacters]);
+
+  const uploadDialog = uploadNotice
+    ? uploadNotice.kind === 'conflict'
+      ? createElement(DeleteConfirmModal, {
+          titleId: 'upload-save-conflict-title',
+          title: 'Save Conflict',
+          confirmLabel: 'Reload list',
+          onCancel: closeUploadNotice,
+          onConfirm: handleUploadConflictReload,
+        }, `${uploadNotice.message} Reloading re-adopts the saved character and discards the uploaded copy of it.`)
+      : uploadNotice.kind === 'success'
+        ? createElement(DeleteConfirmModal, {
+            titleId: 'upload-complete-title',
+            title: 'Upload Complete',
+            confirmLabel: 'OK',
+            onCancel: closeUploadNotice,
+            onConfirm: closeUploadNotice,
+          }, uploadNotice.message)
+        : createElement(DeleteConfirmModal, {
+            titleId: 'upload-failed-title',
+            title: 'Upload Failed',
+            confirmLabel: 'OK',
+            onCancel: closeUploadNotice,
+            onConfirm: closeUploadNotice,
+          }, uploadNotice.message)
+    : null;
+
   const handleCharacterClick = (character) => {
     setActiveCharacter(cloneDeep(character));
   };
@@ -27,47 +130,117 @@ function useCharacterManagement(campaignName) {
   };
 
   const handleUploadChange = async (event) => {
-    const files = event.target.files;
-    const uploadedCharacters = [];
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const reader = new FileReader();
-      const readPromise = new Promise((resolve) => {
-        reader.onload = (evt) => {
-          uploadedCharacters.push(JSON.parse(evt.target.result));
-          resolve();
-         };
-        });
-       reader.readAsText(file);
-      await readPromise;
-     }
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) return;
+    if (!campaignName) {
+      setUploadNotice({ kind: 'error', message: 'No campaign selected — nothing was imported.' });
+      return;
+    }
 
+    // Read + parse every file BEFORE writing any (fail-closed): a bad pick is
+    // refused with a named, visible copy — the pre-fix legs fired zero
+    // requests and showed zero feedback.
+    const { uploads, rejected } = await readAndParseUploads(files);
+    if (rejected.length > 0) {
+      setUploadNotice({ kind: 'error', message: `${rejected.join('; ')} — nothing was imported.` });
+      return;
+    }
+
+    // Persist every parsed character through the same origin-neutral routes
+    // the wizard save rides (owner ruling 2026-12-07: Upload is a player
+    // daily lane — the sheet must only ever adopt bytes that survived to
+    // disk). Local-state-only adoption here used to fake a successful import
+    // that died silently on reload.
+    const saved = [];
+    let created = false;
+    try {
+      for (const character of uploads) {
+        // Mirror the server's display-name normalization (wizard law): the
+        // PUT URL, the stored name, and local state all agree on one spelling.
+        const payload = { ...character, name: normalizeCharacterName(character.name) };
+        const existing = characters.find(char => char.name === payload.name);
+        if (existing) {
+          // Concurrent-save echo (campaigns-character.js PUT guard, 4956e44b6):
+          // send the stamp THIS client loaded with its roster entry — never
+          // the uploaded file's (possibly stale backup) stamp — so the server
+          // can refuse a blind overwrite of an edit made elsewhere. An
+          // un-stamped roster entry simply carries no echo (the server
+          // accepts and bootstraps the stamp on that first guarded write).
+          if (typeof existing.updatedAt === 'number') payload.updatedAt = existing.updatedAt;
+          else delete payload.updatedAt;
+          const fileName = characterFileName(payload.name);
+          const result = await campaignService.updateCharacter(campaignName, fileName, payload, fileName);
+          // Adopt the server's fresh stamp (the accepted PUT re-stamped the
+          // file) so the next save from this tab never pays a false conflict.
+          saved.push({ ...payload, updatedAt: result.updatedAt });
+        } else {
+          // New-name import: create lane. Any stamp riding the uploaded bytes
+          // belongs to a different file — the server bootstraps its own.
+          delete payload.updatedAt;
+          const result = await campaignService.createCharacter(campaignName, payload);
+          saved.push(result.character);
+          created = true;
+        }
+      }
+    } catch (error) {
+      // The campaignService leg owns the ONE console line per failed save
+      // (conflict warn / error) — this layer owns the user-visible face only.
+      // A 409 conflict (error.conflict) shows the Reload list recovery,
+      // fail-CLOSED: nothing from the refused file was ever merged locally.
+      if (error.conflict) {
+        setUploadNotice({ kind: 'conflict', message: error.message });
+      } else {
+        setUploadNotice({ kind: 'error', message: error.message });
+      }
+      // Files persisted before the refusal (batch of several) must still
+      // mirror honestly — re-adopt disk truth for the roster.
+      refetchCharacters().then(setCharacters).catch((refreshError) => {
+        console.error('Error refreshing character roster after upload:', refreshError);
+      });
+      return;
+    }
+
+    // Adopt from the SERVER responses (the accepted PUT/POST bodies), never
+    // the raw file bytes — merge-by-name in place, new names appended, then
+    // the active-selection rules the door has always had.
+    const savedFor = (list) => list.map(char => {
+      const uploaded = saved.find(uc => uc.name === char.name);
+      return uploaded || char;
+    });
     setCharacters((prevCharacters) => {
-      const updatedCharacters = prevCharacters.map(char => {
-        const uploaded = uploadedCharacters.find(uc => uc.name === char.name);
-        return uploaded || char;
-       });
-
+      const updatedCharacters = savedFor(prevCharacters);
       const existingNames = new Set(updatedCharacters.map(char => char.name));
-      const newCharacters = uploadedCharacters.filter(char => !existingNames.has(char.name));
-      updatedCharacters.push(...newCharacters);
-
+      const newCharacters = saved.filter(char => !existingNames.has(char.name));
+      updatedCharacters.push(...cloneDeep(newCharacters));
       return updatedCharacters;
-     });
-
+    });
     setActiveCharacter((prevActiveCharacter) => {
       if (prevActiveCharacter) {
-        const updatedActive = uploadedCharacters.find(uc => uc.name === prevActiveCharacter.name);
+        const updatedActive = saved.find(uc => uc.name === prevActiveCharacter.name);
         return updatedActive ? cloneDeep(updatedActive) : prevActiveCharacter;
-       }
-
-      if (!prevActiveCharacter && uploadedCharacters.length > 0) {
-        return cloneDeep(uploadedCharacters[0]);
-       }
-
+      }
+      if (saved.length > 0) {
+        return cloneDeep(saved[0]);
+      }
       return prevActiveCharacter;
-     });
-   };
+    });
+    if (created) {
+      // Create lane: full disk refresh (wizard create pattern) so the roster
+      // mirrors exactly what the server stored.
+      try {
+        setCharacters(await refetchCharacters());
+      } catch (refreshError) {
+        // The create DID persist; the merge above already carries the server's
+        // 201 body — a failed refresh GET only costs the full re-listing.
+        console.error('Error refreshing character roster after upload:', refreshError);
+      }
+    }
+    const names = saved.map(char => `"${char.name}"`).join(', ');
+    setUploadNotice({
+      kind: 'success',
+      message: `Imported ${names}. ${saved.length === 1 ? 'The character is' : 'The characters are'} saved to the campaign.`,
+    });
+  };
 
   const handleSaveClick = async () => {
     let fileName = `${utils.getName(activeCharacter.name)}.json`;
@@ -119,6 +292,7 @@ function useCharacterManagement(campaignName) {
     activeCharacter,
     deleteErrorName,
     dismissDeleteError,
+    uploadDialog,
     handleCharacterClick,
     handleInitiativeClick,
     handleUploadChange,
