@@ -376,10 +376,28 @@ function activeBuffFreeCast(playerName, spellName, buffKey, buffMatcher, campaig
 // character store no producer writes (free-cast channel dead) and trip the store's
 // isCampaignKey guard (useRuntimeState.js:64-71). Byte-pinned by
 // isFreeCastAuthorized.test.js gate #13 ('campaign' reader key, cited not changed).
+// ONCE-PER-TURN LATCH (bug-aura-of-vitality-free-recast-unlimited-per-turn): the
+// picker copy promises "free cast it again once per turn", so while the aura row
+// authorizes the free lane, the caster's round-scoped `_auraOfVitalityFree_usedRound`
+// stamp (the `_fortifiedHealth_usedRound` idiom — automationPassives.js
+// fortifiedHealthLatchBlocks / oncePerTurn.js markOncePerTurn shape {round,
+// activeCreature}) gates it: after this round's free recast is consumed, later
+// same-round casts fall back to the PAID lane (banner drops, slot consumed).
+// Re-arm is the round wrap (currentRound > storedRound); the board-Clear eviction
+// rides clearCombatLatches' /round$/i key census automatically.
+function auraOfVitalityFreeRecastLatchBlocks(playerName, campaignName) {
+  const stored = getRuntimeValue(playerName, '_auraOfVitalityFree_usedRound', campaignName);
+  if (!stored) return false;
+  const currentRound = getCombatSummary(campaignName)?.round || 1;
+  return !(currentRound > stored?.round);
+}
+
 function auraOfVitalityFreeCast(playerName, spellName, campaignName) {
   if ((spellName || '').toLowerCase() !== 'aura of vitality') return false;
   const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-  return Array.isArray(targetEffects) && targetEffects.some(te => te.effect === 'aura_of_vitality' && te.target === playerName);
+  const auraActive = Array.isArray(targetEffects) && targetEffects.some(te => te.effect === 'aura_of_vitality' && te.target === playerName);
+  if (!auraActive) return false;
+  return !auraOfVitalityFreeRecastLatchBlocks(playerName, campaignName);
 }
 
 // Concentration recasts — free cast when already concentrating on the same spell
@@ -1010,6 +1028,15 @@ function consumeQuickRitual(spell, playerName, campaignName) {
 
 function consumeFreeCast(spell, playerName, playerStats, campaignName) {
   decrementFreeCastResource(playerName, spell.name, spell.level, playerStats, campaignName);
+  // Aura of Vitality (2024, "once per turn"): a free recast consumes the caster's
+  // once-per-turn allowance — stamp the round-scoped latch the gate read consults
+  // (auraOfVitalityFreeRecastLatchBlocks) so the NEXT same-round cast pays a slot.
+  // The re-check is the exact aura-lane predicate: activation casts (aura row not yet
+  // stamped at payment time) and other free-cast lanes never stamp here.
+  if (auraOfVitalityFreeCast(playerName, spell.name, campaignName)) {
+    const currentRound = getCombatSummary(campaignName)?.round || 1;
+    setRuntimeValue(playerName, '_auraOfVitalityFree_usedRound', { round: currentRound, activeCreature: playerName }, campaignName);
+  }
   // CLA-234: record ritual casts (Nature Speaker / Animal Speaker) explicitly —
   // cast as a Ritual, no spell slot consumed.
   if (spell._ritualOnly) {

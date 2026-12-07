@@ -104,6 +104,7 @@ const PLAYER_ROUND_LATCH_KEYS = [
     'psionicStrikeUsedThisTurn',
     '_BrutalStrike_usedRound',
     '_fortifiedHealth_usedRound',
+    '_auraOfVitalityFree_usedRound',
     '_Shield_Bash_usedRound',
     'piercerPunctureUsedThisTurn',
     // FT-036: Grappler "Punch and Grab" once-per-turn grapple latch + Bonus-Action

@@ -81,6 +81,7 @@ const ONCE_PER_TURN_TRACKER_KEYS = [
     'illusoryRealityUsedRound',
     '_BrutalStrike_usedRound',
     '_fortifiedHealth_usedRound',
+    '_auraOfVitalityFree_usedRound',
     '_Shield_Bash_usedRound',
     'piercerPunctureUsedThisTurn',
     '_Savage_Attacker_usedRound',

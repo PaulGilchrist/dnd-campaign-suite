@@ -160,6 +160,7 @@ export const LONG_REST_RESOURCES = [
    'psionicStrikeUsedThisTurn',
      '_BrutalStrike_usedRound',
       '_fortifiedHealth_usedRound',
+      '_auraOfVitalityFree_usedRound',
       '_Shield_Bash_usedRound',
        '_Hamstring_usedRound',
        'piercerPunctureUsedThisTurn',
