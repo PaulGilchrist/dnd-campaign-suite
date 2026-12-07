@@ -23,7 +23,7 @@ const noteRowLabel = (note) => {
 };
 
 // Mirrors broadcastNPCsList (routes/npcs.js): every list mutation publishes a
-// `notes-list-<campaign>` SSE event so other GM tabs re-fetch live.
+// `notes-list-<campaign>` SSE frame so other GM tabs merge the mutation live (listFrameAdoption contract: frames carry id/row/rows).
 const broadcastNotesList = (action, campaign, payload = {}) => {
   publish(`notes-list-${campaign}`, { action, ...payload }, campaign);
 };

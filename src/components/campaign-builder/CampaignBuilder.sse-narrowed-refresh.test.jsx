@@ -1,12 +1,14 @@
-// Narrowed broadcast refresh contract (backlog 2026-12-07 drafts-panel-fanout):
-// mounting the Drafts panel still loads EVERY kind in one full loadDrafts, but
-// a `<kind>-list-<campaign>` SSE frame re-fetches ONLY the lane its key names —
-// staging/deleting one settlement draft must not fan a full multi-kind reload
-// into every open Drafts tab. Pins: (a) initial-mount full load, (b) per-frame
-// narrowed dispatch for every DRAFT_KINDS lane, (c) same-tick frames of two
-// kinds compose (functional merge, neither lane clobbers the other), and
-// (d) a frame landing while no groups are mounted (failed mount load) falls
-// back to the full reload instead of merging into nothing.
+// @maintained-by-ai 2026-12-07: 2026-12-07
+// Lane-isolation contract for the Drafts panel SSE merge (backlog 2026-12-07
+// drafts-panel-fanout, payload adoption 2026-12-07): mounting the panel loads
+// EVERY kind in one full loadDrafts, but a `<kind>-list-<campaign>` SSE frame
+// now ADOPTS its payload into ONLY the lane its key names — staging/deleting
+// one settlement draft fans neither a multi-kind reload NOR a merge into any
+// other lane. Pins: (a) initial-mount full load, (b) per-frame lane-isolated
+// adoption for every DRAFT_KINDS lane with ZERO follow-up loads, (c) same-tick
+// frames of two kinds compose (functional merge, neither lane clobbers the
+// other), and (d) a frame landing while no groups are mounted (failed mount
+// load) falls back to the full reload instead of merging into nothing.
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -19,9 +21,8 @@ vi.mock('../../services/ui/sseClient.js', () => ({
   },
 }));
 
-// loadDrafts call log shaped like the real service contract: `null` = full
-// load (no kinds argument), `['kind']` = narrowed refresh whose RESULT carries
-// only the named key. `failNextFullLoad` arms the failed-mount-load scenario.
+// loadDrafts call log — the panel calls it ONLY for a mount/failed-mount
+// full load (frames never fetch). `failNextFullLoad` arms (d).
 let loadCalls = [];
 let groupsFixture = {};
 let failNextFullLoad = false;
@@ -30,11 +31,10 @@ vi.mock('../../services/campaign/draftActions.js', async () => {
   const actual = await vi.importActual('../../services/campaign/draftActions.js');
   return {
     ...actual,
-    loadDrafts: vi.fn(async (_c, kinds) => {
-      loadCalls.push(kinds ? [...kinds] : null);
-      if (!kinds && failNextFullLoad) throw new Error('campaign offline');
-      const full = JSON.parse(JSON.stringify(groupsFixture));
-      return kinds ? Object.fromEntries(kinds.map(k => [k, full[k] ?? []])) : full;
+    loadDrafts: vi.fn(async () => {
+      loadCalls.push(null);
+      if (failNextFullLoad) throw new Error('campaign offline');
+      return JSON.parse(JSON.stringify(groupsFixture));
     }),
     approveDraft: vi.fn(),
     rejectDraft: vi.fn(),
@@ -53,13 +53,29 @@ import { DRAFT_KINDS, loadDrafts } from '../../services/campaign/draftActions.js
 import CampaignBuilder from './CampaignBuilder.jsx';
 
 // One draft row per kind — enough for DraftRow to render its name chip.
+// uuid-array kinds (factions/quests) carry the id their lane frames use.
 const oneDraftPerKind = () => Object.fromEntries(
-  DRAFT_KINDS.map(({ kind }) => [kind, [{ name: `Draft ${kind}`, draft: true }]])
+  DRAFT_KINDS.map(({ kind }) => [
+    kind,
+    [{ ...(kind === 'factions' || kind === 'quests' ? { id: `d-${kind}` } : {}), name: `Draft ${kind}`, draft: true }],
+  ])
 );
 
 const renderBuilder = () => render(<CampaignBuilder campaignName="test-campaign" />);
 
-describe('CampaignBuilder narrowed SSE refresh', () => {
+// The promoted (draft flag stripped) row the kind's lane broadcasts when
+// another tab approves the draft row oneDraftPerKind() mounts.
+const promoteFrame = (kind) => ({
+  action: 'updated',
+  id: kind === 'factions' || kind === 'quests' ? `d-${kind}` : `Draft ${kind}`,
+  row: {
+    ...(kind === 'factions' || kind === 'quests' ? { id: `d-${kind}` } : {}),
+    name: `Draft ${kind}`,
+    updatedAt: 2,
+  },
+});
+
+describe('CampaignBuilder lane-isolated SSE adoption', () => {
   beforeEach(() => {
     capturedHandler = null;
     loadCalls = [];
@@ -71,7 +87,7 @@ describe('CampaignBuilder narrowed SSE refresh', () => {
     vi.restoreAllMocks();
   });
 
-  it('initial mount loads every kind in ONE full load (no kinds argument)', async () => {
+  it('initial mount loads every kind in ONE full load', async () => {
     const { findByText } = renderBuilder();
     await findByText('Draft settlements');
     expect(loadCalls).toEqual([null]);
@@ -82,24 +98,20 @@ describe('CampaignBuilder narrowed SSE refresh', () => {
   });
 
   it.each(DRAFT_KINDS.map(({ kind }) => [kind]))(
-    '%s-list frame re-fetches ONLY the %s lane',
+    '%s-list frame adopts into ONLY the %s lane — zero re-fetch',
     async (kind) => {
       const { findByText } = renderBuilder();
       await findByText('Draft settlements');
       expect(loadCalls).toEqual([null]);
 
-      // Server truth changed for ONE lane (an external PUT/DELETE staged or
-      // retired a draft row there).
-      groupsFixture = { ...groupsFixture, [kind]: [] };
-      capturedHandler({
-        key: `${kind}-list-test-campaign`,
-        data: { action: 'updated', name: `Draft ${kind}` },
-      });
+      // Another tab approves this kind's draft: the save lane broadcasts the
+      // promoted row; the panel retires the draft row from the payload alone.
+      capturedHandler({ key: `${kind}-list-test-campaign`, data: promoteFrame(kind) });
 
       await waitFor(() => expect(screen.queryByText(`Draft ${kind}`)).toBeNull());
-      // Exactly ONE follow-up load, narrowed to the frame's kind.
-      expect(loadCalls).toEqual([null, [kind]]);
-      // No other lane goes stale: its draft row keeps rendering untouched.
+      // ZERO follow-up loads — the mutation rode the frame.
+      expect(loadCalls).toEqual([null]);
+      // No other lane is touched: its draft row keeps rendering untouched.
       const other = DRAFT_KINDS.find(({ kind: k }) => k !== kind).kind;
       expect(screen.getByText(`Draft ${other}`)).toBeInTheDocument();
     }
@@ -109,14 +121,13 @@ describe('CampaignBuilder narrowed SSE refresh', () => {
     const { findByText } = renderBuilder();
     await findByText('Draft settlements');
 
-    groupsFixture = { ...groupsFixture, settlements: [], npcs: [] };
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'deleted' } });
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'deleted' } });
+    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'deleted', id: 'Draft settlements' } });
+    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'deleted', id: 'Draft npcs' } });
 
     await waitFor(() => expect(screen.queryByText('Draft settlements')).toBeNull());
     await waitFor(() => expect(screen.queryByText('Draft npcs')).toBeNull());
-    // Two narrowed loads, no full reload, and both lanes dropped independently.
-    expect(loadCalls).toEqual([null, ['settlements'], ['npcs']]);
+    // Zero loads at all, and both lanes dropped independently.
+    expect(loadCalls).toEqual([null]);
     // Third lane untouched.
     expect(screen.getByText('Draft quests')).toBeInTheDocument();
   });
@@ -130,7 +141,7 @@ describe('CampaignBuilder narrowed SSE refresh', () => {
 
     // Groups never mounted (the full load rejected) — there is nothing to
     // merge a single lane into, so the frame must trigger a FULL re-load.
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'created' } });
+    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'created', id: 'X', row: { name: 'X', draft: true } } });
     await waitFor(() => expect(loadCalls).toEqual([null, null]));
     await findByText('Draft settlements');
   });

@@ -68,7 +68,7 @@ describe('Faction live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'factions-list-test-campaign',
-            { action: 'replaced' },
+            { action: 'replaced', rows: [{ id: 'f1', name: 'Cult of the Deep', updatedAt: expect.any(Number) }] },
             'test-campaign'
         );
     });
@@ -81,7 +81,7 @@ describe('Faction live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'factions-list-test-campaign',
-            { action: 'deleted', name: 'f1' },
+            { action: 'deleted', id: 'f1' },
             'test-campaign'
         );
     });

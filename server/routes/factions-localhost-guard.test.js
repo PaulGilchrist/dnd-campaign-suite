@@ -230,7 +230,7 @@ describe('factions — localhost GM lane unchanged (read + write + broadcast)', 
         expect(stored[0].updatedAt).toBe(GM_FACTION.updatedAt);
         expect(publishSpy).toHaveBeenCalledWith(
             'factions-list-test-campaign',
-            { action: 'replaced' },
+            expect.objectContaining({ action: 'replaced' }),
             'test-campaign'
         );
     });
@@ -245,7 +245,7 @@ describe('factions — localhost GM lane unchanged (read + write + broadcast)', 
         expect(JSON.parse(FILE_SYSTEM.get(FACTIONS_PATH)).map(f => f.id)).toEqual(['qa-faction-two']);
         expect(publishSpy).toHaveBeenCalledWith(
             'factions-list-test-campaign',
-            { action: 'deleted', name: 'qa-faction-one' },
+            { action: 'deleted', id: 'qa-faction-one' },
             'test-campaign'
         );
     });

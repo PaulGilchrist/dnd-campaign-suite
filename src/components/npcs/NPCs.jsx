@@ -6,6 +6,7 @@ import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import useDeleteRequest from '../common/useDeleteRequest.js';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import { loadNPCs, saveNPC, saveNPCs, deleteNPC } from '../../services/npcs/npcsService.js';
+import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import NPCListItem from './NPCListItem.jsx';
 import NPCFormModal from './NPCFormModal.jsx';
 import NpcUnarmedConfirmModal from './NpcUnarmedConfirmModal.jsx';
@@ -40,7 +41,7 @@ function DeleteNpcModal({ pending, onCancel, onConfirm }) {
 }
 
 function NPCs({ campaignName, onViewInitiative }) {
-  const { items: npcs, loading, loadItems: loadNPCsList, deleteItem: deleteNPCAction } =
+  const { items: npcs, loading, loadItems: loadNPCsList, updateItems, deleteItem: deleteNPCAction } =
     useEntityManagement(campaignName, { load: loadNPCs, save: saveNPCs, delete: deleteNPC }, { responseKey: 'npcs', loadOnMount: false });
 
   const {
@@ -112,10 +113,11 @@ function NPCs({ campaignName, onViewInitiative }) {
     }
   }, [campaignName, loadNPCsList]);
 
-  // SSE handler — re-fetch NPC list on npcs-list events (another GM tab
-  // created/updated/deleted an NPC). Skipped while the edit modal is open so
-  // an in-progress draft is never squashed mid-edit — but the miss is noted
-  // and applied on close, so a reopen never re-seeds a stale row.
+  // SSE handler — merge the npcs-list frame PAYLOAD into the mounted list
+  // instead of re-fetching (listFrameAdoption contract; the Drafts panel's
+  // Approve live-promotes a drafted NPC here). Skipped while the edit modal
+  // is open so an in-progress draft is never squashed mid-edit — but the miss
+  // is noted and applied on close, so a reopen never re-seeds a stale row.
   const handleSSEEvent = useCallback((event) => {
     if (!event || event.key !== `npcs-list-${campaignName}`) return;
     if (modalOpen) {
@@ -123,8 +125,8 @@ function NPCs({ campaignName, onViewInitiative }) {
       missedListBroadcast.current = true;
       return;
     }
-    loadNPCsList();
-  }, [campaignName, modalOpen, loadNPCsList]);
+    updateItems(prev => applyListFrame(prev, event.data, { idOf: n => n.name }));
+  }, [campaignName, modalOpen, updateItems]);
 
   const handleNewNPC = () => {
     showError(null);

@@ -208,7 +208,10 @@ describe('Sessions link-picker list cache', () => {
     await expectAllPickersPopulated();
     await closePlanner();
 
-    capturedHandler({ key: 'sessions-list-test-campaign', data: { action: 'created' } });
+    capturedHandler({
+      key: 'sessions-list-test-campaign',
+      data: { action: 'created', id: 'QA Cache Session', row: { name: 'QA Cache Session', date: '2026-12-07', summary: '', links: {} } },
+    });
     capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'created' } });
     capturedHandler({ key: 'quests-list-other-campaign', data: { action: 'created' } });
     capturedHandler(null);

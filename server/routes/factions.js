@@ -7,7 +7,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '127.0.0.1';
 
 // Mirrors broadcastNPCsList (routes/npcs.js): every list mutation publishes a
-// `factions-list-<campaign>` SSE event so other GM tabs re-fetch live.
+// `factions-list-<campaign>` SSE frame so other GM tabs merge the mutation live (listFrameAdoption contract: frames carry id/row/rows).
 const broadcastFactionsList = (action, campaign, payload = {}) => {
   publish(`factions-list-${campaign}`, { action, ...payload }, campaign);
 };

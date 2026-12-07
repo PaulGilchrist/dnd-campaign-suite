@@ -217,7 +217,7 @@ describe('sessions — localhost GM lane unchanged (read + write + broadcast)', 
         expect(stored[0].updatedAt).toBe(GM_SESSION.updatedAt);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'replaced' },
+            expect.objectContaining({ action: 'replaced' }),
             'test-campaign'
         );
     });
@@ -235,7 +235,7 @@ describe('sessions — localhost GM lane unchanged (read + write + broadcast)', 
             .toEqual(['Opener', 'The Second Sitting', 'New Row']);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'created', name: 'New Row' },
+            expect.objectContaining({ action: 'created', id: 'New Row' }),
             'test-campaign'
         );
     });
@@ -250,7 +250,7 @@ describe('sessions — localhost GM lane unchanged (read + write + broadcast)', 
         expect(JSON.parse(FILE_SYSTEM.get(SESSIONS_PATH)).map(s => s.name)).toEqual(['The Second Sitting']);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'deleted', name: 'Opener' },
+            { action: 'deleted', id: 'Opener' },
             'test-campaign'
         );
     });

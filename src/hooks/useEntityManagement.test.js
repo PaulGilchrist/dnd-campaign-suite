@@ -43,19 +43,20 @@ describe('useEntityManagement', () => {
   });
 
   describe('public contract', () => {
-    it('starts with no items, not loading, and exposes loadItems/saveItems/deleteItem', () => {
+    it('starts with no items, not loading, and exposes loadItems/updateItems/saveItems/deleteItem', () => {
       const { result } = render(createHooks());
 
       expect(Object.keys(result.current)).toEqual([
         'items',
         'loading',
         'loadItems',
+        'updateItems',
         'saveItems',
         'deleteItem',
       ]);
       expect(result.current.items).toEqual([]);
       expect(result.current.loading).toBe(false);
-      for (const fn of ['loadItems', 'saveItems', 'deleteItem']) {
+      for (const fn of ['loadItems', 'updateItems', 'saveItems', 'deleteItem']) {
         expect(typeof result.current[fn]).toBe('function');
       }
     });

@@ -8,6 +8,7 @@ import {
   hasUpdateConflict,
   isResurrectionAttempt,
   stampForSave,
+  upsertFrameClass,
 } from '../utils/jsonEntityCrud.js';
 import { findDuplicateNameError } from '../utils/nameUniqueness.js';
 import { publish } from '../utils/changeData.js';
@@ -63,7 +64,7 @@ function sessionShapeError(row) {
 
 // Mirrors broadcastNPCsList (routes/npcs.js) / broadcastNotesList
 // (routes/notes.js): every list mutation publishes a `sessions-list-<campaign>`
-// SSE event so other GM tabs re-fetch live (improve settlements-sessions-no-list-sse).
+// SSE frame so other GM tabs merge the mutation live (improve settlements-sessions-no-list-sse; payload shape per the listFrameAdoption contract).
 const broadcastSessionsList = (action, campaign, payload = {}) => {
   publish(`sessions-list-${campaign}`, { action, ...payload }, campaign);
 };
@@ -134,8 +135,10 @@ baseRouter.put('/api/campaigns/:campaign/sessions/:sessionName', asyncHandler((r
       return res.status(409).json(conflictErrorBody('Session', sessionName, 'created or deleted'));
     }
 
-    const action = existingIndex !== -1 ? 'updated' : 'created';
     const stampedSession = stampForSave(updatedSession, existingSession);
+    // Frame action class via the shared PUT-lane discriminator (see
+    // upsertFrameClass).
+    const { action, id } = upsertFrameClass(existingSession, stampedSession);
     if (existingIndex !== -1) {
       sessions[existingIndex] = stampedSession;
     } else {
@@ -144,8 +147,9 @@ baseRouter.put('/api/campaigns/:campaign/sessions/:sessionName', asyncHandler((r
 
     fs.writeFileSync(filePath, JSON.stringify(sessions, null, 2));
     // Publish AFTER the write lands (no echo-before-persist race — mirrors
-    // npcs.js PUT: writeFileSync → broadcast → res.json).
-    broadcastSessionsList(action, campaign, { name: stampedSession.name });
+    // npcs.js PUT: writeFileSync → broadcast → res.json). The frame carries
+    // the written row so mounted list views merge it instead of re-fetching.
+    broadcastSessionsList(action, campaign, { id, row: stampedSession });
     res.json({ success: true, session: stampedSession });
   } catch (error) {
     console.error('Error updating session:', error);

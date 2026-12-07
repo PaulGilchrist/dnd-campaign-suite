@@ -113,6 +113,19 @@ export function stampForSave(incoming, existing, now = Date.now()) {
   return { ...incoming, updatedAt: next };
 }
 
+/**
+ * The listFrameAdoption action + frame id for a per-entity PUT-upsert write
+ * (shared by the npcs/sessions/settlements PUT lanes so the three can never
+ * drift): 'created' when disk had no row; 'renamed' when the write MOVES the
+ * row's list identity — the frame's id then names the OLD row so consumers
+ * retire it instead of duplicating; else 'updated'.
+ */
+export function upsertFrameClass(existing, stamped, idField = 'name') {
+  if (!existing) return { action: 'created', id: stamped[idField] };
+  if (existing[idField] !== stamped[idField]) return { action: 'renamed', id: existing[idField] };
+  return { action: 'updated', id: stamped[idField] };
+}
+
 /** Build the 409 conflict body. `label` is whatever identifies the row to a
  *  human: per-entity PUT lanes pass the decoded display name (NPC/Session/
  *  Settlement); the whole-array POST lane passes the title derived from the
@@ -311,7 +324,9 @@ export function createJsonEntityRouter(entityName, options = {}) {
         now
       ));
       saveEntityList(campaign, entityName, stamped);
-      if (broadcast) broadcast('replaced', campaign, {});
+      // The frame carries the mutation itself (listFrameAdoption contract):
+      // mounted list views merge `rows` instead of re-fetching the lane.
+      if (broadcast) broadcast('replaced', campaign, { rows: stamped });
       res.json({ success: true });
     } catch (error) {
       console.error(`Error saving ${entityName}:`, error);
@@ -387,7 +402,9 @@ export function createJsonEntityRouter(entityName, options = {}) {
       const filtered = entities.filter(e => e[idField] !== id);
 
       fs.writeFileSync(filePath, JSON.stringify(filtered, null, 2));
-      if (broadcast) broadcast('deleted', campaign, { name: id });
+      // `id` is the row's list identity (entity[idField], not the URL param —
+      // the two differ whenever the lane resolves by a secondary key).
+      if (broadcast) broadcast('deleted', campaign, { id: entity[idField] });
 
       res.json({ success: true });
     } catch (error) {

@@ -155,7 +155,16 @@ describe('applyBlueprint — draft application through the lane semantics', () =
             'quests-list-unit', 'sessions-list-unit', 'encounters-list-unit',
         ]));
         const encCall = publish.mock.calls.find(([ch]) => ch === 'encounters-list-unit');
-        expect(encCall[1]).toEqual({ action: 'created', encounter: { name: 'Ferry Ambush' } });
+        expect(encCall[1]).toEqual({
+            action: 'created',
+            id: 'Ferry Ambush',
+            row: {
+                name: 'Ferry Ambush',
+                savedAt: expect.any(String),
+                effectiveXP: undefined,
+                draft: true,
+            },
+        });
     });
 });
 

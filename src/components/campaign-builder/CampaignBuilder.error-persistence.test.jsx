@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-11-01: 2026-11-01
+// @maintained-by-ai 2026-11-01: 2026-12-07
 // Regression (backlog 2026-11-01 AT: approve-race banner self-erase): when an
 // approve 409s "was modified in another tab … it was NOT saved", runAction
 // surfaces the banner AFTER its error-path reload — but the other tab's
 // `<kind>-list` SSE broadcast lands ~200ms later in a now-non-busy tab. The
 // old reload() began with setError(null), erasing the message unreadable
-// (observed live: approve-side banner gone at 2.5s). SSE-triggered reloads
-// must keep the banner while rows still live-sync; only user-initiated
-// Refresh or a subsequent action clears it. Mirrors
-// CampaignBuilder.action-error-reload.test.jsx conventions.
+// (observed live: approve-side banner gone at 2.5s). Incoming frames must
+// keep the banner while rows keep live-syncing (since the 2026-12-07 payload
+// adoption they MERGE — no reload at all — which preserves the banner even
+// more strongly); only user-initiated Refresh or a subsequent action clears
+// it. Mirrors CampaignBuilder.action-error-reload.test.jsx conventions.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -87,32 +88,35 @@ describe('CampaignBuilder action-error persistence across SSE reloads', () => {
     vi.restoreAllMocks();
   });
 
-  it('conflict banner survives the other tab’s SSE-triggered reload while rows keep syncing', async () => {
+  it('conflict banner survives the other tab’s SSE frame adoption while rows keep syncing', async () => {
     const { findByText, findByRole, queryByText } = renderBuilder();
     const alert = await failApproveWithConflict({ findByText, findByRole });
 
-    // The winner tab's save broadcasts settlements-list ~200ms later: this
-    // tab (no longer busy) re-fetches — rows live-update behind the banner…
-    groupsFixture = { ...withDrafts(), settlements: [] };
+    // The winner tab's save broadcasts settlements-list ~200ms later with the
+    // promoted row: this tab (no longer busy) adopts it — rows live-update
+    // behind the banner…
     capturedHandler({
       key: 'settlements-list-test-campaign',
-      data: { action: 'updated', name: 'Mudport' },
+      data: { action: 'updated', id: 'Mudport', row: { name: 'Mudport', size: 'village', updatedAt: 2 } },
     });
     await waitFor(() => expect(queryByText('Mudport')).toBeNull());
-    // …but the "was NOT saved" message is NOT erased by the row-sync reload.
-    expect(loadCallCount).toBe(3);
+    // …with ZERO loader calls (payload adoption, no row-sync reload to erase
+    // the "was NOT saved" message).
+    expect(loadCallCount).toBe(2);
     expect(screen.getByRole('alert')).toBe(alert);
     expect(alert.textContent).toContain('was modified in another tab');
   });
 
-  it('banner stays across repeated SSE row-sync reloads', async () => {
-    const { findByText, findByRole } = renderBuilder();
+  it('banner stays across repeated SSE frame adoptions', async () => {
+    const { findByText, findByRole, queryByText } = renderBuilder();
     await failApproveWithConflict({ findByText, findByRole });
 
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'updated', id: 'f1' } });
-    await waitFor(() => expect(loadCallCount).toBe(3));
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'created', name: 'Probe' } });
-    await waitFor(() => expect(loadCallCount).toBe(4));
+    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'updated', id: 'f1', row: { id: 'f1', name: 'QA AT Race Faction', updatedAt: 2 } } });
+    await waitFor(() => expect(queryByText('QA AT Race Faction')).toBeNull());
+    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'created', id: 'Probe', row: { name: 'Probe', draft: true } } });
+    await findByText('Probe');
+    // Adoption never touches the loader; the banner is untouched too.
+    expect(loadCallCount).toBe(2);
     expect(screen.getByRole('alert').textContent).toContain('was modified in another tab');
   });
 

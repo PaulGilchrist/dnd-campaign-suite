@@ -1,12 +1,13 @@
 // @maintained-by-ai 2026-10-26
 // Live-sync contract for the Quests manager: every quests-list-<campaign> SSE
-// event (per server/routes/quests.js broadcast hook: replaced/deleted) must
-// re-fetch and re-render the list, events for other keys are ignored, and
-// re-fetches are skipped while the edit modal is open so a draft in progress
-// is never disturbed — but the missed broadcast is applied on close so a
-// reopened editor never re-seeds a stale row. Mirrors NPCs.sse-sync.test.jsx.
-// Connects through the ONE shared SSE client (subscribeToSSE), never a raw
-// EventSource.
+// frame (per server/routes/quests.js broadcast hook: replaced/deleted)
+// carries the mutation (listFrameAdoption contract, improve 2026-12-07) and
+// the mounted list MERGES it — no whole-list re-fetch. Events for other keys
+// are ignored, and merges are skipped while the edit modal is open so a draft
+// in progress is never disturbed — but the missed broadcast is applied on
+// close so a reopened editor never re-seeds a stale row. Mirrors
+// NPCs.sse-sync.test.jsx. Connects through the ONE shared SSE client
+// (subscribeToSSE), never a raw EventSource.
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Quests from './Quests';
@@ -74,21 +75,28 @@ describe('Quests live SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('re-fetches on quests-list events for this campaign, surfacing created and deleted quests', async () => {
+  it('adopts quests-list frames for this campaign live, surfacing created and deleted quests with zero re-fetches', async () => {
     const { findByText } = renderQuests();
     await findByText('The Lost Artifact');
     expect(loadCallCount).toBe(1);
 
-    questsFixture = [...questsFixture, { id: 'q2', name: 'The Sunken Shrine', status: 'active', description: '' }];
-    capturedHandler({ key: 'quests-list-test-campaign', data: { action: 'replaced' } });
+    capturedHandler({
+      key: 'quests-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [
+          { id: 'q1', name: 'The Lost Artifact', status: 'active', description: '' },
+          { id: 'q2', name: 'The Sunken Shrine', status: 'active', description: '' },
+        ],
+      },
+    });
     await findByText('The Sunken Shrine');
-    expect(loadCallCount).toBe(2);
+    expect(loadCallCount).toBe(1);
 
-    questsFixture = [{ id: 'q2', name: 'The Sunken Shrine', status: 'active', description: '' }];
-    capturedHandler({ key: 'quests-list-test-campaign', data: { action: 'deleted', name: 'q1' } });
+    capturedHandler({ key: 'quests-list-test-campaign', data: { action: 'deleted', id: 'q1' } });
     await findByText('The Sunken Shrine');
     expect(screen.queryByText('The Lost Artifact')).not.toBeInTheDocument();
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(1);
   });
 
   it('ignores SSE events from other keys/campaigns', async () => {
@@ -102,7 +110,7 @@ describe('Quests live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips re-fetches while the edit form is open, then applies the missed event on close', async () => {
+  it('skips adoptions while the edit form is open, then applies the missed event on close', async () => {
     const { findByText } = renderQuests();
     await findByText('The Lost Artifact');
 
@@ -127,10 +135,15 @@ describe('Quests live SSE sync', () => {
     await findByText('The Sunken Shrine');
     expect(loadCallCount).toBe(2);
 
-    // Events arriving with the modal closed keep refreshing live.
-    questsFixture = [...questsFixture, { id: 'q3', name: 'The Hollow Crown', status: 'active', description: '' }];
-    capturedHandler({ key: 'quests-list-test-campaign', data: { action: 'replaced' } });
+    // Frames arriving with the modal closed keep adopting live — zero loads.
+    capturedHandler({
+      key: 'quests-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [...questsFixture, { id: 'q3', name: 'The Hollow Crown', status: 'active', description: '' }],
+      },
+    });
     await findByText('The Hollow Crown');
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(2);
   });
 });

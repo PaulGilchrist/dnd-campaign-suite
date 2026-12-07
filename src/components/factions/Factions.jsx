@@ -5,6 +5,7 @@ import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { loadFactions, saveFactions, deleteFaction } from '../../services/campaign/factionsService.js';
+import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import utils from '../../services/ui/utils.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import Subscriber from '../common/Subscriber.jsx';
@@ -83,7 +84,7 @@ function truncateText(text, maxLength) {
 }
 
 function Factions({ campaignName }) {
-  const { items: factions, loading, loadItems: loadFactionsList, saveItems: saveFactionsList, deleteItem: deleteFactionAction } =
+  const { items: factions, loading, loadItems: loadFactionsList, updateItems, saveItems: saveFactionsList, deleteItem: deleteFactionAction } =
     useEntityManagement(campaignName, { load: loadFactions, save: saveFactions, delete: deleteFaction }, { responseKey: 'factions', loadOnMount: false });
 
   const {
@@ -126,18 +127,18 @@ function Factions({ campaignName }) {
     }
   }, [campaignName, loadFactionsList]);
 
-  // SSE handler — re-fetch faction list on factions-list events (another GM
-  // tab created/updated/deleted a faction). Skipped while the edit modal is
-  // open so an in-progress draft is never squashed mid-edit; the miss is
-  // applied on close (see handleCloseModal). Mirrors NPCs.jsx.
+  // SSE handler — merge the factions-list frame PAYLOAD into the mounted list
+  // instead of re-fetching (listFrameAdoption contract). Skipped while the
+  // edit modal is open so an in-progress draft is never squashed mid-edit; the
+  // miss is applied on close (see handleCloseModal). Mirrors NPCs.jsx.
   const handleSSEEvent = useCallback((event) => {
     if (!event || event.key !== `factions-list-${campaignName}`) return;
     if (modalOpen) {
       missedListBroadcast.current = true;
       return;
     }
-    loadFactionsList();
-  }, [campaignName, modalOpen, loadFactionsList]);
+    updateItems(prev => applyListFrame(prev, event.data, { idOf: f => f.id }));
+  }, [campaignName, modalOpen, updateItems]);
 
   // Open modal for new faction
   const handleNewFaction = () => {

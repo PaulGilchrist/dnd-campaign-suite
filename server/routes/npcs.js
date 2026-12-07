@@ -10,6 +10,7 @@ import {
   hasUpdateConflict,
   isResurrectionAttempt,
   stampForSave,
+  upsertFrameClass,
 } from '../utils/jsonEntityCrud.js';
 import { publish } from '../utils/changeData.js';
 
@@ -141,8 +142,10 @@ baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res)
 
     handleImageChange(campaign, updatedNpc, existingNpc, existingNpc?.imagePath);
 
-    const action = existingIndex !== -1 ? 'updated' : 'created';
     const stampedNpc = stampForSave(updatedNpc, existingNpc);
+    // Frame action class via the shared PUT-lane discriminator (see
+    // upsertFrameClass).
+    const { action, id } = upsertFrameClass(existingNpc, stampedNpc);
     if (existingIndex !== -1) {
       npcs[existingIndex] = stampedNpc;
     } else {
@@ -150,7 +153,9 @@ baseRouter.put('/api/campaigns/:campaign/npcs/:npcName', asyncHandler((req, res)
     }
 
     fs.writeFileSync(npcPath, JSON.stringify(npcs, null, 2));
-    broadcastNPCsList(action, campaign, { name: stampedNpc.name });
+    // The frame carries the written row so mounted list views merge it
+    // instead of re-fetching the lane.
+    broadcastNPCsList(action, campaign, { id, row: stampedNpc });
     res.json({ success: true, npc: stampedNpc });
   } catch (error) {
     console.error('Error updating NPC:', error);

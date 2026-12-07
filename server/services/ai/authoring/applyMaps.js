@@ -14,7 +14,9 @@
  * cells produced, and dungeon placement against the square grid.
  *
  * Written as DRAFT maps mirroring POST /maps create semantics (file write +
- * `maps-list-<campaign>` 'created' broadcast with {name,fileName,slug}).
+ * `maps-list-<campaign>` 'created' broadcast with {id, row} per the
+ * listFrameAdoption contract — the drafted row carries draft:true so mounted
+ * Drafts tabs adopt it without a lane re-fetch).
  * Draft maps are player-invisible and unactivatable (Phase 3 seams), so a
  * bad generation is approve-gated by default. Any dressing error aborts the
  * WHOLE set before a single file lands (fail closed).
@@ -203,9 +205,13 @@ export function applyMapPlans(campaign, mapPlans) {
     docs.forEach((doc) => {
         const fileName = `${doc.name}.json`;
         fs.writeFileSync(path.join(mapsDir, fileName), JSON.stringify({ ...doc, draft: true }, null, 2));
+        // listFrameAdoption contract: the created frame carries the drafted
+        // map row (draft:true included) so mounted tabs merge instead of
+        // re-fetching the whole register.
         publish(`maps-list-${campaign}`, {
             action: 'created',
-            map: { name: doc.displayName, fileName, slug: doc.name },
+            id: doc.name,
+            row: { name: doc.displayName, fileName, slug: doc.name, draft: true },
         }, campaign);
     });
     return docs.length;

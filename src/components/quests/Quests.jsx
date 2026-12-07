@@ -6,6 +6,7 @@ import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import useDeleteRequest from '../common/useDeleteRequest.js';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import { loadQuests, saveQuests, deleteQuest } from '../../services/campaign/questsService.js';
+import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import { QUEST_STATUSES, questStatusLabel } from '../../services/campaign/questStatusDisplay.js';
 import utils from '../../services/ui/utils.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
@@ -310,7 +311,7 @@ function Quests({ campaignName, isLocalhost }) {
   // to log three lines, the funnel one mislabeled "items"). responseKey is
   // NOT usable as the single-site lever: loadQuests unwraps the envelope to
   // a bare array, which the funnel would re-unwrap to [].
-  const { items: quests, loading, loadItems: loadQuestsList, saveItems: saveQuestsList, deleteItem: deleteQuestAction } = useEntityManagement(campaignName, { load: loadQuests, save: saveQuests, delete: deleteQuest }, { logError: false });
+  const { items: quests, loading, loadItems: loadQuestsList, updateItems, saveItems: saveQuestsList, deleteItem: deleteQuestAction } = useEntityManagement(campaignName, { load: loadQuests, save: saveQuests, delete: deleteQuest }, { logError: false });
   const {
     searchQuery, setSearchQuery, filteredItems: filteredQuests,
     modalOpen, editingItem: editingQuest, formData, setFormData,
@@ -349,18 +350,18 @@ function Quests({ campaignName, isLocalhost }) {
     setErrorIsConflict(conflict);
   };
 
-  // SSE handler — re-fetch quest list on quests-list events (another GM tab
-  // created/updated/deleted a quest). Skipped while the edit modal is open so
-  // an in-progress draft is never squashed mid-edit; the miss is applied on
-  // close (see handleCloseModal). Mirrors NPCs.jsx.
+  // SSE handler — merge the quests-list frame PAYLOAD into the mounted list
+  // instead of re-fetching (listFrameAdoption contract). Skipped while the
+  // edit modal is open so an in-progress draft is never squashed mid-edit; the
+  // miss is applied on close (see handleCloseModal). Mirrors NPCs.jsx.
   const handleSSEEvent = useCallback((event) => {
     if (!event || event.key !== `quests-list-${campaignName}`) return;
     if (modalOpen) {
       missedListBroadcast.current = true;
       return;
     }
-    loadQuestsList();
-  }, [campaignName, modalOpen, loadQuestsList]);
+    updateItems(prev => applyListFrame(prev, event.data, { idOf: q => q.id }));
+  }, [campaignName, modalOpen, updateItems]);
 
   if (!isLocalhost) return null;
 

@@ -1,13 +1,15 @@
-// @maintained-by-ai 2026-10-28: 2026-10-29
+// @maintained-by-ai 2026-10-28: 2026-12-07
 // Live-sync contract for the Settlements manager (improve settlements-
-// sessions-no-list-sse): every settlements-list-<campaign> SSE event (per
-// server/routes/settlements.js broadcastSettlementsList: created/updated/
-// deleted/replaced) must re-fetch and re-render the list, events for other
-// keys are ignored, and re-fetches are skipped while the edit modal is open
-// so a draft in progress is never disturbed — but the missed broadcast is
-// applied on close so a reopened editor never re-seeds a stale row. Mirrors
-// Notes.sse-sync.test.jsx / NPCs.sse-sync.test.jsx. Connects through the ONE
-// shared SSE client (subscribeToSSE), never a raw EventSource.
+// sessions-no-list-sse; payload adoption 2026-12-07): every
+// settlements-list-<campaign> SSE frame (per server/routes/settlements.js
+// broadcastSettlementsList: created/updated/renamed/deleted/replaced) carries
+// the row mutation (listFrameAdoption contract) and the mounted list MERGES
+// it — no whole-list re-fetch. Events for other keys are ignored, and merges
+// are skipped while the edit modal is open so a draft in progress is never
+// disturbed — but the missed broadcast is applied on close so a reopened
+// editor never re-seeds a stale row. Mirrors Notes.sse-sync.test.jsx /
+// NPCs.sse-sync.test.jsx. Connects through the ONE shared SSE client
+// (subscribeToSSE), never a raw EventSource.
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
@@ -83,23 +85,26 @@ describe('Settlements live SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('re-fetches on settlements-list events for this campaign, surfacing created and deleted settlements', async () => {
+  it('adopts settlements-list frames for this campaign live, surfacing created and deleted settlements with zero re-fetches', async () => {
     const { findByText } = renderSettlements();
     await findByText('Ironhaven');
     expect(loadCallCount).toBe(1);
 
-    settlementsFixture = [...settlementsFixture, {
-      name: 'Fallcrest', size: 'village', description: 'Riverside village', updatedAt: 2,
-    }];
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'created', name: 'Fallcrest' } });
+    capturedHandler({
+      key: 'settlements-list-test-campaign',
+      data: {
+        action: 'created',
+        id: 'Fallcrest',
+        row: { name: 'Fallcrest', size: 'village', description: 'Riverside village', updatedAt: 2 },
+      },
+    });
     await findByText('Fallcrest');
-    expect(loadCallCount).toBe(2);
+    expect(loadCallCount).toBe(1);
 
-    settlementsFixture = settlementsFixture.filter(s => s.name !== 'Ironhaven');
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'deleted', name: 'Ironhaven' } });
+    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'deleted', id: 'Ironhaven' } });
     await findByText('Fallcrest');
     expect(screen.queryByText('Ironhaven')).not.toBeInTheDocument();
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(1);
   });
 
   it('ignores SSE events from other keys/campaigns', async () => {
@@ -113,7 +118,7 @@ describe('Settlements live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips re-fetches while the edit form is open, then applies the missed event on close', async () => {
+  it('skips adoptions while the edit form is open, then applies the missed event on close', async () => {
     const { findByText } = renderSettlements();
     await findByText('Ironhaven');
 
@@ -139,12 +144,17 @@ describe('Settlements live SSE sync', () => {
     await findByText('city');
     expect(loadCallCount).toBe(2);
 
-    // Events arriving with the modal closed keep refreshing live.
-    settlementsFixture = [...settlementsFixture, {
-      name: 'Fallcrest', size: 'village', description: 'Riverside village', updatedAt: 3,
-    }];
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'created', name: 'Fallcrest' } });
+    // Events arriving with the modal closed keep adopting live — with zero
+    // further loads.
+    capturedHandler({
+      key: 'settlements-list-test-campaign',
+      data: {
+        action: 'created',
+        id: 'Fallcrest',
+        row: { name: 'Fallcrest', size: 'village', description: 'Riverside village', updatedAt: 3 },
+      },
+    });
     await findByText('Fallcrest');
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(2);
   });
 });

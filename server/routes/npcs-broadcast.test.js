@@ -92,7 +92,11 @@ describe('NPC live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'created', name: 'Quartermaster Bog' },
+            {
+                action: 'created',
+                id: 'Quartermaster Bog',
+                row: { name: 'Quartermaster Bog', race: 'Human', updatedAt: expect.any(Number) },
+            },
             'test-campaign'
         );
     });
@@ -107,7 +111,11 @@ describe('NPC live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'updated', name: 'Bog' },
+            {
+                action: 'updated',
+                id: 'Bog',
+                row: { name: 'Bog', race: 'Half-Orc', updatedAt: expect.any(Number) },
+            },
             'test-campaign'
         );
     });
@@ -120,7 +128,7 @@ describe('NPC live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'deleted', name: 'Bog' },
+            { action: 'deleted', id: 'Bog' },
             'test-campaign'
         );
     });
@@ -133,7 +141,7 @@ describe('NPC live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'replaced' },
+            { action: 'replaced', rows: [{ name: 'Bog', updatedAt: expect.any(Number) }] },
             'test-campaign'
         );
     });

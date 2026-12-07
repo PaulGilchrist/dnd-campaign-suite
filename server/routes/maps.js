@@ -947,10 +947,15 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
 
   fs.writeFileSync(filePath, JSON.stringify(normalizedCreate.mapData, null, 2));
 
-  // Broadcast maps list change (slug rides along so consumers of the raw
-  // payload see the same handle the list route exposes)
+  // Broadcast maps list change (listFrameAdoption contract): the frame names
+  // the row's list identity (slug) and carries the created row, so mounted
+  // consumers merge instead of re-fetching the whole register.
   const createdMap = { name: name.trim(), fileName, slug: slugFromFileName(fileName) };
-  publish(`maps-list-${campaign}`, { action: 'created', map: createdMap }, campaign);
+  publish(`maps-list-${campaign}`, {
+    action: 'created',
+    id: createdMap.slug,
+    row: { ...createdMap, name: normalizedCreate.mapData.displayName },
+  }, campaign);
 
   // Honest clamp echo on the create lane too (LLL backlog 2026-11-21, twin of
   // the PUT saveResponse): the builders clamp gridSize before the write, so
@@ -1372,8 +1377,8 @@ router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) 
     publish(`map-activate-${campaign}`, { activeMap: null }, campaign);
   }
 
-  // Broadcast maps list change
-  publish(`maps-list-${campaign}`, { action: 'deleted', map: mapKey }, campaign);
+  // Broadcast maps list change (retire-by-slug identity).
+  publish(`maps-list-${campaign}`, { action: 'deleted', id: mapKey }, campaign);
 
   res.json({ message: 'Map deleted successfully' });
 }));
@@ -1434,11 +1439,17 @@ router.put('/api/campaigns/:campaign/maps/:mapname/rename', asyncHandler((req, r
     stampActiveMapContext(campaign, newKey);
   }
 
-  // Broadcast maps list change
+  // Broadcast maps list change (renamed: id is the OLD slug, the row carries
+  // the new one — listFrameAdoption contract).
   publish(`maps-list-${campaign}`, {
     action: 'renamed',
-    oldName: oldFileName.replace(/\.json$/, ''),
-    newName: newFileName.replace(/\.json$/, '')
+    id: oldKey,
+    row: {
+      name: mapData.displayName,
+      fileName: newFileName,
+      slug: newKey,
+      draft: mapData.draft === true || undefined,
+    }
   }, campaign);
 
   res.json({

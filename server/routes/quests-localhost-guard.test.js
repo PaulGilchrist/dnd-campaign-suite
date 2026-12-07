@@ -231,7 +231,7 @@ describe('quests — localhost GM lane unchanged (read + write + broadcast)', ()
         expect(stored[0].updatedAt).toBe(GM_QUEST.updatedAt);
         expect(publishSpy).toHaveBeenCalledWith(
             'quests-list-test-campaign',
-            { action: 'replaced' },
+            expect.objectContaining({ action: 'replaced' }),
             'test-campaign'
         );
     });
@@ -246,7 +246,7 @@ describe('quests — localhost GM lane unchanged (read + write + broadcast)', ()
         expect(JSON.parse(FILE_SYSTEM.get(QUESTS_PATH)).map(q => q.id)).toEqual(['q-sunken-shrine']);
         expect(publishSpy).toHaveBeenCalledWith(
             'quests-list-test-campaign',
-            { action: 'deleted', name: 'q-lost-artifact' },
+            { action: 'deleted', id: 'q-lost-artifact' },
             'test-campaign'
         );
     });

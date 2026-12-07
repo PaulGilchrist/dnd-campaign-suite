@@ -1,11 +1,12 @@
 // @maintained-by-ai 2026-11-26
 // Live-sync contract for the NPCs manager: every npcs-list-<campaign> SSE
-// event (per server/routes/npcs.js: created/updated/deleted/replaced) must
-// re-fetch and re-render the list, events for other keys are ignored, and
-// re-fetches are skipped while the edit modal is open so a draft in progress
-// is never disturbed — but the missed broadcast is applied on close so a
-// reopened editor never re-seeds a stale row. Connects through the ONE shared
-// SSE client (subscribeToSSE), never a raw EventSource.
+// frame (per server/routes/npcs.js: created/updated/renamed/deleted/replaced)
+// carries the row mutation (listFrameAdoption contract, improve 2026-12-07)
+// and the mounted list MERGES it — no whole-list re-fetch. Events for other
+// keys are ignored, and merges are skipped while the edit modal is open so a
+// draft in progress is never disturbed — but the missed broadcast is applied
+// on close so a reopened editor never re-seeds a stale row. Connects through
+// the ONE shared SSE client (subscribeToSSE), never a raw EventSource.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import NPCs from './NPCs';
@@ -91,22 +92,25 @@ describe('NPCs live SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('re-fetches on npcs-list events for this campaign, surfacing created and deleted NPCs', async () => {
+  it('adopts npcs-list frames for this campaign live, surfacing created and deleted NPCs with zero re-fetches', async () => {
     const { findByText } = renderNPCs();
     await findByText('Bardima');
     expect(loadCallCount).toBe(1);
 
-    npcsFixture = [...npcsFixture, { name: 'QA Sync NPC A', race: 'Human' }];
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'created', name: 'QA Sync NPC A' } });
+    capturedHandler({
+      key: 'npcs-list-test-campaign',
+      data: { action: 'created', id: 'QA Sync NPC A', row: { name: 'QA Sync NPC A', race: 'Human' } },
+    });
     await findByText('QA Sync NPC A');
-    expect(loadCallCount).toBe(2);
+    expect(loadCallCount).toBe(1);
 
-    npcsFixture = [];
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'deleted', name: 'Bardima' } });
+    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'deleted', id: 'Bardima' } });
     await waitFor(() =>
       expect(screen.queryByLabelText('Edit NPC: Bardima')).not.toBeInTheDocument()
     );
-    expect(loadCallCount).toBe(3);
+    // Bardima retired, the payload-created row still mounted.
+    expect(screen.getByLabelText('Edit NPC: QA Sync NPC A')).toBeInTheDocument();
+    expect(loadCallCount).toBe(1);
   });
 
   it('ignores SSE events from other keys/campaigns', () => {
@@ -120,7 +124,7 @@ describe('NPCs live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips re-fetches while the edit form is open, then applies the missed event on close', async () => {
+  it('skips adoptions while the edit form is open, then applies the missed event on close', async () => {
     renderNPCs();
     await screen.findByText('Bardima');
 
@@ -146,10 +150,12 @@ describe('NPCs live SSE sync', () => {
     expect(loadCallCount).toBe(2);
     expect(screen.queryByTestId('npc-form-modal')).not.toBeInTheDocument();
 
-    // Events arriving with the modal closed keep refreshing live.
-    npcsFixture = [...npcsFixture, { name: 'QA Sync NPC B', race: 'Human' }];
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'created', name: 'QA Sync NPC B' } });
+    // Events arriving with the modal closed keep adopting live — zero loads.
+    capturedHandler({
+      key: 'npcs-list-test-campaign',
+      data: { action: 'created', id: 'QA Sync NPC B', row: { name: 'QA Sync NPC B', race: 'Human' } },
+    });
     await screen.findByLabelText('Edit NPC: QA Sync NPC B');
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(2);
   });
 });

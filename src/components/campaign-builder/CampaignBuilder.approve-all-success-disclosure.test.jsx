@@ -195,7 +195,7 @@ describe('CampaignBuilder approve-all success disclosure', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('CLEARING: an SSE keepError row-sync preserves success line AND error', async () => {
+  it('CLEARING: an SSE frame adoption preserves success line AND error', async () => {
     groupsFixture = withMixedBatch();
     const { findByText } = renderBuilder();
     await findByText('QAV Hollow');
@@ -208,13 +208,14 @@ describe('CampaignBuilder approve-all success disclosure', () => {
     await screen.findByRole('alert');
     await screen.findByRole('status');
 
-    // Another tab touches a kind — rows sync with keepError; both lines hold.
+    // Another tab touches a kind — the promoted-row frame merges in (payload
+    // adoption: zero further loads), and both lines hold.
     const loadsBefore = loadDrafts.mock.calls.length;
     capturedHandler({
       key: 'npcs-list-test-campaign',
-      data: { action: 'updated', name: 'Elsewhere' },
+      data: { action: 'updated', id: 'Elsewhere', row: { name: 'Elsewhere', updatedAt: 2 } },
     });
-    await waitFor(() => expect(loadDrafts.mock.calls.length).toBeGreaterThan(loadsBefore));
+    await waitFor(() => expect(loadDrafts.mock.calls.length).toBe(loadsBefore));
     expect(screen.getByRole('status').textContent).toBe('1 draft approved.');
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });

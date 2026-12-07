@@ -11,13 +11,22 @@ const router = express.Router();
 // name (404 like an absent row), mirroring jsonEntityCrud's factory seams.
 const isDraft = (enc) => enc?.draft === true;
 
+// List-row projection (listFrameAdoption contract): the GET lane's envelope
+// row and every `encounters-list` frame payload below are built by this ONE
+// function, so a frame-adopted row is byte-equivalent to a freshly fetched one.
+const listRowOf = (enc) => ({
+  name: enc.name,
+  savedAt: enc.savedAt,
+  effectiveXP: enc.effectiveXP,
+  draft: enc.draft === true || undefined,
+});
+
 // GET /api/campaigns/:campaign/encounters - List all encounters
 router.get('/api/campaigns/:campaign/encounters', asyncHandler((req, res) => {
   const { campaign } = req.params;
   const data = readEncounters(campaign);
   const visible = isLocalHost(req) ? data.encounters : data.encounters.filter(e => !isDraft(e));
-  const encounters = visible.map(e => ({ name: e.name, savedAt: e.savedAt, effectiveXP: e.effectiveXP, draft: e.draft === true || undefined }));
-  res.json({ encounters });
+  res.json({ encounters: visible.map(listRowOf) });
 }));
 
 // POST /api/campaigns/:campaign/encounters - Create a new encounter
@@ -50,8 +59,8 @@ router.post('/api/campaigns/:campaign/encounters', asyncHandler((req, res) => {
   data.encounters.push(newEncounter);
   writeEncounters(campaign, data);
 
-  // Broadcast encounters list change
-  publish(`encounters-list-${campaign}`, { action: 'created', encounter: { name: trimmedName } }, campaign);
+  // Broadcast encounters list change (frame carries the written row).
+  publish(`encounters-list-${campaign}`, { action: 'created', id: trimmedName, row: listRowOf(newEncounter) }, campaign);
 
   res.status(201).json({ message: 'Encounter saved successfully', encounter: { name: trimmedName } });
 }));
@@ -104,8 +113,8 @@ router.delete('/api/campaigns/:campaign/encounters/:encountername', asyncHandler
   data.encounters.splice(index, 1);
   writeEncounters(campaign, data);
 
-  // Broadcast encounters list change
-  publish(`encounters-list-${campaign}`, { action: 'deleted', encounter: encountername }, campaign);
+  // Broadcast encounters list change (retire-by-id).
+  publish(`encounters-list-${campaign}`, { action: 'deleted', id: encountername }, campaign);
 
   res.json({ message: 'Encounter deleted successfully' });
 }));
@@ -134,11 +143,12 @@ router.put('/api/campaigns/:campaign/encounters/:encountername/rename', asyncHan
   data.encounters[index].name = trimmedNewName;
   writeEncounters(campaign, data);
 
-  // Broadcast encounters list change
+  // Broadcast encounters list change (renamed: id is the OLD identity, the
+  // row carries the new one).
   publish(`encounters-list-${campaign}`, {
     action: 'renamed',
-    oldName: encountername,
-    newName: trimmedNewName
+    id: encountername,
+    row: listRowOf(data.encounters[index])
   }, campaign);
 
   res.json({ message: 'Encounter renamed successfully', encounter: { name: trimmedNewName } });

@@ -8,6 +8,7 @@ import {
   hasUpdateConflict,
   isResurrectionAttempt,
   stampForSave,
+  upsertFrameClass,
 } from '../utils/jsonEntityCrud.js';
 import { findDuplicateNameError } from '../utils/nameUniqueness.js';
 import { publish } from '../utils/changeData.js';
@@ -20,7 +21,7 @@ const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '1
 
 // Mirrors broadcastNPCsList (routes/npcs.js) / broadcastNotesList
 // (routes/notes.js): every list mutation publishes a `settlements-list-<campaign>`
-// SSE event so other GM tabs re-fetch live (improve settlements-sessions-no-list-sse).
+// SSE frame so other GM tabs merge the mutation live (improve settlements-sessions-no-list-sse; payload shape per the listFrameAdoption contract).
 const broadcastSettlementsList = (action, campaign, payload = {}) => {
   publish(`settlements-list-${campaign}`, { action, ...payload }, campaign);
 };
@@ -136,8 +137,10 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
       );
     }
 
-    const action = existingIndex !== -1 ? 'updated' : 'created';
     const stampedSettlement = stampForSave(updatedSettlement, existingSettlement);
+    // Frame action class via the shared PUT-lane discriminator (see
+    // upsertFrameClass).
+    const { action, id } = upsertFrameClass(existingSettlement, stampedSettlement);
     if (existingIndex !== -1) {
       settlements[existingIndex] = stampedSettlement;
     } else {
@@ -146,8 +149,9 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
 
     fs.writeFileSync(filePath, JSON.stringify(settlements, null, 2));
     // Publish AFTER the write lands (no echo-before-persist race — mirrors
-    // npcs.js PUT: writeFileSync → broadcast → res.json).
-    broadcastSettlementsList(action, campaign, { name: stampedSettlement.name });
+    // npcs.js PUT: writeFileSync → broadcast → res.json). The frame carries
+    // the written row so mounted list views merge it instead of re-fetching.
+    broadcastSettlementsList(action, campaign, { id, row: stampedSettlement });
     res.json({ success: true, settlement: stampedSettlement });
   } catch (error) {
     console.error('Error updating settlement:', error);
