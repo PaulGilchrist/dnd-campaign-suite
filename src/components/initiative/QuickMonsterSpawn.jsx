@@ -20,7 +20,10 @@ import './QuickMonsterSpawn.css'
 // select and run their full stat block via the avatar modal.
 //
 // The open flag is per-client presentation (showModal category — local state
-// law), never the runtime store. Escape closes (EffectAdder convention).
+// law), never the runtime store. Escape closes (EffectAdder convention). A
+// VALID Spawn press also closes — one press = one join = closed dialog
+// (owner ruling 2026-12-07, run BN): the overlay unmounts as part of the
+// press itself so its scrim can never linger over the Initiative footer.
 //
 // Map-token opt-in (2026-11-20 CCC backlog): when an INDOOR map is ACTIVE
 // (`mapName`, the App activeMapName prop the Initiative host already threads),
@@ -97,8 +100,6 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
     const [selected, setSelected] = React.useState(null)
     const [qty, setQty] = React.useState('1')
     const [placeToken, setPlaceToken] = React.useState(false)
-    const [error, setError] = React.useState('')
-    const [spawning, setSpawning] = React.useState(false)
     const { mapType: activeMapType, pending: mapTypePending } = useActiveMapType(campaignName, mapName)
     const paintMapTypePending = usePlaceholderPaintDelay(Boolean(mapName) && mapTypePending)
     // Entrance focus + stranded-close restore (shared overlay hook).
@@ -126,20 +127,20 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
 
     const count = Math.max(1, parseInt(qty, 10) || 1)
 
-    const handleSelect = (monster) => {
-        setSelected(monster)
-        setError('')
-    }
+    const handleSelect = (monster) => setSelected(monster)
 
-    const handleSpawn = async () => {
-        if (!selected || spawning) return
-        setSpawning(true)
-        const spawned = await onSpawn(selected, count, { placeToken })
-        setSpawning(false)
-        // Failure keeps the picker open for an honest retry; the parent handler
-        // already named the failure in a toast + console.
-        if (spawned) onClose()
-        else setError(`Spawn failed — ${selected.name} never reached the board. Try again.`)
+    // Owner ruling 2026-12-07 (run BN): ONE press = ONE join = CLOSED dialog.
+    // The overlay unmounts as part of the press itself — the join's network
+    // chain (queued board write, active-creature stamp, per-row art) runs in
+    // the parent handler, so the scrim can NEVER linger over the Initiative
+    // footer and silently swallow a Generate Loot click (the old lingering
+    // posture did exactly that). The handler owns the outcome report: green
+    // `N× <name> joined initiative` / red `Failed to spawn` toast. A press
+    // with nothing selected stays validation-blocked (CTA disabled + guard).
+    const handleSpawn = () => {
+        if (!selected) return
+        onSpawn(selected, count, { placeToken })
+        onClose()
     }
 
     return (
@@ -193,7 +194,6 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
                                 </div>
                             )}
                         </div>
-                        {error && <div className='qms-error' role='alert'>{error}</div>}
                         <div className='qms-controls'>
                             <label className='qms-qty-label' htmlFor='qms-qty'>
                                 Qty&nbsp;
@@ -212,7 +212,7 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
                                 type='button'
                                 className='qms-spawn-btn'
                                 onClick={handleSpawn}
-                                disabled={!selected || spawning}
+                                disabled={!selected}
                             >
                                 <i className='fa-solid fa-skull' aria-hidden='true'></i>
                                 {selected ? ` Spawn ${count}× ${selected.name}` : ' Spawn'}

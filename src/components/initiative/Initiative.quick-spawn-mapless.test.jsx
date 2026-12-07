@@ -8,7 +8,9 @@
 // whole flow with zero errors and no map: the accepted cards re-render, the
 // freshly joined monster is armable through the card's Target select (the
 // mapless fallback-target lane — scoped combatSummary PATCH, no token, no
-// overlay, no navigation), and the picker closes on success. One threading
+// overlay, no navigation), and a Spawn press closes the picker with the press
+// itself — one press = one join = closed dialog (owner ruling 2026-12-07,
+// run BN). One threading
 // leg mounts WITH a mapName to pin the 2026-11-20 CCC token opt-in reaching
 // the service. Boundary mocks mirror initiative.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -248,16 +250,21 @@ describe('Initiative — quick monster spawn (mapless law + token opt-in threadi
         expect(errorSpy).not.toHaveBeenCalled();
     });
 
-    it('a rejected spawn keeps the picker open with visible copy and never mutates the board', async () => {
+    // Owner ruling 2026-12-07 (run BN): a press = one join = CLOSED picker —
+    // the overlay unmounts with the press itself, before the join's network
+    // chain. A rejected join therefore reports through the handler's failure
+    // toast only; the picker never lingers with inline retry copy.
+    it('a rejected spawn still closes the picker at the press, reports via the failure toast, and never mutates the board', async () => {
         quickSpawnMonster.mockRejectedValue(new Error('combatSummary board write failed'));
         await mountTracker();
 
         await spawnFiveGoblins();
 
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-        expect(screen.getByRole('alert')).toHaveTextContent(/never reached the board/);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(document.querySelector('.qms-overlay')).toBeNull();
+        expect(quickSpawnMonster).toHaveBeenCalledTimes(1);
         expect(screen.queryByTestId('creature-card-Goblin 1')).not.toBeInTheDocument();
-        expect(screen.getByText('Failed to spawn 5× Goblin')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Failed to spawn 5× Goblin')).toBeInTheDocument());
     });
 
     it('with an ACTIVE map the container threads mapName into the picker: the opt-in renders unchecked and a tick rides { placeToken: true }', async () => {

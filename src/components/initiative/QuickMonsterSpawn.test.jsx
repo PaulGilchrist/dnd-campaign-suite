@@ -151,25 +151,48 @@ describe('QuickMonsterSpawn selection + spawn', () => {
     expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ index: 'goblin', name: 'Goblin' }), 5, { placeToken: false });
   });
 
-  it('closes only on an accepted spawn; a rejected spawn stays open with visible inline copy', async () => {
+  // Owner ruling 2026-12-07 (run BN): the lingering posture was NOT intended.
+  // A valid press = one join = CLOSED dialog, synchronously with the press —
+  // the join's network chain runs in the parent handler, so the scrim can
+  // never outlive the press and swallow footer clicks behind a live board.
+  // A spawn the handler reports as failed also leaves the picker CLOSED: the
+  // parent's red `Failed to spawn` toast lane owns the failure report (the
+  // old inline keep-open-for-retry face is superseded, not kept dual-live).
+  it('a rejected-spawn report still closes the picker at the press — one join call, no lingering scrim', () => {
     const rejected = vi.fn(async () => false);
     mount(rejected);
     openPicker();
     fireEvent.click(screen.getByText('Kobold'));
     fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Kobold' }));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Kobold never reached the board/));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.querySelector('.qms-overlay')).toBeNull();
   });
 
-  it('accepting a spawn closes the modal (board work belongs to the handler lane)', async () => {
+  it('a successful spawn press unmounts the overlay and calls the join path exactly once', () => {
     const onSpawn = mount();
     openPicker();
     fireEvent.click(screen.getByText('Ogre'));
     fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Ogre' }));
 
+    // Closed synchronously with the press — no awaited window for a scrim to
+    // intercept the Initiative footer (Generate Loot, run BN).
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.querySelector('.qms-overlay')).toBeNull();
+    expect(onSpawn).toHaveBeenCalledTimes(1);
     expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ index: 'ogre' }), 1, { placeToken: false });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a validation-blocked press (nothing selected) keeps the dialog mounted with zero writes', () => {
+    const onSpawn = mount();
+    openPicker();
+    const cta = screen.getByRole('button', { name: /^Spawn$/ });
+    expect(cta).toBeDisabled();
+    fireEvent.click(cta);
+
+    expect(onSpawn).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('shows a loading note and no list while the bestiary is still arriving', () => {
