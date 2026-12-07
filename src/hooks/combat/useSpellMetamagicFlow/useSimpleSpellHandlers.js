@@ -306,6 +306,17 @@ function refundGreaterRestorationNoEffects(d) {
 
 // Declarative handler registry: each spec maps a gated spell to its confirm
 // runner plus the target selectors handed to createConfirmHandler/createSkipHandler.
+//
+// SP-127 SWEEP (bug-simple-spell-specs-missing-confirm-targets-cast-log-misstamp,
+// 2026-12-06): every picker-gated spec must carry a confirmTargets clause, or the
+// createConfirmHandler default stamps targets = pending.creatureTargets (ALL
+// picker candidates) with targetName = candidates[0] into the generic type:'spell'
+// cast row instead of the chooser selection (the auraOfVitality 8d1c18a30 twin).
+// Array-transport lanes (CreatureSelectionModal multi-select, SecondaryTargetModal
+// [targetName] wrappers, and the raw-string hex/sanctuary pickers) use
+// toArray(sel); the object-transport heal family ({targetName} payloads) uses
+// [sel.targetName]. Cast rows without a seam stamp (castLogOwnedByExecution:
+// cureWounds/animalFriendship/prismatic_spray) need none.
 const SIMPLE_SPELL_SPECS = [
   // SP-127: forward the paid slot level (stampPaidSlotLevel / CLA-086 seam) so an
   // lv3 upcast resolves hpMaxIncreaseExpression at slot 3 (+10), not the base
@@ -316,17 +327,17 @@ const SIMPLE_SPELL_SPECS = [
   // SP-011: forward the paid slot level (stampPaidSlotLevel / CLA-086 seam) so an
   // lv2 upcast stamps te slotLevel:2 and logs spellLevel:2 instead of resolving at
   // the base makePending level.
-  { name: 'bane', key: 'Bane', run: applySpell(() => applyBaneEffect, p => ({ automation: { type: 'bane', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel, casting_time: p.castingTime })) },
-  { name: 'bless', key: 'Bless', run: applySpell(() => applyBlessEffect, p => ({ automation: { type: 'bless', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel })) },
-  { name: 'faerieFire', key: 'FaerieFire', run: triggerSpell(() => triggerFaerieFire, (p, r) => ({ targets: toArray(r) }), showPopupIfPayload) },
-  { name: 'holyAura', key: 'HolyAura', run: applySpell(() => applyHolyAuraEffect, p => ({ automation: { type: 'holy_aura', duration: p.spell.duration, auraRange: 30, casting_time: p.castingTime } }), showPopupIfPresent) },
-  { name: 'slow', key: 'Slow', run: runSlow },
-  { name: 'haste', key: 'Haste', run: applySpell(() => applyHaste, () => ({ automation: { type: 'haste' } })) },
-  { name: 'invisibility', key: 'Invisibility', run: applySpell(() => applyInvisibility, () => ({ automation: { type: 'invisibility' } })) },
-  { name: 'greaterInvisibility', key: 'GreaterInvisibility', run: applySpell(() => applyGreaterInvisibility, () => ({ automation: { type: 'greater_invisibility' } })) },
-  { name: 'feignDeath', key: 'FeignDeath', run: applySpell(() => applyFeignDeath, () => ({ automation: { type: 'feign_death' } }), showPopupIfPresent) },
-  { name: 'heal', key: 'Heal', run: runHeal },
-  { name: 'longstrider', key: 'Longstrider', run: applySpell(() => applyLongstriderEffect, () => ({ automation: { type: 'longstrider' } }), showPopupIfPresent) },
+  { name: 'bane', key: 'Bane', run: applySpell(() => applyBaneEffect, p => ({ automation: { type: 'bane', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel, casting_time: p.castingTime })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'bless', key: 'Bless', run: applySpell(() => applyBlessEffect, p => ({ automation: { type: 'bless', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'faerieFire', key: 'FaerieFire', run: triggerSpell(() => triggerFaerieFire, (p, r) => ({ targets: toArray(r) }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'holyAura', key: 'HolyAura', run: applySpell(() => applyHolyAuraEffect, p => ({ automation: { type: 'holy_aura', duration: p.spell.duration, auraRange: 30, casting_time: p.castingTime } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'slow', key: 'Slow', run: runSlow, confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'haste', key: 'Haste', run: applySpell(() => applyHaste, () => ({ automation: { type: 'haste' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'invisibility', key: 'Invisibility', run: applySpell(() => applyInvisibility, () => ({ automation: { type: 'invisibility' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'greaterInvisibility', key: 'GreaterInvisibility', run: applySpell(() => applyGreaterInvisibility, () => ({ automation: { type: 'greater_invisibility' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'feignDeath', key: 'FeignDeath', run: applySpell(() => applyFeignDeath, () => ({ automation: { type: 'feign_death' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'heal', key: 'Heal', run: runHeal, confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'longstrider', key: 'Longstrider', run: applySpell(() => applyLongstriderEffect, () => ({ automation: { type: 'longstrider' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
   // LANE GZ (GX4=C 2026-11-30): True Seeing confirm runner — gateTrueSeeing
   // picker → applyTrueSeeing (activeBuffs truesight row + {600,'rest'}
   // ladder clock derived from the disk '1 hour' duration).
@@ -336,17 +347,19 @@ const SIMPLE_SPELL_SPECS = [
   // ladder clock derived off the disk '8 hours' byte. Log ONLY the chooser
   // selection (aid/trueSeeing toArray(sel) precedent).
   { name: 'windWalk', key: 'WindWalk', run: applySpell(() => applyWindWalk, p => ({ automation: p.spell.automation || { type: 'wind_walk' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'spareTheDying', key: 'SpareTheDying', run: applySpell(() => applySpareTheDyingEffect, () => ({ automation: { type: 'spare_the_dying' } }), showPopupIfPresent) },
-  { name: 'beaconOfHope', key: 'BeaconOfHope', run: applySpell(() => applyBeaconOfHopeEffect, p => ({ automation: { type: 'beacon_of_hope', range: p.range } }), showPopupIfPresent) },
+  // Object-transport lanes ({ targetName } payload, NOT array): the confirm
+  // selection is sel.targetName — toArray(sel) would wrap the whole object.
+  { name: 'spareTheDying', key: 'SpareTheDying', run: applySpell(() => applySpareTheDyingEffect, () => ({ automation: { type: 'spare_the_dying' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'beaconOfHope', key: 'BeaconOfHope', run: applySpell(() => applyBeaconOfHopeEffect, p => ({ automation: { type: 'beacon_of_hope', range: p.range } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
   // BATCH-D (lane G12d, G12c-5=A): forward the DISK automation row (windWalk/
   // auraOfPurity precedent) — the old synth row dropped hpMaxIncreaseExpression
   // and slotLevel, forcing the handler to hardcode the math (both bytes are
   // authored on spells.json + 2024/spells.json heroes-feast).
-  { name: 'heroesFeast', key: 'HeroesFeast', run: consumeThenApply('Gem-Encrusted Bowl (1,000 gp)', applySpell(() => applyHeroesFeastEffect, p => ({ automation: p.spell.automation || { type: 'heroes_feast', range: p.range, maxTargets: p.maxTargets } }))) },
-  { name: 'auraOfLife', key: 'AuraOfLife', run: applySpell(() => applyAuraOfLifeEffect, () => ({ automation: { type: 'aura_of_life' } })) },
-  { name: 'auraOfPurity', key: 'AuraOfPurity', run: applySpell(() => applyAuraOfPurityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_purity' } })) },
-  { name: 'circleOfPower', key: 'CircleOfPower', run: applySpell(() => applyCircleOfPowerEffect, p => ({ automation: p.spell.automation || { type: 'circle_of_power', auraRange: 30 } }), showPopupIfPayload) },
-  { name: 'compulsion', key: 'Compulsion', run: applySpell(() => applyCompulsionEffect, p => ({ automation: p.spell.automation || { type: 'compulsion' } }), showPopupIfPayload) },
+  { name: 'heroesFeast', key: 'HeroesFeast', run: consumeThenApply('Gem-Encrusted Bowl (1,000 gp)', applySpell(() => applyHeroesFeastEffect, p => ({ automation: p.spell.automation || { type: 'heroes_feast', range: p.range, maxTargets: p.maxTargets } }))), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'auraOfLife', key: 'AuraOfLife', run: applySpell(() => applyAuraOfLifeEffect, () => ({ automation: { type: 'aura_of_life' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'auraOfPurity', key: 'AuraOfPurity', run: applySpell(() => applyAuraOfPurityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_purity' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'circleOfPower', key: 'CircleOfPower', run: applySpell(() => applyCircleOfPowerEffect, p => ({ automation: p.spell.automation || { type: 'circle_of_power', auraRange: 30 } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'compulsion', key: 'Compulsion', run: applySpell(() => applyCompulsionEffect, p => ({ automation: p.spell.automation || { type: 'compulsion' } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   // SP-127 twins: fold the paid upcast level (same one-liner as aid) —
   // auraOfVitalityHandler.js:39 consumes spellSlotLevel so the fold is live;
   // deathWardHandler never reads it (RAW static) — byte-harmless twin.
@@ -356,12 +369,12 @@ const SIMPLE_SPELL_SPECS = [
   // full 16-creature candidate list while the hp_change row healed the picked
   // player (aid/trueSeeing/windWalk confirmTargets law).
   { name: 'auraOfVitality', key: 'AuraOfVitality', run: applySpell(() => applyAuraOfVitalityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_vitality' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'deathWard', key: 'DeathWard', run: applySpell(() => applyDeathWardEffect, p => ({ automation: p.spell.automation || { type: 'death_ward' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload) },
-  { name: 'heroism', key: 'Heroism', run: applySpell(() => applyHeroism, p => ({ automation: p.spell.automation || { type: 'heroism' } }), showPopupIfPayload) },
-  { name: 'greaterRestoration', key: 'GreaterRestoration', run: consumeThenApply('Diamond Dust (100 gp)', applySpell(() => confirmGreaterRestoration, p => ({ automation: { type: 'greater_restoration', range: p.range } }))) },
-  { name: 'lesserRestoration', key: 'LesserRestoration', run: applySpell(() => applyLesserRestorationEffect, p => ({ automation: { type: 'lesser_restoration', range: p.range } })) },
-  { name: 'removeCurse', key: 'RemoveCurse', run: applySpell(() => confirmRemoveCurse, p => ({ automation: { type: 'remove_curse', range: p.range } }), showPopupIfPayload) },
-  { name: 'mageArmor', key: 'MageArmor', run: applySpell(() => applyMageArmorEffect, p => ({ automation: { type: 'mage_armor', range: p.range } })) },
+  { name: 'deathWard', key: 'DeathWard', run: applySpell(() => applyDeathWardEffect, p => ({ automation: p.spell.automation || { type: 'death_ward' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'heroism', key: 'Heroism', run: applySpell(() => applyHeroism, p => ({ automation: p.spell.automation || { type: 'heroism' } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'greaterRestoration', key: 'GreaterRestoration', run: consumeThenApply('Diamond Dust (100 gp)', applySpell(() => confirmGreaterRestoration, p => ({ automation: { type: 'greater_restoration', range: p.range } }))), confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'lesserRestoration', key: 'LesserRestoration', run: applySpell(() => applyLesserRestorationEffect, p => ({ automation: { type: 'lesser_restoration', range: p.range } })), confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'removeCurse', key: 'RemoveCurse', run: applySpell(() => confirmRemoveCurse, p => ({ automation: { type: 'remove_curse', range: p.range } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'mageArmor', key: 'MageArmor', run: applySpell(() => applyMageArmorEffect, p => ({ automation: { type: 'mage_armor', range: p.range } })), confirmTargets: (d, pending, sel) => toArray(sel) },
   // SP-052: single-target confirm lane — log ONLY the radio selection (aid
   // toArray(sel) precedent). The allTargets default stamped every combatant with
   // creatureTargets[0] ("Bandit 1") as targetName no matter who was picked, so the
@@ -374,29 +387,29 @@ const SIMPLE_SPELL_SPECS = [
     confirmTargets: (d, pending) => [pending.creatureTargets.find(n => n === d.playerStats.name) || pending.creatureTargets[0]],
     skipTargets: (d, pending) => [pending.creatureTargets[0]],
   },
-  { name: 'regenerate', key: 'Regenerate', run: runRegenerate },
-  { name: 'sanctuary', key: 'Sanctuary', run: runSanctuary },
-  { name: 'sleetStorm', key: 'SleetStorm', run: areaExecute('sleet_storm', 'DEX') },
+  { name: 'regenerate', key: 'Regenerate', run: runRegenerate, confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'sanctuary', key: 'Sanctuary', run: runSanctuary, confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'sleetStorm', key: 'SleetStorm', run: areaExecute('sleet_storm', 'DEX'), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'cureWounds', key: 'CureWounds', run: runCureWounds, castLogOwnedByExecution: true },
-  { name: 'holdMonster', key: 'HoldMonster', run: triggerSpell(() => triggerHoldMonster, (p, r) => ({ holdMonsterTargets: toArray(r) })) },
-  { name: 'holdPerson', key: 'HoldPerson', run: triggerSpell(() => triggerHoldMonster, (p, r) => ({ holdPersonTargets: toArray(r) })) },
-  { name: 'polymorph', key: 'Polymorph', run: runPolymorph },
+  { name: 'holdMonster', key: 'HoldMonster', run: triggerSpell(() => triggerHoldMonster, (p, r) => ({ holdMonsterTargets: toArray(r) })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'holdPerson', key: 'HoldPerson', run: triggerSpell(() => triggerHoldMonster, (p, r) => ({ holdPersonTargets: toArray(r) })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'polymorph', key: 'Polymorph', run: runPolymorph, confirmTargets: (d, pending, sel) => toArray(sel) },
   // 2026-12-04 (bug-animal-friendship-double-spell-cast-row): runAnimalFriendship
   // hands off to onExecute → executeSpellCast, which lands the canonical full-
   // description spell row — the seam must not stamp a twin (a8c248a0c law).
   { name: 'animalFriendship', key: 'AnimalFriendship', run: runAnimalFriendship, castLogOwnedByExecution: true },
-  { name: 'charmPerson', key: 'CharmPerson', run: triggerSpell(() => triggerCharmPerson, (p, r) => ({ ...(p._metaCtx || {}), charmPersonTargets: toArray(r), characters: p.characters || [] })) },
-  { name: 'charmMonster', key: 'CharmMonster', run: triggerSpell(() => triggerCharmMonster, (p, r) => ({ ...(p._metaCtx || {}), charmMonsterTargets: toArray(r), characters: p.characters || [] })) },
-  { name: 'banishment', key: 'Banishment', run: triggerSpell(() => triggerBanishment, (p, r) => ({ banishmentTargets: toArray(r) }), showPopupIfPayload) },
+  { name: 'charmPerson', key: 'CharmPerson', run: triggerSpell(() => triggerCharmPerson, (p, r) => ({ ...(p._metaCtx || {}), charmPersonTargets: toArray(r), characters: p.characters || [] })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'charmMonster', key: 'CharmMonster', run: triggerSpell(() => triggerCharmMonster, (p, r) => ({ ...(p._metaCtx || {}), charmMonsterTargets: toArray(r), characters: p.characters || [] })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'banishment', key: 'Banishment', run: triggerSpell(() => triggerBanishment, (p, r) => ({ banishmentTargets: toArray(r) }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'prismatic_spray', key: 'PrismaticSpray', run: async (d, pending, result) => d.onExecute(pending.spell, { selectedTargets: toArray(result) }), castLogOwnedByExecution: true },
-  { name: 'hex', key: 'Hex', run: runHex },
+  { name: 'hex', key: 'Hex', run: runHex, confirmTargets: (d, pending, sel) => toArray(sel) },
   // PX 2026-11-15: deferCastLog — the refusal+refund lane must not stamp a
   // type:'spell' cast row for a cast that did nothing (see runRevivify).
   { name: 'revivify', key: 'Revivify', run: runRevivify, deferCastLog: true, confirmTargets: (d, pending, sel) => (sel?.targetName ? [sel.targetName] : pending.creatureTargets) },
-  { name: 'stinkingCloud', key: 'StinkingCloud', run: runStinkingCloud },
-  { name: 'confusion', key: 'Confusion', run: runConfusion },
-  { name: 'healingWord', key: 'HealingWord', run: runHealingWord },
-  { name: 'web', key: 'Web', run: areaExecute('web_area_save', 'DEX') },
+  { name: 'stinkingCloud', key: 'StinkingCloud', run: runStinkingCloud, confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'confusion', key: 'Confusion', run: runConfusion, confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'healingWord', key: 'HealingWord', run: runHealingWord, confirmTargets: (d, pending, sel) => [sel.targetName] },
+  { name: 'web', key: 'Web', run: areaExecute('web_area_save', 'DEX'), confirmTargets: (d, pending, sel) => toArray(sel) },
 ]
 
 export function useSimpleSpellHandlers({ createConfirmHandler, createSkipHandler, playerStats, campaignName, setPopupHtml, getPending, cfClearPending, onExecute, characters }) {

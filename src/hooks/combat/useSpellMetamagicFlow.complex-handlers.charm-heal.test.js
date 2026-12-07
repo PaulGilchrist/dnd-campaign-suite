@@ -246,7 +246,9 @@ describe('useSpellMetamagicFlow — Charm Person confirm lane', () => {
       type: 'spell',
       characterName: 'TestSorcerer',
       targetName: 'Goblin A',
-      targets: ['Goblin A', 'Goblin B', 'Goblin C'],
+      // SP-127 sweep (2026-12-06): the cast row reports ONLY the chooser
+      // selection — the old allTargets default stamped every gate candidate.
+      targets: ['Goblin A'],
       spellName: 'Charm Person',
       spellLevel: 1,
       castingTime: '1 action',

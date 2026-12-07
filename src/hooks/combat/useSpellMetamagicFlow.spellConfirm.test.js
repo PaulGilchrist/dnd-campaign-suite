@@ -285,7 +285,9 @@ describe('useSpellMetamagicFlow — Remove Curse confirm lifecycle', () => {
     expect(result.current.pendingRemoveCurse).not.toBeNull();
 
     await act(async () => {
-      await result.current.handleRemoveCurseConfirm(['Goblin A']);
+      // Production transport (TargetSpellPopups handleRemoveCurseConfirm and
+      // CharActions pick:'object'): the picker dispatches { targetName }.
+      await result.current.handleRemoveCurseConfirm({ targetName: 'Goblin A' });
     });
 
     expect(confirmRemoveCurse).toHaveBeenCalledTimes(1);

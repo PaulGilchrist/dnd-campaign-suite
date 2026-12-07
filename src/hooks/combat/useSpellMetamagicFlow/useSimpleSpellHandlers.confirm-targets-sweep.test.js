@@ -1,0 +1,158 @@
+// @maintained-by-ai 2026-12-06: 2026-12-06
+// SP-127 SWEEP (bug-simple-spell-specs-missing-confirm-targets-cast-log-misstamp):
+// every picker-gated SIMPLE_SPELL_SPECS entry must carry a confirmTargets clause,
+// or createConfirmHandler's allTargets default stamps targets = pending.creatureTargets
+// (ALL picker candidates) with targetName = candidates[0] into the generic type:'spell'
+// cast row instead of the chosen creature — the auraOfVitality 8d1c18a30 twin,
+// live-reproduced for Longstrider (array transport) and Heal (object transport):
+// picker chose the LAST candidate, the cast row stamped 'AasimarTest' + all 15.
+// Table-driven pins over the factory-captured getTargets selectors (the
+// useSimpleSpellHandlers.auraOfVitality-cast-log.test.js seam — the confirm-payloads
+// suite structurally cannot catch cast-row mis-stamps).
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../../services/automation/index.js');
+vi.mock('../../../services/rules/features/faerieFireService.js');
+vi.mock('../../../services/rules/features/healService.js');
+vi.mock('../../../services/rules/features/foresightService.js');
+vi.mock('../../../services/rules/features/holdMonsterService.js');
+vi.mock('../../../services/rules/features/charmPersonService.js');
+vi.mock('../../../services/rules/features/charmMonsterService.js');
+vi.mock('../../../services/rules/features/banishmentService.js');
+vi.mock('../../../services/rules/features/revivifyService.js');
+vi.mock('../../../services/rules/features/healingWordService.js');
+vi.mock('../../../services/automation/handlers/spells/polymorphService.js');
+vi.mock('../../../services/rules/features/greaterRestorationService.js');
+vi.mock('../../../services/rules/features/removeCurseService.js');
+vi.mock('../../../services/rules/features/regenerateService.js');
+vi.mock('../../../services/rules/spells/materialComponents.js');
+vi.mock('../../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
+vi.mock('../../useConfirmableFlow.js', () => ({ rollbackSpellSlot: vi.fn() }));
+vi.mock('../../runtime/useRuntimeState.js', () => ({
+    getRuntimeValue: vi.fn(() => null),
+    setRuntimeValue: vi.fn(),
+}));
+vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
+    prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: {} })),
+    isFreeCastAuthorized: vi.fn(() => false),
+    isWizardRitualAdeptSpell: vi.fn(() => false),
+}));
+
+import { useSimpleSpellHandlers } from './useSimpleSpellHandlers.js';
+
+// Factory seam: capture the getTargets selector AND options each spec registers
+// with createConfirmHandler. The alias keeps rules-of-hooks lint quiet — the
+// factory registers plain closures, no React runtime is involved (AoV twin).
+function setup() {
+    const confirmTargets = {};
+    const confirmOptions = {};
+    const buildHandlers = useSimpleSpellHandlers;
+    buildHandlers({
+        createConfirmHandler: (name, _applyFn, getTargets, options) => {
+            confirmTargets[name] = getTargets;
+            confirmOptions[name] = options || {};
+            return vi.fn();
+        },
+        createSkipHandler: () => vi.fn(),
+        playerStats: { name: 'ElderPaladin' },
+        campaignName: 'test-campaign',
+        setPopupHtml: vi.fn(),
+        getPending: () => null,
+        cfClearPending: vi.fn(),
+        onExecute: vi.fn(),
+    });
+    return { confirmTargets, confirmOptions };
+}
+
+// Fixture candidate list: first candidate is the mis-stamp witness — a broken
+// spec always reports it as targetName (createConfirmHandler stamps targets[0]).
+const CREATURE_TARGETS = ['AasimarTest', 'AberrantSorcerer', 'ElderPaladin', 'HexWarlock', 'Wild_Sage_Druid'];
+const CHOSEN = 'HexWarlock';
+
+function makePending() {
+    return {
+        spellName: 'Sweep Probe',
+        spell: { name: 'Sweep Probe', level: 1, casting_time: '1 Action' },
+        spellLevel: 1,
+        castingTime: '1 Action',
+        range: 'Touch',
+        creatureTargets: [...CREATURE_TARGETS],
+        metaCtx: {},
+    };
+}
+
+// Transport shape per picker (verified against the mount files):
+// - 'array': CreatureSelectionModal multi-select (onConfirm(selected) array),
+//   SecondaryTargetModal [targetName] wrappers, and the raw-string hex/sanctuary
+//   pickers — all must report exactly toArray(sel).
+// - 'object': SecondaryTargetModal {targetName} wrappers (the heal family and
+//   the two-stage restorations' { targetName, condition|selections } payloads)
+//   — must report [sel.targetName]; toArray(sel) would wrap the whole object.
+// - 'custom': self-target clause (protectionFromEvilAndGood SP-093 shape).
+// - 'execution': castLogOwnedByExecution lanes stamp NO seam row at all.
+const ARRAY_TRANSPORT = [
+    'aid', 'bane', 'bless', 'faerieFire', 'holyAura', 'slow', 'haste', 'invisibility',
+    'greaterInvisibility', 'feignDeath', 'longstrider', 'trueSeeing', 'windWalk',
+    'beaconOfHope', 'heroesFeast', 'auraOfLife', 'auraOfPurity', 'circleOfPower',
+    'compulsion', 'auraOfVitality', 'deathWard', 'heroism', 'mageArmor', 'foresight',
+    'sanctuary', 'sleetStorm', 'holdMonster', 'holdPerson', 'polymorph', 'charmPerson',
+    'charmMonster', 'banishment', 'hex', 'stinkingCloud', 'confusion', 'web',
+];
+const OBJECT_TRANSPORT = [
+    'heal', 'spareTheDying', 'greaterRestoration', 'lesserRestoration', 'removeCurse',
+    'regenerate', 'healingWord', 'revivify',
+];
+const CUSTOM = ['protectionFromEvilAndGood'];
+const EXECUTION_OWNED = ['cureWounds', 'animalFriendship', 'prismatic_spray'];
+
+describe('SP-127 sweep — every picker-gated SIMPLE_SPELL_SPEC stamps the selection', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it('registry census: every spec is classified (a new spec must pick a bucket here)', () => {
+        const { confirmTargets } = setup();
+        const known = new Set([...ARRAY_TRANSPORT, ...OBJECT_TRANSPORT, ...CUSTOM, ...EXECUTION_OWNED]);
+        expect(Object.keys(confirmTargets).sort()).toEqual([...known].sort());
+    });
+
+    for (const name of ARRAY_TRANSPORT) {
+        it(`${name}: single pick and multi pick report ONLY the selection`, () => {
+            const { confirmTargets } = setup();
+            const pending = makePending();
+            // Single-pick lanes wrap [targetName]; multi-select lanes hand the
+            // selected array through unchanged.
+            expect(confirmTargets[name](pending, [CHOSEN])).toEqual([CHOSEN]);
+            const multi = [CHOSEN, 'Wild_Sage_Druid'];
+            expect(confirmTargets[name](pending, multi)).toEqual(multi);
+            // The allTargets default would return the WHOLE candidate list.
+            expect(confirmTargets[name](pending, [CHOSEN])).not.toEqual(pending.creatureTargets);
+        });
+    }
+
+    for (const name of OBJECT_TRANSPORT) {
+        it(`${name}: { targetName } payload reports ONLY the selection`, () => {
+            const { confirmTargets } = setup();
+            const pending = makePending();
+            expect(confirmTargets[name](pending, { targetName: CHOSEN })).toEqual([CHOSEN]);
+            expect(confirmTargets[name](pending, { targetName: CHOSEN })).not.toEqual(pending.creatureTargets);
+        });
+    }
+
+    it('two-stage restoration payloads ({ targetName, condition|selections }) still report the creature', () => {
+        const { confirmTargets } = setup();
+        const pending = makePending();
+        expect(confirmTargets.lesserRestoration(pending, { targetName: CHOSEN, condition: 'poisoned' })).toEqual([CHOSEN]);
+        expect(confirmTargets.greaterRestoration(pending, { targetName: CHOSEN, selections: [{ type: 'condition', condition: 'charmed' }] })).toEqual([CHOSEN]);
+    });
+
+    it('protectionFromEvilAndGood keeps its SP-093 self-target clause', () => {
+        const { confirmTargets } = setup();
+        expect(confirmTargets.protectionFromEvilAndGood(makePending(), [CHOSEN])).toEqual(['ElderPaladin']);
+    });
+
+    it('castLogOwnedByExecution lanes still carry the seam suppression flag (no row to mis-stamp)', () => {
+        const { confirmOptions } = setup();
+        for (const name of EXECUTION_OWNED) {
+            expect(confirmOptions[name].castLogOwnedByExecution).toBe(true);
+        }
+    });
+});
