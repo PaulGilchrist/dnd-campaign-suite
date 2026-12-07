@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { getRuntimeValue, setRuntimeValue, getStore, notify, addStorageChangeListener } from '../../hooks/runtime/useRuntimeState.js'
-import { generateLootFromCombatSummary, parseCurrencyFromLootText, parsePureCurrencyLine, filterNoLootSentinel } from '../../services/items/lootGenerator.js'
+import { generateLootFromCombatSummary, parseCurrencyFromLootText, parsePureCurrencyLine, filterNoLootSentinel, resolveLootEncounterName } from '../../services/items/lootGenerator.js'
 import { adjustCurrency } from '../../services/campaign/inventoryService.js'
 import * as logService from '../../services/ui/logService.js'
 
@@ -185,6 +185,12 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
                 .map(line => line.trim())
                 .filter(line => line.length > 0))
 
+            // Loot-ledger name law (backlog 2026-12-06 BK): the board the
+            // award pays out over carries the saved-encounter stamp when an
+            // Encounter Builder join populated it; an un-stamped board (quick
+            // spawn, rebuilt/cleared board) keeps the generic 'Combat' label.
+            const awardEncounterName = resolveLootEncounterName(combatSummary)
+
             // Producer-side suppression (2026-10-29-AC): the 'loot' row owns the
             // per-line reward record; when it is written the paired loot_awarded
             // row drops its duplicate lootItems list and keeps only the xp
@@ -196,7 +202,7 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
             if (lootRowWritten) {
                 await logService.addEntry(campaignName, {
                     type: 'loot',
-                    encounterName: 'Combat',
+                    encounterName: awardEncounterName,
                     lootItems: realLootItems,
                     xpPerChar,
                     totalEncounterXp: lootData.totalEncounterXp,
@@ -211,7 +217,7 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
             await logEntry({
                 type: 'encounter',
                 action: 'loot_awarded',
-                encounterName: 'Combat',
+                encounterName: awardEncounterName,
                 xpPerChar,
                 totalEncounterXp: lootData.totalEncounterXp,
             })
@@ -252,7 +258,7 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
         } finally {
             setAwardingLoot(false)
         }
-    }, [awardingLoot, lootData, lootTextValue, campaignName, characters, commitDraft])
+    }, [awardingLoot, lootData, lootTextValue, campaignName, characters, combatSummary, commitDraft])
 
     const handleClearLoot = useCallback(() => {
         setLootData({ lootEntries: [], totalEncounterXp: 0 })

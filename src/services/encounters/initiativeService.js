@@ -356,6 +356,15 @@ function mergeCombatSummaryWithCharacters(initialSummary, characters, getName) {
     if (mergedCreatures.some(c => c.name === initialSummary.activeCreatureName)) {
         merged.activeCreatureName = initialSummary.activeCreatureName
     }
+    // Loot-ledger name stamp (backlog 2026-12-06 BK): the saved-encounter name
+    // the EB join stamped onto the board must survive the mount merge — the
+    // same silent-discard bug the activeCreatureName block above fixed, or the
+    // first Initiative visit would silently downgrade later Loot Awarded rows
+    // back to the generic label mid-encounter. A board without a stamp mints
+    // nothing (generic-label law).
+    if (initialSummary.encounterName) {
+        merged.encounterName = initialSummary.encounterName
+    }
     // Skeleton-row HP re-bake (backlog 2026-12-04 heal descent, owner ruling
     // "re-bake route"): a stored board baked at campaign-select before the
     // rules engine hydrated carries `1/1` skeleton player rows, and this

@@ -178,7 +178,9 @@ describe('EncounterBuilder - additional interactions', () => {
         action: 'joined',
         encounterName: 'Encounter Builder',
         monsters: ['2x Goblin'],
-      }
+      },
+      // Anonymous draft join → no loot-ledger stamp (backlog 2026-12-06 BK).
+      { savedEncounterName: null }
     );
 
     // Join-order contract (moved with the row; join-failure.test.jsx defers
@@ -192,6 +194,41 @@ describe('EncounterBuilder - additional interactions', () => {
       expect(screen.queryByRole('button', { name: 'Join Encounter' })).not.toBeInTheDocument();
     });
     expect(onJoinEncounter).toHaveBeenCalledTimes(1);
+  });
+
+  // Loot-ledger name law (backlog 2026-12-06 BK): a SAVED encounter arms
+  // currentEncounterName (save lane above), so its formatted display name
+  // rides the join as the 5th arg → the board gets stamped and the Loot
+  // Awarded ledger rows name the real encounter instead of 'Combat'.
+  it('joining a saved encounter hands its formatted name as the loot-ledger stamp', async () => {
+    mountBuilder();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Goblin' }));
+
+    // Save under a slug name via the modal (same flow as the save lane).
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByLabelText('Encounter Name'), { target: { value: 'crag-mole-lair' } });
+    fireEvent.click(within(screen.getByLabelText('Encounter Name').closest('.encounter-modal-save'))
+      .getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(manageSpies.saveEncounter).toHaveBeenCalledWith('crag-mole-lair', expect.any(Object));
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Join Encounter' }));
+
+    expect(addMonstersToInitiative).toHaveBeenCalledTimes(1);
+    expect(addMonstersToInitiative).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.any(Array),
+      CAMPAIGN,
+      expect.objectContaining({
+        type: 'encounter',
+        action: 'joined',
+        encounterName: 'Crag Mole Lair',
+        monsters: ['1x Goblin'],
+      }),
+      { savedEncounterName: 'Crag Mole Lair' }
+    );
   });
 
   it('saves a new encounter from the modal with an exact payload, then updates it in place', async () => {

@@ -344,11 +344,22 @@ export function normalizeMonsterSeries(baseName, creatures) {
 // stronger than before: a write the server refuses (409/400/validation) stores
 // board AND rows nowhere, so failure toasts and the durable log cannot
 // diverge even if the refusal response itself never reaches the torn client.
-export async function addMonstersToInitiative(selectedMonsters, characters, campaignName, joinLogEntry = null) {
-    return joinMonstersAttempt(selectedMonsters, characters, campaignName, joinLogEntry, 0);
+// `joinOptions.savedEncounterName` (optional, loot-ledger law 2026-12-06 BK):
+// the Encounter Builder passes the loaded/saved encounter's display name and
+// the join stamps it onto the board (`combatSummary.encounterName`) so the
+// Loot Awarded ledger rows name the real encounter (resolveLootEncounterName).
+// Quick spawn and every other join omit it — their award rows keep the
+// generic label (an options bag keeps the attempt fn under max-params).
+export async function addMonstersToInitiative(selectedMonsters, characters, campaignName, joinLogEntry = null, joinOptions = {}) {
+    return joinMonstersAttempt(selectedMonsters, characters, campaignName, {
+        joinLogEntry,
+        savedEncounterName: joinOptions.savedEncounterName ?? null,
+        attempt: 0,
+    });
 }
 
-async function joinMonstersAttempt(selectedMonsters, characters, campaignName, joinLogEntry, attempt) {
+async function joinMonstersAttempt(selectedMonsters, characters, campaignName, join) {
+    const { joinLogEntry, savedEncounterName, attempt } = join;
     // Strict read (bug-eb-join-swallowed-network-fail-phantom-row): a failed
     // READ must surface as an error, never be conflated with "no combat" —
     // otherwise a GET blip + successful POST would silently REPLACE a live
@@ -441,6 +452,11 @@ async function joinMonstersAttempt(selectedMonsters, characters, campaignName, j
     });
 
     combatSummary.creatures.sort((a, b) => b.initiative - a.initiative);
+    // Loot-ledger name stamp (backlog 2026-12-06 BK): a saved-encounter join
+    // rides its display name onto the board itself, so the Loot Awarded rows
+    // generated later over this board name the real encounter. Absent name ⇒
+    // no key ever written (generic-label law, resolveLootEncounterName).
+    if (savedEncounterName) combatSummary.encounterName = savedEncounterName;
     // Stamp the successor version INTO the board (spawnNpc precedent): guarded
     // writers read this stamp, and full-board writes that carry no stamp of
     // their own inherit the current one server-side so the chain is never
@@ -487,7 +503,7 @@ async function joinMonstersAttempt(selectedMonsters, characters, campaignName, j
     // single re-apply.
     if (writeConflict(result)) {
         if (attempt === 0) {
-            return joinMonstersAttempt(selectedMonsters, characters, campaignName, joinLogEntry, 1);
+            return joinMonstersAttempt(selectedMonsters, characters, campaignName, { ...join, attempt: 1 });
         }
         console.error('[addMonstersToInitiative] join write rejected — the initiative board kept changing in another tab (409)');
         throw new Error('combatSummary board write rejected — the initiative board kept changing in another tab, the joined creatures were not added');

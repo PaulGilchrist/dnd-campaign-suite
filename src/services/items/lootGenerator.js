@@ -58,6 +58,19 @@ export function filterNoLootSentinel(items) {
   return (items || []).filter(item => item && item !== NO_LOOT_SENTINEL);
 }
 
+// Loot-ledger encounter-name law (backlog 2026-12-06 BK): an Encounter Builder
+// join of a SAVED encounter stamps its name onto the board
+// (combatSummary.encounterName, encounterToInitiative.js), and both award
+// lanes (useLootHandlers, autoRewardService) resolve their ledger rows'
+// encounterName through this ONE reader. No stamp (quick spawn, hex auto-
+// encounter, cleared/rebuilt board) keeps the historical generic label —
+// never a fabricated or stale encounter name.
+export const GENERIC_LOOT_ENCOUNTER_NAME = 'Combat';
+
+export function resolveLootEncounterName(combatSummary) {
+  return combatSummary?.encounterName || GENERIC_LOOT_ENCOUNTER_NAME;
+}
+
 function randInt(min, max) {
   if (min > max) [min, max] = [max, min];
   return Math.floor(Math.random() * (max - min + 1)) + min;

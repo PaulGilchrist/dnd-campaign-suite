@@ -486,5 +486,24 @@ describe('initiativeService', () => {
       const result = mergeCombatSummaryWithCharacters(initialSummary, [{ name: 'Aldric' }], getName);
       expect(result.creatures.map(c => c.name)).toEqual(['Aldric', 'NPC 1']);
     });
+
+    // Loot-ledger name stamp (backlog 2026-12-06 BK): the mount merge must
+    // not silently discard the saved-encounter stamp the EB join wrote — the
+    // same law as the activeCreatureName pointer above — and a board without
+    // a stamp never mints one (generic-label honesty).
+    it('carries the loot-ledger encounterName stamp through the merge, and mints none on a plain board', () => {
+      const stamped = mergeCombatSummaryWithCharacters({
+        round: 2,
+        encounterName: 'Crag Mole Lair',
+        creatures: [{ name: 'NPC 1', type: 'npc', currentHp: 5, maxHp: 10 }],
+      }, [], getName);
+      expect(stamped.encounterName).toBe('Crag Mole Lair');
+
+      const plain = mergeCombatSummaryWithCharacters({
+        round: 2,
+        creatures: [{ name: 'NPC 1', type: 'npc', currentHp: 5, maxHp: 10 }],
+      }, [], getName);
+      expect('encounterName' in plain).toBe(false);
+    });
   });
 });

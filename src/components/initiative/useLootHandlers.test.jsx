@@ -240,6 +240,41 @@ describe('useLootHandlers', () => {
             expect(depositCalls).toEqual([]);
         });
 
+        // Loot-ledger name law (backlog 2026-12-06 BK): a board populated by
+        // an Encounter Builder join of a SAVED encounter carries its name
+        // (combatSummary.encounterName); both award rows must read it so the
+        // ledger says `Loot Awarded — <Name>`. An un-stamped board keeps the
+        // generic 'Combat' label — already pinned by every case above.
+        it('names both award rows with the saved-encounter stamp on the board', async () => {
+            const namedBoard = { round: 1, creatures: [], encounterName: 'Crag Mole Lair' };
+            const { result } = renderHook(() =>
+                useLootHandlers(campaignName, characters, namedBoard));
+
+            await act(async () => {
+                result.current.setLootData({ lootEntries: ['Silver sword'], totalEncounterXp: 100 });
+                result.current.setLootTextValue('Silver sword');
+            });
+            await act(async () => {
+                await result.current.handleAwardLoot();
+            });
+
+            expect(addEntry).toHaveBeenCalledTimes(2);
+            expect(addEntry).toHaveBeenNthCalledWith(1, campaignName, {
+                type: 'loot',
+                encounterName: 'Crag Mole Lair',
+                lootItems: ['Silver sword'],
+                xpPerChar: 50,
+                totalEncounterXp: 100,
+            });
+            expect(addEntry).toHaveBeenNthCalledWith(2, campaignName, {
+                type: 'encounter',
+                action: 'loot_awarded',
+                encounterName: 'Crag Mole Lair',
+                xpPerChar: 50,
+                totalEncounterXp: 100,
+            });
+        });
+
         it('skips the loot log entry when every item is "No loot", and logs only real items when mixed', async () => {
             // Case A: all "No loot" -> no loot entry, but XP is still awarded
             const first = renderHook(() =>

@@ -33,6 +33,8 @@ import {
   parsePureCurrencyLine,
   calculateEncounterXp,
   NO_LOOT_SENTINEL,
+  GENERIC_LOOT_ENCOUNTER_NAME,
+  resolveLootEncounterName,
 } from './lootGenerator.js';
 
 describe('normalizeCurrency — canonical rounding table (#1163)', () => {
@@ -181,5 +183,26 @@ describe('parsePureCurrencyLine — single-line cash detector', () => {
     ['null', null],
   ])('%s → null (stays an item line)', (_name, line) => {
     expect(parsePureCurrencyLine(line)).toBeNull();
+  });
+});
+
+// Loot-ledger name law (backlog 2026-12-06 BK): the ONE reader both award
+// lanes use to resolve their rows' encounterName from the board's saved-
+// encounter stamp — absent stamp (quick spawn, rebuilt/cleared board) keeps
+// the generic label, never a fabricated name.
+describe('resolveLootEncounterName — board stamp is the single name source', () => {
+  it('a stamped board names the award rows', () => {
+    expect(resolveLootEncounterName({ round: 1, creatures: [], encounterName: 'Crag Mole Lair' }))
+      .toBe('Crag Mole Lair');
+  });
+
+  it.each([
+    ['undefined summary', undefined],
+    ['null summary', null],
+    ['plain board (no stamp)', { round: 1, creatures: [] }],
+    ['empty stamp string', { round: 1, creatures: [], encounterName: '' }],
+  ])('%#: %s → generic label', (_name, summary) => {
+    expect(resolveLootEncounterName(summary)).toBe(GENERIC_LOOT_ENCOUNTER_NAME);
+    expect(GENERIC_LOOT_ENCOUNTER_NAME).toBe('Combat');
   });
 });

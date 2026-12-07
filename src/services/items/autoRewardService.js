@@ -17,7 +17,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { resolveEnforcement } from '../combat/canTakeAction.js';
 import { PLAYTEST_KEY } from '../automation/common/campaignKeys.js';
-import { generateLootFromCombatSummary, filterNoLootSentinel } from './lootGenerator.js';
+import { generateLootFromCombatSummary, filterNoLootSentinel, resolveLootEncounterName } from './lootGenerator.js';
 import * as logService from '../ui/logService.js';
 
 // Kills-only honesty: a Clear after a RETREAT must not pay out. Only
@@ -62,11 +62,17 @@ export async function autoAwardCombatRewards({ campaignName, combatSummary, char
     const xpPerChar = Math.floor((loot?.totalEncounterXp || 0) / numChars);
     const lootItems = filterNoLootSentinel(loot?.lootEntries);
 
+    // Loot-ledger name law (backlog 2026-12-06 BK, parity with the manual
+    // Award lane): the closing roster keeps the board's saved-encounter stamp
+    // (top-level spread), so auto-awards over an EB-joined board name the real
+    // encounter; an un-stamped board keeps the generic 'Combat' label.
+    const awardEncounterName = resolveLootEncounterName(closingRoster);
+
     const lootRowWritten = lootItems.length > 0;
     if (lootRowWritten) {
         await logService.addEntry(campaignName, {
             type: 'loot',
-            encounterName: 'Combat',
+            encounterName: awardEncounterName,
             lootItems,
             xpPerChar,
             totalEncounterXp: loot.totalEncounterXp,
@@ -78,7 +84,7 @@ export async function autoAwardCombatRewards({ campaignName, combatSummary, char
     await logService.addEntry(campaignName, {
         type: 'encounter',
         action: 'loot_awarded',
-        encounterName: 'Combat',
+        encounterName: awardEncounterName,
         xpPerChar,
         totalEncounterXp: loot.totalEncounterXp,
         auto: true,

@@ -139,7 +139,10 @@ describe('EncounterBuilder — Join Encounter failure honesty', () => {
         type: 'encounter',
         action: 'joined',
         monsters: ['1x Goblin'],
-      })
+      }),
+      // Anonymous draft (never saved/loaded) → no loot-ledger stamp
+      // (backlog 2026-12-06 BK): awards over this board keep 'Combat'.
+      { savedEncounterName: null }
     );
     expect(addEntry).not.toHaveBeenCalled();
     expect(onJoinEncounter).toHaveBeenCalledTimes(1);

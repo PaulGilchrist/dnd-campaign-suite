@@ -372,12 +372,18 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       // tick, so no tab tear can split the row from the board it audits
       // (bugs-quick-spawn-encounter-joined-row-lost-mid-ack-window +
       // preack-tear-board-commits-with-zero-log-rows).
+      // The 5th arg (loot-ledger law 2026-12-06 BK): a SAVED encounter arms
+      // currentEncounterName (load + save lanes set it in lockstep with the
+      // formatted encounterTitle), so its display name rides onto the board
+      // and the Loot Awarded rows name the real encounter. An anonymous draft
+      // join passes null — the board stays un-stamped and awards keep the
+      // generic label.
       await addMonstersToInitiative(selectedMonsters, characters, campaignName, {
         type: 'encounter',
         action: 'joined',
         encounterName: encounterTitle || currentEncounterName || 'Unnamed Encounter',
         monsters: monsterLabels,
-      });
+      }, { savedEncounterName: currentEncounterName ? encounterTitle : null });
     } catch (error) {
       // The join never reached the board — say so loudly and log NOTHING:
       // a pre-written `joined` row here left the durable campaign log

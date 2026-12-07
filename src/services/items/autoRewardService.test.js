@@ -142,6 +142,21 @@ describe('autoRewards ON — award lane', () => {
         ]);
     });
 
+    // Loot-ledger name law (backlog 2026-12-06 BK, parity with the manual
+    // Award lane): a board stamped by a saved-encounter EB join names both
+    // award rows; the generic label is only the ABSENT-stamp default.
+    it('a saved-encounter board stamp names the loot and award rows', async () => {
+        const summary = { ...SUMMARY([npc('Goblin 1', 0)]), encounterName: 'Crag Mole Lair' };
+
+        await autoAwardCombatRewards({ campaignName: CN, combatSummary: summary, characters: PARTY });
+
+        expect(logs[0].encounterName).toBe('Crag Mole Lair'); // type 'loot' row
+        expect(logs[1]).toEqual({
+            type: 'encounter', action: 'loot_awarded', encounterName: 'Crag Mole Lair',
+            xpPerChar: 27, totalEncounterXp: 55, auto: true,
+        });
+    });
+
     it('kills with an empty party: full XP per-char guard, zero character writes (#945 honest degenerate)', async () => {
         const r = await autoAwardCombatRewards({ campaignName: CN, combatSummary: SUMMARY([npc('Goblin 1', 0)]), characters: [] });
 
