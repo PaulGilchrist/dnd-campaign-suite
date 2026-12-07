@@ -182,8 +182,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-07 run BP] Both 3D scenes assign the REMOVED `THREE.PCFSoftShadowMap` constant — one deprecation warning per scene build** — `map3dScene.js:99` and `hex3dScene.js:353` set `renderer.shadowMap.type = THREE.PCFSoftShadowMap`; current three.js logs `THREE.WebGLShadowMap: PCFSoftShadowMap has been removed. Using PCFShadowMap instead.` on EVERY 3D entry (lived on both tiers, run BP). Set `THREE.PCFShadowMap` (what it silently falls back to) to keep the console clean — zero behavior delta expected. `src/components/map/Map3D/map3dScene.js`, `src/components/hex-map/HexMap3D/hex3dScene.js`.
-
 
 
 
