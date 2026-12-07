@@ -301,9 +301,10 @@ describe('App - zero-character entry never auto-opens the wizard', () => {
   });
 
   it('visitor origin (non-localhost): zero-character select mounts no wizard and writes no key', async () => {
-    // GM-only creation guard stays intact (bug-zero-char-auto-wizard-traps-
-    // lan-visitor-creation-is-gm-only): visitors never got the auto-open and
-    // never get the wizard from the blank stage.
+    // The auto-open law is origin-neutral: nobody, GM or player, ever gets an
+    // unrequested wizard. Creation itself is a player lane now (owner ruling
+    // 2026-12-07), so the visitor's blank stage carries the SAME add door the
+    // GM has — it just stays shut until someone presses it.
     Object.defineProperty(window, 'location', {
       value: { hostname: '192.168.0.44', reload: vi.fn() },
       writable: true,
@@ -315,13 +316,12 @@ describe('App - zero-character entry never auto-opens the wizard', () => {
 
     expectNoWizard();
     expect(offeredKeys()).toHaveLength(0);
-    // The hostname -> isLocalhost -> card wiring is honest: the visitor
-    // lands on the shell with the card's static GM hint, NOT the dead-end
-    // stage nor the GM-only add door.
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByText(/Ask the GM to add the first character/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: /Add your first character/ })).not.toBeInTheDocument();
+    // The retired visitor-only hint is gone (its copy told a player to ask the
+    // GM for something they can now do themselves).
+    expect(screen.queryByText(/Ask the GM to add the first character/)).not.toBeInTheDocument();
   });
 });

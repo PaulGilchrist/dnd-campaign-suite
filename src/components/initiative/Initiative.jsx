@@ -5,6 +5,7 @@ import utils from '../../services/ui/utils.js'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import storage from '../../services/ui/storage.js'
+import { canCreateCharacter } from '../../services/ui/characterPermissions.js'
 import { getMonsterImageUrl } from '../../services/npcs/monsterUtils.js'
 import { loadNPCs } from '../../services/npcs/npcsService.js'
 import { npcHasStatBlock } from '../../services/encounters/npcStatBlockUtils.js'
@@ -281,9 +282,10 @@ function CarouselRail({ carouselRef, revision, children }) {
 // for everyone. The Add Character button (backlog TT 2026-11-22) gives the
 // sentence's first verb its matching control on a ZERO-character campaign: it
 // rides the exact sidebar lane (App.jsx handleAddCharacter → creation wizard)
-// with the exact sidebar gate (isLocalhost, mirroring Sidebar.jsx
-// CharacterList). The characters.length guard covers the absent-combatSummary
-// branch, where the empty state can render before the roster settles.
+// with the exact sidebar permission (characterPermissions canCreateCharacter —
+// every device at the table, owner ruling 2026-12-07). The characters.length
+// guard covers the absent-combatSummary branch, where the empty state can
+// render before the roster settles.
 // Rendered as a module-scope component so Initiative's own complexity stays
 // at its eslint ceiling.
 function InitiativeEmptyState({ characters, isLocalhost, onOpenEncounters, onAddCharacter }) {
@@ -291,7 +293,7 @@ function InitiativeEmptyState({ characters, isLocalhost, onOpenEncounters, onAdd
         <div className='ct-empty-state'>
             <i className='fa-solid fa-dice-d20' aria-hidden='true'></i>
             <p>No one is on the initiative board yet — add characters, or join monsters via the Encounter Builder to start combat.</p>
-            {isLocalhost && characters.length === 0 && onAddCharacter && (
+            {canCreateCharacter() && characters.length === 0 && onAddCharacter && (
                 <button className='ct-btn' onClick={onAddCharacter}>
                     Add Character
                 </button>

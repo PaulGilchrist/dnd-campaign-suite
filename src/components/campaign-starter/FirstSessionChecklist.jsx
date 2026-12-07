@@ -85,10 +85,13 @@ function FirstSessionChecklist({ campaignName, onNavigate, onBuildHeroes, isLoca
   // betrayal tool and the regenerate deep link. Every step names the
   // GENERATED entities and deep-links a real view.
   const steps = [];
-  // GM-origin gate (LAN-visitor bug 2026-11-20): character creation is
-  // localhost-only (sidebar door, empty-state card, server POST guard), so the
-  // Build-heroes row consults isLocalhost exactly like the rows below it —
-  // otherwise a visitor gets a door into a build that can never save.
+  // This starter row stays on the GM screen by owner choice (2026-12-07): the
+  // checklist is the GM's first-session runbook, so its Build-heroes row reads
+  // isLocalhost exactly like the rows below it. It is NOT a creation permission
+  // — character creation is a PLAYER lane now (the sidebar `+ Add Character`
+  // door, the zero-character card and the POST/PUT lanes are all origin-open;
+  // see src/services/ui/characterPermissions.js), and a player who wants to
+  // build here simply uses those doors.
   if (onBuildHeroes && isLocalhost) {
     steps.push({ icon: 'fa-user-plus', label: 'Build your heroes (+ Character)', action: onBuildHeroes });
   }

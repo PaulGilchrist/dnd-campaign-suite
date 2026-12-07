@@ -518,7 +518,9 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
     // explicit click (sidebar "Add Character", the card's "Add your first
     // character" button, or the checklist's Build-heroes step). The old
     // offer-once auto-open seam (and its localStorage pref facade) is fully
-    // removed; the GM-only character-creation server guard is untouched.
+    // removed; the create lane itself is open to every client at the table
+    // (owner ruling 2026-12-07), which changes nothing about auto-open — an
+    // explicit press is still the only thing that mounts the wizard.
     // Post-rollback auto-selection: land the GM back on the Admin view
     // instead of the character sheet after the full page reload.
     if (consumeRestore(name)) {
@@ -800,14 +802,13 @@ function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, a
 // creation/edit wizard means the stage already has content. Hoisted to module
 // level so App stays inside the lint statement/complexity caps (MapsAreaView
 // precedent).
-function EmptyCampaignStage({ activeView, characters, showCharacterWizard, showEditCharacterWizard, campaignName, onAddCharacter, onOpenChecklist, isLocalhost }) {
+function EmptyCampaignStage({ activeView, characters, showCharacterWizard, showEditCharacterWizard, campaignName, onAddCharacter, onOpenChecklist }) {
   if (activeView || characters.length > 0 || showCharacterWizard || showEditCharacterWizard) return null;
   return (
     <EmptyCampaignState
       campaignName={campaignName}
       onAddCharacter={onAddCharacter}
       onOpenChecklist={onOpenChecklist}
-      isLocalhost={isLocalhost}
     />
   );
 }
@@ -1384,7 +1385,6 @@ function App() {
           campaignName={campaignName}
           onAddCharacter={handleAddCharacter}
           onOpenChecklist={() => setChecklistEpoch(n => n + 1)}
-          isLocalhost={isLocalhost}
         />
         {activeView === 'charSheet' && activeCharacter && (
           <CharSheet

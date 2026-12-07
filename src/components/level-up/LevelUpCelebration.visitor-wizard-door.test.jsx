@@ -1,18 +1,15 @@
 // @maintained-by-ai 2026-11-26
-// Visitor face of the LEVEL UP celebration's wizard handoff
-// (bug-visitor-edit-wizard-unguarded-character-file-put): the banner's
-// "Open wizard" button routes the edit-wizard entry whose save lane
-// (PUT /<Name>.json) is refuseUnlessGm server-side. The banner stays a pure
-// celebration on every screen (all clients), but the dead-end door — walk a
-// visitor through the full wizard, 403 at the final save — is hidden from
-// non-localhost origins exactly like the sidebar Add Character door and the
-// starter Build-heroes row
-// (bug-zero-char-auto-wizard-traps-lan-visitor-creation-is-gm-only).
+// Origin faces of the LEVEL UP celebration's wizard handoff. The door used to
+// be localhost-only because the edit-wizard save lane (PUT /<Name>.json) was
+// refuseUnlessGm — a player tab got celebration copy saying "The GM will open
+// the wizard" (bug-visitor-edit-wizard-unguarded-character-file-put). Owner
+// ruling 2026-12-07 withdrew that gate: a player levels THEIR OWN character up,
+// so the PUT lane answers every origin and the banner shows the SAME door and
+// copy everywhere. This file now pins that ORIGIN NEUTRALITY — reintroducing a
+// hostname read here is the regression it catches.
 //
-// Owns ONLY the origin seam: the door's show/hide and the prompt-copy split
-// per hostname. The click-to-open handoff mechanics and the audio edge live
-// in LevelUpCelebration.test.jsx (which runs at the default localhost URL) —
-// do not re-pin them here.
+// Owns ONLY the origin seam. The click-to-open handoff mechanics and the audio
+// edge live in LevelUpCelebration.test.jsx — do not re-pin them here.
 import { render, screen, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom';
@@ -66,25 +63,21 @@ afterEach(() => {
     });
 });
 
-describe('LevelUpCelebration wizard door — origin faces', () => {
-    it('GM origin (localhost): wizard door present with the GM prompt copy', () => {
-        celebrate('localhost');
+describe('LevelUpCelebration wizard door — origin faces (origin-neutral)', () => {
+    it.each(['localhost', '127.0.0.1', '192.168.0.44', '100.92.171.80'])(
+        'origin %s: wizard door present with the player-addressed prompt copy',
+        (hostname) => {
+            celebrate(hostname);
 
-        expect(screen.getByRole('status'))
-            .toHaveTextContent('Open the wizard to choose your new features.');
-        expect(screen.getByRole('button', { name: 'Open wizard' })).toBeInTheDocument();
-    });
-
-    it('visitor origin (LAN IP): banner still celebrates, NO wizard door, honest GM-hands-off copy', () => {
-        celebrate('192.168.0.44');
-
-        const banner = screen.getByRole('status');
-        // The celebration itself is presentation for every client.
-        expect(banner).toHaveTextContent('LEVEL UP!');
-        expect(banner).toHaveTextContent('Alice');
-        expect(banner).toHaveTextContent('Level 1 → 2');
-        expect(banner).toHaveTextContent('The GM will open the wizard to choose the new features.');
-        // The dead-end door (wizard → 403 at save) is gone.
-        expect(screen.queryByRole('button', { name: 'Open wizard' })).not.toBeInTheDocument();
-    });
+            const banner = screen.getByRole('status');
+            expect(banner).toHaveTextContent('LEVEL UP!');
+            expect(banner).toHaveTextContent('Alice');
+            expect(banner).toHaveTextContent('Level 1 → 2');
+            expect(banner).toHaveTextContent('Open the wizard to choose your new features.');
+            expect(screen.getByRole('button', { name: 'Open wizard' })).toBeInTheDocument();
+            // The retired visitor copy named the GM as the only one who could
+            // advance the sheet; nobody is told to wait for the GM any more.
+            expect(banner).not.toHaveTextContent('The GM will open the wizard');
+        },
+    );
 });

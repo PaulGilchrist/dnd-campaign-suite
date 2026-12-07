@@ -197,7 +197,9 @@ describe('Initiative zero-subject empty state', () => {
 
     // [TT 2026-11-22 backlog] The copy's first verb ("add characters") must
     // have a matching button riding the sidebar lane (handleAddCharacter →
-    // creation wizard) under the exact sidebar gate (isLocalhost only).
+    // creation wizard) under the exact sidebar permission
+    // (characterPermissions canCreateCharacter — every device at the table,
+    // owner ruling 2026-12-07).
     const findAddCharacter = (container) => [...container.querySelectorAll('button')]
         .find((b) => /Add Character/i.test(b.textContent));
 
@@ -211,10 +213,20 @@ describe('Initiative zero-subject empty state', () => {
             .some((b) => /Encounter Builder/i.test(b.textContent))).toBe(true);
     });
 
-    it('does NOT render the Add Character button on a non-GM (player) tab', async () => {
-        const { container } = await mount(mountProps({ isLocalhost: false }));
+    it('offers the Add Character button on a zero-character PLAYER tab too, and keeps the Encounter Builder deep-link GM-only', async () => {
+        const onAddCharacter = vi.fn();
+        const { container } = await mount(mountProps({ isLocalhost: false, onAddCharacter }));
         expect(container.querySelector('.ct-empty-state')).not.toBeNull();
-        expect(findAddCharacter(container)).toBeUndefined();
+        const add = findAddCharacter(container);
+        expect(add).toBeDefined();
+
+        await act(async () => { fireEvent.click(add); });
+        expect(onAddCharacter).toHaveBeenCalledTimes(1);
+
+        // The Encounters view is not in the visitor sidebar, so its deep-link
+        // (and the POST /maps lane behind it) stays a localhost door.
+        expect([...container.querySelectorAll('button')]
+            .some((b) => /Encounter Builder/i.test(b.textContent))).toBe(false);
     });
 
     it('does NOT render the Add Character button when the roster is non-empty', async () => {

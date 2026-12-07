@@ -45,7 +45,7 @@ import './LevelUpCelebration.css';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { impliedLevelFromXp } from '../../services/character/levelProgression.js';
 import { playCue } from '../../services/ui/audioCues.js';
-import { isLocalhostBrowser } from '../../services/ui/isLocalhostBrowser.js';
+import { canEditCharacter } from '../../services/ui/characterPermissions.js';
 
 const XP_MODE_EXPERIENCE = 'experience';
 
@@ -93,14 +93,13 @@ function CharacterLevelWatcher({ character, campaignName, armed, onCrossing }) {
 
 export default function LevelUpCelebration({ campaignName, characters, armed, onOpenWizard }) {
     const [crossings, setCrossings] = React.useState([]);
-    // The wizard handoff rides the edit wizard's PUT save lane, which is
-    // refuseUnlessGm server-side (bug-visitor-edit-wizard-unguarded-character-
-    // file-put). The character wizard is GM authoring: hide the door from
-    // visitors exactly as the sidebar Add Character and
-    // starter Build-heroes lanes already do (dead-end-door doctrine,
-    // bug-zero-char-auto-wizard-traps-lan-visitor-creation-is-gm-only) — the
-    // banner itself stays a pure celebration on every screen.
-    const isLocalhost = isLocalhostBrowser();
+    // The wizard handoff rides the edit wizard's PUT save lane, open to every
+    // client at the table (owner ruling 2026-12-07): a player levels THEIR OWN
+    // character up, so the door is theirs as much as the GM's. The banner is a
+    // celebration everywhere and the "Open wizard" offer now goes with it.
+    // Permission read lives in characterPermissions so this stays one seam with
+    // the sidebar Add door (canEditCharacter).
+    const canOpenWizard = canEditCharacter();
 
     // A celebration belongs to the campaign that earned it; switching
     // campaigns (or a roster reload for another one) never carries banners over.
@@ -167,7 +166,7 @@ export default function LevelUpCelebration({ campaignName, characters, armed, on
                             <div key={crossing.name} className="level-up-line">
                                 <span className="level-up-name">{crossing.name}</span>
                                 <span className="level-up-levels">Level {crossing.from} → {crossing.to}</span>
-                                {isLocalhost && (
+                                {canOpenWizard && (
                                     <button
                                         type="button"
                                         className="level-up-open"
@@ -180,9 +179,7 @@ export default function LevelUpCelebration({ campaignName, characters, armed, on
                             </div>
                         ))}
                         <div className="level-up-prompt">
-                            {isLocalhost
-                                ? 'Open the wizard to choose your new features.'
-                                : 'The GM will open the wizard to choose the new features.'}
+                            Open the wizard to choose your new features.
                         </div>
                         <button type="button" className="level-up-dismiss" onClick={dismissAll}>Continue</button>
                     </div>

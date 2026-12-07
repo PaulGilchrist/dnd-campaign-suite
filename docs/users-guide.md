@@ -34,8 +34,8 @@ The app is designed to be used **as much or as little as you want**. Section 3 w
 ## 1. How it works
 
 - **The host machine runs one server** (`npm start`). It holds all campaign data as simple JSON files — your campaign folder is yours to back up, edit, or version.
-- **The GM opens `http://localhost`** on the host machine. Localhost = full GM powers: campaign management, map editing, encounter building, admin tools, enforcement settings, AI configuration.
-- **Everyone else opens the network address** the server prints at startup (e.g. `http://192.168.x.x`, or the hosted/VPN address). Players see exactly what they need: their character sheet, the initiative tracker, the active map, and the campaign log — and everything updates live.
+- **The GM opens `http://localhost`** on the host machine. Localhost = full GM powers: campaign management, map editing, encounter building, admin tools, enforcement settings, AI configuration — and deleting characters.
+- **Everyone else opens the network address** the server prints at startup (e.g. `http://192.168.x.x`, or the hosted/VPN address). Players see exactly what they need: their character sheet, the initiative tracker, the active map, and the campaign log — and everything updates live. **Character authoring is theirs too**: **Add Character** builds a new sheet and **Edit** on the sheet is their daily lane for levelling up, re-choosing prepared spells, and buying or selling kit.
 - **Real-time sync** uses Server-Sent Events: when anyone rolls, moves a token, opens a door, or updates a sheet, every connected screen updates within moments.
 - **You are always in turn-based mode.** Nothing in this app expires on a wall clock. Prompts, saves, and decisions wait indefinitely — nobody gets penalized for thinking.
 
@@ -77,7 +77,7 @@ These are **examples of how tables use the app, not modes you select** — nothi
 ## 4. Quick start — a one-shot tonight
 
 1. **Create the campaign.** Open the GM link → **Campaigns** → **Add** → type a name → **Create**.
-2. **Create the characters.** **Add Character** opens the creation wizard: choose the ruleset (5e or 2024), name, race, background, class, subclass, feats, ability scores (point-buy or roller), skills, spells, and starting gear. **Create Character** when done. Repeat per player — or hand players the network link and have them pick their sheet themselves.
+2. **Create the characters.** **Add Character** opens the creation wizard: choose the ruleset (5e or 2024), name, race, background, class, subclass, feats, ability scores (point-buy or roller), skills, spells, and starting gear. **Create Character** when done. Hand players the network link and each of them runs that same wizard for their own sheet — or build them all yourself and let everyone pick their sheet from the sidebar.
 3. **(Optional) Roll initiative for the party** — the tracker works even before combat: everyone sits at round 1 with empty initiative slots you can fill.
 4. **Build the first fight.** **Encounters** → search or filter the Monster Manual, tick monsters, set quantities → **Join Encounter**. The engine rolls initiative for every monster, brings in the party at their current HP, AC, and resistances, and the tracker lights up. No encounter handy? The tracker's own **+ Monster** spawns a mob straight from the bestiary (type a name, set a quantity — real stats, initiative rolled, no map required); **+ NPC** drops a quick statless slot you can name and give HP inline.
 5. **Play the fight.** The active creature is highlighted. Players act from their sheets (click an attack — see §7). Monsters act from their card: click the monster's **avatar** to open its full stat block, then click the **dice chip** on the action you want — to-hit rolls against the target's AC, damage auto-rolls on a hit, and the target's HP updates on every connected screen.
@@ -148,6 +148,7 @@ Progress persists to files on the server; see §17 for snapshots and backups.
 Open the network link the GM shares — nothing to install, no account. Pick your character from the sidebar; your sheet is now your command center.
 
 - **Your sheet:** abilities, savings throws, skills, attacks, spells (click to cast), bonus actions, reactions, features, inventory. Click an ability/skill/save name to roll it (with retroactive advantage/disadvantage — see §18).
+- **Your character is yours to write:** **Add Character** in the sidebar builds a sheet from scratch (ruleset, name, race, background, class, abilities, skills, spells, starting gear), and **Edit** at the top of your sheet opens the same wizard for the daily upkeep — taking the level the **LEVEL UP!** banner offered you, re-choosing this morning's prepared spells, and recording what you buy or sell in town. Deleting a character stays the GM's job.
 - **During combat:** click an attack to roll to-hit against your selected target; damage and criticals resolve automatically. Conditions applied to you show up as badges and genuinely block what they should — incapacitated means the buttons say so.
 - **Running a creature:** when the GM hands you a monster (or you summon one), it appears as *your* card on the tracker — click its avatar for the full stat block and roll its actions yourself; a **Your turn!** cue tells you when to act.
 - **Your turn on the map:** drag your own token; the fog lifts as you explore; you can see spell overlays and everyone's HP bars.
@@ -394,7 +395,7 @@ All campaign state lives as JSON files under `public/campaigns/<name>/` — plai
 ## 20. Tips, quirks and troubleshooting
 
 - **Session persistence:** a half-built encounter in the builder survives navigation; use Save/Load to keep it across sessions. Selected monsters stay selected even if they stop matching your current filters.
-- **Character import/export:** Download any sheet as JSON; Upload imports (same name replaces). Uploaded sheets only persist once they're re-saved through the editor (GM-only feature). Duplicate names in the wizard **overwrite** — give characters unique names.
+- **Character import/export:** Download any sheet as JSON; Upload imports (same name replaces). Uploaded sheets only persist once they're re-saved through the editor (open to every device at the table, since players run their own sheet). Duplicate names in the wizard **overwrite** — give characters unique names.
 - **`+ Monster` quick spawn** (initiative tracker): search the bestiary, pick a published monster, set a quantity, Spawn — N initiative-ready cards arrive with the monster's real stat block and art, initiative rolled, through the same join lane as the Encounter Builder. Nothing is saved to the NPCs list, and the whole flow **works without a map**: arm targets with each card's Target select and run attacks from the avatar-opened stat block. `+ NPC` remains the quick statless slot (10 HP / AC 10) for placeholders and custom creatures.
 - **Two "Save" buttons** on the NPC form: *Save* vs *Save & Add to Initiative*.
 - **A monster's card stays open** after rolling — close it with **×** before the next interaction.

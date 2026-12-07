@@ -404,7 +404,7 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
                     <i className="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
                     <span>Could not load "{playerSummary?.name}" — this character file is missing data the sheet needs.</span>
                     <span>Character data invalid: {statsLoadError}</span>
-                    <span>Ask the GM to repair it in the character wizard or delete it.</span>
+                    <span>Open this character in the creation wizard (Edit) and fill in what it asks for, or ask the GM to repair or delete it.</span>
                 </div>
             </div>
         );

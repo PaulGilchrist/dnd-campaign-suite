@@ -41,6 +41,7 @@ import { readWindWalkForm, pressWindWalkRevert } from '../../../services/automat
 import { computeCharSummaryContext } from './charSummaryCalc.js';
 import { resolveTeTarget, warnUnresolvedTeRow } from '../../../services/combat/conditions/targetEffectsBucket.js';
 import utils from '../../../services/ui/utils.js';
+import { canEditCharacter, canDeleteCharacter } from '../../../services/ui/characterPermissions.js';
 
 const signFormatter = new Intl.NumberFormat('en-US', { signDisplay: 'always' });
 
@@ -563,24 +564,26 @@ function useMountAffordances(playerStats, campaignName) {
     return { showMountModal, mountModalCreatures, mountName, handleMountModalOpen, handleMountConfirm, handleMountModalClose, handleDismount };
 }
 
-// Sheet-header action group. The authoring trio (Edit → full character wizard,
-// Delete, Upload → authoring import) renders ONLY on localhost origins
-// (bug-visitor-edit-wizard-unguarded-character-file-put): the wizard save
-// lane (PUT <Name>.json) and DELETE are refuseUnlessGm server-side, so a
-// visitor door is a dead end — mirror the Sidebar CharacterList isLocalhost
-// gate (bug-player-view-can-create-characters). Download stays for every
-// client: it exports the already-open read view (GET is open to all).
-// Extracted as its own component to keep CharSummary inside the complexity
-// ratchet.
+// Sheet-header action group. Edit (the full character wizard) and Upload (the
+// authoring import) render on EVERY device: they are the player's daily lanes
+// — level-ups, re-choosing prepared spells, buying and selling kit — and the
+// wizard's PUT save plus the create lane answer network origins (owner ruling
+// 2026-12-07, mirrors the Sidebar Add-Character door). Delete is the one
+// authoring action the GM keeps: a character file is destroyed, not edited.
+// Download stays for every client: it exports the already-open read view
+// (GET is open to all). Extracted as its own component to keep CharSummary
+// inside the complexity ratchet.
 function CharHeaderButtons({ isLocalhost, playerStats, campaignName, onEditCharacter, onUploadClick, onSaveClick, onDeleteCharacter, onShortRest, onLongRest }) {
     return (
         <div className='char-btn-group no-print'>
-            {isLocalhost && (
-                <>
-                    <button className="char-btn ct-btn" onClick={onEditCharacter} title="Edit Character" aria-label={`Edit "${playerStats.name}"`}><i className="fas fa-pen"></i> Edit</button>
-                    <button className="char-btn ct-btn ct-btn-danger" onClick={onDeleteCharacter} title="Delete Character" aria-label={`Delete "${playerStats.name}"`}>Delete</button>
-                    <button className="char-btn ct-btn" onClick={onUploadClick} title="Upload Character"><i className="fas fa-arrow-up"></i> Upload</button>
-                </>
+            {canEditCharacter() && (
+                <button className="char-btn ct-btn" onClick={onEditCharacter} title="Edit Character" aria-label={`Edit "${playerStats.name}"`}><i className="fas fa-pen"></i> Edit</button>
+            )}
+            {canDeleteCharacter({ isLocalhost }) && (
+                <button className="char-btn ct-btn ct-btn-danger" onClick={onDeleteCharacter} title="Delete Character" aria-label={`Delete "${playerStats.name}"`}>Delete</button>
+            )}
+            {canEditCharacter() && (
+                <button className="char-btn ct-btn" onClick={onUploadClick} title="Upload Character"><i className="fas fa-arrow-up"></i> Upload</button>
             )}
             <button className="char-btn ct-btn" onClick={onSaveClick} title="Download Character"><i className="fas fa-arrow-down"></i> Download</button>
             <ShortRestButton onClick={onShortRest} />

@@ -76,14 +76,17 @@ describe('Sidebar', () => {
       expect(screen.getByRole('button', { name: playerLabel || label })).toBeInTheDocument();
     });
 
-    it('shows Add Character only to the GM and fires onAddCharacter when clicked', () => {
+    it('shows Add Character to the GM and every player tab, and fires onAddCharacter when clicked', () => {
       const { props } = renderSidebar({ isLocalhost: true });
       fireEvent.click(screen.getByRole('button', { name: 'Add Character' }));
       expect(props.onAddCharacter).toHaveBeenCalledTimes(1);
 
+      // Players create their own characters (owner ruling 2026-12-07): the door
+      // renders on a network origin too, riding the same wizard lane.
       cleanup();
-      renderSidebar({ isLocalhost: false });
-      expect(screen.queryByRole('button', { name: 'Add Character' })).not.toBeInTheDocument();
+      const player = renderSidebar({ isLocalhost: false });
+      fireEvent.click(screen.getByRole('button', { name: 'Add Character' }));
+      expect(player.props.onAddCharacter).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the Campaigns escape hatch and the Map button for players', () => {

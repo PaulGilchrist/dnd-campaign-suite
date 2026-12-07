@@ -4,6 +4,7 @@ import { ToolbeltSettings } from './ToolbeltSettings.jsx';
 import { addEntry } from '../../services/ui/logService.js';
 import { CAMPAIGN_TYPE_BADGES } from '../../services/campaign/campaignMetaService.js';
 import { VIEW_LABELS, NAV_ITEMS, getViewLabel } from '../../services/ui/sidebarNav.js';
+import { canCreateCharacter } from '../../services/ui/characterPermissions.js';
 import { useSmallScreen } from '../../hooks/ui/useSmallScreen.js';
 import './Sidebar.css';
 
@@ -96,7 +97,7 @@ function NavButton({ item, activeView, handlers, isLocalhost, hiddenViews = [], 
     );
 }
 
-function CharacterList({ characters, activeView, activeCharacter, onAddCharacter, onCharacterClick, isLocalhost, deleteErrorName, onDismissDeleteError }) {
+function CharacterList({ characters, activeView, activeCharacter, onAddCharacter, onCharacterClick, deleteErrorName, onDismissDeleteError }) {
     // Roster collapse is per-client display state (no localStorage lane — the
     // header is a keyboard-focusable disclosure button, same tag tier as every
     // other sidebar-section-header; defaults to expanded, matching the
@@ -112,9 +113,11 @@ function CharacterList({ characters, activeView, activeCharacter, onAddCharacter
             </button>
             {rosterExpanded && (
                 <div className="sidebar-submenu">
-                    {/* GM-only (mirrors the CampaignSelection Add gate): creating
-                        characters is a localhost write; players see the roster only. */}
-                    {isLocalhost && (
+                    {/* Players create their own characters (owner ruling
+                        2026-12-07): the door is open on every device, so a
+                        newcomer can join a table and build their sheet. The
+                        server create lane answers every origin too. */}
+                    {canCreateCharacter() && (
                         <button className="sidebar-link add-character" onClick={onAddCharacter}>
                             <i className="fa-solid fa-plus"></i> Add Character
                         </button>
@@ -338,7 +341,6 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
                     activeCharacter={activeCharacter}
                     onAddCharacter={selectAndClose(onAddCharacter)}
                     onCharacterClick={selectAndClose(onCharacterClick)}
-                    isLocalhost={isLocalhost}
                     deleteErrorName={deleteErrorName}
                     onDismissDeleteError={onDismissDeleteError}
                 />

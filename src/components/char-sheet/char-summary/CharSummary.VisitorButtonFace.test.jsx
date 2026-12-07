@@ -120,7 +120,7 @@ afterEach(() => {
     });
 });
 
-describe('CharSummary header buttons — origin faces (bug-visitor-edit-wizard-unguarded-character-file-put)', () => {
+describe('CharSummary header buttons — origin faces (players author, the GM deletes)', () => {
     function expectGmAuthoringFace() {
         expect(screen.getByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: `Delete "${mockPlayerStats.name}"` })).toBeInTheDocument();
@@ -136,13 +136,17 @@ describe('CharSummary header buttons — origin faces (bug-visitor-edit-wizard-u
         expectGmAuthoringFace();
     });
 
-    it('visitor origin (LAN IP): NO Edit/Delete/Upload door; Download and the rest buttons stay', () => {
+    // Owner ruling 2026-12-07: Edit (the wizard: level-ups, prepared spells,
+    // buying and selling kit) and Upload are the player's daily lanes, and the
+    // PUT/POST save routes answer every origin. Deleting a character file is
+    // the ONE authoring action the GM keeps.
+    it('player origin (LAN IP): Edit and Upload doors render, Delete stays GM-only, Download stays everywhere', () => {
         setHostname('192.168.0.44');
         renderSummary();
 
-        expect(screen.queryByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).toBeInTheDocument();
+        expect(screen.getByTitle('Upload Character')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: `Delete "${mockPlayerStats.name}"` })).not.toBeInTheDocument();
-        expect(screen.queryByTitle('Upload Character')).not.toBeInTheDocument();
         // Read-side affordances stay for every client: exporting the
         // already-open read view is harmless (GET is open to all), and the
         // rest buttons ride the runtime store, not the authoring lanes.

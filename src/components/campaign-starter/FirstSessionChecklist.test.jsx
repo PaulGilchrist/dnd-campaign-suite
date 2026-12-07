@@ -123,10 +123,12 @@ describe('FirstSessionChecklist', () => {
     expect(screen.getAllByText(/🤝 Allies/).length).toBeGreaterThan(0);
   });
 
-  // LAN-visitor dead-end bug 2026-11-20: the Build-heroes row opens the
-  // creation wizard, but character creation is GM-only (sidebar door,
-  // empty-state card, server POST refuseUnlessGm). A visitor must never get
-  // this door, even though App always passes onBuildHeroes.
+  // The Build-heroes row is a GM-runbook row, kept on the localhost screen by
+  // owner choice 2026-12-07. It is NOT a creation gate: a player creates their
+  // own character through the sidebar `+ Add Character` door or the
+  // zero-character card (both origin-open, and the POST/PUT lanes answer every
+  // client). App always passes onBuildHeroes, so this row must still self-gate
+  // or it would show players a runbook step they don't run from here.
   it('hides the Build-heroes row from a visitor origin even when onBuildHeroes is provided', async () => {
     loadStarterSeed.mockResolvedValue(SEED);
     const onBuildHeroes = vi.fn();

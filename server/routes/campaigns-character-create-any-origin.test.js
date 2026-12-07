@@ -1,10 +1,14 @@
-// Regression lock for bug-player-view-can-create-characters — server-side
-// authority guard on the character-CREATE route. Character creation is a
-// GM-only write (AGENTS.md localhost-only policy, mirrors the maps.js
-// refuseUnlessGm / campaigns-admin.js 403 pattern and the client-side
-// Sidebar.jsx Add-Character gate): a non-localhost (network) client POSTing
-// a new character must get 403 with NO file written, while the honest
-// localhost GM create lane stays byte-identical (201 + file + broadcast).
+// @maintained-by-ai 2026-12-07
+// Character CREATE is a PLAYER lane (owner ruling 2026-12-07): "+ Add
+// Character" is how someone joins a table with a sheet of their own, so the
+// POST lane answers every origin — this replaces the GM-only guard filed as
+// bug-player-view-can-create-characters, withdrawn with that ruling. The
+// guards BELOW the route entry are origin-neutral and stay load-bearing here:
+// a network create still meets the same plain-English 400s (section shape,
+// duplicate name) a GM create always has. DELETE remains GM-only
+// (campaigns-character-delete-localhost-guard.test.js); the partial-merge PATCH
+// lane has always been open (campaigns-character-put-any-origin.test.js pins
+// it alongside the wizard save).
 import express from 'express';
 import { request } from '../test-utils/localhostSupertest.js';
 
@@ -14,6 +18,15 @@ const standardAbilities = () => (
     ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma']
         .map((name) => ({ name, baseScore: 10 }))
 );
+
+const loadableCharacter = (name) => ({
+    name,
+    level: 1,
+    race: { name: 'Human' },
+    class: { name: 'Fighter', subclass: { name: 'Champion' } },
+    abilities: standardAbilities(),
+    inventory: { magicItems: [], equipped: [] },
+});
 
 const FILE_SYSTEM = new Map();
 
@@ -79,7 +92,7 @@ vi.mock('../utils/changeData.js', () => ({
 
 import campaignsCharacter from './campaigns-character.js';
 
-const LAN_HOSTS = ['192.168.0.239', '100.92.171.80', 'example.test'];
+const PLAYER_HOSTS = ['192.168.0.239', '100.92.171.80', 'example.test'];
 
 function createTestApp() {
     const app = express();
@@ -93,31 +106,31 @@ beforeEach(() => {
     publishedEvents = [];
 });
 
-describe('campaignsCharacter — POST create localhost authority gate', () => {
-    it.each(LAN_HOSTS)(
-        'POST /api/campaigns/:campaign from %s ⇒ 403, no character file written, no broadcast',
+describe('campaignsCharacter — POST create answers every origin', () => {
+    it.each(PLAYER_HOSTS)(
+        'POST /api/campaigns/:campaign from %s ⇒ 201 + file written + broadcast',
         async (host) => {
             setupFs({});
 
             const res = await request(createTestApp())
                 .post('/api/campaigns/test-campaign')
                 .set('Host', host)
-                .send({ campaignName: 'test-campaign', character: { name: 'LANProbe', level: 1 } });
+                .send({ campaignName: 'test-campaign', character: loadableCharacter('LANPlayer') });
 
-            expect(res.status).toBe(403);
-            expect(res.body.error).toMatch(/GM-only/i);
-            expect(FILE_SYSTEM.has('/mock/campaigns/test-campaign/LANProbe.json')).toBe(false);
-            expect(publishedEvents).toHaveLength(0);
+            expect(res.status).toBe(201);
+            expect(res.body).toHaveProperty('fileName', 'LANPlayer.json');
+            expect(FILE_SYSTEM.has('/mock/campaigns/test-campaign/LANPlayer.json')).toBe(true);
+            expect(publishedEvents.find((e) => e.key === 'character-create-test-campaign-LANPlayer.json')).toBeTruthy();
         }
     );
 
-    it('localhost create still succeeds (201 + file + broadcast) — GM lane unchanged', async () => {
+    it('the GM (localhost) create lane is unchanged (201 + file + broadcast)', async () => {
         setupFs({});
 
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign')
             .set('Host', 'localhost')
-            .send({ campaignName: 'test-campaign', character: { name: 'GMProbe', level: 1, race: { name: 'Human' }, class: { name: 'Fighter', subclass: { name: 'Champion' } }, abilities: standardAbilities(), inventory: { magicItems: [], equipped: [] } } });
+            .send({ campaignName: 'test-campaign', character: loadableCharacter('GMProbe') });
 
         expect(res.status).toBe(201);
         expect(res.body).toHaveProperty('fileName', 'GMProbe.json');
@@ -131,18 +144,46 @@ describe('campaignsCharacter — POST create localhost authority gate', () => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign')
             .set('Host', '127.0.0.1')
-            .send({ character: { name: 'LoopbackProbe', level: 1, race: { name: 'Human' }, class: { name: 'Fighter', subclass: { name: 'Champion' } }, abilities: standardAbilities(), inventory: { magicItems: [], equipped: [] } } });
+            .send({ character: loadableCharacter('LoopbackProbe') });
 
         expect(res.status).toBe(201);
         expect(FILE_SYSTEM.has('/mock/campaigns/test-campaign/LoopbackProbe.json')).toBe(true);
     });
 
+    describe('the guards under the open route entry stay origin-neutral', () => {
+        it('a network create of an unloadable body answers the same shape 400, disk-inert', async () => {
+            setupFs({});
+
+            const res = await request(createTestApp())
+                .post('/api/campaigns/test-campaign')
+                .set('Host', '192.168.0.239')
+                .send({ campaignName: 'test-campaign', character: { name: 'HalfBuilt', level: 1 } });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/missing required data/i);
+            expect(FILE_SYSTEM.has('/mock/campaigns/test-campaign/HalfBuilt.json')).toBe(false);
+            expect(publishedEvents).toHaveLength(0);
+        });
+
+        it('a network create of an existing name answers the same duplicate 400, never overwriting', async () => {
+            setupFs({
+                '/mock/campaigns/test-campaign/Taken.json': loadableCharacter('Taken'),
+            });
+            const before = FILE_SYSTEM.get('/mock/campaigns/test-campaign/Taken.json');
+
+            const res = await request(createTestApp())
+                .post('/api/campaigns/test-campaign')
+                .set('Host', '192.168.0.239')
+                .send({ campaignName: 'test-campaign', character: loadableCharacter('Taken') });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('A character with that name already exists');
+            expect(FILE_SYSTEM.get('/mock/campaigns/test-campaign/Taken.json')).toBe(before);
+            expect(publishedEvents).toHaveLength(0);
+        });
+    });
+
     it('existing-character read lane (GET on the .json file) stays reachable from the network view', async () => {
-        // Scope pin: this ticket guards CREATE only — the players' read lane
-        // and the pre-existing PUT edit lane (intentional player-writes-own-
-        // file, see the PUT handler comment) are unchanged (deny-nothing-
-        // sibling). DELETE gained its refuseUnlessGm gate later, in
-        // bug-character-delete-no-gm-gate.
         setupFs({
             '/mock/campaigns/test-campaign/AasimarTest.json': { name: 'AasimarTest', level: 20 },
         });

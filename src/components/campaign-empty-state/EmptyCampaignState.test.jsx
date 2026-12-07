@@ -1,13 +1,14 @@
 // @maintained-by-ai 2026-11-26
 // Zero-character empty-state card component contract (backlog UM 2026-11-20):
 // the .ct-empty-state markup always renders; the wizard-opening affordance
-// rides only on localhost (mirrors the sidebar's GM-only add door); the
-// starter-checklist affordance rides ONLY when the seed read carries
-// `entities` (the exact gate FirstSessionChecklist keys its own visibility
-// off); a visitor sees the static hint line instead of the add door (backlog
-// WW 2026-11-20). Both buttons are pure wiring — the component writes NOTHING
-// itself. App-gate seams (card-owns-stage, wizard open/yield/return, seeded
-// checklist App wiring) live in src/App.empty-campaign-state.test.jsx and
+// renders for EVERY client (owner ruling 2026-12-07 — a campaign's first
+// character is normally its own player writing it, so there is no visitor
+// branch and no "ask the GM" hint any more); the starter-checklist affordance
+// rides ONLY when the seed read carries `entities` (the exact gate
+// FirstSessionChecklist keys its own visibility off). Both buttons are pure
+// wiring — the component writes NOTHING itself. App-gate seams
+// (card-owns-stage, wizard open/yield/return, seeded checklist App wiring)
+// live in src/App.empty-campaign-state.test.jsx and
 // src/App.no-auto-wizard.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -38,7 +39,6 @@ async function renderEmptyState(props = {}) {
       campaignName="qa-arena"
       onAddCharacter={vi.fn()}
       onOpenChecklist={vi.fn()}
-      isLocalhost
       {...props}
     />,
   );
@@ -47,7 +47,7 @@ async function renderEmptyState(props = {}) {
 }
 
 describe('EmptyCampaignState', () => {
-  it('on localhost with no seed: renders the .ct-empty-state card with the add-character affordance, no checklist button, no visitor hint', async () => {
+  it('with no seed: renders the .ct-empty-state card with the add-character affordance and no checklist button', async () => {
     loadStarterSeed.mockResolvedValue(null);
     const { container } = await renderEmptyState();
 
@@ -55,7 +55,8 @@ describe('EmptyCampaignState', () => {
     expect(screen.getByText(/no characters yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /starter checklist/ })).not.toBeInTheDocument();
-    // The add door IS the affordance on localhost — the hint never shows here.
+    // The card carries no origin branch any more: the add door is the
+    // affordance for everyone, so the retired "ask the GM" hint never renders.
     expect(screen.queryByText(/Ask the GM to add the first character/)).not.toBeInTheDocument();
   });
 
@@ -78,24 +79,26 @@ describe('EmptyCampaignState', () => {
     expect(onOpenChecklist).toHaveBeenCalledTimes(1);
   });
 
-  it('visitor lane: the seedless card is hint text with zero affordances; a seeded visitor keeps the checklist button but never the GM-only add door', async () => {
+  it('a player tab gets the SAME card as the GM: the add door opens the wizard, no "ask the GM" hint (owner ruling 2026-12-07)', async () => {
     loadStarterSeed.mockResolvedValue(null);
-    const { unmount } = await renderEmptyState({ isLocalhost: false });
+    const { unmount } = await renderEmptyState();
 
     expect(screen.getByText(/no characters yet/)).toBeInTheDocument();
-    expect(screen.getByText(/Ask the GM to add the first character/)).toBeInTheDocument();
-    // A seedless visitor card must never be a dead panel of buttons — the
-    // hint is plain text (backlog WW 2026-11-20).
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    // The retired visitor face was hint text with ZERO affordances (backlog WW
+    // 2026-11-20) because creating was GM-only. A player now creates their own
+    // first character, so the card has one door on every device.
+    expect(screen.queryByText(/Ask the GM to add the first character/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
     unmount();
 
+    // A seeded campaign adds the checklist door alongside it, origin-neutral.
     loadStarterSeed.mockResolvedValue(SEED);
-    await renderEmptyState({ campaignName: 'qa-starter', isLocalhost: false });
+    await renderEmptyState({ campaignName: 'qa-starter' });
     await waitFor(() => expect(loadStarterSeed).toHaveBeenCalledWith('qa-starter'));
 
     expect(screen.getByRole('button', { name: /Open the starter checklist/ })).toBeInTheDocument();
-    expect(screen.getByText(/Ask the GM to add the first character/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Add your first character/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Ask the GM to add the first character/)).not.toBeInTheDocument();
   });
 
   it('a seed document without entities (or a failed read) keeps the card plain', async () => {

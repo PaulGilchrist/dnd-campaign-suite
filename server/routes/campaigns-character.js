@@ -9,16 +9,23 @@ import { normalizeCharacterName, characterFileName } from '../utils/characterNam
 
 const router = express.Router();
 
-// Authority (mirrors maps.js refuseUnlessGm / quests.js / campaigns-admin.js):
-// character creation, full-file EDIT (the wizard's PUT save lane) AND deletion
-// are GM-only writes — network clients get a read-only view (AGENTS.md). The
-// client hides the sidebar "Add Character" affordance (Sidebar.jsx
-// CharacterList isLocalhost gate) and the sheet's Edit/Delete/Upload group
-// (CharSummary isLocalhost gate); these route guards are the server seam that
-// makes it structural (bug-player-view-can-create-characters, delete gate:
-// bug-character-delete-no-gm-gate, PUT gate:
-// bug-visitor-edit-wizard-unguarded-character-file-put). The partial-merge
-// PATCH lane below stays open by design (player gameplay writes).
+// Authority (owner ruling 2026-12-07): destroying a character file is the
+// GM's alone; CREATING and EDITING one belongs to the player too — those two
+// doors are how a player builds their character, takes a level, changes
+// prepared spells and buys or sells kit. So `refuseUnlessGm` guards DELETE
+// only now. It came off POST create (bug-player-view-can-create-characters)
+// and the wizard's full-file PUT save (bug-visitor-edit-wizard-unguarded-
+// character-file-put); the delete gate (bug-character-delete-no-gm-gate) and
+// the always-open partial-merge PATCH lane (player gameplay writes) stand.
+//
+// Recording why the two removed guards were never a security boundary: the
+// shared runtime store has always been origin-neutral — any client at the
+// table can write any character's HP, conditions and spell slots through
+// POST /api/campaigns/:c/:key. A LAN client that wanted to alter someone
+// else's sheet already could, so gating the wizard's save lane policed the UI
+// rather than the wire. Real per-player enforcement needs issued credentials
+// checked on EVERY write lane (change-data included), which the trusted-LAN
+// model deliberately does not have.
 const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '127.0.0.1';
 
 function refuseUnlessGm(req, res) {
@@ -183,21 +190,16 @@ function syncCharacterImage(campaign, character, originalImagePath, requireNameM
 }
 
 // API endpoint to update an existing character in a campaign — the character
-// wizard's full-file save/rename lane. GM-only, mirroring create and delete
-// (bug-visitor-edit-wizard-unguarded-character-file-put). The earlier owner
-// adjudication (bug-character-delete-no-gm-gate) kept this lane open on the
-// premise that player clients write their OWN file through it; that premise
-// does not hold in the current code — every player runtime write rides the
-// change-data wildcard (keys without a `.json` suffix, POST/PATCH) or the
-// character PATCH lane below (material-component consumption). The sole
-// client caller of this lane is campaignService.updateCharacter, reached
-// only from the GM edit wizard (useCharacterWizard.handleEditWizardComplete).
+// wizard's full-file save/rename lane, open to every client at the table
+// (owner ruling 2026-12-07: players level up, re-prepare spells and trade
+// gear through this exact save). Its sole client caller is
+// campaignService.updateCharacter, reached from the edit wizard
+// (useCharacterWizard.handleEditWizardComplete) on a GM or a player tab.
+// The non-`.json` fall-through still runs FIRST: change-data keys must reach
+// that router on every origin.
 router.put('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => {
     const { campaign, file } = req.params;
     if (file === 'log' || !file.endsWith('.json')) return next();
-    // Gate AFTER the fall-through guard (same shape as the DELETE sibling):
-    // non-`.json` keys must reach the change-data router regardless of origin.
-    if (!refuseUnlessGm(req, res)) return;
     const character = req.body;
 
     if (!campaign || !file || !character) {
@@ -268,8 +270,9 @@ router.put('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => {
 // OWN character file through this lane — materialComponents.js consumes spell
 // material components here (partial inventory merge). Do NOT add
 // refuseUnlessGm without first giving LAN players another material-
-// consumption lane; contrast the full-file PUT wizard lane above, which has
-// no player consumer and IS GM-gated.
+// consumption lane; the full-file PUT wizard lane above is origin-open too
+// now (players author their own sheets), leaving DELETE as this file's only
+// GM-only write.
 router.patch('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => {
     const { campaign, file } = req.params;
     if (file === 'log' || !file.endsWith('.json')) return next();
@@ -356,10 +359,13 @@ router.delete('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) =>
     res.json({ message: 'Character deleted successfully' });
 }));
 
-// API endpoint to create a new character (generates filename from name)
+// API endpoint to create a new character (generates filename from name).
+// Open to every client at the table (owner ruling 2026-12-07): "+ Add
+// Character" is the player's own creation door, not a GM authoring privilege.
+// The name-normalization, duplicate-name and section-shape guards below are
+// origin-neutral — a player create answers exactly the same plain-English 400s
+// the GM used to be the only caller of.
 router.post('/api/campaigns/:campaign', asyncHandler((req, res) => {
-    if (!refuseUnlessGm(req, res)) return;
-
     const { campaign } = req.params;
     const { character } = req.body;
 
