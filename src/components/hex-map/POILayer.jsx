@@ -1,9 +1,9 @@
-import { HEX_SIZE } from '../../config/outdoorConfig';
+import { HEX_SIZE, POI_MINOR_LABEL_ZOOM } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 import { hexToPixel, hexDistance } from '../../services/maps/hexMapUtils';
 import { poiSpriteHref } from '../../services/maps/poiSprites';
 
-function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId }) {
+function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom }) {
     const isAdjacentToParty = (poi) => {
         if (!partyPosition) return false;
         const dist = hexDistance(partyPosition, { q: poi.q, r: poi.r });
@@ -82,8 +82,11 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                             <use href={`#poi-${poi.type}`} x={cx - 18} y={cy - 18} />
                         )}
 
-                        {/* Label text below the POI */}
-                        {poi.label && (
+                        {/* Label text below the POI — cities always; every other
+                            type waits for POI_MINOR_LABEL_ZOOM so world-scale
+                            boards (hundreds of POIs) stay readable at fit-zoom
+                            instead of piling labels into mush. */}
+                        {poi.label && (poi.type === 'city' || zoom >= POI_MINOR_LABEL_ZOOM) && (
                             <text
                                 x={cx}
                                 y={cy + 22}

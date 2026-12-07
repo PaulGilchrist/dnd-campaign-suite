@@ -911,6 +911,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             onPoiEnter={handlePoiEnter}
                             validLinkedMaps={validLinkedMaps}
                             roadStartPoiId={roadStartPoiId}
+                            zoom={zoom}
                         />
                         <PartyMarkerLayer
                             position={partyPosition}

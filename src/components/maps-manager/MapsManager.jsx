@@ -7,6 +7,7 @@ import Subscriber from '../common/Subscriber.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import GenerateDungeonModal from './GenerateDungeonModal.jsx';
 import GenerateTerrainModal from './GenerateTerrainModal.jsx';
+import CarveWorldMapModal from './CarveWorldMapModal.jsx';
 import AiDressButton from './AiDressButton.jsx';
 import { regenerateMapDocument, describeGenerationOpts } from '../../services/maps/regenerateMap.js';
 import './MapsManager.css';
@@ -572,6 +573,14 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                 >
                     <i className={GENERATE_BUTTONS[mapType].icon}></i> {GENERATE_BUTTONS[mapType].label}
                 </button>
+                {/* Carve lane is a GM editor lane server-side (refuseUnlessGm on
+                    the carve POST); the control gates its own door on isLocalhost
+                    and owns its modal (position:fixed overlay). */}
+                <CarveWorldMapModal
+                    campaignName={campaignName}
+                    onCarved={handleMapCreated}
+                    isLocalhost={isLocalhost}
+                />
             </div>
 
             {error && <div className="maps-manager-error" role="status">{error}</div>}

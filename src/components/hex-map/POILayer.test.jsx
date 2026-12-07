@@ -37,6 +37,9 @@ function makeProps(overrides = {}) {
         onPoiEnter: vi.fn(),
         validLinkedMaps: new Set(),
         roadStartPoiId: null,
+        // Above POI_MINOR_LABEL_ZOOM so every label renders — the zoom gate
+        // itself is pinned by POILayer.label-zoom.test.jsx.
+        zoom: 2,
         ...overrides,
     };
 }

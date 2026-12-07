@@ -50,6 +50,13 @@ export const TOOL_PAN = 'pan';
 export const TOOL_ROAD = 'road';
 export const TOOL_TRAVEL = 'travel';
 
+// Zoom at which non-city POI labels render (city labels always). World-scale
+// boards (carved Faerûn sections, the overview map) carry hundreds of POIs:
+// at fit-zoom their labels would pile into illegible mush, so towns/sites and
+// the rest wait until the GM zooms in. Small regional maps only lose village
+// names at fit-zoom — one nudge of the wheel brings them back.
+export const POI_MINOR_LABEL_ZOOM = 1.5;
+
 // Zoom limits. The floor sits BELOW the old 2 because the mount auto-fit
 // (hexViewMath.fitHexView) must be able to show the whole board extent inside
 // the viewport with its edge inset — with the viewBox-as-crop model the board

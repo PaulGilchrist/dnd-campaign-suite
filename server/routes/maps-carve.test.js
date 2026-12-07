@@ -1,0 +1,220 @@
+// @maintained-by-ai
+// ─── Lane: world-atlas carve (plan .opencode/plans/faerun-world-map.md) ──────
+// POST /maps/carve slices a named preset or custom {q, r, rows} window out of
+// the server-side Faerûn atlas into a NORMAL campaign outdoor map document.
+// These cases pin the slice math (0-based re-keying, road stubs dropped), the
+// window guards (rows range, atlas bounds, preset table), the GM-only gate and
+// the list publish — a carved section must be indistinguishable from a
+// hand-made outdoor map to every downstream lane.
+import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+import { request } from '../test-utils/localhostSupertest.js';
+import maps, { carveAtlasWindow } from './maps.js';
+
+const mockFsState = { exists: new Set(), files: new Map() };
+
+vi.mock('fs', () => {
+    const impl = {
+        existsSync: vi.fn((p) => mockFsState.exists.has(p) || mockFsState.files.has(p)),
+        mkdirSync: vi.fn((p) => { mockFsState.exists.add(p); }),
+        writeFileSync: vi.fn((p, data) => { mockFsState.files.set(p, data); }),
+        readFileSync: vi.fn((p) => {
+            if (mockFsState.files.has(p)) return mockFsState.files.get(p);
+            throw new Error('ENOENT');
+        }),
+        unlinkSync: vi.fn((p) => { mockFsState.files.delete(p); }),
+        copyFileSync: vi.fn(),
+    };
+    return { default: impl, ...impl };
+});
+
+vi.mock('../utils/campaignPaths.js', () => ({
+    campaignMapsDir: (name) => `/mock/campaigns/${name}/maps`,
+    normalizeMapFile: (name) => (name.endsWith('.json') ? name : `${name}.json`),
+}));
+
+vi.mock('../utils/changeData.js', () => ({
+    warnIfNewTopLevelKey: vi.fn(),
+    publish: vi.fn(),
+    activeMaps: new Map(),
+    characterChangeData: new Map(),
+    markDirty: vi.fn(),
+}));
+
+// Same resolve maps.js uses for its atlas dir (test file sits beside it —
+// resolve from the DIRECTORY, not the file URL, or the filename eats a `..`).
+const WORLD_MAPS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/data/world-maps');
+const SECTIONS_FILE = path.join(WORLD_MAPS_DIR, 'faerun-sections.json');
+const ATLAS_FILE = path.join(WORLD_MAPS_DIR, 'faerun-world.json');
+const MAPS_DIR = '/mock/campaigns/test-campaign/maps';
+const FOREIGN_HOST = '100.92.171.80';
+
+// 20×20 atlas; the 'mini' preset window is q 2..11, r 3..7 (rows 5 → cols 10).
+const ATLAS = {
+    type: 'worldAtlas',
+    id: 'faerun',
+    hexCols: 20,
+    hexRows: 20,
+    terrain: {
+        '2,3': 'plains', '3,3': 'forest', '11,7': 'water', '12,3': 'mountains', '2,8': 'desert',
+    },
+    pois: [
+        { id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 2, r: 3, visible: true },
+        { id: 'outside', type: 'city', label: 'Outside', q: 12, r: 3, visible: true },
+        { id: 'below', type: 'town', label: 'Below', q: 2, r: 8, visible: true },
+    ],
+    roads: [
+        { id: 'trade-way', hexes: ['2,3', '3,3', '4,3'] },
+        { id: 'stub', hexes: ['12,3'] },
+        { id: 'edge', hexes: ['11,7', '12,7'] },
+    ],
+    rivers: ['2,3', '3,3', '12,3'],
+};
+
+const SECTIONS = {
+    atlas: 'faerun-world',
+    displayName: 'Faerûn',
+    miPerHex: 6,
+    hexCols: 20,
+    hexRows: 20,
+    sections: [
+        { id: 'mini', name: 'Mini', displayName: 'Faerûn — Mini Section', q: 2, r: 3, rows: 5 },
+    ],
+};
+
+function createTestApp() {
+    const app = express();
+    app.use(express.json());
+    app.use(maps);
+    return app;
+}
+
+function readMockFile(p) {
+    const c = mockFsState.files.get(p);
+    return JSON.parse(typeof c === 'string' ? c : JSON.stringify(c));
+}
+
+beforeEach(() => {
+    mockFsState.exists.clear();
+    mockFsState.files.clear();
+    mockFsState.exists.add(MAPS_DIR);
+    mockFsState.files.set(SECTIONS_FILE, JSON.stringify(SECTIONS));
+    mockFsState.files.set(ATLAS_FILE, JSON.stringify(ATLAS));
+    vi.clearAllMocks();
+});
+
+describe('maps POST /api/campaigns/:campaign/maps/carve', () => {
+    it('carves a preset into a normal outdoor doc with 0-based re-keyed content', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ preset: 'mini', name: 'Mini Section' });
+        expect(res.status).toBe(201);
+        expect(res.body.message).toBe('Map carved successfully');
+
+        const doc = readMockFile(`${MAPS_DIR}/mini-section.json`);
+        expect(doc.type).toBe('outdoor');
+        expect(doc.gridSize).toBe(5);
+        expect(doc.displayName).toBe('Faerûn — Mini Section');
+        // Window q 2..11 × r 3..7 → local 0..9 × 0..4.
+        expect(doc.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '9,4': 'water' });
+        expect(doc.pois).toEqual([
+            { id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 0, r: 0, visible: true },
+        ]);
+        // The in-window road keeps its hexes re-keyed; the one-hex stub and the
+        // road leaving the window after one hex are both dropped.
+        expect(doc.roads).toEqual([{ id: 'trade-way', hexes: ['0,0', '1,0', '2,0'] }]);
+        expect(doc.rivers).toEqual(['0,0', '1,0']);
+        expect(doc.partyPosition).toEqual({ q: 5, r: 2 });
+        expect(fs.writeFileSync).toHaveBeenCalledTimes(1);
+    });
+
+    it('publishes the maps-list created event with the slug', async () => {
+        const { publish } = await import('../utils/changeData.js');
+        await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ preset: 'mini', name: 'Mini Section' });
+        expect(publish).toHaveBeenCalledWith(
+            'maps-list-test-campaign',
+            { action: 'created', map: { name: 'Mini Section', fileName: 'mini-section.json', slug: 'mini-section' } },
+            'test-campaign',
+        );
+    });
+
+    it('refuses an unknown preset with the available list', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ preset: 'nope', name: 'X' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain('mini');
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
+    });
+
+    it('refuses a custom window outside the atlas bounds', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ q: 15, r: 0, rows: 5, name: 'Out There' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain('falls outside the atlas');
+    });
+
+    it.each([[4], [101]])('refuses rows %i outside 5-100', async (rows) => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ q: 0, r: 0, rows, name: 'Bad Rows' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain('5-100');
+    });
+
+    it('refuses a non-integer custom window', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ q: 0, r: 0, rows: 5.5, name: 'Fractional' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain('integer');
+    });
+
+    it('refuses a duplicate name without writing', async () => {
+        mockFsState.exists.add(`${MAPS_DIR}/mini-section.json`);
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ preset: 'mini', name: 'Mini Section' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('A map with that name already exists');
+    });
+
+    it('rejects a network client with 403 and writes nothing', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .set('Host', FOREIGN_HOST)
+            .send({ preset: 'mini', name: 'Mini Section' });
+        expect(res.status).toBe(403);
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
+    });
+});
+
+describe('GET /api/world-maps', () => {
+    it('lists the published atlas metadata and presets', async () => {
+        const res = await request(createTestApp()).get('/api/world-maps');
+        expect(res.status).toBe(200);
+        expect(res.body.atlases).toHaveLength(1);
+        expect(res.body.atlases[0].atlas).toBe('faerun-world');
+        expect(res.body.atlases[0].sections[0].id).toBe('mini');
+    });
+});
+
+describe('carveAtlasWindow (pure slice)', () => {
+    it('re-keys terrain, pois and rivers into the window and drops road stubs', () => {
+        const sliced = carveAtlasWindow(ATLAS, { q: 2, r: 3, cols: 10, rows: 5 });
+        expect(sliced.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '9,4': 'water' });
+        expect(sliced.rivers).toEqual(['0,0', '1,0']);
+        expect(sliced.roads.map((r) => r.id)).toEqual(['trade-way']);
+    });
+
+    it('keeps a road that touches the window with ≥2 hexes, re-keyed', () => {
+        const sliced = carveAtlasWindow(ATLAS, { q: 10, r: 5, cols: 10, rows: 5 });
+        // 'edge' runs (11,7)→(12,7): the window q 10..19 × r 5..9 keeps both.
+        expect(sliced.roads).toEqual([{ id: 'edge', hexes: ['1,2', '2,2'] }]);
+    });
+});

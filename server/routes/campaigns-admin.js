@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { fileURLToPath } from 'url';
 import * as archiverLib from 'archiver';
 import extractZip from 'extract-zip';
 import multerLib from 'multer';
@@ -15,6 +16,23 @@ import { CAMPAIGN_TYPES, writeCampaignMeta } from './campaigns-meta.js';
 import { logCache, flushLogs } from './log.js';
 
 const router = express.Router();
+
+// Faerûn world-map seed (plan .opencode/plans/faerun-world-map.md): every new
+// campaign starts holding the shared world-overview map so the world map is
+// the primary map everywhere without a per-campaign authoring step. A missing
+// asset is a deployment problem, not a creation failure — log it and carry on.
+// ESM has no __dirname (vitest shims it, Node does not); resolve from this
+// module's file URL instead.
+const WORLD_OVERVIEW_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/data/world-maps/faerun-overview.json');
+
+function seedWorldOverviewMap(campaignName) {
+    if (!fs.existsSync(WORLD_OVERVIEW_FILE)) {
+        console.error(`[campaigns] world-map overview asset missing (${WORLD_OVERVIEW_FILE}) — new campaign "${campaignName}" starts without the Faerûn world map`);
+        return;
+    }
+    fs.copyFileSync(WORLD_OVERVIEW_FILE, path.join(campaignMapsDir(campaignName), 'faerun-overview.json'));
+    console.log(`[campaigns] seeded Faerûn world overview map into "${campaignName}"`);
+}
 
 const UPLOAD_SIZE_LIMIT = 100 * 1024 * 1024; // 100 MB — adjust as needed
 const upload = multerLib({ storage: multerLib.memoryStorage(), limits: { fileSize: UPLOAD_SIZE_LIMIT } });
@@ -92,6 +110,9 @@ router.post('/api/campaigns', asyncHandler((req, res) => {
     fs.mkdirSync(campaignImagesDir(campaignName.trim()), { recursive: true });
     // Create data subdirectory for character change data
     fs.mkdirSync(campaignDataDir(campaignName.trim()), { recursive: true });
+    // Share the Faerûn world overview map with the new campaign (not activated —
+    // the GM picks it as primary when they want it).
+    seedWorldOverviewMap(campaignName.trim());
 
     // Stamp the preset type before publishing and before responding (see
     // header comment) — the SSE-triggered refetch always reads the finished pair.
