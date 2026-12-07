@@ -9,7 +9,7 @@
 // THROWS instead of fabricating), and that the lv1 fallback (no metaCtx.slotLevel,
 // spell.level byte from disk) stays byte-identical.
 //
-// BOUNDARY (cited, not duplicated): pure-unit getMagicMissileCount lv+2 ladder loop,
+// BOUNDARY (cited, not duplicated): pure-unit disk-row dart derivation loop,
 // multi-target allocation order (#1490), shield short-circuit, ignore-resistance
 // guard, decorative :542 inline-dup discard (#1357/58), slotLevel :0-swallow, and
 // the lv1 exhausted-queue honesty face -> ./helpers-magicMissile.test.js (#1478/79/80
@@ -159,7 +159,7 @@ describe('SP-075 executeMagicMissile — dart count tracks the paid slot level',
         spellLevel: lv, // the regression byte: paid slot, not spell.level
         castingTime: spell2024.casting_time, // forwarded disk byte 'Action'
         missileCount: darts,
-        missileDamage: '1d4 + 1', // per-dart formula (helpers.js:669 constant, rolled once per dart); the disk damage_at_slot_level byte is the AGGREGATE (lv+2)d4 + (lv+2) since the 2026-12-06 data fix, no longer byte-equal
+        missileDamage: '1d4 + 1', // per-dart unit (MAGIC_MISSILE_DART_UNIT — the row's dart decomposition, rolled once per dart); the disk damage_at_slot_level byte is the AGGREGATE (lv+2)d4 + (lv+2) since the 2026-12-06 data fix, dart count derived from it
         damageType: spell2024.damage.damage_type,
         targets: [{ name: TARGET, missiles: darts, rawDamage: raw, finalDamage: raw, shieldImmune: undefined }], // :535 silent-undefined, NOT false (#1480)
         totalRawDamage: raw,

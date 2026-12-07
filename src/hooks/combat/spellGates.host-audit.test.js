@@ -55,6 +55,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
 import { tryGateSpell, getGateSpellNames } from './spellGates.js';
+import spells5e from '../../../public/data/spells.json';
 import { buildPendingStates } from './useSpellMetamagicFlow/pendingStates.js';
 
 import charSpellsSrc from '../../components/char-sheet/char-spells/CharSpells.jsx?raw';
@@ -252,6 +253,11 @@ global.fetch = vi.fn(() =>
 // combat summary, so one spell shape drives them all. automation.maxTargets
 // pre-empts the heroesFeast disk-hole console.error; upcast bytes are absent
 // so extractMaxTargets honestly returns null and the gates fall to defaults.
+// Run-BK 2026-12-06: Magic Missile carries its canonical disk damage rows —
+// gateMagicMissile derives dart totals from damage_at_slot_level (loud throw
+// without them, by design).
+const MM_DAMAGE = spells5e.find(s => s.name === 'Magic Missile').damage;
+
 function probeSpell(name) {
   return {
     name,
@@ -259,6 +265,7 @@ function probeSpell(name) {
     casting_time: '1 Action',
     range: '30 feet',
     automation: { maxTargets: 12 },
+    ...(name.toLowerCase() === 'magic missile' ? { damage: MM_DAMAGE } : {}),
   };
 }
 

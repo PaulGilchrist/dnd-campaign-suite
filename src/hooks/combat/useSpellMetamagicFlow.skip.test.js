@@ -38,6 +38,7 @@ import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { incrementFreeCastResource } from '../../services/rules/spells/spellPreparationService.js';
+import spells5e from '../../../public/data/spells.json';
 
 vi.mock('./useMetamagic.js', () => ({
   getCurrentSorceryPoints: vi.fn(() => 5),
@@ -240,7 +241,7 @@ function renderFlow() {
 // Hold Person / Charm Person / Animal Friendship / Animal Shapes are excluded:
 // their gates filter creatures by type and the mock summary carries only goblins.
 const skipCases = [
-  { spell: 'Magic Missile', level: 1, time: '1 Action', range: '150 ft.', pending: 'pendingMagicMissile', handler: 'handleMagicMissileSkip' },
+  { spell: 'Magic Missile', level: 1, time: '1 Action', range: '150 ft.', damage: spells5e.find(s => s.name === 'Magic Missile').damage, pending: 'pendingMagicMissile', handler: 'handleMagicMissileSkip' },
   { spell: 'Healing Word', level: 1, time: '1 Bonus Action', range: '60 ft.', pending: 'pendingHealingWord', handler: 'handleHealingWordSkip' },
   { spell: 'Cure Wounds', level: 1, time: '1 Action', range: 'Touch', pending: 'pendingCureWounds', handler: 'handleCureWoundsSkip' },
   { spell: 'Web', level: 2, time: '1 Action', range: '60 ft.', pending: 'pendingWeb', handler: 'handleWebSkip' },
@@ -268,7 +269,7 @@ describe('useSpellMetamagicFlow — skip lane authority', () => {
   for (const tc of skipCases) {
     it(`${tc.spell} skip — clears unpaid: no log, no refund (pay-at-confirm chooser)`, async () => {
       const { result } = renderFlow();
-      const spell = { name: tc.spell, level: tc.level, casting_time: tc.time, range: tc.range };
+      const spell = { name: tc.spell, level: tc.level, casting_time: tc.time, range: tc.range, ...(tc.damage ? { damage: tc.damage } : {}) };
 
       // Gate arms pending for the sorcerer — UNPAID (makePending spends nothing).
       // Non-vacuity: without this the skip census below could pass on never-armed

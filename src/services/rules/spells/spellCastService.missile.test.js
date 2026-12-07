@@ -34,7 +34,7 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*  aggregate disk byte).                                               */
 /*                                                                    */
 /*  Boundary vs siblings (covered there, cited only):                  */
-/*   - getMagicMissileCount/isMagicMissile arithmetic + case gate ... */
+/*   - disk-derived dart count + isMagicMissile case gate ............. */
 /*     execution/helpers-magicMissile.test.js (module-direct)         */
 /*   - slotLevel->dart/formula/log bytes, real rollDamage payload .... */
 /*     execution/helpers.sp075-magicMissile-upcast.test.js (:61-101,  */

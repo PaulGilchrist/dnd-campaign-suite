@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
+import spells5e from '../../../public/data/spells.json';
 
 vi.mock('./useMetamagic.js', () => ({
   getCurrentSorceryPoints: vi.fn(() => 5),
@@ -125,6 +126,9 @@ describe('SP-075 Magic Missile — confirm lane pays the upcast slot', () => {
         level: 1,
         casting_time: 'Action',
         range: '120 feet',
+        // Run-BK 2026-12-06: gateMagicMissile derives dart totals from the
+        // canonical disk damage_at_slot_level rows — fixture carries the real row.
+        damage: spells5e.find(s => s.name === 'Magic Missile').damage,
         ...spell,
       });
     });

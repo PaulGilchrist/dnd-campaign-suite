@@ -13,6 +13,7 @@ import { rollExpression, rollExpressionMaximized, applyHealingRerollOnes } from 
 import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasRerollHealingOnes } from '../../../../combat/automation/automationService.js';
 import { endInvisibilityOnHostileAction } from '../../../features/invisibilityService.js';
 import { writeTargetEffectsBucket } from '../../../../combat/conditions/targetEffectsBucket.js'
+import { deriveMagicMissileDarts } from '../../../core/spellDamageUtils.js';
 
 const DIVINATION_SCHOOL = 'divination';
 
@@ -569,10 +570,6 @@ function isMagicMissile(spell) {
     return spell.name && spell.name.toLowerCase() === 'magic missile';
 }
 
-function getMagicMissileCount(slotLevel) {
-    return 3 + (slotLevel - 1);
-}
-
 function rollTargetMissiles(missileDamage, missileCount) {
     let totalTargetDamage = 0;
     const missileRolls = [];
@@ -665,8 +662,10 @@ function logMagicMissileSpell({ campaignName, casterName, spell, slotLevel, numM
 
 async function executeMagicMissile(spell, metaCtx, { rollDamage, playerStats, getTargetInfo: _getTargetInfo, campaignName, mapName: _mapName, characters }) {
     const slotLevel = metaCtx?.slotLevel || spell.level;
-    const numMissiles = getMagicMissileCount(slotLevel);
-    const missileDamage = '1d4 + 1';
+    // Data authority: dart count derives from the spell's canonical disk
+    // damage_at_slot_level row (run BK 2026-12-06); the per-dart unit is the
+    // row's '1d4 + 1' dart decomposition. Missing/malformed rows throw loudly.
+    const { dartCount: numMissiles, dartUnit: missileDamage } = deriveMagicMissileDarts(spell, slotLevel);
     const damageType = spell.damage?.damage_type || 'Force';
     const distribution = metaCtx?.magicMissileDistribution;
     if (!distribution || Object.keys(distribution).length === 0) {
@@ -721,13 +720,14 @@ async function executeMagicMissile(spell, metaCtx, { rollDamage, playerStats, ge
 // export-deleted. ZERO production importers of EITHER export — production importers are
 // execution/index.js:26 (8 names) and noSavePath.js:3 (isMagicMissile, executeMagicMissile)
 // only, and the barrel re-export surface (execution/index.js:951) never carried them.
-// Both stay LIVE MODULE-LOCAL: DIVINATION_SCHOOL at :15/:403 (triggerExpertDivination) and
-// getMagicMissileCount at :558/:654 (executeMagicMissile). Import-at-consumer was NOT
-// cheap (fix#294 shape): the inline-literal consumers expertDivinationHandler.js:4 and
-// warMagicSpellHandler.js:121 (getMagicMissileDartCount mirror, 'mirrors executeMagicMissile'
-// per its :120 cite) both live UNDER automation/index.js, which helpers.js:3 imports —
-// importing helpers.js back up would cycle the module graph. Two independent one-word
-// literals in sibling handler trees stay; a shared constants module is QUEUED, not this lane.
+// DIVINATION_SCHOOL stays LIVE MODULE-LOCAL at :15/:403 (triggerExpertDivination).
+// getMagicMissileCount was DELETED outright by the run-BK 2026-12-06 data-authority
+// derivation: executeMagicMissile now reads the dart count off the spell's canonical
+// disk damage_at_slot_level row via deriveMagicMissileDarts (core/spellDamageUtils.js).
+// That leaf module (zero imports) also resolves the fix#304 'shared constants module
+// QUEUED' tension: warMagicSpellHandler.js imports the SAME derivation, so the dart
+// ladder no longer lives twice — the QUEUED note is retired by the disk rows, not by
+// a helpers.js import that would cycle through automation/index.js (helpers.js:3).
 export {
     applyHexEffects,
     triggerArcaneWard,

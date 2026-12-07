@@ -157,7 +157,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-06 run BK] Magic Missile damage lives twice: the engine's dart model (`3+slot−1 × '1d4 + 1'` hardcoded in `execution/helpers.js:666-683`) vs the owner's canonical `damage_at_slot_level` JSON rows (`3d4 + 3`…`11d4 + 11`, commits `ff650eb21`/`1cdc89b0d`).** Numerically equivalent today, but two authorities drift the moment one side is edited (Data Authority law says JSON wins). Suggest deriving the dart count + per-dart expression from the spell's disk row (dart count = rows above base, per-dart = `1d4 + 1` kept as the dart unit) or at minimum a unit pin asserting the hardcoded model equals the disk ladder for every slot level. `src/services/rules/spells/spellCastService/execution/helpers.js`, `public/data/{,2024/}spells.json`.
 
 
 

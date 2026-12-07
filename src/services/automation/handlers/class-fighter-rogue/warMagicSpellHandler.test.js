@@ -82,7 +82,10 @@ const magicMissile = {
     casting_time: 'Action',
     range: '120 feet',
     description: 'Three darts of force.',
-    damage: { damage_type: 'Force', damage_at_slot_level: { 1: '1d4 + 1' } },
+    // Canonical disk aggregate ladder (public/data/spells.json): '3d4 + 3' at
+    // lv1 decomposes into 3 darts of '1d4 + 1' — the run-BK 2026-12-06
+    // derivation reads dart count off this row (no hardcoded ladder).
+    damage: { damage_type: 'Force', damage_at_slot_level: { 1: '3d4 + 3' } },
     dc: null,
 }
 

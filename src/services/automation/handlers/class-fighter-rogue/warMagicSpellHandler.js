@@ -7,7 +7,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
-import { resolveSpellDamageAtLevel, isAutoHitSpell } from '../../../rules/core/spellDamageUtils.js';
+import { resolveSpellDamageAtLevel, isAutoHitSpell, deriveMagicMissileDarts } from '../../../rules/core/spellDamageUtils.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 import { DEBUG_FORCE_CRIT } from '../../../ui/utils.js';
@@ -122,22 +122,21 @@ function parseRangeFeet(range) {
     return match ? Number(match[1]) : null;
 }
 
-// Magic Missile dart count mirrors spellCastService executeMagicMissile.
-function getMagicMissileDartCount(slotLevel) {
-    return 3 + (slotLevel - 1);
-}
-
-function rollMagicMissileDamage(slotLevel) {
-    const darts = getMagicMissileDartCount(slotLevel);
+// Magic Missile dart count derives from the spell's canonical disk
+// damage_at_slot_level row via the shared deriveMagicMissileDarts (run-BK
+// 2026-12-06 data-authority law — same leaf derivation the spellCastService
+// executeMagicMissile hub uses; no hardcoded ladder lives here anymore).
+function rollMagicMissileDamage(spell) {
+    const { dartCount: darts, dartUnit } = deriveMagicMissileDarts(spell, spell.level);
     const rolls = [];
     let total = 0;
     for (let i = 0; i < darts; i++) {
-        const dart = rollExpression('1d4 + 1');
+        const dart = rollExpression(dartUnit);
         if (!dart) continue;
         rolls.push(dart.total);
         total += dart.total;
     }
-    const formula = darts === 1 ? '1d4 + 1' : `${darts}× 1d4 + 1`;
+    const formula = darts === 1 ? dartUnit : `${darts}× ${dartUnit}`;
     return { rolls, total, formula };
 }
 
@@ -306,7 +305,7 @@ async function resolveWarMagicDamageRoll({ action, spell, selectedSpellName, pla
 
 function resolveAutoHitSpellDamage(spell, selectedSpellName) {
     const missile = selectedSpellName.toLowerCase() === 'magic missile'
-        ? rollMagicMissileDamage(spell.level)
+        ? rollMagicMissileDamage(spell)
         : null;
     if (missile) {
         return { spellRolls: missile.rolls, spellDamage: missile.total, spellFormula: missile.formula };

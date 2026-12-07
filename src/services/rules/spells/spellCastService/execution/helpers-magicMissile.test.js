@@ -8,9 +8,10 @@
 /*  (zero missile refs — verified). This lane REAL-RUNS the missile   */
 /*  helper internals at helpers.js:554-704: isMagicMissile,            */
 /*  rollTargetMissiles (:562),                                          */
-/*  getMagicMissileCount pinned LIVE-PATH only (:654 — its export was   */
-/*  DELETED fix#304, #1504 census, zero production importers; the        */
-/*  module still runs it REAL internally for every executeMagicMissile). */
+/*  dart ladder DERIVED from the disk rows run LIVE-PATH (helpers.js   */
+/*  getMagicMissileCount DELETED run-BK 2026-12-06 — deriveMagicMissileDarts */
+/*  in core/spellDamageUtils.js reads damage_at_slot_level; pure-unit lane */
+/*  spellDamageUtils.magicMissileDarts.test.js).                        */
 /*  resolveIgnoreResistance (:513), applyMissileDamage (:522),         */
 /*  logMagicMissileSpell (:539), executeMagicMissile (:566).          */
 /*                                                                    */
@@ -201,7 +202,7 @@ describe('helpers.js magic-missile chain — module-direct sole runner', () => {
     });
   });
 
-  describe('Magic Missile dart ladder — LIVE-PATH pin (getMagicMissileCount export DELETED fix#304 #1504; module-local :558 stays live internal at :654)', () => {
+  describe('Magic Missile dart ladder — LIVE-PATH pin (run-BK 2026-12-06: count derived from disk damage_at_slot_level via deriveMagicMissileDarts; hardcoded getMagicMissileCount DELETED)', () => {
     it('darts = 2 + slot level at EVERY disk damage_at_slot_level tier of BOTH rulesets, whose dart formula is byte-constant (scaling is count-only) — proven through executeMagicMissile log bytes', async () => {
       const tiers5e = Object.keys(spell5e.damage.damage_at_slot_level);
       const tiers2024 = Object.keys(spell2024.damage.damage_at_slot_level);
@@ -211,8 +212,9 @@ describe('helpers.js magic-missile chain — module-direct sole runner', () => {
       // stores (lv+2)d4 + (lv+2) — dart count scaling at a fixed per-dart '1d4 + 1'...
       for (const lv of tiers5e) expect(spell5e.damage.damage_at_slot_level[lv]).toBe(`${Number(lv) + 2}d4 + ${Number(lv) + 2}`);
       for (const lv of tiers2024) expect(spell2024.damage.damage_at_slot_level[lv]).toBe(`${Number(lv) + 2}d4 + ${Number(lv) + 2}`);
-      // ...while the dart count does, per disk higher_level bytes. The ladder arithmetic
-      // (numMissiles = getMagicMissileCount(slotLevel), helpers.js:654) reaches TWO
+      // ...while the dart count does, per disk higher_level bytes. The dart count is
+      // DERIVED from the row itself (numMissiles = deriveMagicMissileDarts(spell,
+      // slotLevel).dartCount) and reaches TWO
       // observable bytes on the live seam: the :628 decorative summary formula and the
       // spell-log missileCount — pinned WITHOUT importing the demoted symbol (fix#304).
       expect(spell5e.description[0]).toContain('three glowing darts');

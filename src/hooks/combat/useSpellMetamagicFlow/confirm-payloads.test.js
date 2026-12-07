@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from '../useSpellMetamagicFlow.js';
+import spells5e from '../../../../public/data/spells.json';
 
 import * as automation from '../../../services/automation/index.js';
 import { triggerFaerieFire } from '../../../services/rules/features/faerieFireService.js';
@@ -351,7 +352,7 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
   // ── Magic Missile distribution (onExecute lane — payload pin at prepareSpellCast) ──
 
   it('Magic Missile lv1: confirm threads the dart distribution + paid slot into prepareSpellCast', async () => {
-    const { result, onExecute } = renderWithSpell('Magic Missile', 1, { range: '120 feet' });
+    const { result, onExecute } = renderWithSpell('Magic Missile', 1, { range: '120 feet', damage: spells5e.find(s => s.name === 'Magic Missile').damage });
     const distribution = { 'Goblin A': 2, 'Goblin B': 1 };
 
     await act(async () => {

@@ -33,6 +33,7 @@ import { isPsionicSpell, hasPsionicSorcery } from '../../services/rules/spells/m
 import { confirmRemoveCurse } from '../../services/rules/features/removeCurseService.js';
 import { spendSorceryPoints, logMetamagicUse } from './useMetamagic.js';
 import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
+import spells5e from '../../../public/data/spells.json';
 
 vi.mock('./useMetamagic.js', () => ({
   getCurrentSorceryPoints: vi.fn(() => 5),
@@ -313,7 +314,7 @@ describe('useSpellMetamagicFlow — Magic Missile lv1 confirm lane', () => {
     const { result, onExecute } = renderFlow();
     const distribution = { 'Goblin A': 2, 'Goblin B': 1 };
 
-    await arm(result, makeSpell({ name: 'Magic Missile', level: 1, range: '120 feet' }));
+    await arm(result, makeSpell({ name: 'Magic Missile', level: 1, range: '120 feet', damage: spells5e.find(s => s.name === 'Magic Missile').damage }));
     expect(result.current.pendingMagicMissile).not.toBeNull();
 
     await act(async () => {
@@ -334,7 +335,7 @@ describe('useSpellMetamagicFlow — Magic Missile lv1 confirm lane', () => {
   it('all-zero distribution is refused: no pay, no execute, no log — pending cleared', async () => {
     const { result, onExecute } = renderFlow();
 
-    await arm(result, makeSpell({ name: 'Magic Missile', level: 1, range: '120 feet' }));
+    await arm(result, makeSpell({ name: 'Magic Missile', level: 1, range: '120 feet', damage: spells5e.find(s => s.name === 'Magic Missile').damage }));
     expect(result.current.pendingMagicMissile).not.toBeNull();
 
     await act(async () => {

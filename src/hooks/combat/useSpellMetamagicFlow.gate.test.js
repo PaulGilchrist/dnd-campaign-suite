@@ -307,9 +307,12 @@ describe('useSpellMetamagicFlow — Resistance damage types', () => {
 });
 
 describe('useSpellMetamagicFlow — Magic Missile dart count', () => {
-  it('scales with effective slot level: 3 + (level - 1)', () => {
-    expect(gate({ name: 'Magic Missile', level: 1 }).pendingMagicMissile.totalMissiles).toBe(3);
-    expect(gate({ name: 'Magic Missile', level: 3 }).pendingMagicMissile.totalMissiles).toBe(5);
+  it('scales with effective slot level: derived from the canonical disk damage_at_slot_level rows (run-BK 2026-12-06)', () => {
+    // Disk authority (public/data/spells.json): '3d4 + 3' → 3 darts at lv1,
+    // '5d4 + 5' → 5 darts at lv3 — dart count = the row's dice count.
+    const mmDamage = { damage_type: 'Force', damage_at_slot_level: { 1: '3d4 + 3', 3: '5d4 + 5' } };
+    expect(gate({ name: 'Magic Missile', level: 1, damage: mmDamage }).pendingMagicMissile.totalMissiles).toBe(3);
+    expect(gate({ name: 'Magic Missile', level: 3, damage: mmDamage }).pendingMagicMissile.totalMissiles).toBe(5);
   });
 });
 

@@ -6,6 +6,7 @@ import { getTargetFromAttacker } from '../../services/rules/combat/damageUtils.j
 import { isCreatureDead } from '../../services/shared/hpModifier.js';
 import { resolveAuraOfLifeParty } from '../../services/automation/handlers/buffs/auraOfLifeHandler.js';
 import { checkAnyArmor } from '../../services/rules/core/speedUtils.js';
+import { deriveMagicMissileDarts } from '../../services/rules/core/spellDamageUtils.js';
 import { loadEquipment } from '../../services/ui/dataLoader.js';
 import { addEntry } from '../../services/ui/logService.js';
 
@@ -574,15 +575,18 @@ function gateResistance({ spell, campaignName, cfSetPending }) {
 // SP-075: the popup carries the chosen level as spell.upcastLevel (SpellDetailPopup
 // onCast), not spell.level — read the EFFECTIVE level so the Distribute popup's
 // dart total matches the slot about to be paid (CLA-312 effective-level convention).
+// Run-BK 2026-12-06 data-authority law: the dart total derives from the spell's
+// canonical disk damage_at_slot_level row (deriveMagicMissileDarts), not a
+// hardcoded ladder — the same derivation executeMagicMissile rolls with.
 function gateMagicMissile({ spell, campaignName, cfSetPending }) {
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     const slotLevel = spell.upcastLevel || spell.level || 1;
-    const totalMissiles = 3 + (slotLevel - 1);
+    const { dartCount: totalMissiles, dartUnit: missileDamage } = deriveMagicMissileDarts(spell, slotLevel);
     cfSetPending('magicMissile', {
       spell,
       totalMissiles,
-      missileDamage: '1d4 + 1',
+      missileDamage,
       creatureTargets,
     });
     return true;

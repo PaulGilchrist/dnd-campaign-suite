@@ -29,6 +29,36 @@ export function resolveSpellDamageAtLevel(spell, playerLevel) {
     return dmgObj[Object.keys(dmgObj)[0]];
 }
 
+// Per-dart unit of Magic Missile. The canonical disk damage_at_slot_level rows
+// store the AGGREGATE ladder 'Xd4 + X' (3d4 + 3 at lv1 … 11d4 + 11 at lv9) —
+// the exact decomposition into X darts of '1d4 + 1'. This constant is that
+// dart decomposition of a disk row, NOT an independent ladder: dart COUNT is
+// derived from the row (deriveMagicMissileDarts), scaling is count-only.
+export const MAGIC_MISSILE_DART_UNIT = '1d4 + 1';
+
+/**
+ * Data-authority derivation (run BK 2026-12-06): the spell's canonical disk
+ * damage_at_slot_level row is the ONE authority for the Magic Missile slot
+ * ladder. Dart count = the dice count of the row at the cast slot level
+ * ('3d4 + 3' → 3 darts); the row must be the canonical 'Xd4 + X' aggregate
+ * that decomposes exactly into X darts of '1d4 + 1'. A missing or malformed
+ * row is a data hole: throw loudly — never fall back to a hardcoded ladder.
+ * @param {Object} spell - The full spell object (disk row must be in scope)
+ * @param {number} slotLevel - The spell slot level being cast (1–9)
+ * @returns {{dartCount: number, dartUnit: string, row: string}}
+ */
+export function deriveMagicMissileDarts(spell, slotLevel) {
+    const row = spell?.damage?.damage_at_slot_level?.[String(slotLevel)];
+    if (!row) {
+        throw new Error(`[spellDamage] Magic Missile: no damage_at_slot_level row for slot level ${slotLevel} — the disk rows are the dart-count authority`);
+    }
+    const match = /^(\d+)d4\s*\+\s*(\d+)$/.exec(String(row).trim());
+    if (!match || match[1] !== match[2]) {
+        throw new Error(`[spellDamage] Magic Missile: disk row '${row}' at slot level ${slotLevel} is not the canonical 'Xd4 + X' dart aggregate`);
+    }
+    return { dartCount: Number(match[1]), dartUnit: MAGIC_MISSILE_DART_UNIT, row };
+}
+
 /**
  * Determines if a spell auto-hits (no attack roll needed).
  * Healing spells and Magic Missile always hit.
