@@ -234,8 +234,17 @@ sanity report.
   test-maintain-bugs.md with non-causation evidence; the 6 import-red files
   were fixed this run by `npm install` (stale node_modules vs committed
   user-event devDep).
-- Next: Phase 2 awaits the owner ride — roll the overview out to Frostfall /
-  Testing G1 / Testing G2 / Testing G3 and enable the seed hook there.
+- 2026-12-07 — Phase 1 committed `be351fad7` (owner ruling: the vendored
+  plate webp files ARE committed — private personal-use repo per the README
+  license note; generator debug crops `.crop-*.png`/`.preview.png` gitignored).
+- 2026-12-07 — Phase 2 rollout (owner-authorized map-file writes only, no
+  API/UI/activation per campaign-lockdown): `faerun-overview.json` copied
+  cold-disk into Frostfall / Testing G1 / Testing G2 / Testing G3 maps dirs
+  (dormant, not activated — GM activates per campaign when wanted). Seed
+  hook (campaigns-admin.js:115, ungated) already gives every FUTURE campaign
+  the overview at creation; existing campaigns never receive updates to the
+  master afterwards (cold-copy semantics). Phase-2 campaign files left
+  uncommitted pending owner commit approval.
 - Open follow-ups (found during the ride, out of Phase-1 scope): legend chip
   hardcodes "1 hex = 6 miles" (HexMap.jsx:987) — wrong copy on a 24 mi/hex
   overview; beach strips hug the plate's north/south edges; terrain
