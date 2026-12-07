@@ -15,6 +15,16 @@ function usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, he
     // window.confirm.
 
     const handlePoiPointerDown = useCallback((poiId, e) => {
+        // Right-press over a POI is CLAIMED but inert (owner 2026-12-07): it
+        // must not start a POI drag (left button only), and it must not reach
+        // the svg root — the root's pointer capture would retarget the
+        // ensuing contextmenu event away from this rect and silently swallow
+        // the POI context menu. stopPropagation alone keeps that lane intact;
+        // right-drag pan still works everywhere else on the board.
+        if (e.button !== 0) {
+            e.stopPropagation();
+            return;
+        }
         e.preventDefault();
         e.stopPropagation();
 

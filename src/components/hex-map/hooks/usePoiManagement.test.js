@@ -44,7 +44,7 @@ const setup = ({ getHex, ...overrides } = {}) => {
 };
 
 const applyUpdater = (mock, callIndex, initialState) => mock.mock.calls[callIndex][0](initialState);
-const pointerEvent = () => ({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+const pointerEvent = (button = 0) => ({ button, preventDefault: vi.fn(), stopPropagation: vi.fn() });
 
 describe('usePoiManagement', () => {
     it('opens the POI menu at the clicked poi and leaves it untouched for unknown ids', () => {
@@ -235,6 +235,17 @@ describe('usePoiManagement', () => {
             expect(event.preventDefault).toHaveBeenCalled();
             expect(event.stopPropagation).toHaveBeenCalled();
             expect(result.current.poiDragging).toEqual({ poiId: 'poi-1', startQ: 1, startR: 0 });
+        });
+
+        it('right-press over a poi is claimed but inert: no drag, no preventDefault — and it never reaches the svg capture (POI menu lane)', () => {
+            const { result } = setup({ tool: TOOL_POI });
+            const event = pointerEvent(2);
+            act(() => {
+                result.current.handlePoiPointerDown('poi-1', event);
+            });
+            expect(event.stopPropagation).toHaveBeenCalled();
+            expect(event.preventDefault).not.toHaveBeenCalled();
+            expect(result.current.poiDragging).toBeNull();
         });
 
         it.each([

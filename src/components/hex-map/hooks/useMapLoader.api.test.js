@@ -70,7 +70,7 @@ const characters = [
 // SAME computation HexMap's layout pass performs post-mount, so fixtures that
 // store these bytes are fully settled and open with zero PUTs.
 const settledPan = (gridSize, zoom, panX, panY) =>
-    clampHexPan(hexGridPixelBounds(gridSize * 2, gridSize), gridSize, zoom, panX, panY);
+    clampHexPan(hexGridPixelBounds(gridSize * 2, gridSize), zoom, panX, panY);
 
 // Factory so each render gets fresh objects (the hook stores these by reference).
 // SETTLED, FITTED document: every adoption default present, pan already at the

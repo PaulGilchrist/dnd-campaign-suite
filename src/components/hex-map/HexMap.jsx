@@ -192,7 +192,7 @@ function consumeMountFit({
 // frees an axis. Hoisted out of HexMap's body per the consumeMountFit
 // max-statements precedent.
 function hintPanClauseClass(hexCols, hexRows, zoom) {
-    return isHexPanClampPinned(hexGridPixelBounds(hexCols, hexRows), hexRows, zoom)
+    return isHexPanClampPinned(hexGridPixelBounds(hexCols, hexRows), zoom)
         ? 'hex-map-hint-pan hex-map-hint-pan-pinned'
         : 'hex-map-hint-pan';
 }
@@ -315,7 +315,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const [viewMode, setViewMode] = useState('2d');
     const zoomPan = useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, panY, setPanY, keyboardEnabled: viewMode === '2d', storedViewRef });
     const { svgWidth, svgHeight, zoomIn, zoomOut, resetView, clampPan, centerView,
-        panning, handlePanStart, handlePanMove, handlePanEnd, handleWheel } = zoomPan;
+        panning, handlePanStart, handlePanMove, handlePanEnd } = zoomPan;
 
     // ── Hex hover & coordinate conversion ──
     const hexHover = useHexHover(svgRef, hexCols, hexRows);
@@ -829,7 +829,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             <div className="hex-map-keyboard-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
                 <span className={hintPanClauseClass(hexCols, hexRows, zoom)}>WASD/arrows to pan</span>
-                <span>· +/- to zoom · Shift 2× · R to reset view</span>
+                <span>· Scroll or +/- to zoom · Right-drag to pan · Shift 2× · R to reset view</span>
             </div>
 
             {loading ? (
@@ -844,7 +844,10 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         draggable={false}
                         onDragStart={(e) => e.preventDefault()}
                         onPointerDown={(e) => {
-                            if (tool === TOOL_PAINT || tool === TOOL_ERASE || tool === TOOL_RIVER) {
+                            // Left button runs the active tool; the RIGHT button
+                            // always pans (owner 2026-12-07) — even with a paint
+                            // tool armed — and handlePanStart accepts 0 and 2.
+                            if (e.button === 0 && (tool === TOOL_PAINT || tool === TOOL_ERASE || tool === TOOL_RIVER)) {
                                 handleTerrainPointerDown(e, tool);
                                 try { svgRef.current.setPointerCapture(e.pointerId); } catch (err) { console.warn('[HexMap] setPointerCapture failed:', err); }
                             } else {
@@ -867,7 +870,6 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         onPointerLeave={() => {
                             setHoveredHex(null);
                         }}
-                        onWheel={handleWheel}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={handleDrop}
                         onContextMenu={(e) => e.preventDefault()}

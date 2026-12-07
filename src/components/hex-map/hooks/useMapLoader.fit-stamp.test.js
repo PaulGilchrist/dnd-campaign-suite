@@ -64,7 +64,7 @@ const characters = [{ name: 'Thorin' }];
 // loader's settle-at-mount clamp puts it): a mount of this doc normalizes to
 // itself, so any write observed below is earned by the STAMP or a real edit,
 // never by view settling.
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(24, 12), 12, 3, 40, 60);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(24, 12), 3, 40, 60);
 
 const settledDoc = (stamps = {}) => ({
     type: 'outdoor',

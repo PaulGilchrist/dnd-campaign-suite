@@ -38,7 +38,7 @@ const CHARACTERS = [{ name: 'Thorin' }];
 // loader's mount clamp point, every adoption default present, fit stamped): a
 // zero-edit open writes NOTHING, so every save observed here is one the test
 // caused (backlog 2026-11-12 VX zero-write contract).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 30, 2, -100, -50);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 2, -100, -50);
 const OUTDOOR_DOC = {
     type: 'outdoor',
     displayName: 'QA Hex Flush',

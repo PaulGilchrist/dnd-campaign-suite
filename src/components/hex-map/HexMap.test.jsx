@@ -333,12 +333,14 @@ describe('HexMap', () => {
         expect(screen.queryByTestId('marching-panel')).not.toBeInTheDocument();
     });
 
-    it('routes wheel, zoom, and reset clicks to the zoom/pan hook', () => {
+    // The wheel no longer routes through the component: useZoomPan registers
+    // its own non-passive window listener (React's root wheel listener is
+    // passive, where preventDefault is ignored). This test owns the toolbar
+    // button routing; the wheel math is pinned in the hook's own test file.
+    it('routes zoom and reset clicks to the zoom/pan hook', () => {
         const zp = makeZoomPan();
         useZoomPan.mockReturnValue(zp);
         renderMap();
-        fireEvent.wheel(mapSvg());
-        expect(zp.handleWheel).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByTestId('toolbar-zoomin'));
         expect(zp.zoomIn).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByTestId('toolbar-zoomout'));
@@ -391,6 +393,15 @@ describe('HexMap', () => {
         expect(tp.handleTerrainPointerDown).toHaveBeenCalledTimes(1);
         expect(tp.handleTerrainPointerDown.mock.calls[0][1]).toBe('paint');
         expect(zp.handlePanStart).not.toHaveBeenCalled();
+
+        // RIGHT button is the pan lane even with the paint tool armed
+        // (2026-12-07): no paint stroke, pan start carries the right press.
+        tp.handleTerrainPointerDown.mockClear();
+        fireEvent.pointerDown(mapSvg(), { button: 2, pointerId: 2 });
+        expect(tp.handleTerrainPointerDown).not.toHaveBeenCalled();
+        expect(zp.handlePanStart).toHaveBeenCalledTimes(1);
+        expect(zp.handlePanStart.mock.calls[0][0].button).toBe(2);
+        expect(screen.getByTestId('current-tool')).toHaveTextContent('paint');
     });
 
     it('dismisses POI menu and rename state via background click or menu close, not right-click', () => {

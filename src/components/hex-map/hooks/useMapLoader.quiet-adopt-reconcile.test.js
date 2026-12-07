@@ -75,7 +75,7 @@ const characters = [{ name: 'Thorin' }];
 // apply the view verbatim), so a quiet open compares byte-equal against the
 // dirty baseline and the ONLY writes these lanes observe are the
 // travelState-reconcile ones under test.
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(20, 10), 10, 3, 40, 60);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(20, 10), 3, 40, 60);
 
 const createMapData = (travelState) => ({
     type: 'outdoor',

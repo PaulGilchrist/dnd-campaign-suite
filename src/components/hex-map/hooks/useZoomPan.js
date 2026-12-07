@@ -11,13 +11,18 @@ import {
 const KEY_PAN_PX_PER_SEC = 900;
 const KEY_ZOOM_RATE = 0.9;
 
+// Wheel zoom: log-zoom per deltaY pixel (one ≈100 px mouse notch ≈ one
+// toolbar-button step), and the px-per-line normalization for deltaMode=1
+// wheel events (Firefox mouse wheels report ~3 lines per notch).
+const WHEEL_ZOOM_RATE = 0.002;
+const WHEEL_LINE_PX = 33;
+
 function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, panY, setPanY, keyboardEnabled = false, storedViewRef = null }) {
     const [panning, setPanning] = useState(null);
 
     const zoomValueRef = useRef(MIN_ZOOM);
     const panXValueRef = useRef(0);
     const panYValueRef = useRef(0);
-    const accumulatedDeltaRef = useRef(0);
 
     // Bounds/clamp/center math lives in services/maps/hexViewMath.js so the
     // loader's settle-at-mount pass computes bit-identical view bytes.
@@ -30,8 +35,8 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
     const svgHeight = gridPixelBounds.height;
 
     const clampPan = useCallback(
-        (pz, px, py) => clampHexPan(gridPixelBounds, hexRows, pz, px, py),
-        [gridPixelBounds, hexRows],
+        (pz, px, py) => clampHexPan(gridPixelBounds, pz, px, py),
+        [gridPixelBounds],
     );
 
     const centerView = useCallback(
@@ -39,25 +44,36 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
         [hexCols, hexRows],
     );
 
+    // Toolbar/button zoom anchors the CURRENT viewport center — the point in
+    // the middle of the screen stays in the middle (owner bug report
+    // 2026-12-07: the buttons used to re-center on the GRID, yanking the view
+    // away from wherever the user was looking). The same center-pin expression
+    // the keyboard zoom lane uses, with the button step factors.
+    const zoomKeepingCenter = useCallback((next) => {
+        const currentZoom = zoomValueRef.current;
+        const centerWorldX = panXValueRef.current + svgWidth / currentZoom / 2;
+        const centerWorldY = panYValueRef.current + svgHeight / currentZoom / 2;
+        const clamped = clampPan(next,
+            centerWorldX - svgWidth / next / 2,
+            centerWorldY - svgHeight / next / 2);
+        // Restate the mirrors synchronously (the sync effects below re-run
+        // them idempotently): consecutive same-tick steps must compound
+        // against the LIVE values, not the last committed ones.
+        zoomValueRef.current = next;
+        panXValueRef.current = clamped.x;
+        panYValueRef.current = clamped.y;
+        setZoom(next);
+        setPanX(clamped.x);
+        setPanY(clamped.y);
+    }, [svgWidth, svgHeight, clampPan, setZoom, setPanX, setPanY]);
+
     const zoomIn = useCallback(() => {
-        setZoom(prev => {
-            const next = Math.min(MAX_ZOOM, prev * 1.25);
-            const clamped = centerView(next);
-            setPanX(clamped.x);
-            setPanY(clamped.y);
-            return next;
-        });
-    }, [centerView, setZoom, setPanX, setPanY]);
+        zoomKeepingCenter(Math.min(MAX_ZOOM, zoomValueRef.current * 1.25));
+    }, [zoomKeepingCenter]);
 
     const zoomOut = useCallback(() => {
-        setZoom(prev => {
-            const next = Math.max(MIN_ZOOM, prev * 0.8);
-            const clamped = centerView(next);
-            setPanX(clamped.x);
-            setPanY(clamped.y);
-            return next;
-        });
-    }, [centerView, setZoom, setPanX, setPanY]);
+        zoomKeepingCenter(Math.max(MIN_ZOOM, zoomValueRef.current * 0.8));
+    }, [zoomKeepingCenter]);
 
     // Reset law (owner 2026-11-26, unified with the indoor contract): R and the
     // toolbar button restore the doc's stored/mount-adopted view bytes — the
@@ -75,7 +91,8 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
     // ── Keyboard camera lane (trackpad game-day, owner 2026-11-25) ──
     // Same contract as the indoor lane: held keys move at a constant SCREEN
     // speed (CSS px/s converted through the live viewBox), zoom pins the
-    // viewport centre, and EVERY step rides the existing clampPan so the
+    // viewport centre (as do the toolbar buttons since 2026-12-07; the wheel
+    // lane anchors the cursor). Every step rides the existing clampPan so the
     // keyboard can never push the view outside the board. Committed bytes
     // flow through the same loader setters as mouse pans, so the outdoor
     // view autosave/persistence lane is unchanged.
@@ -128,7 +145,11 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
     });
 
     const handlePanStart = useCallback((e) => {
-        if (e.button !== 0) return;
+        // LEFT-drag pans; RIGHT-drag pans too (owner 2026-12-07) — the same
+        // always-pan right button the 3D lanes advertise. Paint/POI-drag
+        // routing to the left button lives in HexMap's onPointerDown /
+        // usePoiManagement so a right press never starts a stroke or a drag.
+        if (e.button !== 0 && e.button !== 2) return;
         e.preventDefault();
         const svg = svgRef.current;
         if (!svg) return;
@@ -159,37 +180,61 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
         setPanning(null);
     }, []);
 
+    // Wheel zoom (owner bug report 2026-12-07): a plain mouse-wheel/trackpad
+    // scroll zooms, anchored at the cursor — the old gate demanded metaKey,
+    // so an ordinary scroll wheel was inert. Zoom is a continuous exponential
+    // of deltaY, so one mouse notch (≈100 px) ≈ one toolbar-button step
+    // (×1.22/×0.82) while fine trackpad deltas stay smooth; the old fixed
+    // ±5%-per-accumulator-crossing step was tuned for pinch and crawled for a
+    // wheel. Line-mode deltas (Firefox wheels) are normalized to px first.
     const handleWheel = useCallback((e) => {
-        if (!e.metaKey) return;
-        e.preventDefault();
         const svg = svgRef.current;
         if (!svg) return;
         const rect = svg.getBoundingClientRect();
         const vb = svg.viewBox.baseVal;
-        const svgX = (e.clientX - rect.left) / rect.width * vb.width;
-        const svgY = (e.clientY - rect.top) / rect.height * vb.height;
+        if (!rect.width || !rect.height || !vb.width) return;
+        // Cancels the browser's own handling (page scroll, ctrl+wheel /
+        // trackpad-pinch page zoom). Mounted via a non-passive native listener
+        // below — React's root wheel listener is passive, where a
+        // preventDefault is ignored (and logs a console intervention).
+        e.preventDefault();
+        const dy = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
         const currentZoom = zoomValueRef.current;
-        const currentPanX = panXValueRef.current;
-        const currentPanY = panYValueRef.current;
-        accumulatedDeltaRef.current += e.deltaY;
-        const accumulated = accumulatedDeltaRef.current;
-        const ZOOM_THRESHOLD = 20;
-        let factor = 1;
-        if (accumulated < -ZOOM_THRESHOLD) {
-            factor = 1.05;
-            accumulatedDeltaRef.current = 0;
-        } else if (accumulated > ZOOM_THRESHOLD) {
-            factor = 0.95;
-            accumulatedDeltaRef.current = 0;
-        }
-        const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom * factor));
-        const newPanX = svgX - (svgX - currentPanX) * (currentZoom / newZoom);
-        const newPanY = svgY - (svgY - currentPanY) * (currentZoom / newZoom);
-        const clamped = clampPan(newZoom, newPanX, newPanY);
+        const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
+            currentZoom * Math.exp(-dy * WHEEL_ZOOM_RATE)));
+        // World point under the cursor: viewBox origin (the pan) plus the
+        // cursor's fraction of the visible span. Anchor-zoom keeps it fixed:
+        // pan' = world − (world − pan) × (currentZoom / newZoom).
+        const worldX = panXValueRef.current + (e.clientX - rect.left) / rect.width * vb.width;
+        const worldY = panYValueRef.current + (e.clientY - rect.top) / rect.height * vb.height;
+        const clamped = clampPan(newZoom,
+            worldX - (worldX - panXValueRef.current) * (currentZoom / newZoom),
+            worldY - (worldY - panYValueRef.current) * (currentZoom / newZoom));
+        // Synchronous mirror restatement (see zoomKeepingCenter): rapid wheel
+        // events inside one commit window must compound, not restart.
+        zoomValueRef.current = newZoom;
+        panXValueRef.current = clamped.x;
+        panYValueRef.current = clamped.y;
         setZoom(newZoom);
         setPanX(clamped.x);
         setPanY(clamped.y);
     }, [clampPan, setZoom, setPanX, setPanY, svgRef]);
+
+    // The listener lives on `window` (not the svg's React onWheel) so it can
+    // be non-passive — preventDefault above is what stops ctrl+wheel from
+    // zooming the whole browser page. The window scope also sidesteps a mount
+    // race: this hook renders while `loading` is true and the <svg> does not
+    // exist yet, so a ref-attach effect could miss the mount entirely; here
+    // the guard checks the live ref per event.
+    useEffect(() => {
+        const onNativeWheel = (e) => {
+            const svg = svgRef.current;
+            if (!svg || !svg.contains(e.target)) return;
+            handleWheel(e);
+        };
+        window.addEventListener('wheel', onNativeWheel, { passive: false });
+        return () => window.removeEventListener('wheel', onNativeWheel);
+    }, [svgRef, handleWheel]);
 
     useEffect(() => { zoomValueRef.current = zoom; }, [zoom]);
     useEffect(() => { panXValueRef.current = panX; }, [panX]);

@@ -8,19 +8,23 @@ import { VIEW_RESET_ZOOM } from '../../../services/maps/hexViewMath.js';
 
 // Zoom contract (product constants, pinned here deliberately — they are the
 // behavior under test, not implementation details): toolbar buttons step the
-// zoom by x1.25 / x0.8; trackpad wheel zooms +/-5% each time the accumulated
-// deltaY crosses +/-20. MIN/MAX come from the real config, never fixtures.
+// zoom by x1.25 / x0.8, anchoring the CURRENT viewport centre (owner bug
+// report 2026-12-07: they used to re-center on the grid, yanking the view
+// away from wherever the user was looking); the plain mouse wheel/trackpad
+// scroll zooms exponentially — log-zoom = -deltaY × WHEEL_ZOOM_RATE, no
+// modifier required. MIN/MAX come from the real config, never fixtures.
 const ZOOM_IN_STEP = 1.25;
 const ZOOM_OUT_STEP = 0.8;
-const WHEEL_STEP = 1.05;
-const WHEEL_ZOOM_OUT_STEP = 0.95;
+const WHEEL_ZOOM_RATE = 0.002;
+const WHEEL_LINE_PX = 33;
 
 // Golden values use toBeCloseTo(..., 3) tolerance to absorb float noise;
 // everything else is derived from HEX_SIZE / MIN_ZOOM / MAX_ZOOM or from the
 // hook's own exposed bounds/centerView/clampPan (cross-checks, not re-clamps).
-// Routing of DOM wheel/click events to these handlers is owned by the
-// container test (HexMap.test.jsx 'routes wheel, zoom, and reset clicks');
-// zoom-% display by HexMapToolbar.test.jsx. This file owns the math/state.
+// Zoom/reset BUTTON routing is owned by the container test (HexMap.test.jsx
+// 'routes zoom and reset clicks'); the wheel reaches the hook through its own
+// non-passive window listener (useEffect in useZoomPan.js). This file owns
+// the math/state.
 
 const createSvgRef = (overrides = {}) => ({
     current: {
@@ -64,12 +68,12 @@ const renderGrid = (cols, rows) =>
         return useZoomPan({ svgRef: createSvgRef(), hexCols: cols, hexRows: rows, zoom, setZoom, panX, setPanX, panY, setPanY });
     }, { initialProps: { cols, rows } });
 
-const wheelEvent = (deltaY) => ({
-    metaKey: true,
+const wheelEvent = (deltaY, overrides = {}) => ({
     deltaY,
     clientX: 100,
     clientY: 100,
     preventDefault: vi.fn(),
+    ...overrides,
 });
 
 describe('useZoomPan', () => {
@@ -115,8 +119,13 @@ describe('useZoomPan', () => {
         const max = result.current.clampPan(8, 1e6, 1e6);
         expect(min.x).toBeLessThan(max.x);
         expect(min.y).toBeLessThan(max.y);
-        // Golden: right edge of the 10x10 grid at zoom 8 minus the pan margin.
-        expect(max.x).toBeCloseTo(399.4542, 3);
+        // Golden: at zoom 8 of a 10x10 grid the brackets run the FULL board —
+        // viewport-left aligned to the grid's left edge, viewport-right to its
+        // right edge (the old margin-inset brackets hid ~30% of the width and
+        // the entire top/bottom rims; the 2026-12-07 clamp fix ends at the
+        // edges themselves).
+        expect(max.x).toBeCloseTo(633.2811, 3);
+        expect(min.x).toBeCloseTo(-25.9808, 3);
         // Saturating: pushing further out never moves further — edges are stable.
         expect(result.current.clampPan(8, 1e6 + 1, 1e6 + 1)).toEqual(max);
         expect(result.current.clampPan(8, -1e6 - 1, -1e6 - 1)).toEqual(min);
@@ -131,31 +140,60 @@ describe('useZoomPan', () => {
         expect(c.y + b.height / 4 / 2).toBeCloseTo(b.centerY, 6);
     });
 
-    it('steps zoom, re-centers every transition, clamps at MAX/MIN, and resetView falls back to legacy geometry with no stored view', () => {
+    it('steps zoom, pins the viewport centre, clamps at MAX/MIN, and resetView falls back to legacy geometry with no stored view', () => {
         const { result, hostRef } = setup({ initialZoom: 4, initialPanX: 300, initialPanY: 150 });
+        const w = result.current.svgWidth;
+        const h = result.current.svgHeight;
+        // The button law (2026-12-07): the world point at screen centre stays
+        // at screen centre across a step — pan' = centre − newSpan/2, clamped.
+        const centerOf = (z, px, py) => ({ x: px + w / z / 2, y: py + h / z / 2 });
+        const stepPin = (before, nextZoom) => {
+            const c = centerOf(before.zoom, before.panX, before.panY);
+            return result.current.clampPan(
+                nextZoom,
+                c.x - w / nextZoom / 2,
+                c.y - h / nextZoom / 2,
+            );
+        };
+        const snapshot = () => ({ zoom: hostRef.zoom, panX: hostRef.panX, panY: hostRef.panY });
 
+        let before = snapshot();
         act(() => { result.current.zoomIn(); });
         expect(hostRef.zoom).toBeCloseTo(4 * ZOOM_IN_STEP, 10);
-        let c = result.current.centerView(hostRef.zoom);
-        expect(hostRef.panX).toBeCloseTo(c.x, 6);
-        expect(hostRef.panY).toBeCloseTo(c.y, 6);
+        let p = stepPin(before, hostRef.zoom);
+        expect(hostRef.panX).toBeCloseTo(p.x, 9);
+        expect(hostRef.panY).toBeCloseTo(p.y, 9);
+        // The screen centre did not move, and it is NOT the retired
+        // grid-recenter law (centerView would have yanked the pan).
+        expect(centerOf(hostRef.zoom, hostRef.panX, hostRef.panY).x)
+            .toBeCloseTo(centerOf(4, 300, 150).x, 6);
+        const c = result.current.centerView(hostRef.zoom);
+        expect(hostRef.panX).not.toBeCloseTo(c.x, 6);
 
+        before = snapshot();
         act(() => { result.current.zoomOut(); });
         expect(hostRef.zoom).toBeCloseTo(5 * ZOOM_OUT_STEP, 10);
-        c = result.current.centerView(hostRef.zoom);
-        expect(hostRef.panX).toBeCloseTo(c.x, 6);
-        expect(hostRef.panY).toBeCloseTo(c.y, 6);
+        p = stepPin(before, hostRef.zoom);
+        expect(hostRef.panX).toBeCloseTo(p.x, 9);
+        expect(hostRef.panY).toBeCloseTo(p.y, 9);
 
-        // Clamps at MAX_ZOOM (config) and still re-centers while held at the cap.
+        // Clamps at MAX_ZOOM (config) and keeps the centre pinned while held
+        // at the cap; committed pan stays inside its own bracket (idempotent).
         act(() => { for (let i = 0; i < 10; i++) result.current.zoomIn(); });
         expect(hostRef.zoom).toBe(MAX_ZOOM);
-        c = result.current.centerView(MAX_ZOOM);
-        expect(hostRef.panX).toBeCloseTo(c.x, 6);
-        expect(hostRef.panY).toBeCloseTo(c.y, 6);
+        expect(result.current.clampPan(MAX_ZOOM, hostRef.panX, hostRef.panY))
+            .toEqual({ x: hostRef.panX, y: hostRef.panY });
+        const screenCentre = centerOf(4, 300, 150);
+        expect(centerOf(MAX_ZOOM, hostRef.panX, hostRef.panY).x).toBeCloseTo(screenCentre.x, 6);
+        expect(centerOf(MAX_ZOOM, hostRef.panX, hostRef.panY).y).toBeCloseTo(screenCentre.y, 6);
 
         // Steps down from the cap and clamps at MIN_ZOOM (config).
+        before = snapshot();
         act(() => { result.current.zoomOut(); });
         expect(hostRef.zoom).toBeCloseTo(MAX_ZOOM * ZOOM_OUT_STEP, 10);
+        p = stepPin(before, hostRef.zoom);
+        expect(hostRef.panX).toBeCloseTo(p.x, 9);
+        expect(hostRef.panY).toBeCloseTo(p.y, 9);
         act(() => { for (let i = 0; i < 25; i++) result.current.zoomOut(); });
         expect(hostRef.zoom).toBe(MIN_ZOOM);
 
@@ -186,11 +224,19 @@ describe('useZoomPan', () => {
         const svgRef = createSvgRef({ viewBox: { baseVal: { x: 0, y: 0, width: 1200, height: 600 } } });
         const { result, hostRef } = setup({ svgRef, initialZoom: 8, initialPanX: 300, initialPanY: 150 });
 
-        // Non-left buttons are ignored, event not swallowed.
+        // Non-left, non-right buttons are ignored, event not swallowed.
+        const middleClick = { button: 1, clientX: 200, clientY: 100, preventDefault: vi.fn() };
+        act(() => { result.current.handlePanStart(middleClick); });
+        expect(result.current.panning).toBeNull();
+        expect(middleClick.preventDefault).not.toHaveBeenCalled();
+
+        // RIGHT-press pans too (2026-12-07 right-drag lane): same capture as left.
         const rightClick = { button: 2, clientX: 200, clientY: 100, preventDefault: vi.fn() };
         act(() => { result.current.handlePanStart(rightClick); });
+        expect(rightClick.preventDefault).toHaveBeenCalled();
+        expect(result.current.panning).toEqual({ startX: 400, startY: 200, startPanX: 300, startPanY: 150 });
+        act(() => { result.current.handlePanEnd(); });
         expect(result.current.panning).toBeNull();
-        expect(rightClick.preventDefault).not.toHaveBeenCalled();
 
         // Left-press captures the click in SVG coords plus the current pan.
         const start = { button: 0, clientX: 200, clientY: 100, preventDefault: vi.fn() };
@@ -224,67 +270,79 @@ describe('useZoomPan', () => {
     });
 
     describe('wheel zoom', () => {
-        it('requires metaKey, steps +/-5% only when the accumulator crosses +/-20, clamps at MIN_ZOOM', () => {
+        it('zooms exponentially on a plain (unmodified) wheel, honors modifier and line-mode gestures, clamps at MIN_ZOOM', () => {
             const { result, hostRef } = setup({ initialZoom: 3 });
 
-            // No metaKey: fully ignored, browser keeps its native scroll.
-            const plain = { metaKey: false, deltaY: -500, clientX: 100, clientY: 100, preventDefault: vi.fn() };
-            act(() => { result.current.handleWheel(plain); });
-            expect(plain.preventDefault).not.toHaveBeenCalled();
-            expect(hostRef.zoom).toBe(3);
-            expect(hostRef.panX).toBe(0);
-            expect(hostRef.panY).toBe(0);
+            // A mouse-wheel notch down (positive deltaY, NO modifier) zooms
+            // out exponentially and cancels the browser's default (2026-12-07:
+            // the plain wheel used to be inert behind a metaKey gate).
+            const down = wheelEvent(100);
+            act(() => { result.current.handleWheel(down); });
+            expect(down.preventDefault).toHaveBeenCalled();
+            const outFactor = Math.exp(-100 * WHEEL_ZOOM_RATE);
+            expect(hostRef.zoom).toBeCloseTo(3 * outFactor, 10);
 
-            // Accumulating to exactly -20 does not fire; crossing it fires one +5% step.
-            act(() => {
-                result.current.handleWheel(wheelEvent(-10));
-                result.current.handleWheel(wheelEvent(-10));
-            });
-            expect(hostRef.zoom).toBe(3);
-            act(() => { result.current.handleWheel(wheelEvent(-1)); });
-            expect(hostRef.zoom).toBeCloseTo(3 * WHEEL_STEP, 10);
+            // A notch up compounding on it returns to the start zoom.
+            act(() => { result.current.handleWheel(wheelEvent(-100)); });
+            expect(hostRef.zoom).toBeCloseTo(3 * outFactor * Math.exp(100 * WHEEL_ZOOM_RATE), 10);
 
-            // Accumulator resets on firing, so further gestures compound steps.
-            // (Each firing gesture gets its own act() so the hook's zoom-ref
-            // sync effect commits the new zoom before the next gesture reads it.)
-            for (let i = 0; i < 2; i++) {
-                act(() => { result.current.handleWheel(wheelEvent(-21)); });
-            }
-            expect(hostRef.zoom).toBeCloseTo(3 * WHEEL_STEP ** 3, 10);
+            // Modifier wheels (trackpad pinch / cmd+scroll) behave identically.
+            act(() => { result.current.handleWheel(wheelEvent(-50, { metaKey: true })); });
+            expect(hostRef.zoom).toBeCloseTo(3 * Math.exp(50 * WHEEL_ZOOM_RATE), 10);
 
-            // Sign flips: positive deltas below threshold idle, crossing zooms out one step.
-            act(() => { result.current.handleWheel(wheelEvent(10)); });
-            expect(hostRef.zoom).toBeCloseTo(3 * WHEEL_STEP ** 3, 10);
-            act(() => { result.current.handleWheel(wheelEvent(15)); });
-            expect(hostRef.zoom).toBeCloseTo(3 * WHEEL_STEP ** 3 * WHEEL_ZOOM_OUT_STEP, 10);
+            // Line-mode deltas (Firefox wheels report ~3 lines per notch) are
+            // normalized to pixels before the rate.
+            act(() => { result.current.handleWheel(wheelEvent(-3, { deltaMode: 1 })); });
+            expect(hostRef.zoom).toBeCloseTo(3 * Math.exp(50 * WHEEL_ZOOM_RATE) * Math.exp(3 * WHEEL_LINE_PX * WHEEL_ZOOM_RATE), 10);
 
             // Repeated large out-gestures saturate at MIN_ZOOM (real config
-            // value — 0.25 since the mount-fit floor drop, so ~59 steps of
-            // ×0.95 from the current zoom are needed to bottom out).
-            for (let i = 0; i < 60; i++) {
+            // value, reached from 3 in a handful of ×500-px gestures).
+            for (let i = 0; i < 20; i++) {
                 act(() => { result.current.handleWheel(wheelEvent(500)); });
             }
             expect(hostRef.zoom).toBe(MIN_ZOOM);
         });
 
         it('anchors the point under the cursor across gestures and clamps at MAX_ZOOM', () => {
-            const { result, hostRef } = setup({ initialZoom: 4, initialPanX: 300, initialPanY: 150 });
-            const svgX = 200;
-            const svgY = 100;
-            const event = { metaKey: true, deltaY: -21, clientX: svgX, clientY: svgY, preventDefault: vi.fn() };
+            // Self-consistent svg: viewBox span = boardSpan / zoom with the
+            // pan as origin — the production binding (HexMap.jsx's viewBox
+            // string). Rect 600×300 at the origin, so the cursor at client
+            // (100, 100) sits at the fixed fraction (1/6, 1/3) of the VISIBLE
+            // span; the camera law pins the world point at that fraction.
+            const svgRef = {
+                current: {
+                    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 300 }),
+                    get viewBox() {
+                        return { baseVal: {
+                            x: hostRef.panX, y: hostRef.panY,
+                            width: hostRef.w / hostRef.zoom, height: hostRef.h / hostRef.zoom,
+                        } };
+                    },
+                },
+            };
+            const utils = setup({ svgRef, initialZoom: 4, initialPanX: 300, initialPanY: 150 });
+            const { result, hostRef } = utils;
+            hostRef.w = result.current.svgWidth;
+            hostRef.h = result.current.svgHeight;
+            const worldUnderCursor = () => ({
+                x: hostRef.panX + (100 / 600) * hostRef.w / hostRef.zoom,
+                y: hostRef.panY + (100 / 300) * hostRef.h / hostRef.zoom,
+            });
 
-            // After each gesture, the world point under the cursor is unmoved:
-            // (cursor - pan) * zoom stays constant across the zoom change.
-            act(() => { result.current.handleWheel(event); });
-            expect(hostRef.zoom).toBeCloseTo(4 * WHEEL_STEP, 10);
-            expect((svgX - hostRef.panX) * hostRef.zoom).toBeCloseTo((svgX - 300) * 4, 5);
-            expect((svgY - hostRef.panY) * hostRef.zoom).toBeCloseTo((svgY - 150) * 4, 5);
+            // Gesture 1: the world point under the cursor is unchanged.
+            const anchor = worldUnderCursor();
+            act(() => { result.current.handleWheel(wheelEvent(-21)); });
+            expect(hostRef.zoom).toBeCloseTo(4 * Math.exp(21 * WHEEL_ZOOM_RATE), 10);
+            expect(worldUnderCursor().x).toBeCloseTo(anchor.x, 6);
+            expect(worldUnderCursor().y).toBeCloseTo(anchor.y, 6);
 
-            // The next gesture anchors against the latest pan, not the original.
-            act(() => { result.current.handleWheel(event); });
-            expect(hostRef.zoom).toBeCloseTo(4 * WHEEL_STEP ** 2, 10);
-            expect((svgX - hostRef.panX) * hostRef.zoom).toBeCloseTo((svgX - 300) * 4, 5);
-            expect((svgY - hostRef.panY) * hostRef.zoom).toBeCloseTo((svgY - 150) * 4, 5);
+            // Gesture 2 compounds against the LATEST committed view (the
+            // handler re-anchors every gesture from live state, and the
+            // synchronous ref restatement keeps same-tick gestures compounding).
+            act(() => { result.current.handleWheel(wheelEvent(-21)); });
+            expect(hostRef.zoom).toBeCloseTo(4 * Math.exp(21 * WHEEL_ZOOM_RATE) ** 2, 10);
+            expect(worldUnderCursor().x).toBeCloseTo(anchor.x, 6);
+            expect(worldUnderCursor().y).toBeCloseTo(anchor.y, 6);
 
             // Repeated large in-gestures saturate at MAX_ZOOM (real config value).
             for (let i = 0; i < 20; i++) {

@@ -109,7 +109,7 @@ function settleLoadedView(loadedGridSize, { loadedZoom, loadedPanX, loadedPanY, 
         const centered = centerHexView(hexCols, loadedGridSize, VIEW_RESET_ZOOM);
         return { zoom: VIEW_RESET_ZOOM, panX: centered.x, panY: centered.y };
     }
-    const clamped = clampHexPan(hexGridPixelBounds(hexCols, loadedGridSize), loadedGridSize, loadedZoom, loadedPanX, loadedPanY);
+    const clamped = clampHexPan(hexGridPixelBounds(hexCols, loadedGridSize), loadedZoom, loadedPanX, loadedPanY);
     return { zoom: loadedZoom, panX: clamped.x, panY: clamped.y };
 }
 

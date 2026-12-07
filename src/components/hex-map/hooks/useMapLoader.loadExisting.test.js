@@ -63,7 +63,7 @@ const CENTER_POS = {
 // computes, so the view leg no longer re-dirties the baseline one commit late.
 const settledView = (gridSize, zoom, panX, panY) => {
     const z = Math.max(MIN_ZOOM, zoom);
-    const p = clampHexPan(hexGridPixelBounds(gridSize * GRID_COLS_MULTIPLIER, gridSize), gridSize, z, panX, panY);
+    const p = clampHexPan(hexGridPixelBounds(gridSize * GRID_COLS_MULTIPLIER, gridSize), z, panX, panY);
     return { zoom: z, panX: p.x, panY: p.y };
 };
 const centeredView = (gridSize) => {

@@ -43,7 +43,7 @@ const CHARACTERS = ['AasimarTest', 'CelestialWarlock', 'ElderPaladin', 'HexWarlo
     .map(name => ({ name }));
 
 // Disk baseline both tabs share at mount (fully-settled view ⇒ quiet open).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 30, 2, -100, -50);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 2, -100, -50);
 const BASE_ORDER = ['AasimarTest', 'CelestialWarlock', 'ElderPaladin', 'HexWarlock', 'FeyRanger'];
 const OUTDOOR_DOC = {
     type: 'outdoor',

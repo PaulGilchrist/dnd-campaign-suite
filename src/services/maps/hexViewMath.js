@@ -56,59 +56,52 @@ export function hexGridPixelBounds(hexCols, hexRows) {
 }
 
 // The pan bracket clampHexPan saturates against: the legal pan range per axis
-// at a given zoom (margins derived from hexRows exactly as the interactive
-// lane computes them). Shared with isHexPanClampPinned so the hint chip's
-// dim state and the pan handler read the SAME clamp math — arithmetic order
-// is token-identical to the original inline computation, so bytes are unchanged.
-function hexPanBrackets(bounds, hexRows, pz) {
+// at a given zoom — the viewport may align with the board EDGES and never
+// travel past them, so every cell and POI is reachable at every zoom while the
+// background outside the board never scrolls into view. (The brackets used to
+// inset by margins scaled with hexRows; on the world-scale boards that dead-
+// zone hid ~20% of the map on every side — the Faerûn north rim with Icewind
+// Dale was unreachable at full zoom, owner bug report 2026-12-07.) Shared with
+// isHexPanClampPinned so the hint chip's dim state and the pan handler read
+// the SAME clamp math.
+function hexPanBrackets(bounds, pz) {
     const viewW = bounds.width / pz;
     const viewH = bounds.height / pz;
-    const sqrt3 = Math.sqrt(3);
-    const hexW = sqrt3 * HEX_SIZE;
-    const hexH = 1.5 * HEX_SIZE;
-    const marginX = ((hexRows - 1) / 2 || 0.5) * hexW;
-    const marginY = (hexRows / 4 - 1 || 0.5) * hexH;
-
-    const gridLeft = bounds.offsetX + marginX;
-    const gridRight = bounds.offsetX + bounds.width - marginX;
-    const gridTop = bounds.offsetY + marginY;
-    const gridBottom = bounds.offsetY + bounds.height - marginY;
-
     return {
         viewW, viewH,
-        minPanX: gridLeft,
-        maxPanX: gridRight - viewW,
-        minPanY: gridTop,
-        maxPanY: gridBottom - viewH,
+        minPanX: bounds.offsetX,
+        maxPanX: bounds.offsetX + bounds.width - viewW,
+        minPanY: bounds.offsetY,
+        maxPanY: bounds.offsetY + bounds.height - viewH,
     };
 }
 
-// True when pan is clamp-PINNED at this zoom: BOTH brackets are inverted
-// (max < min — the whole grid span fits inside the viewport), so every pan
-// delta answers with the same centered value and the WASD/arrow keys honestly
-// move nothing. This is the fit-zoom regime; zooming in frees the axes and
-// the predicate flips back to false. Pure, so the hint chip can dim the pan
-// clause from the same math the pan handler uses (hex WSAD hint backlog
-// 2026-11-26).
-export function isHexPanClampPinned(bounds, hexRows, zoom) {
-    const { minPanX, maxPanX, minPanY, maxPanY } = hexPanBrackets(bounds, hexRows, zoom);
-    return maxPanX < minPanX && maxPanY < minPanY;
+// True when pan is clamp-PINNED at this zoom: BOTH brackets are inverted or
+// degenerate (max <= min — the whole grid span fits inside the viewport), so
+// every pan delta answers with the same centered value and the WASD/arrow keys
+// honestly move nothing. This is the fit-zoom regime; zooming in frees the
+// axes and the predicate flips back to false. Pure, so the hint chip can dim
+// the pan clause from the same math the pan handler uses (hex WSAD hint
+// backlog 2026-11-26).
+export function isHexPanClampPinned(bounds, zoom) {
+    const { minPanX, maxPanX, minPanY, maxPanY } = hexPanBrackets(bounds, zoom);
+    return maxPanX <= minPanX && maxPanY <= minPanY;
 }
 
-// Clamp a pan origin so the viewport keeps grid coverage (margins derived from
-// hexRows exactly as the interactive lane computes them).
-export function clampHexPan(bounds, hexRows, pz, px, py) {
-    const { viewW, viewH, minPanX, maxPanX, minPanY, maxPanY } = hexPanBrackets(bounds, hexRows, pz);
+// Clamp a pan origin so the viewport covers board edges, never beyond them.
+export function clampHexPan(bounds, pz, px, py) {
+    const { viewW, viewH, minPanX, maxPanX, minPanY, maxPanY } = hexPanBrackets(bounds, pz);
 
-    // Inverted bracket (max < min): the whole grid span already fits inside the
-    // viewport (the mount auto-fit's zoom lives here — XF backlog 2026-11-16).
-    // No saturated pan exists, so the old min-of-max used to STICK the view at
-    // the right/bottom edge and park left/top-row POIs off-screen. Center the
-    // board instead, via the exact `centerHexView` expression (centerX − view/2)
-    // so loader-settle and layout-fit bytes stay bit-identical.
+    // Degenerate/inverted bracket (max <= min): the whole grid span already
+    // fits inside the viewport (the mount auto-fit's zoom lives here — XF
+    // backlog 2026-11-16). No saturated pan exists, so the old min-of-max used
+    // to STICK the view at the right/bottom edge and park left/top-row POIs
+    // off-screen. Center the board instead, via the exact `centerHexView`
+    // expression (centerX − view/2) so loader-settle and layout-fit bytes stay
+    // bit-identical.
     return {
-        x: maxPanX < minPanX ? bounds.centerX - viewW / 2 : Math.min(maxPanX, Math.max(minPanX, px)),
-        y: maxPanY < minPanY ? bounds.centerY - viewH / 2 : Math.min(maxPanY, Math.max(minPanY, py)),
+        x: maxPanX <= minPanX ? bounds.centerX - viewW / 2 : Math.min(maxPanX, Math.max(minPanX, px)),
+        y: maxPanY <= minPanY ? bounds.centerY - viewH / 2 : Math.min(maxPanY, Math.max(minPanY, py)),
     };
 }
 
@@ -119,7 +112,7 @@ export function centerHexView(hexCols, hexRows, targetZoom) {
     const vh = bounds.height / targetZoom;
     const cx = bounds.centerX - vw / 2;
     const cy = bounds.centerY - vh / 2;
-    return clampHexPan(bounds, hexRows, targetZoom, cx, cy);
+    return clampHexPan(bounds, targetZoom, cx, cy);
 }
 
 // The R / toolbar-reset target (owner decision 2026-11-26: the hex law UNIFIES

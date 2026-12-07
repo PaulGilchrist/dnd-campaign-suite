@@ -114,7 +114,7 @@ describe('clampHexPan inverted bracket (whole span fits the viewport)', () => {
         // at the right edge and parked left/top POIs off-screen.
         const centered = centerHexView(HEX_COLS, GRID_SIZE, fit.zoom);
         for (const [px, py] of [[-100000, -100000], [100000, 100000]]) {
-            const clamped = clampHexPan(b, GRID_SIZE, fit.zoom, px, py);
+            const clamped = clampHexPan(b, fit.zoom, px, py);
             expect(clamped.x).toBe(centered.x);
             expect(clamped.y).toBe(centered.y);
         }
@@ -129,8 +129,8 @@ describe('isHexPanClampPinned', () => {
 
     it('pinned in the fit regime, mobile after zooming in past it', () => {
         const fit = fitHexView(HEX_COLS, GRID_SIZE, 1548, 895);
-        expect(isHexPanClampPinned(b, GRID_SIZE, fit.zoom)).toBe(true);
-        expect(isHexPanClampPinned(b, GRID_SIZE, VIEW_RESET_ZOOM)).toBe(false);
+        expect(isHexPanClampPinned(b, fit.zoom)).toBe(true);
+        expect(isHexPanClampPinned(b, VIEW_RESET_ZOOM)).toBe(false);
     });
 
     it('pinned ⟺ clampHexPan answers extreme pan deltas identically', () => {
@@ -140,9 +140,9 @@ describe('isHexPanClampPinned', () => {
         for (const [cols, rows] of [[HEX_COLS, GRID_SIZE], [24, 12]]) {
             const bounds = hexGridPixelBounds(cols, rows);
             for (const zoom of [0.95, 1, 1.2, 1.6, 2, 4]) {
-                const pinned = isHexPanClampPinned(bounds, rows, zoom);
-                const a = clampHexPan(bounds, rows, zoom, -1e6, -1e6);
-                const c = clampHexPan(bounds, rows, zoom, 1e6, 1e6);
+                const pinned = isHexPanClampPinned(bounds, zoom);
+                const a = clampHexPan(bounds, zoom, -1e6, -1e6);
+                const c = clampHexPan(bounds, zoom, 1e6, 1e6);
                 expect(pinned).toBe(a.x === c.x && a.y === c.y);
             }
         }
