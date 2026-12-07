@@ -4,7 +4,7 @@ import MetamagicPopup from './popups/MetamagicPopup.jsx'
 import SpellDetailPopup from './char-spells/SpellDetailPopup.jsx'
 import HexAbilityModal from './modals/HexAbilityModal.jsx'
 import SecondaryTargetModal from './modals/shared/SecondaryTargetModal.jsx'
-import { markDeadHealTargets } from '../../services/automation/handlers/healing/liveTargetHp.js'
+import { reanchorTargetsToLiveBoard } from '../../services/automation/handlers/healing/liveTargetHp.js'
 import CreatureSelectionModal from './modals/shared/CreatureSelectionModal.jsx'
 import TargetSpellPopups from './char-spells/TargetSpellPopups.jsx'
 
@@ -132,10 +132,20 @@ function BonusActionTargetModals({ hordeBreakerTargets, setHordeBreakerTargets, 
                     confirmIcon="fa-tree"
                 />
             )}
+            {/* Heal lane (run BK heal-picker affordance improve): mirror the
+                Aura of Vitality pattern — candidates re-anchor onto live board
+                HP (which also stamps dead rows, replacing the bare
+                markDeadHealTargets pass) and the picker arms liveHp +
+                fullHpCue, so rows show live HP and full-HP candidates are
+                disclosed `At full HP` before the commit CTA. Cue informs
+                only; the dead-row gate from cb7d50729 rides the stamp. */}
             {pendingHealingWord && (
                 <SecondaryTargetModal
                     title="Healing Word"
-                    targets={markDeadHealTargets(pendingHealingWord.creatureTargets.map(name => ({ name, type: 'creature' })), campaignName)}
+                    targets={reanchorTargetsToLiveBoard(pendingHealingWord.creatureTargets.map(name => ({ name, type: 'creature' })), campaignName)}
+                    campaignName={campaignName}
+                    liveHp={true}
+                    fullHpCue={true}
                     onTargetSelected={(targetName) => handleHealingWordConfirm({ targetName })}
                     onSkip={handleHealingWordSkip}
                     description="Choose a creature within range. The target regains hit points equal to the roll of your dice plus your spellcasting ability modifier."
