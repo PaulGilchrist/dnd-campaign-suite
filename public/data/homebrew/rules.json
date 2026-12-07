@@ -1,0 +1,494 @@
+{
+  "version": 1,
+  "description": "Optional homebrew rules for the D&D Campaign Suite. Each entry is a toggleable rule: `enabled` is the global default (false), and `params` holds the machine-readable values that enforcement code will read later. Prose lives in `description`; numbers and tables live in `params`.",
+  "rules": [
+    {
+      "id": "backstab",
+      "name": "Backstab",
+      "category": "combat",
+      "enabled": false,
+      "origin": "Old-school backstab variants in the spirit of AD&D 1e; replaces the DMG optional Flanking rule",
+      "description": "A blow struck into a target's blind arc is far more dangerous than one taken head-on. When an attacker strikes a target from behind — on a grid, the square or hex directly opposite the target's facing, or as the GM rules when facing is not tracked — the attack gains a +2 bonus to the attack roll, and the target gains no benefit from any shield it is wielding: the shield's AC bonus is ignored against this attack.\n\nA backstab can only be attempted when the target is caught off guard: either the target is distracted (blinded, deafened, frightened, grappled, incapacitated, paralyzed, petrified, restrained, stunned, or unconscious) or the attacker is invisible or otherwise unseen by the target.\n\nThis rule replaces the DMG optional Flanking rule. When Backstab is enabled, flanking is not used: merely sharing a space opposite a target's enemy no longer grants advantage by itself.",
+      "params": {
+        "toHitBonus": 2,
+        "ignoreShieldAcBonus": true,
+        "distractedConditions": [
+          "blinded",
+          "deafened",
+          "frightened",
+          "grappled",
+          "incapacitated",
+          "paralyzed",
+          "petrified",
+          "restrained",
+          "stunned",
+          "unconscious"
+        ],
+        "orAttackerInvisible": true,
+        "replaces": "flanking"
+      }
+    },
+    {
+      "id": "minions",
+      "name": "Minions",
+      "category": "combat",
+      "enabled": false,
+      "origin": "Old-school “mooks fall in one hit” pacing rule",
+      "description": "Big fights stay fast by letting the weak fall quickly. A creature counts as a minion when its challenge rating is 1/4 or lower, or when the GM flags it as a minion.\n\nA minion is destroyed the first time it takes damage from any source — a successful weapon attack, a spell's damage, or a creature failing a save against a damaging effect. A minion's hit points are not whittled down; one hit ends it. Damage dealt on a successful save (half damage) still destroys a minion. Minions still roll saves against effects that deal no damage.\n\nThe rule exists to keep large combats moving: a swarm of twenty mooks resolves in a few swings instead of twenty grinding exchanges.",
+      "params": {
+        "maxChallengeRating": 0.25,
+        "destroyedOnAnyDamage": true
+      }
+    },
+    {
+      "id": "exploration-turns",
+      "name": "Exploration Turns",
+      "category": "exploration",
+      "enabled": false,
+      "origin": "Old-school dungeon-crawl turn; action catalog merged in from exploration-turn-actions.json",
+      "description": "Outside combat, time is measured in exploration turns of 10 minutes each — the classic dungeon-crawl turn. An exploration turn is the unit in which travel, exploration, and light sources are tracked.\n\nActivities are resolved one per turn: searching a room, listening at a door, mapping an area, scouting ahead, forcing a door, and so on. The actionCatalog lists what a party can do in a single turn and what each action allows and forbids.\n\nA torch burns for 1 hour — 6 exploration turns. When the sixth turn ends the torch has burned out and the party must relight or replace it (preparing or swapping a light source is itself a turn action). Other light sources convert to turns by their listed duration: a hooded lantern's 6 hours is 36 turns.\n\nRations, water, and forced marches are tracked in turns and hours as the GM requires.",
+      "params": {
+        "turnLengthMinutes": 10,
+        "lightSources": {
+          "torch": {
+            "durationMinutes": 60,
+            "turns": 6
+          }
+        },
+        "actionCatalog": [
+          {
+            "id": "search-room",
+            "title": "Search a Room",
+            "description": "Thoroughly search one room or area up to about 10 ft x 10 ft for hidden items, secret compartments, or concealed treasure. Allowed: examining furniture, floors, walls, and containers within that area, and moving objects to look behind or under them. Not allowed: searching a second area in the same turn, searching for traps or secret doors beyond what the area contains (use the dedicated actions), or finding things that are not physically present. Larger rooms take one turn per 10 ft x 10 ft section."
+          },
+          {
+            "id": "search-secret-doors",
+            "title": "Search for Secret Doors",
+            "description": "Carefully examine one 10 ft section of wall, floor, or ceiling for hidden doors, levers, or passages by tapping, probing, and feeling for drafts. Allowed: one 10 ft section per turn, with a chance of success based on the party's skill or the referee's ruling. Not allowed: automatically finding a secret door that exists, searching more than one section, or opening a discovered door in the same turn (opening it is a separate action)."
+          },
+          {
+            "id": "search-traps",
+            "title": "Search for Traps",
+            "description": "Inspect one specific object or 10 ft section (a door, chest, lock, or corridor stretch) for traps and triggers. Allowed: visual and tactile inspection, probing with a pole or dagger, and testing floor stones. Not allowed: disarming the trap in the same turn (that is a separate action), inspecting multiple targets, or learning what a trap does without finding it first. Failing to find a trap does not prove none exists."
+          },
+          {
+            "id": "listen-at-door",
+            "title": "Listen at a Door",
+            "description": "Press an ear to a door or wall and listen for sounds on the other side. Allowed: one character listens at one door per attempt, in quiet conditions, to hear movement, voices, or other noise. Not allowed: hearing through thick stone or in noisy conditions, understanding languages the character does not know, determining exact numbers or positions of creatures, or listening while the party is talking or fighting. Silence does not guarantee the room is empty."
+          },
+          {
+            "id": "force-door",
+            "title": "Force a Door",
+            "description": "Try to break open a stuck, barred, or locked door by shoulder-bashing or prying. Allowed: attempts by one or two characters per turn, with a chance of success based on Strength or the referee's ruling; a failed attempt can be repeated in a later turn. Not allowed: doing it quietly (it makes noise and may draw wandering monsters), forcing magically sealed or iron-bound doors without suitable tools, or surprising whatever is on the other side."
+          },
+          {
+            "id": "pick-lock",
+            "title": "Pick a Lock",
+            "description": "Attempt to open a lock using thieves' tools or similar tools. Allowed: one character works on one lock per turn, with a chance of success based on skill and lock quality. Not allowed: picking without proper tools, attempting a lock that is magically sealed, or opening several locks in one turn. A failed attempt can be tried again by the same character only if the referee allows or after improving the approach."
+          },
+          {
+            "id": "disarm-trap",
+            "title": "Disarm a Trap",
+            "description": "Attempt to disable or bypass a trap that has already been found. Allowed: one character works on one trap per turn using appropriate tools or knowledge, with a chance of success based on skill. Not allowed: disarming a trap that has not been discovered, disarming magical traps without suitable magic or skill, or resetting or reusing the trap. Failure may trigger the trap."
+          },
+          {
+            "id": "move-and-explore",
+            "title": "Move Cautiously and Explore",
+            "description": "Advance carefully through a dungeon, covering roughly 120 ft at a normal exploring pace while watching for hazards. Allowed: moving along passages, peeking into rooms, and noticing obvious features, doors, and dangers in plain sight. Not allowed: searching in detail while moving, mapping accurately at the same time unless one character is assigned to it, or running (running uses a different, noisier rate and increases the chance of drawing monsters)."
+          },
+          {
+            "id": "map-area",
+            "title": "Map the Area",
+            "description": "One character takes the time to record what the party has explored on a map. Allowed: sketching corridors, rooms, doors, and notable features seen so far, plus noting distances and directions. Not allowed: mapping unseen areas, recording details nobody observed, or mapping while also doing another action such as searching. Skipping this action risks the party becoming lost."
+          },
+          {
+            "id": "scout-ahead",
+            "title": "Scout Ahead",
+            "description": "One stealthy character moves ahead of the party to look for threats and report back. Allowed: moving up to about half the normal exploring distance out and back, observing what is visible, and avoiding detection if skilled. Not allowed: engaging in combat without consequences, searching or interacting with objects, or reporting on areas that were not reached. The scout is alone and at risk if something notices them."
+          },
+          {
+            "id": "rest",
+            "title": "Rest",
+            "description": "The whole party stops and rests for one turn to avoid exhaustion. Allowed: sitting, catching their breath, and drinking water or eating a small meal. Not allowed: restoring hit points or spell slots (those need a full short or long rest), searching or doing other tasks, or resting in a noisy or dangerous spot without risk of wandering monsters. Typically the party must rest one turn after every five turns of activity."
+          },
+          {
+            "id": "tend-wounds",
+            "title": "Tend Wounds",
+            "description": "Provide first aid by bandaging injuries and stabilizing a wounded character. Allowed: one character treats one patient using bandages or a healer's kit, which may stop bleeding or stabilize a dying ally, and may restore a small amount of health per the game's rules. Not allowed: curing diseases, poison, or curses, regrowing limbs, healing multiple characters at once, or healing to full. Magical healing is a separate action."
+          },
+          {
+            "id": "light-source",
+            "title": "Light or Change a Light Source",
+            "description": "Light a torch or lantern, refuel a lantern, or swap in a new light source. Allowed: preparing or replacing a light for the party and ensuring everyone can see. Not allowed: doing it instantly in an emergency (in combat it takes an action), lighting items that are wet or without a flame source, or doing other tasks in the same turn. A torch burns for about 6 turns."
+          },
+          {
+            "id": "cast-utility-spell",
+            "title": "Cast a Utility Spell or Ritual",
+            "description": "Cast a non-combat spell such as detect magic, light, or identify, or perform a short ritual. Allowed: one caster uses one spell, with its effect and duration tracked from this turn. Not allowed: casting spells that need long rituals beyond one turn, casting multiple spells in the same turn unless the spells allow it, or using spells that have no slots remaining. The spell's duration also ticks down in turns."
+          },
+          {
+            "id": "examine-object",
+            "title": "Examine or Study an Object",
+            "description": "Closely inspect one object, such as a statue, book, idol, painting, or magic item, for details and clues. Allowed: noting its materials, markings, craftsmanship, and obvious properties, and attempting simple identification by observation or knowledge. Not allowed: learning magical properties without magic or suitable skill, examining several unrelated objects at once, or triggering effects safely without testing. Dangerous objects may still harm the examiner."
+          },
+          {
+            "id": "decipher-text",
+            "title": "Read or Decipher Writing",
+            "description": "Read inscriptions, scrolls, or notes, or try to decipher unfamiliar writing. Allowed: reading a short passage in a known language, or making a skill check to puzzle out a simple code or ancient script. Not allowed: reading languages nobody in the party knows without magic, deciphering lengthy texts in one turn, or casting a scroll's spell merely by reading it. Reading magical text can have consequences."
+          },
+          {
+            "id": "parley",
+            "title": "Parley with a Creature",
+            "description": "Attempt to talk, negotiate, bargain, or gather information from an intelligent creature. Allowed: a conversation with creatures that share a language or can be understood, including offers, threats, bribes, and questions, with the outcome decided by the referee or reaction rolls. Not allowed: automatically persuading hostile creatures, communicating with creatures that cannot be understood, or ending a combat without the creature's willingness. Talking takes time and may draw attention."
+          },
+          {
+            "id": "barricade-or-ambush",
+            "title": "Barricade or Set an Ambush",
+            "description": "Block a door or prepare a defensive position or ambush. Allowed: wedging or stacking items against a door, setting spikes, preparing a hiding spot, or arranging the party for a surprise attack in one area. Not allowed: building permanent fortifications, guaranteeing surprise or stopping powerful creatures, or preparing multiple positions in one turn. Barricades delay but do not fully prevent entry and make noise."
+          },
+          {
+            "id": "climb-or-cross",
+            "title": "Climb or Cross an Obstacle",
+            "description": "Get the party past a hazard such as a pit, chasm, rubble, or narrow ledge. Allowed: rigging a rope, laying a plank, or climbing a short wall, so that one character or the whole party crosses depending on the obstacle and tools. Not allowed: crossing large chasms without suitable gear, carrying heavy loads over difficult terrain at normal speed, or doing it without a roll when the danger is real. Failure may cause a fall."
+          },
+          {
+            "id": "gather-loot",
+            "title": "Collect and Pack Loot",
+            "description": "Gather treasure and valuables from a room or fallen enemies and stow them. Allowed: collecting visible coins, gems, and items, and sorting what each character carries. Not allowed: carrying more than weight limits allow, finding hidden treasure (that needs a search), or taking trapped or cursed items without risk. Moving bulky treasure may slow the party."
+          },
+          {
+            "id": "swap-gear",
+            "title": "Reorganize Gear and Formation",
+            "description": "Change marching order, redistribute equipment, or prepare weapons and gear. Allowed: reassigning who carries the light, switching formation, handing out items, and readying weapons, shields, or tools for upcoming dangers. Not allowed: doing this in the middle of combat without spending actions, or moving faster than the normal pace in the same turn. Taking the time means the party is ready for the next turn."
+          }
+        ]
+      }
+    },
+    {
+      "id": "class-restrictions",
+      "name": "Class Restrictions",
+      "category": "character-creation",
+      "enabled": false,
+      "origin": "AD&D 1e Unearthed Arcana, Character Race Table I: Class Limitations, adapted to this app's races and classes",
+      "description": "In the tradition of AD&D 1e, not every race may practice every class. These restrictions adapt the 1e Unearthed Arcana “Character Race Table I: Class Limitations” to the races and classes this app supports. A character may not be created with a disallowed race/class combination.\n\nHow to read params.restrictedClasses: each listed class may only be taken by the races named in its list. Classes that are not listed — Cleric, Fighter, and Rogue — are open to every race, following 1e, where they are the broadest classes.\n\nThree races have no 1e precedent — Dragonborn, Genasi, and Tiefling — and are treated as unrestricted: they may take any class, as humans do. (In 1e, humans were the dominant race with no class limits.) Sorcerer and Warlock also have no 1e precedent; they are grouped here with the magic-user (Wizard) restrictions.\n\nThe 1e table also carried alignment requirements (a paladin, for example, had to be lawful good). Alignment restrictions are not part of this rule.",
+      "params": {
+        "restrictedClasses": {
+          "Barbarian": [
+            "Human"
+          ],
+          "Monk": [
+            "Human"
+          ],
+          "Bard": [
+            "Human",
+            "Half-Elf"
+          ],
+          "Paladin": [
+            "Human",
+            "Half-Elf"
+          ],
+          "Druid": [
+            "Elf",
+            "Half-Elf",
+            "Halfling",
+            "Human"
+          ],
+          "Ranger": [
+            "Elf",
+            "Half-Elf",
+            "Human"
+          ],
+          "Wizard": [
+            "Elf",
+            "Half-Elf",
+            "Human"
+          ],
+          "Sorcerer": [
+            "Elf",
+            "Half-Elf",
+            "Human"
+          ],
+          "Warlock": [
+            "Elf",
+            "Half-Elf",
+            "Human"
+          ]
+        },
+        "unrestrictedRaces": [
+          "Dragonborn",
+          "Genasi",
+          "Tiefling"
+        ]
+      }
+    },
+    {
+      "id": "ability-score-caps",
+      "name": "Ability Score Caps",
+      "category": "character-creation",
+      "enabled": false,
+      "origin": "Class-shaped ability limits in the spirit of AD&D 1e (1e capped by race and gender; this adapts the concept to class)",
+      "description": "In the 1e tradition, a character's class and training shape which ability scores they can push to their extremes. Spellcasters who live by study rather than by the sword do not train their bodies to the same martial peaks.\n\nA class cap is the highest ability score a character of that class may have — a hard limit on the score itself, not a soft warning. The starting table caps the Strength of the three book-magic classes (Wizard, Sorcerer, and Warlock), reflecting the classic notion that such spellcasters are not warriors. The table is extensible: any class may be given a cap on any ability score.\n\nWhether temporary bonuses from magic items (such as a belt of giant strength) may exceed a cap is an enforcement-time decision.",
+      "params": {
+        "maxAbilityScores": {
+          "Wizard": {
+            "strength": 13
+          },
+          "Sorcerer": {
+            "strength": 13
+          },
+          "Warlock": {
+            "strength": 13
+          }
+        }
+      }
+    },
+    {
+      "id": "strongholds",
+      "name": "Strongholds",
+      "category": "campaign",
+      "enabled": false,
+      "origin": "AD&D 1e DMG stronghold rules, adapted to a level-9 follower threshold",
+      "description": "A stronghold is a hold, keep, tower, castle, or small estate that a character claims as their own. What a stronghold attracts depends on the level of its owner.\n\nBelow 9th level, a stronghold is both a prize and a target. Rival adventurers may march to seize it, and local powers — dukes, barons, kings, and temple authorities — may demand submission, levy taxes, or move to absorb it into their domain. While the owner is below 9th level, the GM should run periodic stronghold events: sieges, legal challenges, survey expeditions, or invitations to feasts that test whether the hold can be kept.\n\nAt 9th level or higher, a claimed stronghold becomes a seat of power. It attracts followers — henchmen, retainers, scribes, bodyguards, worshippers, and hangers-on. The number drawn scales with the owner's Charisma (see the henchmen rule), their level, and their reputation. A stronghold of 9th level or higher is a narrative anchor: it can sustain a settlement, support a base of operations, and draw quests and petitioners to its owner's door.",
+      "params": {
+        "followerLevelThreshold": 9
+      }
+    },
+    {
+      "id": "henchmen",
+      "name": "Henchmen",
+      "category": "social",
+      "enabled": false,
+      "origin": "AD&D 1e PHB Charisma table (max henchmen, loyalty base), adapted to 5e ability scores",
+      "description": "Charisma is the measure of a character's leadership. It dictates how many henchmen will follow them and how faithfully they remain. A henchman is a loyal NPC retainer with their own class and level — distinct from a hireling, who is a mercenary paid in coin and serves only as long as they are paid.\n\nThe number of henchmen a character may keep in service at once is capped by their Charisma score, per the table (adapted from the AD&D 1e Player's Handbook Charisma table). A character who loses henchmen — to death, dismissal, or defection — may recruit replacements up to their Charisma cap.\n\nLoyalty is checked when a henchman faces fear, a tempting offer, or a perceived betrayal. The character's Loyalty Target is 50 (the base) plus the Charisma loyalty modifier from the table, adjusted by how the character treats their henchmen (+10 for fair pay and kind treatment, -10 for mistreatment or unpaid wages). To determine whether a henchman stays loyal, roll a d100: a result equal to or lower than the Loyalty Target means the henchman remains faithful.\n\nCharisma is thus the engine of leadership: a high-Charisma character commands a larger, more faithful retainer, while a low-Charisma character struggles to keep even a handful.",
+      "params": {
+        "baseLoyaltyPercent": 50,
+        "table": {
+          "3": {
+            "maxHenchmen": 1,
+            "loyaltyModifier": -6
+          },
+          "4": {
+            "maxHenchmen": 1,
+            "loyaltyModifier": -5
+          },
+          "5": {
+            "maxHenchmen": 2,
+            "loyaltyModifier": -4
+          },
+          "6": {
+            "maxHenchmen": 2,
+            "loyaltyModifier": -3
+          },
+          "7": {
+            "maxHenchmen": 3,
+            "loyaltyModifier": -2
+          },
+          "8": {
+            "maxHenchmen": 3,
+            "loyaltyModifier": -1
+          },
+          "9": {
+            "maxHenchmen": 4,
+            "loyaltyModifier": 0
+          },
+          "10": {
+            "maxHenchmen": 4,
+            "loyaltyModifier": 0
+          },
+          "11": {
+            "maxHenchmen": 4,
+            "loyaltyModifier": 0
+          },
+          "12": {
+            "maxHenchmen": 5,
+            "loyaltyModifier": 0
+          },
+          "13": {
+            "maxHenchmen": 5,
+            "loyaltyModifier": 0
+          },
+          "14": {
+            "maxHenchmen": 6,
+            "loyaltyModifier": 1
+          },
+          "15": {
+            "maxHenchmen": 7,
+            "loyaltyModifier": 3
+          },
+          "16": {
+            "maxHenchmen": 8,
+            "loyaltyModifier": 4
+          },
+          "17": {
+            "maxHenchmen": 10,
+            "loyaltyModifier": 6
+          },
+          "18": {
+            "maxHenchmen": 15,
+            "loyaltyModifier": 8
+          },
+          "19": {
+            "maxHenchmen": 20,
+            "loyaltyModifier": 10
+          },
+          "20": {
+            "maxHenchmen": 25,
+            "loyaltyModifier": 12
+          }
+        },
+        "treatmentModifiers": {
+          "fairPayAndKindTreatment": 10,
+          "mistreatment": -10
+        }
+      }
+    },
+    {
+      "id": "racial-disposition",
+      "name": "Racial Disposition",
+      "category": "social",
+      "enabled": false,
+      "origin": "AD&D 1e Unearthed Arcana Racial Preferences Table, adapted to this app's ten races",
+      "description": "Races do not view one another with equal eyes. Every race holds a disposition toward every other race, on a six-step scale from Preferred through Goodwill and Tolerance to Neutral, Antipathy, and Hatred. The scale is adapted from the AD&D 1e Unearthed Arcana “Racial Preferences Table.”\n\nWhen a character interacts socially with an NPC of a different race — a Persuasion, Deception, or Intimidation check, or a reaction roll — the NPC's disposition toward the character's race shifts the outcome. The shift is applied as a percentage-point modifier drawn from the numeric map: Preferred +20, Goodwill +10, Tolerance +5, Neutral 0, Antipathy -10, Hatred -20.\n\nThe matrix below adapts the 1e table to the ten races this app supports, using fifth-edition lore. Halflings and gnomes are broadly liked; half-orcs and tieflings are often viewed with antipathy or suspicion by settled races despite their good hearts; elves and dwarves remember old rivalries; half-elves are tolerated diplomats; and members of the same race always regard each other as Preferred. Dispositions are not necessarily reciprocal — a dwarf may view a half-orc with antipathy while the half-orc regards dwarves with mere tolerance.\n\nThe GM may override any entry to fit the campaign setting.",
+      "params": {
+        "scale": [
+          "preferred",
+          "goodwill",
+          "tolerance",
+          "neutral",
+          "antipathy",
+          "hatred"
+        ],
+        "numericMap": {
+          "preferred": 20,
+          "goodwill": 10,
+          "tolerance": 5,
+          "neutral": 0,
+          "antipathy": -10,
+          "hatred": -20
+        },
+        "matrix": {
+          "Dragonborn": {
+            "Dragonborn": "preferred",
+            "Dwarf": "tolerance",
+            "Elf": "tolerance",
+            "Genasi": "tolerance",
+            "Gnome": "tolerance",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "tolerance",
+            "Halfling": "tolerance",
+            "Human": "tolerance",
+            "Tiefling": "neutral"
+          },
+          "Dwarf": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "preferred",
+            "Elf": "tolerance",
+            "Genasi": "tolerance",
+            "Gnome": "goodwill",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "antipathy",
+            "Halfling": "goodwill",
+            "Human": "tolerance",
+            "Tiefling": "neutral"
+          },
+          "Elf": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "tolerance",
+            "Elf": "preferred",
+            "Genasi": "tolerance",
+            "Gnome": "tolerance",
+            "Half-Elf": "goodwill",
+            "Half-Orc": "antipathy",
+            "Halfling": "tolerance",
+            "Human": "tolerance",
+            "Tiefling": "neutral"
+          },
+          "Genasi": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "tolerance",
+            "Elf": "tolerance",
+            "Genasi": "preferred",
+            "Gnome": "tolerance",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "tolerance",
+            "Halfling": "tolerance",
+            "Human": "tolerance",
+            "Tiefling": "neutral"
+          },
+          "Gnome": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "goodwill",
+            "Elf": "tolerance",
+            "Genasi": "tolerance",
+            "Gnome": "preferred",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "neutral",
+            "Halfling": "goodwill",
+            "Human": "tolerance",
+            "Tiefling": "neutral"
+          },
+          "Half-Elf": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "tolerance",
+            "Elf": "goodwill",
+            "Genasi": "tolerance",
+            "Gnome": "tolerance",
+            "Half-Elf": "preferred",
+            "Half-Orc": "tolerance",
+            "Halfling": "tolerance",
+            "Human": "goodwill",
+            "Tiefling": "tolerance"
+          },
+          "Half-Orc": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "antipathy",
+            "Elf": "antipathy",
+            "Genasi": "tolerance",
+            "Gnome": "neutral",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "preferred",
+            "Halfling": "tolerance",
+            "Human": "neutral",
+            "Tiefling": "goodwill"
+          },
+          "Halfling": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "goodwill",
+            "Elf": "tolerance",
+            "Genasi": "tolerance",
+            "Gnome": "goodwill",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "tolerance",
+            "Halfling": "preferred",
+            "Human": "goodwill",
+            "Tiefling": "tolerance"
+          },
+          "Human": {
+            "Dragonborn": "tolerance",
+            "Dwarf": "tolerance",
+            "Elf": "tolerance",
+            "Genasi": "tolerance",
+            "Gnome": "tolerance",
+            "Half-Elf": "goodwill",
+            "Half-Orc": "neutral",
+            "Halfling": "goodwill",
+            "Human": "preferred",
+            "Tiefling": "neutral"
+          },
+          "Tiefling": {
+            "Dragonborn": "neutral",
+            "Dwarf": "neutral",
+            "Elf": "neutral",
+            "Genasi": "neutral",
+            "Gnome": "neutral",
+            "Half-Elf": "tolerance",
+            "Half-Orc": "goodwill",
+            "Halfling": "tolerance",
+            "Human": "neutral",
+            "Tiefling": "preferred"
+          }
+        }
+      }
+    }
+  ]
+}
