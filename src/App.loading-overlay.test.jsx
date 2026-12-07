@@ -72,6 +72,7 @@ vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
   markCharBucketServerPresence: vi.fn(),
+  markEntryBucketCensus: vi.fn(),
 }));
 
 // Shared mutable container so the hoisted vi.mock can read the

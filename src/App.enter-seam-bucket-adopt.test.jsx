@@ -396,6 +396,46 @@ describe('App — enter-seam character-bucket adoption (reload must never mutate
     const created = posts.find((p) => p.url.endsWith('/AasimarTest'));
     expect(JSON.parse(created.body)).toEqual({ value: { hitPoints: 143 } });
   });
+
+  it('the enter snapshot also feeds the campaign ENTRY CENSUS — a mid-session creation for an un-named key (monster sweep, __initiative__ stamp) skips the probe too (run BK)', async () => {
+    // Snapshot carries AasimarTest + combatSummary as objects; 'Thug 1' and
+    // '__initiative__' were never created. Pre-fix these two first writes each
+    // ate the PATCH probe's honest-404 console line (one red per new key).
+    SNAPSHOTS['test-campaign'] = DEFAULT_SNAPSHOT;
+    clearRuntimeState('Thug 1');
+    clearRuntimeState('__initiative__');
+    const bucketReqs = [];
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, init = {}) => {
+      bucketReqs.push({ url: String(url), method: (init && init.method) || 'GET' });
+      return baseFetch(url, init);
+    });
+    render(<App />);
+    await selectCampaign();
+    bucketReqs.length = 0;
+
+    // Monster first turn-start expiration sweep + first gate stamp + a
+    // census-listed roster write, all mid-session.
+    await act(async () => {
+      setRuntimeValue('Thug 1', 'pendingExpirations', [], 'test-campaign');
+      setRuntimeValue('__initiative__', 'lastAppliedTurnStartCreature', '1:Thug 1', 'test-campaign');
+      setRuntimeValue('AasimarTest', 'gold', 42, 'test-campaign');
+      await flushEffects();
+    });
+
+    const thug = bucketReqs.filter((r) => r.url === '/api/campaigns/test-campaign/Thug%201');
+    expect(thug.map((r) => r.method)).toEqual(['POST']);
+    const gate = bucketReqs.filter((r) => r.url === '/api/campaigns/test-campaign/__initiative__');
+    expect(gate.map((r) => r.method)).toEqual(['POST']);
+    // Census-proven-present roster char stays on the merge lane.
+    const roster = bucketReqs.filter((r) => r.url === '/api/campaigns/test-campaign/AasimarTest');
+    expect(roster.map((r) => r.method)).toEqual(['PATCH']);
+    // The creations landed exactly once each, whole-mirror bytes.
+    const thugPost = posts.find((p) => p.url.endsWith('/Thug%201'));
+    expect(JSON.parse(thugPost.body)).toEqual({ value: { pendingExpirations: [] } });
+    const gatePost = posts.find((p) => p.url.endsWith('/__initiative__'));
+    expect(JSON.parse(gatePost.body)).toEqual({ value: { lastAppliedTurnStartCreature: '1:Thug 1' } });
+  });
 });
 
 /**

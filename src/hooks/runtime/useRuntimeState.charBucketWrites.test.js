@@ -24,6 +24,7 @@ import {
   getRuntimeValue,
   listeners,
   markCharBucketServerPresence,
+  markEntryBucketCensus,
   setRuntimeBatch,
   setRuntimeValue,
   addStorageChangeListener,
@@ -250,5 +251,125 @@ describe('useRuntimeState — char-bucket commits ride the scoped PATCH lane', (
     const reqs = requests();
     expect(reqs).toHaveLength(1);
     expect(reqs[0].method).toBe('PATCH');
+  });
+});
+
+/**
+ * Mid-session bucket-creation 404-noise improve (2026-12-06, run BK): the
+ * per-key presence marking only covers keys somebody NAMED (roster chars,
+ * board rows at the enter seam). A monster's first turn-start
+ * `pendingExpirations` sweep or `__initiative__`'s first gate stamp names a
+ * key no marking ever saw — the tri-state stayed UNDEFINED and the doomed
+ * PATCH probe paid one honest-404 console line per new key. The entry
+ * snapshot is the server's WHOLE change-data document, so markEntryBucket-
+ * Census turns every key it does NOT carry as a plain object into a
+ * KNOWN-ABSENT key, generalizing the skip-the-probe law to any bucket write
+ * without enumeration. Law pins:
+ *  - census-absent key ⇒ ONE creation POST, zero PATCH (monster / __initiative__ faces);
+ *  - census-listed key ⇒ the PATCH merge lane is untouched;
+ *  - explicit markings OVERRIDE the census in BOTH directions;
+ *  - an acknowledged creation POST re-arms merge-lane PATCHing for census keys too;
+ *  - clearing the census (failed enter read ⇒ UNKNOWN) restores the classic
+ *    probe+fallback lane — never a wrong-absent claim.
+ */
+describe('useRuntimeState — entry-snapshot census generalizes known-absent to ANY bucket key', () => {
+  // Module-level maps persist within the file: every test rides its own
+  // campaign name so censuses never leak.
+  beforeEach(() => {
+    clearAll();
+    mockFetch();
+  });
+
+  it('a census-absent key skips the probe: the first pendingExpirations sweep is ONE creation POST, zero PATCH', () => {
+    const C = 'census-post-campaign';
+    markEntryBucketCensus(C, ['combatSummary', 'AasimarTest']);
+
+    setRuntimeValue('Thug 1', 'pendingExpirations', [], C);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].url).toBe(`/api/campaigns/${C}/Thug%201`);
+    expect(reqs[0].method).toBe('POST');
+    expect(reqs[0].body).toEqual({ value: { pendingExpirations: [] } });
+  });
+
+  it('a multi-key batch into a census-absent key (__initiative__ gate-stamp face) is also ONE POST, zero PATCH', () => {
+    const C = 'census-batch-campaign';
+    markEntryBucketCensus(C, ['combatSummary']);
+
+    setRuntimeBatch('__initiative__', { lastAppliedTurnStartCreature: '1:Thug 1' }, C);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].url).toBe(`/api/campaigns/${C}/__initiative__`);
+    expect(reqs[0].method).toBe('POST');
+    expect(reqs[0].body).toEqual({ value: { lastAppliedTurnStartCreature: '1:Thug 1' } });
+  });
+
+  it('a census-listed key keeps the PATCH merge lane (the census never suppresses a live bucket)', () => {
+    const C = 'census-present-campaign';
+    markEntryBucketCensus(C, ['Goblin']);
+
+    setRuntimeValue('Goblin', 'selectedAllies', ['Goblin'], C);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe('PATCH');
+    expect(reqs[0].body).toEqual({ value: { selectedAllies: ['Goblin'] } });
+  });
+
+  it('an explicit PRESENT marking overrides a census-absent key (echo lane created the bucket mid-session)', () => {
+    const C = 'census-override-campaign';
+    markEntryBucketCensus(C, []);
+    markCharBucketServerPresence(C, 'Owlbear', true);
+
+    setRuntimeValue('Owlbear', 'selectedAllies', ['Owlbear'], C);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe('PATCH');
+  });
+
+  it('an explicit ABSENT marking overrides a census-listed key (post-admin-clear resurrection keeps the 99933f839 lane)', () => {
+    const C = 'census-absent-override-campaign';
+    markEntryBucketCensus(C, ['Owlbear']);
+    markCharBucketServerPresence(C, 'Owlbear', false);
+
+    setRuntimeValue('Owlbear', 'hitPoints', 10, C);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe('POST');
+  });
+
+  it('the census-absent creation POST lands merge-lane parity: the NEXT commit PATCHes (acknowledged POST re-arms presence)', async () => {
+    const C = 'census-rearm-campaign';
+    markEntryBucketCensus(C, []);
+
+    setRuntimeValue('Twig Blight', 'pendingExpirations', [], C);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    global.fetch.mockClear();
+
+    setRuntimeValue('Twig Blight', 'activeBuffs', [], C);
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe('PATCH');
+    expect(reqs[0].body).toEqual({ value: { activeBuffs: [] } });
+  });
+
+  it('a CLEARED census (failed enter read ⇒ UNKNOWN) restores the classic PATCH probe + 404 fallback', async () => {
+    const C = 'census-clear-campaign';
+    markEntryBucketCensus(C, []);
+    markEntryBucketCensus(C, null);
+    mockFetch(404); // classic lane: the probe honestly 404s, the fallback creates
+
+    setRuntimeValue('Ghost Wolf', 'pendingExpirations', [], C);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+
+    const reqs = requests();
+    expect(reqs).toHaveLength(2);
+    expect(reqs[0].method).toBe('PATCH');
+    expect(reqs[1].method).toBe('POST');
   });
 });

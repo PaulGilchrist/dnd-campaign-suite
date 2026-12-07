@@ -16,12 +16,56 @@ export const listeners = new Map();
 // single-GET law — the data arrives, the old lane just never consulted it),
 // so App.jsx's adoptCharBucketsFromEntry marks presence for every roster char
 // and board row, and the write/echo lanes below keep the map current.
-// Tri-state law: UNDEFINED (never observed) ⇒ PATCH as before; FALSE ⇒ go
-// straight to the creation POST (zero probe); TRUE ⇒ PATCH merge lane.
+// Tri-state law: UNDEFINED (never observed) ⇒ PATCH as before (or the entry
+// census below proves ABSENT for every key the enter snapshot did not carry);
+// FALSE ⇒ go straight to the creation POST (zero probe); TRUE ⇒ PATCH merge lane.
 // A stale TRUE costs at most the old probe+fallback (fail-safe direction);
 // a stale FALSE ships the same whole-mirror bytes the fallback POST always
 // shipped (creation-race LWW face unchanged).
 const serverBucketPresence = new Map();
+
+// Entry-snapshot census (mid-session bucket-creation 404-noise improve 2026-12-06,
+// run BK): the per-key markings above cover only keys somebody NAMED — roster
+// chars and board rows at the enter seam. A mid-session bucket CREATION (a
+// monster's first turn-start `pendingExpirations` sweep, `__initiative__`'s first
+// gate stamp) names a key no marking ever saw, so the tri-state stayed UNDEFINED
+// and the doomed PATCH probe paid one honest-404 console line per new key. The
+// enter snapshot carries the missing half of the truth: it is the server's WHOLE
+// change-data document, so every key it does NOT prove a plain object was ABSENT
+// at census time — no enumeration needed. `campaignName` → Set of snapshot keys
+// the server holds as PATCHable object buckets; census absence = known-absent.
+// Explicit per-key markings (SSE echoes, acknowledged creation POSTs) OVERRIDE
+// the census, so a bucket created after the census flips to TRUE the moment its
+// echo lands. No census for a campaign (never entered, or a failed enter read)
+// means UNKNOWN — the classic probe+fallback lane, never a wrong-absent claim.
+const entryBucketCensus = new Map();
+
+/**
+ * Record the set of change-data keys the enter-seam snapshot proved to be
+ * object buckets on the server. Pass null/undefined for a FAILED entry read —
+ * unknown ≠ empty, so the census is cleared and unobserved keys fall back to
+ * the classic PATCH-probe lane instead of a wrong-absent direct POST.
+ */
+export function markEntryBucketCensus(campaignName, presentObjectKeys) {
+    if (!campaignName) return;
+    if (!presentObjectKeys) {
+        entryBucketCensus.delete(campaignName);
+        return;
+    }
+    entryBucketCensus.set(campaignName, new Set(presentObjectKeys));
+}
+
+/**
+ * Single absence oracle for the PATCH lane: an explicit tri-state marking wins
+ * (the echo/POST lanes keep it current); otherwise a taken census decides by
+ * membership; otherwise UNKNOWN ⇒ not absent (classic probe+fallback, fail-safe).
+ */
+function bucketKnownAbsent(campaignName, characterKey) {
+    const marked = serverBucketPresence.get(bucketPresenceKey(campaignName, characterKey));
+    if (marked !== undefined) return marked === false;
+    const census = entryBucketCensus.get(campaignName);
+    return census ? !census.has(characterKey) : false;
+}
 
 function bucketPresenceKey(campaignName, characterKey) {
     return `${campaignName}\u0000${characterKey}`;
@@ -226,14 +270,16 @@ function postCharacterBucketMirror(characterKey, store, campaignName) {
  * select-bake never wrote, post-admin-clear resurrection, popup lanes writing
  * the paid key pre-creation) then rides the whole-mirror POST exactly once,
  * landing the same bytes the old lane did. Success is still ONE request per
- * commit. When the enter-seam snapshot already told us the bucket is ABSENT
- * (serverBucketPresence false — see markCharBucketServerPresence), the doomed
- * probe is skipped and the commit rides the creation POST directly: the
- * browser never logs the probe's honest-404 resource line.
+ * commit. When the enter-seam proved the bucket ABSENT — an explicit presence
+ * marking, or a key the entry-snapshot census shows the server never held
+ * (mid-session monster / `__initiative__` creations included; see
+ * bucketKnownAbsent) — the doomed probe is skipped and the commit rides the
+ * creation POST directly: the browser never logs the probe's honest-404
+ * resource line.
  */
 function patchCharacterBucket(characterKey, store, changed, campaignName) {
   const url = `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
-  if (campaignName && serverBucketPresence.get(bucketPresenceKey(campaignName, characterKey)) === false) {
+  if (campaignName && bucketKnownAbsent(campaignName, characterKey)) {
     return postCharacterBucketMirror(characterKey, store, campaignName)
       .catch((e) => { console.error("[useRuntimeState] Error:", e); });
   }

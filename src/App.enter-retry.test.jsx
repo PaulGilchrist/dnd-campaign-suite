@@ -94,6 +94,7 @@ vi.mock('./hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
   markCharBucketServerPresence: vi.fn(),
+  markEntryBucketCensus: vi.fn(),
 }));
 
 const _appDataRef = { value: null };

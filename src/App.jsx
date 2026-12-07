@@ -33,7 +33,7 @@ import Subscriber from './components/common/Subscriber.jsx';
 import CombatCues from './components/common/CombatCues.jsx';
 import CampaignReloadNotice from './components/common/CampaignReloadNotice/CampaignReloadNotice.jsx';
 import MapContextSync from './components/common/MapContextSync.jsx';
-import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores, markCharBucketServerPresence } from './hooks/runtime/useRuntimeState.js';
+import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores, markCharBucketServerPresence, markEntryBucketCensus } from './hooks/runtime/useRuntimeState.js';
 import { applyServerOverride, trackedResourcesToStoreEntries } from './services/rules/trackedResources.js';
 import { usePostRestoreNotice } from './hooks/ui/usePostRestoreNotice.js';
 import { useBattleMasterSelectionVersion, battleMasterSelectionSerial } from './hooks/combat/battleMaster.js';
@@ -346,10 +346,24 @@ export const CAMPAIGN_ENTER_TIMEOUT_MS = 10000;
  * same walk marks each creature's serverBucketPresence (useRuntimeState.js)
  * so first writes into buckets the snapshot proves ABSENT ride the creation
  * POST directly instead of eating the PATCH probe's honest-404 console line.
+ * Mid-session CREATIONS (run BK): the per-key walk can only name keys that
+ * exist yet, so the snapshot ALSO feeds the campaign's entry-bucket census —
+ * every change-data key it carries as a plain object. A later write to a key
+ * the census does not list (a monster's first `pendingExpirations` sweep,
+ * `__initiative__`'s first gate stamp) is known-absent and skips the doomed
+ * probe the same way; a null (failed) snapshot CLEARS the census — unknown is
+ * never treated as empty.
  */
 async function adoptCharBucketsFromEntry(campaignName, loaded) {
   const snapshot = await fetchCampaignChangeData(campaignName);
-  if (!snapshot) return;
+  if (!snapshot) {
+    markEntryBucketCensus(campaignName, null);
+    return;
+  }
+  markEntryBucketCensus(
+    campaignName,
+    Object.keys(snapshot).filter((key) => serverBucketPresent(snapshot[key]))
+  );
   for (const char of loaded) {
     const bucket = snapshot[char.name];
     markCharBucketServerPresence(campaignName, char.name, serverBucketPresent(bucket));
