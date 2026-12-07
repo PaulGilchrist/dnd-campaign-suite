@@ -24,6 +24,22 @@ function targetKeyOf(target) {
     return isOptionTarget(target) ? target.value : target.name;
 }
 
+// Row placement (backlog 2026-12-07 run BL heal-picker improve): candidates
+// arrive in board order, so a dead creature rolled first parked a disabled
+// `0 of N HP, Dead` row in the top slot the GM must scan past on every heal
+// pick. Dead rows sink BELOW all living ones via a stable partition — living
+// rows keep their board order, dead rows keep theirs; no wounded-vs-full
+// tiering, no collapse UI. The gate FACE is untouched (disabled radio, Dead
+// aria segment, .secondary-target-dead span) — placement only. Lanes that
+// never stamp `dead` (every non-heal consumer, and option targets, which
+// isDeadTarget refuses) hit the identity return, so they render the exact
+// same list object — byte-identical markup.
+function partitionDeadLast(targets) {
+    const dead = targets.filter(isDeadTarget);
+    if (dead.length === 0 || dead.length === targets.length) return targets;
+    return [...targets.filter(t => !isDeadTarget(t)), ...dead];
+}
+
 // Never render current > max (backlog 2026-11-14 MM HoH mount-snapshot improve):
 // the picker's mount row resolves `N` bucket-first but `M` may still fall back
 // to a stale combatSummary max — the campaign-select re-seed (App.jsx) bakes
@@ -249,6 +265,10 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
 
     const iconClass = confirmIcon || 'fa-crosshairs';
     const label = confirmLabel || 'Attack';
+    // Shared candidate-list source: partitioning here means every consumer
+    // lane (Aura of Vitality, Healing Word, and every other picker riding
+    // this modal) gets the ordering automatically — no per-caller divergence.
+    const orderedTargets = partitionDeadLast(targets);
 
     const handleSelect = (targetName) => {
         setSelected(targetName);
@@ -272,7 +292,7 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
                     {description && <p dangerouslySetInnerHTML={{ __html: description }} />}
                     {!description && targets.length > 0 && <p>Choose a target from the {targets.length} available:</p>}
                     <div className="secondary-target-list">
-                        {targets.map((target, i) => {
+                        {orderedTargets.map((target, i) => {
                             const Row = liveHp && !isOptionTarget(target) ? LiveHpTargetRow : SecondaryTargetRow;
                             return (
                                 <Row

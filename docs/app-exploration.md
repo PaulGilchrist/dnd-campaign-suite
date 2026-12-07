@@ -162,8 +162,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-07 run BL] Healing-picker row order leads with the dead**: picker candidates follow board order, so disabled `… 0 of 7 HP, Dead` rows occupy the top slots the GM must scan past (Goblin at radio index 0 while wounded targets sit below). Sorting live-wounded first (or dim-collapsing dead rows below the living) would speed the heal lane; correctness is fixed, this is placement polish (`SecondaryTargetModal.jsx` candidate list).
-
 
 
 
