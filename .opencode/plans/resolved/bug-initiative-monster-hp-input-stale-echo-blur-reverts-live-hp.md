@@ -41,3 +41,34 @@ Start at the adoption seam: either bump `setRuntimeStateTick` in `handleCombatSu
 ## Severity
 
 Data integrity risk — a live monster's HP can be silently rolled back to a stale number by a no-op interaction, and the rollback mints a fabricated `hp_change` GM-override audit row (and can trip damage-side break lanes like Hypnotic Pattern).
+
+## Resolution
+
+**FIXED 2026-12-07.**
+
+### What was actually wrong
+
+The diagnosis in the bug file was correct as stated. The card key `${creature.name}-${runtimeStateTick}` never bumps on the combatSummary adoption lane (`handleCombatSummaryChange` in `sseHandlers.js` adopts the board without a tick), so the **uncontrolled `defaultValue` inputs** in `CreatureHp.jsx` kept their stale DOM numbers while props (bar/floater/defeated class) updated live. `handleCreatureHpChange` computes `delta` from React state vs the DOM, so a bare focus+blur on the stale input produced `delta !== 0` and committed the stale number back over the server truth + minted the `hp_change | GM HP override` row.
+
+Fix chosen from the suggested options: the **value-keyed remount** (option 2) rather than a tick bump in `handleCombatSummaryChange` (option 1) — the tick bump would remount the ENTIRE board on every combatSummary echo (including the tab's own writes, every turn-walk), discarding in-progress per-card state; the value key remounts only the specific input whose committed value the board actually moved past. This mirrors the file's own established presence-keyed remount idiom (`key={hpPending ? 'hp-settling' : 'hp-live'}`, XB 2026-11-16) and the CreatureCard initiative-input idiom (`key={isAway ? 'away' : 'present'}`).
+
+### Files changed
+
+- `src/components/initiative/CreatureHp.jsx`
+  - `CurrentHpInput`: live key half now carries the committed value — `key={hpPending ? 'hp-settling' : \`hp-live-${currentHp}\`}` — so an adopted echo (or a player HP bake) remounts the input and the `defaultValue` re-syncs; local typing is untouched because the prop only moves on commits/adoptions.
+  - `MaxHpInput`: new `key={\`max-live-${effectiveMaxHp}\`}` — the expected behavior names the max HP input too, and the same staleness applies to an echoed max row or an Aid/Heroes-Feast bake moving the effective max without a card remount.
+- `src/components/initiative/createCreatureHandlers.js` (belt)
+  - `handleCreatureHpChange` no-op guard extended: `if (delta === 0 && (!isMaxEdit || newMaxHp === creature.maxHp)) return`. Previously a max-EDIT blur bypassed the delta-0 return even when NOTHING changed (bare focus+blur on the max input re-stamped the whole board and minted a zero-delta `hp_change` "GM HP override" row). Now a blur that changed neither current nor base max commits nothing — with the value-keyed inputs, a bare focus+blur on either input is provably a zero-write no-op.
+- `src/components/initiative/CreatureHp.stale-echo-resync.test.jsx` (NEW regression test)
+  - Pins: echoed HP write re-syncs the uncontrolled current-HP input (68→35); echoed max write + Aid bake re-sync the max input (68→80→85); after adoption, bare focus+blur over the REAL `handleCreatureHpChange` seam = zero `storage.set`, zero `setCombatSummary`, zero log row, row stays 35; bare max-input blur likewise silent; control — a real post-echo edit still commits exactly once with the honest `-15` delta audit row.
+
+No `server/**` change needed; dual-ruleset n/a (ruleset-agnostic display/commit seam). No timer code touched.
+
+### Verification
+
+- **Live repro (pre-fix, test-campaign, :5173 GM tab):** QMS `+ Monster` → `Select Ogre` → `Spawn 1× Ogre`; scoped `PATCH /combatSummary {creatures:[{name:"Ogre",currentHp:35}]}` → WITHOUT reload the bar went `51.4706%` (35/68) while `input[aria-label="Ogre current HP"].value` stayed `68`; click-in + `Tab` (zero typing) → server reverted 35→**68** and the log gained the fabricated row `hp_change | Ogre heals 33 HP (68/68 HP)` (GM HP override). Bug confirmed exactly as filed.
+- **Live re-verify (post-fix, fresh modules via Vite reload):** same PATCH echo → input now reads **`35`** live (bar 51.4706%, value and bar agree); focus+Tab with zero typing → server **stays 35**, log length unchanged (no new row).
+- **Adjacent sanity (post-fix, live):** GM typing `50` + Tab commits honestly (server 50, one `hp_change` row delta +15 currentHp 50); max-HP typing `60` + Tab commits honestly (server row 50/60) — the new delta-0 max guard blocks only true no-ops. Player rows are structurally unaffected (their echo lane already tick-remounts; the value key is a superset of that protection).
+- **Tests:** `npx vitest run src/components/initiative/CreatureHp.stale-echo-resync.test.jsx` 5/5 pass; sibling folders' suites (`CreatureHp.test.jsx`, `createCreatureHandlers.*`, `CreatureCard.interactions`, `sseHandlers-main`) 94/94; full `src/components/initiative` folder **1005/1005 pass**.
+- **Lint:** `npm run lint` clean (zero warnings).
+- **Cleanup:** browser closed → both Admin clears POSTed → GET-verified `change-data {}` + `log []`, `character-change-data.json` / `campaign-log.json` ABSENT on disk; only the three source/test files above remain in `git status`.

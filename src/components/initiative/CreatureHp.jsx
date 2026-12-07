@@ -24,7 +24,15 @@ function CurrentHpInput({ creature, currentHp, effectiveMaxHp, onChange, hpPendi
             // flip the key on settle so the UNCONTROLLED defaultValue re-syncs
             // to the baked value (same presence-keyed remount idiom as
             // InitiativeControl in CreatureCard.jsx) rather than lingering on 0.
-            key={hpPending ? 'hp-settling' : 'hp-live'}
+            // The live half of the key carries the committed HP (bug-initiative-
+            // monster-hp-input-stale-echo-blur-reverts-live-hp): a combatSummary
+            // echo adopted from OUTSIDE this tab updates the bar/floater via props
+            // but never bumps runtimeStateTick, so a value-free key left the
+            // uncontrolled input on the stale DOM number — a bare focus+blur then
+            // committed it back over the server truth. Keying by the value remounts
+            // the input exactly when the board itself moves, so the card never
+            // displays a number the store has moved past.
+            key={hpPending ? 'hp-settling' : `hp-live-${currentHp}`}
             className="hp-inline-input"
             type="number"
             min={0}
@@ -66,6 +74,12 @@ function CurrentHpInput({ creature, currentHp, effectiveMaxHp, onChange, hpPendi
 function MaxHpInput({ creature, effectiveMaxHp, aidIncrease, heroesFeastIncrease, onChange }) {
     return (
         <input
+            // Value-keyed remount (CurrentHpInput twin, bug-initiative-monster-
+            // hp-input-stale-echo-blur-reverts-live-hp): an adopted combatSummary
+            // echo or an Aid/Feast bake moves the effective max WITHOUT remounting
+            // the card, so the uncontrolled defaultValue must re-sync the same way
+            // — the max input never lingers on a stale DOM number.
+            key={`max-live-${effectiveMaxHp}`}
             className="hp-inline-input hp-max-input"
             type="number"
             min="1"

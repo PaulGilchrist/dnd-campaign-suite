@@ -277,7 +277,14 @@ export function createCreatureHandlers({
         // runtime state (bug-gm-hp-input-negative-player-hp).
         const newValue = isPlayer ? Math.max(0, committedHp) : clampMonsterCommit(creature, committedHp, isMaxEdit)
         const delta = newValue - oldHp
-        if (delta === 0 && !isMaxEdit) return
+        // No-op commit guard: a blur that changed nothing never writes and never
+        // mints an hp_change audit row — for current-HP commits the delta itself
+        // proves it, and for a max-EDIT blur both the clamped current AND the base
+        // max must be unchanged (bug-initiative-monster-hp-input-stale-echo-blur-
+        // reverts-live-hp belt: the value-keyed inputs already re-sync an adopted
+        // echo, so a bare focus+blur now arrives here with untouched values and is
+        // dropped instead of re-stamping the board).
+        if (delta === 0 && (!isMaxEdit || newMaxHp === creature.maxHp)) return
 
         // SP-069: a GM HP-input reduction is adjudicated damage — Hypnotic Pattern
         // ends for the affected creature if it takes any damage (per-creature, logged).
