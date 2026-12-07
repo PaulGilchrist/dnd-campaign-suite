@@ -177,8 +177,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-07 run BO] Custom carve window q/r inputs lack bounds attributes** — only `rows` carries `min=5 max=100`; q/r get `min=0` but no max, so an out-of-atlas window is typed freely and only refused server-side (the refusal is honest and unaudited — see bug file; the client could pre-clamp with the atlas 462×345 the modal already knows via `GET /api/world-maps`). `CarveWorldMapModal.jsx` `CustomWindowFields`.
-
 
 
 

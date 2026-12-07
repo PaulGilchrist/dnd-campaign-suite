@@ -18,21 +18,36 @@ const CUSTOM_WINDOW = 'custom';
 // window. Its dropdown entry is the atlas's own id — never a section of it.
 const WORLD_MAP_WINDOW = 'world-map';
 
+// Server rows law (carve route): 5 ≤ rows ≤ 100, cols = 2×rows.
+const MIN_ROWS = 5;
+const MAX_ROWS = 100;
+
+// Client pre-clamp of the atlas law in carveWindowBoundsError: a window must
+// satisfy q + 2×rows ≤ hexCols and r + rows ≤ hexRows, so with rows ≥ 5 the
+// largest q ever accepted is hexCols − 10 and the largest r is hexRows − 5.
+// Any smaller max would veto a legal window; any larger one would court a
+// server refusal. undefined until the atlas dimensions are fetched — the
+// attribute is then omitted entirely (mirrors how the overview-derived rows
+// hint waits for the payload) and the server stays the real gate. A typed
+// over-max value is still the server's to refuse; this only bounds spin/step.
+const windowMax = (extent, multiplier) =>
+    Number.isInteger(extent) ? extent - multiplier * MIN_ROWS : undefined;
+
 // The custom q/r/rows trio — extracted to keep the form's complexity small.
-function CustomWindowFields({ customQ, customR, customRows, onEdit }) {
+function CustomWindowFields({ customQ, customR, customRows, atlasCols, atlasRows, onEdit }) {
     return (
         <div className="carve-world-window-row">
             <label className="gen-modal-field">
                 <span>Q (column)</span>
-                <input type="number" min={0} value={customQ} onChange={(e) => onEdit('q', e.target.value)} />
+                <input type="number" min={0} max={windowMax(atlasCols, 2)} value={customQ} onChange={(e) => onEdit('q', e.target.value)} />
             </label>
             <label className="gen-modal-field">
                 <span>R (row)</span>
-                <input type="number" min={0} value={customR} onChange={(e) => onEdit('r', e.target.value)} />
+                <input type="number" min={0} max={windowMax(atlasRows, 1)} value={customR} onChange={(e) => onEdit('r', e.target.value)} />
             </label>
             <label className="gen-modal-field">
                 <span>Rows</span>
-                <input type="number" min={5} max={100} value={customRows} onChange={(e) => onEdit('rows', e.target.value)} />
+                <input type="number" min={MIN_ROWS} max={MAX_ROWS} value={customRows} onChange={(e) => onEdit('rows', e.target.value)} />
             </label>
         </div>
     );
@@ -106,7 +121,7 @@ function MapNameField({ isCustom, preset, mapName, onEdit }) {
 // shell owns the fetch/error/carve state. Builds the request itself and calls
 // whichever lane the selection belongs to (the World Map row is a refresh, not
 // a carve).
-function CarveSectionForm({ sections, overview, onCarve, onRefresh, onCancel, disabled }) {
+function CarveSectionForm({ sections, overview, atlasCols, atlasRows, onCarve, onRefresh, onCancel, disabled }) {
     const [selected, setSelected] = useState(overview?.id ?? sections[0]?.id ?? CUSTOM_WINDOW);
     const [mapName, setMapName] = useState(sections[0]?.id ?? '');
     const [customQ, setCustomQ] = useState(0);
@@ -152,7 +167,14 @@ function CarveSectionForm({ sections, overview, onCarve, onRefresh, onCancel, di
             </label>
 
             {isCustom && (
-                <CustomWindowFields customQ={customQ} customR={customR} customRows={customRows} onEdit={editCustom} />
+                <CustomWindowFields
+                    customQ={customQ}
+                    customR={customR}
+                    customRows={customRows}
+                    atlasCols={atlasCols}
+                    atlasRows={atlasRows}
+                    onEdit={editCustom}
+                />
             )}
 
             {!isWorldMap && (
@@ -204,8 +226,14 @@ function CarveWorldMapModal({ campaignName, onCarved, isLocalhost = false }) {
         return () => { cancelled = true; };
     }, [open]);
 
-    const sections = atlases[0]?.sections || [];
-    const overview = atlases[0]?.overview ?? null;
+    // One atlas for all derived faces: its sections/overview drive the form,
+    // its board dimensions (hexCols×hexRows — the overview entry is a separate
+    // 24 mi/hex scale map, not the atlas) pre-clamp the custom window's q/r.
+    const atlas = atlases[0] || {};
+    const sections = atlas.sections || [];
+    const overview = atlas.overview ?? null;
+    const atlasCols = atlas.hexCols;
+    const atlasRows = atlas.hexRows;
 
     // The carve POST is GM-only server-side; visitors never get the door.
     if (!isLocalhost) return null;
@@ -255,6 +283,8 @@ function CarveWorldMapModal({ campaignName, onCarved, isLocalhost = false }) {
                             <CarveSectionForm
                                 sections={sections}
                                 overview={overview}
+                                atlasCols={atlasCols}
+                                atlasRows={atlasRows}
                                 onCarve={(body) => run(() => mapsService.carveMap(campaignName, body))}
                                 onRefresh={() => run(() => mapsService.refreshWorldMap(campaignName))}
                                 onCancel={() => setOpen(false)}

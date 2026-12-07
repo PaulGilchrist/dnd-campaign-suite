@@ -48,7 +48,14 @@ describe('CarveWorldMapModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mapsServiceMocks.loadWorldMaps.mockResolvedValue({
-      atlases: [{ atlas: 'faerun-world', displayName: 'Faerûn', overview: OVERVIEW, sections: SECTIONS }],
+      atlases: [{
+        atlas: 'faerun-world',
+        displayName: 'Faerûn',
+        hexCols: 462,
+        hexRows: 345,
+        overview: OVERVIEW,
+        sections: SECTIONS,
+      }],
     });
     props = { campaignName: 'test-campaign', onCarved: vi.fn(), isLocalhost: true };
   });
@@ -163,5 +170,35 @@ describe('CarveWorldMapModal', () => {
     expect(screen.getByLabelText('Map Name')).toBeInTheDocument();
     expect(screen.queryByLabelText('File name')).not.toBeInTheDocument();
     expect(screen.queryByText(/file only/)).not.toBeInTheDocument();
+  });
+
+  it('bounds the custom q/r inputs to the atlas law the server enforces', async () => {
+    render(<CarveWorldMapModal {...props} />);
+    await openModal();
+    chooseSection('custom');
+    // carveWindowBoundsError: q + 2×rows ≤ hexCols, r + rows ≤ hexRows, rows ≥ 5.
+    // So the largest ever-acceptable q is 462 − 10 and r is 345 − 5; any smaller
+    // max vetoes a legal window, any larger one courts a server refusal.
+    expect(screen.getByLabelText('Q (column)')).toHaveAttribute('max', '452');
+    expect(screen.getByLabelText('Q (column)')).toHaveAttribute('min', '0');
+    expect(screen.getByLabelText('R (row)')).toHaveAttribute('max', '340');
+    expect(screen.getByLabelText('R (row)')).toHaveAttribute('min', '0');
+    // The rows bound is the server's own range, unchanged.
+    expect(screen.getByLabelText('Rows')).toHaveAttribute('min', '5');
+    expect(screen.getByLabelText('Rows')).toHaveAttribute('max', '100');
+  });
+
+  it('omits the q/r max attributes when the payload carries no atlas dimensions', async () => {
+    // Honest degradation: never render a bogus max derived from a hardcoded
+    // fallback — the attribute waits for the fetched dimensions, and the
+    // server stays the real gate meanwhile.
+    mapsServiceMocks.loadWorldMaps.mockResolvedValue({
+      atlases: [{ atlas: 'faerun-world', displayName: 'Faerûn', overview: OVERVIEW, sections: SECTIONS }],
+    });
+    render(<CarveWorldMapModal {...props} />);
+    await openModal();
+    chooseSection('custom');
+    expect(screen.getByLabelText('Q (column)')).not.toHaveAttribute('max');
+    expect(screen.getByLabelText('R (row)')).not.toHaveAttribute('max');
   });
 });
