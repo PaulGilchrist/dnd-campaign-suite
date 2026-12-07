@@ -130,7 +130,7 @@ describe('character-sheet .ct-* kit classes (tranche 2 convergence)', () => {
         expect(edit).toHaveClass('char-btn', 'ct-btn');
         const del = screen.getByTitle('Delete Character');
         expect(del).toHaveClass('char-btn', 'ct-btn', 'ct-btn-danger');
-        const upload = screen.getByTitle('Upload Character');
+        const upload = screen.getByTitle('Upload Character — imports character JSON files; you can select more than one');
         expect(upload).toHaveClass('char-btn', 'ct-btn');
         const download = screen.getByTitle('Download Character');
         expect(download).toHaveClass('char-btn', 'ct-btn');

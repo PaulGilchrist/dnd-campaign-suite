@@ -124,7 +124,7 @@ describe('CharSummary header buttons — origin faces (players author, the GM de
     function expectGmAuthoringFace() {
         expect(screen.getByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: `Delete "${mockPlayerStats.name}"` })).toBeInTheDocument();
-        expect(screen.getByTitle('Upload Character')).toBeInTheDocument();
+        expect(screen.getByTitle('Upload Character — imports character JSON files; you can select more than one')).toBeInTheDocument();
         expect(screen.getByTitle('Download Character')).toBeInTheDocument();
     }
 
@@ -145,7 +145,7 @@ describe('CharSummary header buttons — origin faces (players author, the GM de
         renderSummary();
 
         expect(screen.getByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).toBeInTheDocument();
-        expect(screen.getByTitle('Upload Character')).toBeInTheDocument();
+        expect(screen.getByTitle('Upload Character — imports character JSON files; you can select more than one')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: `Delete "${mockPlayerStats.name}"` })).not.toBeInTheDocument();
         // Read-side affordances stay for every client: exporting the
         // already-open read view is harmless (GET is open to all), and the

@@ -189,8 +189,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- [2026-12-07 run BQ] Sheet Upload door affordances: the hidden import input carries the ambiguous accessible name `Import campaign JSON` (`App.jsx:1333`) though the only door that clicks it today is the character-sheet `Upload` (title `Upload Character`); the door never states what it accepts or that multi-file picks are honored, and a success currently shows NO feedback at all (see `bug-character-upload-door-never-persists.md` — when the persistence fix lands, also rename the aria-label to name the character lane and mint a plain-English success/failure toast per file). Non-blocking alongside that fix.
-
 
 
 

@@ -583,7 +583,7 @@ function CharHeaderButtons({ isLocalhost, playerStats, campaignName, onEditChara
                 <button className="char-btn ct-btn ct-btn-danger" onClick={onDeleteCharacter} title="Delete Character" aria-label={`Delete "${playerStats.name}"`}>Delete</button>
             )}
             {canEditCharacter() && (
-                <button className="char-btn ct-btn" onClick={onUploadClick} title="Upload Character"><i className="fas fa-arrow-up"></i> Upload</button>
+                <button className="char-btn ct-btn" onClick={onUploadClick} title="Upload Character — imports character JSON files; you can select more than one"><i className="fas fa-arrow-up"></i> Upload</button>
             )}
             <button className="char-btn ct-btn" onClick={onSaveClick} title="Download Character"><i className="fas fa-arrow-down"></i> Download</button>
             <ShortRestButton onClick={onShortRest} />

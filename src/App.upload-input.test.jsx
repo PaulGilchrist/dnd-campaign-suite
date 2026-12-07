@@ -15,7 +15,8 @@
  * campaign-selection folder.
  *
  * Pinned contract:
- *  - renders with aria-label="Import campaign JSON" (getByLabelText AND the
+ *  - renders with aria-label="Upload character JSON files (multiple allowed)"
+ *    (getByLabelText AND the
  *    raw [aria-label="…"] selector resolve to it),
  *  - remains a hidden, multiple, type=file input and the FIRST `input` in
  *    the DOM — the fix was the label; ordering/removal were off-limits.
@@ -248,9 +249,10 @@ describe('App hidden import input (aria-label pin)', () => {
     expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
 
     // testing-library resolves it by its accessible name…
-    const input = screen.getByLabelText('Import campaign JSON');
+    const LABEL = 'Upload character JSON files (multiple allowed)';
+    const input = screen.getByLabelText(LABEL);
     // …and so does the raw attribute selector automation should use.
-    expect(document.querySelector('input[aria-label="Import campaign JSON"]')).toBe(input);
+    expect(document.querySelector(`input[aria-label="${LABEL}"]`)).toBe(input);
 
     expect(input.tagName).toBe('INPUT');
     expect(input).toHaveAttribute('type', 'file');

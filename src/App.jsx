@@ -1330,7 +1330,7 @@ function App() {
           inputRef). It mounts as the FIRST `input` in the app DOM, so it needs
           an accessible name to keep aria-label locators off invisible elements
           (2026-11-03 QA backlog). */}
-      <input key={Date.now()} type="file" accept=".json" multiple ref={inputRef} onChange={handleUploadChange} hidden aria-label="Import campaign JSON" />
+      <input key={Date.now()} type="file" accept=".json" multiple ref={inputRef} onChange={handleUploadChange} hidden aria-label="Upload character JSON files (multiple allowed)" />
       <div className="app-body">
         <SidebarShell
           campaignName={campaignName}
