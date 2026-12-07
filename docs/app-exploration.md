@@ -180,3 +180,13 @@
 
 
 
+
+## World-map lane — Faerûn overview + carve (first ride 2026-12-07, commits be351fad7 / fcf68c342)
+Live-witnessed this session (Playwright, test-campaign, GM localhost origin); future explore runs should treat the faces below as ANCHORS to re-derive, not trusted bytes (freshly-folded law):
+- `faerun-overview` is the ACTIVE map in test-campaign (gridSize 87 → 174×87 rendered; 24 mi/hex CONTENT; east columns are an open-ocean pad because the plate aspect isn't 2:1 and the engine derives cols = gridSize × 2). Kept campaigns (Frostfall, Testing G1/G2/G3) hold the same file DORMANT (cold-copied Phase 2, not activated). EVERY new campaign is seeded with it at POST /api/campaigns (ungated — `seedWorldOverviewMap`, campaigns-admin.js; missing asset logs and carries on; dormant, GM activates).
+- Maps manager: **Carve World** button (GM localhost gate) → modal "Carve from the Faerûn World Map" (13 preset select + custom window + Map Name input + Cancel/Carve Section). API: `POST /api/campaigns/:c/maps/carve {preset|q,r,rows,name}` → `{message, gridSize, clamped, map}`; `GET /api/world-maps` lists atlas + presets. Carved sections are ordinary outdoor docs (sword-coast-north 196×98 @ 6 mi/hex; marchingOrder trimmed to the 12-roster).
+- Travel lane rides both overview and sections: hex-click plans (travel-destination/path/pathIndex), Advance One Hex commits, arrival resets travel keys to inactive (verified end-to-end on sword-coast-north).
+- Zoom-gated POI labels: city labels at ANY zoom (66 at fit), every type past `POI_MINOR_LABEL_ZOOM` (1.5 → 751 labels). Gate pinned by POILayer.label-zoom.test.jsx.
+- Engine regression pinned: orderHexPath visited-set walk (cyclic river chains OOM-crashed the renderer pre-fix) — hexMapUtils.test.js T17b.
+- Known COSMETIC follow-ups, NOT bugs to re-file: legend chip hardcodes "1 hex = 6 miles" (HexMap.jsx, wrong copy on the 24 mi/hex overview); beach strips hug the plate's north/south edges; terrain-classification speckle visual QA pending (scripts/data/faerun/world-defs.json correction zones); RoadLayer has no road-name labels.
+- Pins: master atlas `public/data/world-maps/faerun-world.json` (462×345, server-only `worldAtlas` shape, never fetched by clients); generator `scripts/generate-faerun-world-map.mjs` is deterministic/RNG-free with 12 unit tests; `padToTwoByOne` pads the overview east with water.
