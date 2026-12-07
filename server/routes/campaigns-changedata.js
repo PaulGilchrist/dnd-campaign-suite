@@ -1060,6 +1060,44 @@ router.put('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     return next();
 }));
 
+// GM-only ceremony keys on the wildcard DELETE lane (backlog 2026-12-07 BN,
+// owner ruling 2026-12-07): `loot-draft` is the GM loot panel's scratch state —
+// its sole eviction writer is useLootHandlers.removeLootDraftKey, mounted only
+// under isLocalhost (Initiative.jsx gates the whole InitiativeLoot panel). The
+// origin-neutral wildcard DELETE let a LAN visitor silently retire it: the null
+// SSE echo lands as a REMOVE on the GM's mounted tab (App.jsx clear-key lane),
+// live-wiping the loot editor with zero toast. Reads stay open to every origin
+// (the key is shared change-data; only the eviction is GM-gated). Widen this
+// set ONLY for keys whose ENTIRE eviction lane is GM-only ceremony state —
+// player/GM-shared lanes (own-character buckets, targetEffects, the prompt
+// families, travel-*, overlay-adjacent keys, soundOwner's all-tab presence
+// lane) must stay open per the shared-table posture.
+// Authority check mirrors maps.js isLocalhost (follows the Host header; the
+// Vite proxy keeps the real one). Refusals audit through the same
+// write_rejected addEntry seam as the maps gm-guard legs.
+const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '127.0.0.1';
+const GM_ONLY_DELETE_KEYS = new Set(['loot-draft']);
+
+function refuseGmKeyEviction(req, res, campaign, key) {
+    const reason = `Access denied: GM-only feature — "${key}" is GM ceremony state ` +
+        'and only the GM may clear it';
+    console.log(`[campaigns-changedata] BLOCKED non-localhost DELETE ${req.originalUrl} — GM-only ceremony key "${key}"`);
+    // ONE persistent write_rejected row per refusal (maps.js auditWriteRejected
+    // doctrine: gm-guard origin, key + verbatim refusal reason, never thrown).
+    try {
+        addLogEntry(campaign, {
+            type: 'write_rejected',
+            origin: 'gm-guard',
+            key,
+            reason,
+            description: `Server rejected eviction of ${key}: ${reason}`,
+        });
+    } catch (e) {
+        console.error(`[campaigns-changedata] write_rejected audit append failed for "${key}":`, e);
+    }
+    res.status(403).json({ error: reason });
+}
+
 // DELETE /api/campaigns/:campaign/:key - Remove a key from the change data store
 // Honesty fix (backlog 2026-10-30-AO changedata-wildcard-false-success-on-missing-key):
 // a key that never existed no longer gets a blanket 200 "deleted successfully" —
@@ -1071,6 +1109,12 @@ router.put('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
 router.delete('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     const { campaign, key } = req.params;
     if (key === 'log') return next();
+    // GM-only ceremony keys refuse non-localhost evictions BEFORE any store
+    // touch — nothing is deleted, no null echo is published (a refusal must
+    // never fan a REMOVE the write never happened), one audit row names it.
+    if (GM_ONLY_DELETE_KEYS.has(key) && !isLocalhost(req)) {
+        return refuseGmKeyEviction(req, res, campaign, key);
+    }
     let existed = false;
     if (characterChangeData.has(campaign)) {
         const store = characterChangeData.get(campaign);
