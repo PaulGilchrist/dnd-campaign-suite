@@ -182,8 +182,22 @@ function refuseCreateBoundsError(res, campaign, name, doc, isOutdoorCreate) {
     : indoorWallsBoundsError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${error}`);
+  // Both callers (create + carve) validate the name before reaching here, so
+  // the key is exactly the slug a success would have written.
+  auditWriteRejected({ campaign, mapName: slugFromFileName(sanitizeMapName(name)) }, error);
   res.status(400).json({ error });
   return true;
+}
+
+// Audit target for a create/carve refusal raised BEFORE (or instead of) a
+// usable map name: nothing was written, so the row names the REQUESTED map —
+// the derived kebab handle when one exists (a dupe refusal lands beside the
+// slug a success would write), the raw request text when kebabbing yields
+// nothing ('!!!'), and an explicit '(unnamed)' marker for a missing name.
+function refusalAuditTarget(campaign, name) {
+  const text = typeof name === 'string' ? name.trim() : '';
+  const kebab = toKebabCase(text);
+  return { campaign, mapName: kebab !== '' ? kebab : (text !== '' ? text : '(unnamed)') };
 }
 
 // Walls hygiene at the PUT save seam (indoor lane only — outdoor docs keep
@@ -871,11 +885,18 @@ const buildIndoorMapData = (name, body) => dedupeWallsRows({
 // race). Mirror the DELETE/rename/activate/desc gate at the handler head.
 router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const { campaign } = req.params;
-  if (!refuseUnlessGm(req, res)) return;
   const body = req.body;
+  // Refusal-audit law (bug-carve-create-refusals-unaudited): every refused
+  // write on this lane stamps exactly ONE write_rejected row, mirroring the
+  // whole-doc PUT lane (refuseMapPutUnlessAuthorized) — never a success.
+  if (!refuseUnlessGm(req, res)) {
+    auditWriteRejected(refusalAuditTarget(campaign, body?.name), 'Access denied: GM-only feature', 'gm-guard');
+    return;
+  }
   const name = body.name;
 
   if (!name || name.trim() === '') {
+    auditWriteRejected(refusalAuditTarget(campaign, name), 'Map name is required');
     return res.status(400).json({ error: 'Map name is required' });
   }
 
@@ -885,6 +906,7 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   // change-data wildcard, phantom blank open, 404 renames) — an undeletable
   // one-way door. Refuse at the only seam that can (bug-map-name-empty-kebab).
   if (toKebabCase(name.trim()) === '') {
+    auditWriteRejected(refusalAuditTarget(campaign, name), 'Map name must contain letters or numbers');
     return res.status(400).json({ error: 'Map name must contain letters or numbers' });
   }
 
@@ -898,6 +920,7 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const filePath = path.join(mapsDir, fileName);
 
   if (fs.existsSync(filePath)) {
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, 'A map with that name already exists');
     return res.status(400).json({ error: 'A map with that name already exists' });
   }
 
@@ -908,6 +931,7 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const createRowsError = outdoorRowsShapeError(body);
   if (createRowsError) {
     console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${createRowsError}`);
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, createRowsError);
     return res.status(400).json({ error: createRowsError });
   }
 
@@ -923,6 +947,7 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const normalizedCreate = normalizePlayerIds(defaultMapData);
   if (normalizedCreate.error) {
     console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${normalizedCreate.error}`);
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, normalizedCreate.error);
     return res.status(400).json({ error: normalizedCreate.error });
   }
 
@@ -1088,23 +1113,36 @@ function carveWindowBoundsError(window, atlas) {
 // zoom/pan at the create defaults so the mount auto-fit stamps the view.
 router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
   const { campaign } = req.params;
-  if (!refuseUnlessGm(req, res)) return;
   const body = req.body || {};
+  // Refusal-audit law (bug-carve-create-refusals-unaudited): every refused
+  // carve stamps exactly ONE write_rejected row through the shared seam,
+  // mirroring the whole-doc PUT lane — never a success. Nothing above or
+  // below a refusal writes, so each branch can stamp at the refusal itself.
+  if (!refuseUnlessGm(req, res)) {
+    auditWriteRejected(refusalAuditTarget(campaign, body.name), 'Access denied: GM-only feature', 'gm-guard');
+    return;
+  }
 
   const source = readWorldAtlasSource();
   if (source.error) return res.status(404).json({ error: source.error });
 
   const resolved = resolveCarveWindow(body, source.sections);
-  if (resolved.error) return res.status(400).json({ error: resolved.error });
+  if (resolved.error) {
+    auditWriteRejected(refusalAuditTarget(campaign, body.name), resolved.error);
+    return res.status(400).json({ error: resolved.error });
+  }
 
   const window = { ...resolved.window, cols: resolved.window.rows * GRID_COLS_MULTIPLIER };
   if (window.rows < 5 || window.rows > 100) {
-    return res.status(400).json({
-      error: `Section rows must be 5-100 (got ${window.rows}) — a carved section is a normal outdoor map and keeps the engine's grid bounds`,
-    });
+    const rowsRangeError = `Section rows must be 5-100 (got ${window.rows}) — a carved section is a normal outdoor map and keeps the engine's grid bounds`;
+    auditWriteRejected(refusalAuditTarget(campaign, body.name), rowsRangeError);
+    return res.status(400).json({ error: rowsRangeError });
   }
   const boundsError = carveWindowBoundsError(window, source.atlas);
-  if (boundsError) return res.status(400).json({ error: boundsError });
+  if (boundsError) {
+    auditWriteRejected(refusalAuditTarget(campaign, body.name), boundsError);
+    return res.status(400).json({ error: boundsError });
+  }
 
   const name = body.name;
   const mapsDir = campaignMapsDir(campaign);
@@ -1112,7 +1150,10 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     fs.mkdirSync(mapsDir, { recursive: true });
   }
   const nameError = carveNameError(name, mapsDir);
-  if (nameError) return res.status(400).json({ error: nameError });
+  if (nameError) {
+    auditWriteRejected(refusalAuditTarget(campaign, name), nameError);
+    return res.status(400).json({ error: nameError });
+  }
 
   const fileName = sanitizeMapName(name);
   const filePath = path.join(mapsDir, fileName);

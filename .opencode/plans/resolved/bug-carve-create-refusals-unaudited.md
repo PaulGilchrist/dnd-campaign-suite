@@ -37,3 +37,51 @@ Route the carve/create refusal branches through the existing `auditWriteRejected
 
 ## Severity
 Minor UX issue / audit-completeness gap — no data corruption (refusals are honest and side-effect-free), but the app's established refusal-audit law is silently broken on the two newest map write lanes, and visitor write-attempt visibility is exactly why the law exists.
+
+## Resolution (2026-12-07 fix run)
+
+**Confirmed live before fixing:** the 14-leg battery (8 carve + 6 create refusals, all classes
+above) run against the dev pair in `test-campaign` answered every leg honestly (statuses + copy
+verbatim, zero side effects) while `GET /log` stayed `[]` — contrast: the same session's visitor
+editor-delta `PUT …/maps/icewind-dale` 403 stamped exactly ONE `gm-guard` row. Repro also
+re-confirmed the `Carve World` button is live in the Maps manager.
+
+**Root cause matched the guess:** every refusal branch on the carve (:1089) and create (:872)
+routes returned `res.status(...)` with no `auditWriteRejected` call — only the carve's trailing
+`outdoorRowsShapeError` branch and the create lane's `playerTokenCoordsError` branch audited.
+
+**Files changed:**
+- `server/routes/maps.js` — every refusal branch on the carve + create lanes now stamps exactly
+  one `write_rejected` row through the existing `auditWriteRejected` seam: GM-gate 403s stamp
+  `origin:'gm-guard'` (mirroring `refuseMapPutUnlessAuthorized`'s check-then-audit shape);
+  rows-range / bounds / integer-shape / unknown-preset / name / kebab / dupe / river-row-shape /
+  player-id-normalization 400s stamp `origin:'server-validator'`. A new tiny module-local helper
+  `refusalAuditTarget(campaign, name)` derives the `maps/<slug>`-style key before a file name
+  exists (derived kebab handle → raw request text → `(unnamed)` marker), and the shared
+  `refuseCreateBoundsError` helper (called by BOTH lanes) audits inside the helper so neither
+  caller can forget. One row per refusal, never on success; fire-safe (the seam console.errors,
+  never throws).
+- `server/routes/maps.carve-create-write-rejected-audit.test.js` (NEW) — 18 route tests mirroring
+  `maps.put-write-rejected-audit.test.js` (mock-fs + `localhostSupertest`, `./log.js` mocked so
+  the appender is asserted directly): each refusal class stamps EXACTLY ONE row with verbatim
+  `res.body.error` reason + correct origin/key, both 403 legs are `gm-guard`, a successful carve
+  and a successful create stamp NONE, a body-parse failure stamps nothing, and an `addEntry`
+  that throws still answers the identical 400.
+
+**Out of scope, noted not fixed:** the carve lane's 404 `readWorldAtlasSource` leg (published-
+atlas-missing, environmental not a write-shape refusal) and the whole `POST …/maps/world-map`
+refresh lane (GM-gate 403 + its rows 400 are likewise unaudited) — sibling branches the bug
+does not name; left for a future lane decision.
+
+**Verification:**
+- New test 18/18; maps+log neighborhood (34 files) 573/573; full `server/routes` folder 150
+  files / 2294 tests green; `npm run lint` zero warnings.
+- Live re-verify: the :80 API process is a plain `node server.js` (no hot-reload — probed after
+  the edit: still 0 rows), so the battery was re-run against the documented throwaway
+  `PORT=8123 CAMPAIGN_LOCK='test-campaign,qa-arena' node server.js` lane (shared pair untouched):
+  all 14 refusals stamped EXACTLY 14 new `write_rejected` rows (origins/keys/verbatim copy all
+  correct, incl. `maps/(unnamed)` and `maps/!!!` marker legs) in test-campaign; in a fresh
+  `qa-arena` a SUCCESSFUL carve 201'd (map file written) stamping ZERO rows, and its follow-up
+  duplicate-name 400 stamped exactly one. Hygiene: `qa-arena` DELETED (campaigns/ back to 5
+  baseline folders, maps dir 7 files untouched), throwaway killed by PID, admin clears on :80
+  GET-verified log `[]` + change-data `{}` + store files ABSENT.
