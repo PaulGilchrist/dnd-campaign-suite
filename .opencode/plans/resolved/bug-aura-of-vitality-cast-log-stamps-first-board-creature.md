@@ -34,3 +34,20 @@ Add `confirmTargets: (d, pending, sel) => toArray(sel)` to the `auraOfVitality` 
 
 ## Severity
 Data-integrity risk (log ledger + Log UI misattribute the spell target; replay/export/audit consumers of the log get a false target). No game-state corruption — all enforcement lanes are honest.
+
+## Resolution
+FIXED 2026-12-06. The black-box diagnosis was confirmed verbatim: the `auraOfVitality` entry in `SIMPLE_SPELL_SPECS` (`src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.js`) omitted the SP-127 `confirmTargets` clause, so `createConfirmHandler` (`useConfirmableFlow.js:212-222`) stamped its `targets = pending.creatureTargets` (picker candidates, cs order) and `targetName = candidates[0]` into the generic `type:'spell'` cast row. Game-state lanes (slot payment, healing, te badges, concentration) read the selection directly and were never affected.
+
+**Files changed:**
+- `src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.js` — added `confirmTargets: (d, pending, sel) => toArray(sel)` to the `auraOfVitality` spec (exact aid/trueSeeing/windWalk/foresight precedent; picker transports `[targetName]`, verified at `TargetSpellPopups.jsx:145`).
+- `src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.auraOfVitality-cast-log.test.js` — NEW regression suite mirroring the `foresight-sp052` sibling. The bug file suggested an AoV leg in `confirm-payloads.test.js`, but that suite pins only the popup payload and cannot catch a mis-stamp (its own header says so) — the dedicated factory-seam suite pins `getTargets(pending, selection) === selection` for disjoint selections (neither is `creatureTargets[0]`) plus runner threading.
+
+**Verification:**
+- Live repro (pre-fix): QMS `+ Monster` → Spawn 1× Ogre; FixtureFighter5e bucket seeded 30/52; ElderPaladin TEMP `spells:["Aura of Vitality"]` grant (backup md5 `6e4341e4…`, run-BK pin). Cast via picker → log row `targetName:"Ogre"`, `targets` = all 16 candidates; Log view rendered `→ Ogre` + candidate list. Confirmed against `GET /log` and the Log view DOM.
+- Live re-verify (post-fix, full reload): picker `Select FixtureFighter5e, 20 of 52 HP` → cast row now `targetName:"FixtureFighter5e"`, `targets:["FixtureFighter5e"]`, `spellLevel:3`; `hp_change` heals 20→29 honest; Log view renders `→ FixtureFighter5e`. Adjacent lanes untouched: te rows land on target + caster, runner/`showPopupIfPayload` unchanged (lv3 stayed 2 — that is the separate filed free-recast lane, out of scope here).
+- Tests: new file 3/3 green; folder `useSpellMetamagicFlow/` 21 files/169 tests green; `useConfirmableFlow*` 3 files/13 tests green; `npm run lint` zero problems.
+- Hygiene: ElderPaladin cold-restored byte-exact (`6e4341e4242234fd9178a9cc3a3171c7`); browser closed before Admin clears; `change-data {}` + log `[]` GET-verified, store files absent.
+
+**Audit of the bug file's candidate list (same missing clause, picker-armed `creatureTargets` confirmed in `spellGates.js`; NOT fixed here — each needs its own tracker + verify per ownership law):**
+- `feignDeath` (gate :365, picker passes `[targetName]`), `longstrider` (:383, `[targetName]`), `heal` (:374, picker passes `{targetName}` — object transport, needs `[sel.targetName]`, NOT `toArray`), `spareTheDying` (:427, `{targetName}` object transport, and its `creatureTargets` is the dying-only subset so the mis-stamp window is narrower but real), `holyAura` (:283 arms pending but no picker mount found in `TargetSpellPopups.jsx` — lane appears unreachable from the sheet, needs a live probe before filing).
+- The class is broader than the bug file's list: many other picker-gated SIMPLE_SPECS lack the clause (`bless`, `bane`, `haste`, `invisibility`, `deathWard`, `heroism`, `beaconOfHope`, `circleOfPower`, `compulsion`, `sanctuary`, …) — several fix siblings individually added it (aid/trueSeeing/windWalk/foresight), so a sweep bug covering the remaining array-transport picker lanes is recommended.

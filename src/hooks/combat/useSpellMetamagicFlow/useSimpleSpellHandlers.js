@@ -350,7 +350,12 @@ const SIMPLE_SPELL_SPECS = [
   // SP-127 twins: fold the paid upcast level (same one-liner as aid) —
   // auraOfVitalityHandler.js:39 consumes spellSlotLevel so the fold is live;
   // deathWardHandler never reads it (RAW static) — byte-harmless twin.
-  { name: 'auraOfVitality', key: 'AuraOfVitality', run: applySpell(() => applyAuraOfVitalityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_vitality' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload) },
+  // 2026-12-06 (bug-aura-of-vitality-cast-log-stamps-first-board-creature):
+  // the healing-picker selection must be the ONLY cast-log target — the
+  // allTargets default stamped targetName = candidates[0] (an Ogre!) plus the
+  // full 16-creature candidate list while the hp_change row healed the picked
+  // player (aid/trueSeeing/windWalk confirmTargets law).
+  { name: 'auraOfVitality', key: 'AuraOfVitality', run: applySpell(() => applyAuraOfVitalityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_vitality' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'deathWard', key: 'DeathWard', run: applySpell(() => applyDeathWardEffect, p => ({ automation: p.spell.automation || { type: 'death_ward' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload) },
   { name: 'heroism', key: 'Heroism', run: applySpell(() => applyHeroism, p => ({ automation: p.spell.automation || { type: 'heroism' } }), showPopupIfPayload) },
   { name: 'greaterRestoration', key: 'GreaterRestoration', run: consumeThenApply('Diamond Dust (100 gp)', applySpell(() => confirmGreaterRestoration, p => ({ automation: { type: 'greater_restoration', range: p.range } }))) },
