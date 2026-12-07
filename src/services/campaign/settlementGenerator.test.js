@@ -152,20 +152,20 @@ const METRO_LAST = {
     { type: 'tavern', name: "Hadrian's Drinks", description: "A tavern famous for its house ale, brewed locally. The secret recipe is closely guarded." },
   ],
   notableNPCs: [
-    { name: 'Zurgash', role: 'Factor', description: 'The Factor of The Federal Bank. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 2', role: 'Hostler', description: "The Hostler of Undine's Pastures. Hardworking and tired, but always has time for a conversation." },
-    { name: 'Zurgash 3', role: 'Seamstress', description: 'The Seamstress of The Delicate Hem. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 4', role: 'Butcher', description: 'The Butcher of Ribmarket. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 5', role: 'shopkeeper', description: 'The shopkeeper of The Toasty Roll. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 6', role: 'Herbalist', description: 'The Herbalist of The Purple Potion. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed', role: 'Factor', description: 'The Factor of The Federal Bank. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 2', role: 'Hostler', description: "The Hostler of Undine's Pastures. Hardworking and tired, but always has time for a conversation." },
+    { name: 'Zed 3', role: 'Seamstress', description: 'The Seamstress of The Delicate Hem. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 4', role: 'Butcher', description: 'The Butcher of Ribmarket. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 5', role: 'shopkeeper', description: 'The shopkeeper of The Toasty Roll. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 6', role: 'Herbalist', description: 'The Herbalist of The Purple Potion. Hardworking and tired, but always has time for a conversation.' },
     // Guild NPC carries the RESOLVED smugglers-guild name — same name the
     // service row carries (resolve hoisted above the NPC build).
-    { name: 'Zurgash 7', role: 'Lieutenant', description: 'The Lieutenant of RustyHaven. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 8', role: 'Cleric', description: 'The Cleric of Forest Garden. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 9', role: 'Warlock', description: 'The Warlock of Evocationhold. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 10', role: 'Proprietor', description: "The Proprietor of Theron's Warehouse. Hardworking and tired, but always has time for a conversation." },
-    { name: 'Zurgash 11', role: 'Forge-master', description: 'The Forge-master of The Tempered Helm. Hardworking and tired, but always has time for a conversation.' },
-    { name: 'Zurgash 12', role: 'Publican', description: "The Publican of Hadrian's Drinks. Hardworking and tired, but always has time for a conversation." },
+    { name: 'Zed 7', role: 'Lieutenant', description: 'The Lieutenant of RustyHaven. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 8', role: 'Cleric', description: 'The Cleric of Forest Garden. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 9', role: 'Warlock', description: 'The Warlock of Evocationhold. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 10', role: 'Proprietor', description: "The Proprietor of Theron's Warehouse. Hardworking and tired, but always has time for a conversation." },
+    { name: 'Zed 11', role: 'Forge-master', description: 'The Forge-master of The Tempered Helm. Hardworking and tired, but always has time for a conversation.' },
+    { name: 'Zed 12', role: 'Publican', description: "The Publican of Hadrian's Drinks. Hardworking and tired, but always has time for a conversation." },
   ],
   rumors: [
     'A merchant has begun selling goods on credit but collecting debts with hired muscle.',
@@ -266,10 +266,10 @@ describe('settlementGenerator', () => {
         'bank', 'stable', 'tailor', 'butcher', 'bakery', 'alchemist',
         'guild', 'temple', 'magic_shop', 'general_store', 'blacksmith', 'tavern',
       ]);
-      // 12 NPCs all roll the same first name → 'Zurgash', 'Zurgash 2'…'Zurgash 12'
+      // 12 NPCs all roll the same first name → 'Zed', 'Zed 2'…'Zed 12'
       expect(result.notableNPCs.map((n) => n.name)).toEqual([
-        'Zurgash', 'Zurgash 2', 'Zurgash 3', 'Zurgash 4', 'Zurgash 5', 'Zurgash 6',
-        'Zurgash 7', 'Zurgash 8', 'Zurgash 9', 'Zurgash 10', 'Zurgash 11', 'Zurgash 12',
+        'Zed', 'Zed 2', 'Zed 3', 'Zed 4', 'Zed 5', 'Zed 6',
+        'Zed 7', 'Zed 8', 'Zed 9', 'Zed 10', 'Zed 11', 'Zed 12',
       ]);
       // Guild coherence cross-check (already toEqual'd byte-exact above):
       // the NPC description name IS the service row's resolved guild-names.json
@@ -315,7 +315,7 @@ describe('settlementGenerator', () => {
         ],
         notableNPCs: [
           {
-            name: disk['/data/npc-names.json']['Half-Orc'].female.at(-1), // 'Zagra'
+            name: disk['/data/npc-names.json']['Half-Orc'].female.at(-1), // 'Zagga'
             role: 'Priest', // module SERVICE_NPC_TYPES.temple first
             // module SERVICE_NPC_DESCRIPTORS first
             description: 'The Priest of Mercy & Throne. Known for fair dealing and a dry sense of humor.',

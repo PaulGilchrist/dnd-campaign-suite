@@ -384,7 +384,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
         resistances: [],
         features: [
           { name: 'Passive Benefit', description: 'You learn three languages of your choice.', type: 'passive' },
-          { name: 'Passive Benefit', description: "You can ably create written ciphers. Others can't deci­pher a code you create unless you teach them, they succeed on an Intelligence check (DC equal to your Intelligence score + your proficiency bonus), or they use magic to decipher it.", type: 'passive' },
+          { name: 'Passive Benefit', description: "You can ably create written ciphers. Others can't decipher a code you create unless you teach them, they succeed on an Intelligence check (DC equal to your Intelligence score + your proficiency bonus), or they use magic to decipher it.", type: 'passive' },
         ],
       });
     });

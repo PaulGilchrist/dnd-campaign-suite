@@ -270,7 +270,7 @@ function pickNpcName(npcNames, npcNameUsed) {
   const npcGender = Math.random() > 0.5 ? 'male' : 'female';
   // fix#357 (fix#197 twin, :256-era chain `pick(npcNamePool[npcGender] || npcNamePool['male'] || [])`):
   // PRODUCER CENSUS: npc-names.json carries every inline race (Human/Elf/Dwarf/Halfling/Half-Elf/
-  // Half-Orc, plus 9 more) with BOTH gender pools non-empty (disk 2026-10-24) — an absent race key
+  // Half-Orc, plus 10 more) with BOTH gender pools non-empty (disk 2026-12-07) — an absent race key
   // or empty/absent gender pool is key drift, never authored nullability. LOUD-but-returning per
   // #app no-fallbacks: race→Human and gender→male legs still return their fallback pick (shape
   // unchanged, zero extra rolls), but each substituted leg is announced; an exhausted ladder throws
