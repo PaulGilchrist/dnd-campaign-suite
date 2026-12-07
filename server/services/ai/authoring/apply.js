@@ -140,14 +140,19 @@ function failMidBatch(campaign, error, snap, log) {
 function appendDraftList(campaign, key, { entity, withId }, rows) {
     if (!rows.length) return 0;
     const disk = loadEntityList(campaign, entity);
+    const frames = [];
     for (const row of rows) {
         const authored = withId ? { id: randomUUID(), ...row } : { ...row };
         const stamped = stampForSave(authored, null);
-        disk.push({ ...stamped, draft: true }); // draft is force-stamped — never model-deniable
+        const draftRow = { ...stamped, draft: true }; // draft is force-stamped — never model-deniable
+        disk.push(draftRow);
+        // listFrameAdoption contract: the created frame carries the written
+        // draft row so mounted Drafts/planner tabs merge instead of re-fetching.
+        frames.push({ action: 'created', id: withId ? authored.id : draftRow.name, row: draftRow });
     }
     saveEntityList(campaign, entity, disk);
-    for (const row of rows) {
-        publish(`${entity}-list-${campaign}`, { action: 'created', name: row.name }, campaign);
+    for (const frame of frames) {
+        publish(`${entity}-list-${campaign}`, frame, campaign);
     }
     return rows.length;
 }
@@ -157,7 +162,7 @@ function appendDraftEncounters(campaign, rows) {
     if (!rows.length) return 0;
     const data = readEncounters(campaign);
     for (const row of rows) {
-        data.encounters.push({
+        const draftEncounter = {
             name: row.name,
             savedAt: new Date().toISOString(),
             description: row.description || '',
@@ -167,8 +172,14 @@ function appendDraftEncounters(campaign, rows) {
                 qty: m.qty,
             })),
             draft: true,
-        });
-        publish(`encounters-list-${campaign}`, { action: 'created', encounter: { name: row.name } }, campaign);
+        };
+        data.encounters.push(draftEncounter);
+        // Frame row = the GET list projection (listFrameAdoption contract).
+        publish(`encounters-list-${campaign}`, {
+            action: 'created',
+            id: draftEncounter.name,
+            row: { name: draftEncounter.name, savedAt: draftEncounter.savedAt, effectiveXP: draftEncounter.effectiveXP, draft: true },
+        }, campaign);
     }
     writeEncounters(campaign, data);
     return rows.length;

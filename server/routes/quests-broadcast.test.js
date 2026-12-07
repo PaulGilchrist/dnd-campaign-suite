@@ -68,7 +68,7 @@ describe('Quest live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'quests-list-test-campaign',
-            { action: 'replaced' },
+            { action: 'replaced', rows: [{ id: 'q1', name: 'The Sunken Shrine', updatedAt: expect.any(Number) }] },
             'test-campaign'
         );
     });
@@ -81,7 +81,7 @@ describe('Quest live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'quests-list-test-campaign',
-            { action: 'deleted', name: 'q1' },
+            { action: 'deleted', id: 'q1' },
             'test-campaign'
         );
     });

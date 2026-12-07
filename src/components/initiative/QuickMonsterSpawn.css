@@ -102,18 +102,6 @@
     font-size: 0.9em;
 }
 
-/* Inline spawn-refusal copy (mirrors .ea-immunity-notice: refusals must be
-   visible, and the picker stays open for an honest retry). */
-.qms-error {
-    padding: 8px 12px;
-    margin-bottom: 12px;
-    border: 1px solid var(--color-error-border);
-    border-radius: 4px;
-    background-color: var(--background-color-error);
-    color: var(--color-error-light);
-    font-size: 13px;
-}
-
 .qms-controls {
     display: flex;
     align-items: center;

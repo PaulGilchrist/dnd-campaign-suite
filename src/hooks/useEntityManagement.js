@@ -50,6 +50,15 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
     }
   }, [campaignName, loadFn, responseKey, logError, applyItems]);
 
+  // Payload adoption (improve 2026-12-07 drafts-approve-payload-adoption):
+  // merge a `<kind>-list` SSE frame into the mounted list INSTEAD of
+  // re-fetching the lane. `update` is a plain array or a functional updater
+  // receiving the CURRENT rows (itemsRef mirrors them synchronously, so
+  // back-to-back frames compose instead of clobbering).
+  const updateItems = useCallback((update) => {
+    applyItems(typeof update === 'function' ? update(itemsRef.current) : update);
+  }, [applyItems]);
+
   const saveItems = useCallback(async (array) => {
     if (!campaignName) return;
     try {
@@ -88,5 +97,5 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
     if (loadOnMount && campaignName) loadItems();
   }, [campaignName, loadItems, loadOnMount]);
 
-  return { items, loading, loadItems, saveItems, deleteItem };
+  return { items, loading, loadItems, updateItems, saveItems, deleteItem };
 }

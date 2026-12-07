@@ -200,7 +200,7 @@ describe('notes — GM-only write gate (player-origin 403, no conflict leak)', (
         expect(stored[0].updatedAt).toBe(PUBLIC_NOTE.updatedAt);
         expect(publishSpy).toHaveBeenCalledWith(
             'notes-list-test-campaign',
-            { action: 'replaced' },
+            expect.objectContaining({ action: 'replaced', rows: expect.any(Array) }),
             'test-campaign'
         );
     });
@@ -215,7 +215,7 @@ describe('notes — GM-only write gate (player-origin 403, no conflict leak)', (
         expect(JSON.parse(FILE_SYSTEM.get(NOTES_PATH)).map(n => n.id)).toEqual(['note-secret']);
         expect(publishSpy).toHaveBeenCalledWith(
             'notes-list-test-campaign',
-            { action: 'deleted', name: 'note-public' },
+            { action: 'deleted', id: 'note-public' },
             'test-campaign'
         );
     });

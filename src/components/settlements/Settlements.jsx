@@ -5,6 +5,7 @@ import { plainSaveError } from '../../services/ui/saveErrorCopy.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 import { loadSettlements, saveSettlement, deleteSettlement } from '../../services/campaign/settlementsService.js';
+import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import Subscriber from '../common/Subscriber.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -511,7 +512,7 @@ function getSizeStyle(size) {
 }
 
 function Settlements({ campaignName }) {
-  const { items: settlements, loading, loadItems, deleteItem: deleteSettlementAction } =
+  const { items: settlements, loading, loadItems, updateItems, deleteItem: deleteSettlementAction } =
     useEntityManagement(campaignName, { load: loadSettlements, save: saveSettlement, delete: deleteSettlement }, { responseKey: 'settlements', loadOnMount: false });
 
   const {
@@ -564,18 +565,20 @@ function Settlements({ campaignName }) {
       .then(d => { descDataRef.current = d; });
   }, []);
 
-  // SSE handler — re-fetch settlement list on settlements-list events (another
-  // GM tab created/updated/deleted a settlement). Skipped while the edit modal
-  // is open so an in-progress draft is never squashed mid-edit; the miss is
-  // applied on close (see handleCloseModal). Mirrors Notes.jsx/NPCs.jsx.
+  // SSE handler — merge the settlements-list frame PAYLOAD into the mounted
+  // list (another GM tab created/updated/renamed/deleted a settlement — the
+  // Drafts panel's Approve promotes a draft row live). No whole-list re-fetch
+  // (listFrameAdoption contract). Skipped while the edit modal is open so an
+  // in-progress draft is never squashed mid-edit; the miss is applied on close
+  // (see handleCloseModal). Mirrors Notes.jsx/NPCs.jsx.
   const handleSSEEvent = useCallback((event) => {
     if (!event || event.key !== `settlements-list-${campaignName}`) return;
     if (modalOpen) {
       missedListBroadcast.current = true;
       return;
     }
-    loadItems();
-  }, [campaignName, modalOpen, loadItems]);
+    updateItems(prev => applyListFrame(prev, event.data, { idOf: s => s.name }));
+  }, [campaignName, modalOpen, updateItems]);
 
   const filteredSettlements = useMemo(() => {
     let result = filteredItems;

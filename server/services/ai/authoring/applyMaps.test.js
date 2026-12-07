@@ -76,7 +76,11 @@ describe('applyMapPlans — dungeon', () => {
         });
         expect(doc.pois[0]).toMatchObject({ label: 'Ruin Mouth', gridX: 1, gridY: 1 });
         expect(publish).toHaveBeenCalledWith('maps-list-unit',
-            { action: 'created', map: { name: 'Sunken Temple', fileName: 'sunken-temple.json', slug: 'sunken-temple' } }, 'unit');
+            {
+                action: 'created',
+                id: 'sunken-temple',
+                row: { name: 'Sunken Temple', fileName: 'sunken-temple.json', slug: 'sunken-temple', draft: true },
+            }, 'unit');
     });
 
     it('is deterministic for a given seed', () => {

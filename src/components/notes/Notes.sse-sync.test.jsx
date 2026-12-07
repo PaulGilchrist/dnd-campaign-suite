@@ -1,12 +1,13 @@
 // @maintained-by-ai 2026-10-26
 // Live-sync contract for the Notes manager: every notes-list-<campaign> SSE
-// event (per server/routes/notes.js broadcast hook: replaced/deleted) must
-// re-fetch and re-render the list, events for other keys are ignored, and
-// re-fetches are skipped while the edit modal is open so a draft in progress
-// is never disturbed — but the missed broadcast is applied on close so a
-// reopened editor never re-seeds a stale row. Mirrors NPCs.sse-sync.test.jsx.
-// Connects through the ONE shared SSE client (subscribeToSSE), never a raw
-// EventSource.
+// frame (per server/routes/notes.js broadcast hook: replaced/deleted) carries
+// the mutation (listFrameAdoption contract, improve 2026-12-07) and the
+// mounted list MERGES it — no whole-list re-fetch. Events for other keys are
+// ignored, and merges are skipped while the edit modal is open so a draft in
+// progress is never disturbed — but the missed broadcast is applied on close
+// so a reopened editor never re-seeds a stale row. Mirrors
+// NPCs.sse-sync.test.jsx. Connects through the ONE shared SSE client
+// (subscribeToSSE), never a raw EventSource.
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Notes from './Notes';
@@ -87,28 +88,35 @@ describe('Notes live SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('re-fetches on notes-list events for this campaign, surfacing created and deleted notes', async () => {
+  it('adopts notes-list frames for this campaign live, surfacing created and deleted notes with zero re-fetches', async () => {
     const { findByText } = renderNotes();
     await findByText('Skull Creek Cave');
     expect(loadCallCount).toBe(1);
 
-    notesFixture = [...notesFixture, {
-      id: 'n2',
-      description: 'Fresh clue',
-      partyLocation: 'Fallcrest Inn',
-      isPrivate: false,
-      dateCreated: '2026-10-26T09:00:00.000Z',
-      dateModified: '2026-10-26T09:00:00.000Z',
-    }];
-    capturedHandler({ key: 'notes-list-test-campaign', data: { action: 'replaced' } });
+    capturedHandler({
+      key: 'notes-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [
+          ...notesFixture,
+          {
+            id: 'n2',
+            description: 'Fresh clue',
+            partyLocation: 'Fallcrest Inn',
+            isPrivate: false,
+            dateCreated: '2026-10-26T09:00:00.000Z',
+            dateModified: '2026-10-26T09:00:00.000Z',
+          },
+        ],
+      },
+    });
     await findByText('Fallcrest Inn');
-    expect(loadCallCount).toBe(2);
+    expect(loadCallCount).toBe(1);
 
-    notesFixture = notesFixture.filter(n => n.id !== 'n1');
-    capturedHandler({ key: 'notes-list-test-campaign', data: { action: 'deleted', name: 'n1' } });
+    capturedHandler({ key: 'notes-list-test-campaign', data: { action: 'deleted', id: 'n1' } });
     await findByText('Fallcrest Inn');
     expect(screen.queryByText('Skull Creek Cave')).not.toBeInTheDocument();
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(1);
   });
 
   it('ignores SSE events from other keys/campaigns', async () => {
@@ -122,7 +130,7 @@ describe('Notes live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips re-fetches while the edit form is open, then applies the missed event on close', async () => {
+  it('skips adoptions while the edit form is open, then applies the missed event on close', async () => {
     const { findByText } = renderNotes();
     await findByText('Skull Creek Cave');
 
@@ -154,17 +162,22 @@ describe('Notes live SSE sync', () => {
     await findByText('Fallcrest Inn');
     expect(loadCallCount).toBe(2);
 
-    // Events arriving with the modal closed keep refreshing live.
-    notesFixture = [...notesFixture, {
-      id: 'n3',
-      description: 'Later clue',
-      partyLocation: 'Ravenbarrow Crypt',
-      isPrivate: false,
-      dateCreated: '2026-10-26T10:00:00.000Z',
-      dateModified: '2026-10-26T10:00:00.000Z',
-    }];
-    capturedHandler({ key: 'notes-list-test-campaign', data: { action: 'replaced' } });
+    // Frames arriving with the modal closed keep adopting live — zero loads.
+    capturedHandler({
+      key: 'notes-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [...notesFixture, {
+          id: 'n3',
+          description: 'Later clue',
+          partyLocation: 'Ravenbarrow Crypt',
+          isPrivate: false,
+          dateCreated: '2026-10-26T10:00:00.000Z',
+          dateModified: '2026-10-26T10:00:00.000Z',
+        }],
+      },
+    });
     await findByText('Ravenbarrow Crypt');
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(2);
   });
 });

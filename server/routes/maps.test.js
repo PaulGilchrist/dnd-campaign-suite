@@ -607,7 +607,11 @@ describe('maps - POST /api/campaigns/:campaign/maps', () => {
 
         expect(changeData.publish).toHaveBeenCalledWith(
             'maps-list-test-campaign',
-            { action: 'created', map: { name: 'Broadcast Test', fileName: 'broadcast-test.json', slug: 'broadcast-test' } },
+            {
+                action: 'created',
+                id: 'broadcast-test',
+                row: { name: 'Broadcast Test', fileName: 'broadcast-test.json', slug: 'broadcast-test' },
+            },
             'test-campaign'
         );
     });

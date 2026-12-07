@@ -4,6 +4,7 @@ import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { loadNotes, saveNotes, deleteNote } from '../../services/campaign/notesService.js';
+import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import utils from '../../services/ui/utils.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import MarkdownPreview from '../common/MarkdownPreview.jsx';
@@ -283,7 +284,7 @@ function Notes({ campaignName, characters, isLocalhost }) {
   // notes:" / "Error deleting note:"), so the shared funnel stays silent
   // here (improve 2026-12-05, mirrors the quests lane e27e96aaa: a failed
   // save used to log three lines, the funnel one with near-duplicate copy).
-  const { items: notes, loading, loadItems: loadNotesList, saveItems: saveNotesList, deleteItem: deleteNoteAction } =
+  const { items: notes, loading, loadItems: loadNotesList, updateItems, saveItems: saveNotesList, deleteItem: deleteNoteAction } =
     useEntityManagement(campaignName, { load: loadNotes, save: saveNotes, delete: deleteNote }, { responseKey: 'notes', loadOnMount: false, logError: false });
 
   const {
@@ -329,18 +330,18 @@ function Notes({ campaignName, characters, isLocalhost }) {
     }
   }, [campaignName, loadNotesList]);
 
-  // SSE handler — re-fetch note list on notes-list events (another GM tab
-  // created/updated/deleted a note). Skipped while the edit modal is open so
-  // an in-progress draft is never squashed mid-edit; the miss is applied on
-  // close (see handleCloseModal). Mirrors NPCs.jsx.
+  // SSE handler — merge the notes-list frame PAYLOAD into the mounted list
+  // instead of re-fetching (listFrameAdoption contract). Skipped while the
+  // edit modal is open so an in-progress draft is never squashed mid-edit; the
+  // miss is applied on close (see handleCloseModal). Mirrors NPCs.jsx.
   const handleSSEEvent = useCallback((event) => {
     if (!event || event.key !== `notes-list-${campaignName}`) return;
     if (modalOpen) {
       missedListBroadcast.current = true;
       return;
     }
-    loadNotesList();
-  }, [campaignName, modalOpen, loadNotesList]);
+    updateItems(prev => applyListFrame(prev, event.data, { idOf: n => n.id }));
+  }, [campaignName, modalOpen, updateItems]);
 
   // Auto-calculated party level
   const partyLevel = useMemo(() => {

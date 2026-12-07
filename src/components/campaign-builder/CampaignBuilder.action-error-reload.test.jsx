@@ -135,15 +135,17 @@ describe('CampaignBuilder failed-action list sync', () => {
     await findByText('QA AS Draft One');
 
     rejectDraft.mockRejectedValue(new Error('Faction not found'));
-    await clickReject(() => { groupsFixture = { ...withDraft(), factions: [], settlements: [] }; });
+    await clickReject(() => { groupsFixture = { ...withDraft(), factions: [] }; });
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
 
-    // Not busy anymore — the next broadcast must trigger a normal re-fetch.
+    // Not busy anymore — the next broadcast must still live-sync: with payload
+    // adoption it MERGES into the lane it names (the Mudport draft retires
+    // from the frame alone, zero further loads).
     capturedHandler({
       key: 'settlements-list-test-campaign',
-      data: { action: 'deleted', name: 'Mudport' },
+      data: { action: 'deleted', id: 'Mudport' },
     });
     await waitFor(() => expect(screen.queryByText('Mudport')).toBeNull());
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(2);
   });
 });

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DRAFT_KINDS, loadDrafts, approveDraft, rejectDraft, draftRowIdentity, draftRowShapeIssues } from '../../services/campaign/draftActions.js';
+import { applyDraftListFrame } from '../../services/ui/listFrameAdoption.js';
 import { notableNpcName } from '../../services/campaign/settlementsService.js';
 import DraftFlag from '../common/DraftFlag.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -7,14 +8,30 @@ import Subscriber from '../common/Subscriber.jsx';
 import AiDesignerSection from './AiDesignerSection.jsx';
 import './CampaignBuilder.css';
 
-/** SSE channels whose events mean "a draft row may have changed": every
+/** SSE channels whose events mean "a draft row changed": every
  * approve/reject goes through the kind's normal save/delete lane, and each
  * server route broadcasts `<kind>-list-<campaign>` for those mutations.
- * Map of channel key → kind: the frame already names its lane, so a broadcast
- * re-fetches ONLY that kind (drafts-panel-fanout narrowing, 2026-12-07). */
+ * Map of channel key → kind: the frame already names its lane (drafts-panel-
+ * fanout narrowing, 2026-12-07), and since the payload-adoption improvement
+ * (2026-12-07) the frame ALSO carries the row mutation, so the mounted panel
+ * merges it instead of re-fetching (see services/ui/listFrameAdoption.js). */
 const draftListKindOf = campaignName => new Map(
   DRAFT_KINDS.map(({ kind }) => [`${kind}-list-${campaignName}`, kind])
 );
+
+/** The list identity that names a row on that kind's `<kind>-list` frames:
+ *  uuid-array kinds (factions/quests) key rows by id, the name-keyed
+ *  PUT-upsert lanes (settlements/npcs/sessions/encounters) by name, and the
+ *  maps lane by slug (matching the producer's frame id). */
+const DRAFT_ID_OF = {
+  factions: row => row.id,
+  settlements: row => row.name,
+  npcs: row => row.name,
+  quests: row => row.id,
+  encounters: row => row.name,
+  sessions: row => row.name,
+  maps: row => row.slug ?? row.fileName?.replace(/\.json$/, '') ?? row.name,
+};
 
 /** Kinds whose rows can carry story tie-ins worth surfacing during review.
  * Every entry here is a DISPLAY STRING — a raw row object is not a valid React
@@ -225,28 +242,6 @@ function CampaignBuilder({ campaignName }) {
 
   useEffect(() => { reload(); }, [reload]);
 
-  // Narrowed broadcast refresh (backlog 2026-12-07 drafts-panel-fanout): a
-  // `<kind>-list` frame re-fetches ONLY that kind's rows and merges them into
-  // the mounted groups — staging/deleting one settlement draft used to fan a
-  // full seven-lane loadDrafts into every open Drafts tab. The merge is a
-  // FUNCTIONAL set so two same-tick frames of different kinds compose instead
-  // of clobbering each other; while the mount loadAll has not landed yet
-  // (groups still null) there is nothing to merge into, so handleSSEEvent
-  // keeps the full reload for that window.
-  const reloadKind = useCallback(async (kind) => {
-    if (!campaignName) return;
-    setBusy(true);
-    try {
-      const partial = await loadDrafts(campaignName, [kind]);
-      setGroups(prev => (prev ? { ...prev, ...partial } : prev));
-    } catch (err) {
-      console.error(`[CampaignBuilder] ${kind} draft reload failed:`, err);
-      setError(err.message || 'Failed to load drafts');
-    } finally {
-      setBusy(false);
-    }
-  }, [campaignName]);
-
   // `options.deferError` marks a step inside an "Approve all" batch (backlog
   // 2026-11-01 AU: mid-loop failures go invisible). The batch is ONE gesture,
   // so a row-k 409 must not flash and then be erased by row-k+1's opening
@@ -324,27 +319,34 @@ function CampaignBuilder({ campaignName }) {
     }
   }, [runAction]);
 
-  // SSE handler (backlog drafts-panel-no-live-sync): another GM tab
-  // approving/rejecting/creating a draft edits the entity behind this panel,
-  // so any `<kind>-list-<campaign>` broadcast re-fetches the rows — the
-  // Refresh button is no longer the only invalidation. Skipped while this
-  // tab has an action in flight (runAction reloads when it completes — on
-  // both the success and the failure path — and a concurrent
-  // reload would race its busy flag). Mirrors Settlements.jsx /
-  // Notes.jsx via the shared Subscriber (one EventSource per campaign).
-  // Narrowed (drafts-panel-fanout): the frame's key names its lane, so only
-  // THAT kind re-fetches; every DRAFT_KINDS lane keeps exactly one mapping.
+  // SSE handler (backlog drafts-panel-no-live-sync, payload adoption
+  // 2026-12-07): another GM tab approving/rejecting/creating a draft edits
+  // the entity behind this panel. The frame's key names its lane and its
+  // payload carries the row mutation (listFrameAdoption contract), so the
+  // mounted panel MERGES the frame into that kind's draft rows — the promoted
+  // row retires, a staged draft lands, a replaced lane recomputes — with zero
+  // list re-fetches. Skipped while this tab has an action in flight
+  // (runAction reloads when it completes — on both the success and the
+  // failure path — and a concurrent merge would race its busy flag). While
+  // the mount load has not landed yet (groups still null) there is nothing to
+  // merge into, so that window keeps the full reload. Mirrors Settlements.jsx
+  // / Notes.jsx via the shared Subscriber (one EventSource per campaign).
   const handleSSEEvent = useCallback((event) => {
     const kind = event && draftListKindOf(campaignName).get(event.key);
     if (!kind) return;
     if (busy) return;
-    // keepError: syncing rows must never erase an unread action-error banner.
     if (!groups) {
+      // keepError: syncing rows must never erase an unread action-error banner.
       reload({ keepError: true });
       return;
     }
-    reloadKind(kind);
-  }, [campaignName, busy, groups, reload, reloadKind]);
+    // FUNCTIONAL set so two same-tick frames of different kinds compose
+    // instead of clobbering each other.
+    setGroups(prev => (prev ? {
+      ...prev,
+      [kind]: applyDraftListFrame(prev[kind] ?? [], event.data, { idOf: DRAFT_ID_OF[kind] }),
+    } : prev));
+  }, [campaignName, busy, groups, reload]);
 
   const subscriber = <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />;
 

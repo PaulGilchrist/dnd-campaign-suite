@@ -5,6 +5,7 @@ import { plainSaveError } from '../../services/ui/saveErrorCopy.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import Subscriber from '../common/Subscriber.jsx';
 import { loadSessions, saveSession, saveSessions, deleteSession, requestSessionRecap } from '../../services/campaign/sessionsService.js';
+import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import {
   getDefaultSessionData,
   mergeChecklist,
@@ -106,7 +107,7 @@ function DeleteSessionModal({ pending, onCancel, onConfirm }) {
 }
 
 function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative }) {
-  const { items: sessions, loading, loadItems, deleteItem: deleteSessionAction } =
+  const { items: sessions, loading, loadItems, updateItems, deleteItem: deleteSessionAction } =
     useEntityManagement(campaignName, { load: loadSessions, save: saveSessions, delete: deleteSession }, { responseKey: 'sessions', loadOnMount: false });
 
   const {
@@ -187,10 +188,10 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
     if (campaignName) loadItems();
   }, [campaignName, loadItems]);
 
-  // SSE handler — re-fetch session list on sessions-list events (another GM
-  // tab created/updated/deleted a session). Skipped while the planner modal is
-  // open so an in-progress draft is never squashed mid-edit; the miss is
-  // applied on close (see handleCloseModal). Mirrors Notes.jsx/NPCs.jsx.
+  // SSE handler — merge the sessions-list frame PAYLOAD into the mounted list
+  // instead of re-fetching (listFrameAdoption contract). Skipped while the
+  // planner modal is open so an in-progress draft is never squashed mid-edit;
+  // the miss is applied on close (see handleCloseModal). Mirrors Notes.jsx/NPCs.jsx.
   // Any of the six PICKER_ENTITIES list broadcasts additionally invalidates
   // the picker cache so the next planner open re-fetches fresh options
   // (improve 2026-10-29-W backlog — stale-data safety for link lists).
@@ -205,8 +206,8 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
       missedListBroadcast.current = true;
       return;
     }
-    loadItems();
-  }, [campaignName, modalOpen, loadItems]);
+    updateItems(prev => applyListFrame(prev, event.data, { idOf: s => s.name }));
+  }, [campaignName, modalOpen, updateItems]);
 
   useEffect(() => {
     if (!modalOpen || !campaignName) return;

@@ -69,7 +69,11 @@ describe('Settlement live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'created', name: 'Fallcrest' },
+            {
+                action: 'created',
+                id: 'Fallcrest',
+                row: { name: 'Fallcrest', size: 'village', updatedAt: expect.any(Number) },
+            },
             'test-campaign'
         );
     });
@@ -84,7 +88,31 @@ describe('Settlement live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'updated', name: 'Ironhaven' },
+            {
+                action: 'updated',
+                id: 'Ironhaven',
+                row: { name: 'Ironhaven', size: 'city', updatedAt: expect.any(Number) },
+            },
+            'test-campaign'
+        );
+    });
+
+    it('publishes settlements-list renamed event when PUT moves the list identity', async () => {
+        setupFs({ [settlementsPath('test-campaign')]: [{ name: 'Ironhaven', size: 'town' }] });
+
+        const res = await request(app)
+            .put('/api/campaigns/test-campaign/settlements/Ironhaven')
+            .send({ name: 'Ironhaven Hold', size: 'town' });
+
+        expect(res.status).toBe(200);
+        // id names the OLD row so consumers retire it instead of duplicating.
+        expect(publishSpy).toHaveBeenCalledWith(
+            'settlements-list-test-campaign',
+            {
+                action: 'renamed',
+                id: 'Ironhaven',
+                row: { name: 'Ironhaven Hold', size: 'town', updatedAt: expect.any(Number) },
+            },
             'test-campaign'
         );
     });
@@ -97,7 +125,7 @@ describe('Settlement live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'deleted', name: 'Ironhaven' },
+            { action: 'deleted', id: 'Ironhaven' },
             'test-campaign'
         );
     });
@@ -110,7 +138,7 @@ describe('Settlement live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'replaced' },
+            { action: 'replaced', rows: [{ name: 'Ironhaven', updatedAt: expect.any(Number) }] },
             'test-campaign'
         );
     });

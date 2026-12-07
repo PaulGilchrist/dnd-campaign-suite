@@ -68,7 +68,7 @@ describe('Note live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'notes-list-test-campaign',
-            { action: 'replaced' },
+            { action: 'replaced', rows: [{ id: 'n1', description: 'A clue by the fire', updatedAt: expect.any(Number) }] },
             'test-campaign'
         );
     });
@@ -81,7 +81,7 @@ describe('Note live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'notes-list-test-campaign',
-            { action: 'deleted', name: 'n1' },
+            { action: 'deleted', id: 'n1' },
             'test-campaign'
         );
     });

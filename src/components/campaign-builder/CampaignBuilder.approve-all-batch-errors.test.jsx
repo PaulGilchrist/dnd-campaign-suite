@@ -153,7 +153,8 @@ describe('CampaignBuilder approve-all batch error accumulation', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
-  it('an SSE row-sync reload never erases the accumulated batch banner', async () => {    const { findByText } = renderBuilder();
+  it('an SSE frame adoption never erases the accumulated batch banner', async () => {
+    const { findByText } = renderBuilder();
     await findByText('QA AU Batch Bad');
 
     approveDraft.mockImplementation(async (_c, _kind, row) => {
@@ -162,14 +163,16 @@ describe('CampaignBuilder approve-all batch error accumulation', () => {
     });
     fireEvent.click(approveAllButton());
     await screen.findByRole('alert');
+    const loadsAfterBatch = loadCallCount;
 
-    // Another tab touches a different kind — rows sync, banner persists.
-    groupsFixture = { ...groupsFixture, settlements: [] };
+    // Another tab touches a different kind — the promoted-row frame merges in
+    // (payload adoption, zero follow-up loads), banner persists.
     capturedHandler({
       key: 'settlements-list-test-campaign',
-      data: { action: 'updated', name: 'Elsewhere' },
+      data: { action: 'updated', id: 'Elsewhere', row: { name: 'Elsewhere', updatedAt: 2 } },
     });
-    await waitFor(() => expect(loadCallCount).toBeGreaterThanOrEqual(4));
+    await waitFor(() => expect(screen.queryByText('Elsewhere')).toBeNull());
+    expect(loadCallCount).toBe(loadsAfterBatch);
     expect(screen.getByRole('alert').textContent).toContain('was modified in another tab');
   });
 

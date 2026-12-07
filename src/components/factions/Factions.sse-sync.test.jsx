@@ -1,13 +1,14 @@
 // @maintained-by-ai 2026-10-26
 // Live-sync contract for the Factions manager: every factions-list-<campaign>
-// SSE event (per server/routes/factions.js broadcast hook: replaced/deleted)
-// must re-fetch and re-render the list, events for other keys are ignored,
-// and re-fetches are skipped while the edit modal is open so a draft in
-// progress is never disturbed — but the missed broadcast is applied on close
-// so a reopened editor never re-seeds a stale row. Mirrors
+// SSE frame (per server/routes/factions.js broadcast hook: replaced/deleted)
+// carries the mutation (listFrameAdoption contract, improve 2026-12-07) and
+// the mounted list MERGES it — no whole-list re-fetch. Events for other keys
+// are ignored, and merges are skipped while the edit modal is open so a draft
+// in progress is never disturbed — but the missed broadcast is applied on
+// close so a reopened editor never re-seeds a stale row. Mirrors
 // NPCs.sse-sync.test.jsx. Connects through the ONE shared SSE client
 // (subscribeToSSE), never a raw EventSource.
-import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Factions from './Factions';
 
@@ -74,21 +75,28 @@ describe('Factions live SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('re-fetches on factions-list events for this campaign, surfacing created and deleted factions', async () => {
+  it('adopts factions-list frames for this campaign live, surfacing replaced and deleted factions with zero re-fetches', async () => {
     const { findByText } = renderFactions();
     await findByText('The Iron Consortium');
     expect(loadCallCount).toBe(1);
 
-    factionsFixture = [...factionsFixture, { id: 'f2', name: 'Cult of the Deep', influence: 7 }];
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'replaced' } });
+    capturedHandler({
+      key: 'factions-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [
+          { id: 'f1', name: 'The Iron Consortium', influence: 3 },
+          { id: 'f2', name: 'Cult of the Deep', influence: 7 },
+        ],
+      },
+    });
     await findByText('Cult of the Deep');
-    expect(loadCallCount).toBe(2);
+    expect(loadCallCount).toBe(1);
 
-    factionsFixture = [{ id: 'f2', name: 'Cult of the Deep', influence: 7 }];
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'deleted', name: 'f1' } });
+    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'deleted', id: 'f1' } });
     await findByText('Cult of the Deep');
     expect(screen.queryByText('The Iron Consortium')).not.toBeInTheDocument();
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(1);
   });
 
   it('ignores SSE events from other keys/campaigns', async () => {
@@ -102,7 +110,7 @@ describe('Factions live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips re-fetches while the edit form is open, then applies the missed event on close', async () => {
+  it('skips adoptions while the edit form is open, then applies the missed event on close', async () => {
     const { findByText } = renderFactions();
     await findByText('The Iron Consortium');
 
@@ -111,7 +119,7 @@ describe('Factions live SSE sync', () => {
     fireEvent.change(nameInput, { target: { value: 'Draft Faction' } });
 
     factionsFixture = [...factionsFixture, { id: 'f2', name: 'Cult of the Deep', influence: 7 }];
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'replaced' } });
+    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'replaced', rows: factionsFixture } });
 
     expect(nameInput.value).toBe('Draft Faction');
     expect(loadCallCount).toBe(1);
@@ -127,43 +135,39 @@ describe('Factions live SSE sync', () => {
     await findByText('Cult of the Deep');
     expect(loadCallCount).toBe(2);
 
-    // Events arriving with the modal closed keep refreshing live.
-    factionsFixture = [...factionsFixture, { id: 'f3', name: 'Silver Covenant', influence: 2 }];
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'replaced' } });
+    // Frames arriving with the modal closed keep adopting live — zero loads.
+    capturedHandler({
+      key: 'factions-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [...factionsFixture, { id: 'f3', name: 'Silver Covenant', influence: 2 }],
+      },
+    });
     await findByText('Silver Covenant');
-    expect(loadCallCount).toBe(3);
+    expect(loadCallCount).toBe(2);
   });
 
-  // Stale-then-swap (improve 2026-12-05 run-AW backlog): the observer-tab
-  // rig captured DOM snapshots showed the list rendering EMPTY for one beat
-  // between the broadcast-triggered re-fetch and the row re-render, because
-  // the hook flipped `loading` and the lane unmounts rows while loading.
-  // Previously loaded rows must stay mounted for the whole in-flight fetch,
-  // then swap to the updated rows without a manual reload.
-  it('keeps previously rendered rows mounted while a broadcast re-fetch is in flight, then swaps', async () => {
+  // Payload adoption (improve 2026-12-07) replaced the run-AW re-fetch path:
+  // a factions-list frame swaps rows SYNCHRONOUSLY from its payload — the
+  // old empty-for-a-beat flash window cannot open because no fetch starts.
+  // Previously rendered rows stay mounted and the frame-added row appears
+  // with no spinner, no empty state, and no GET.
+  it('adopts a replaced frame without any fetch, flash, or spinner', async () => {
     const { findByText } = renderFactions();
     await findByText('The Iron Consortium');
     expect(loadCallCount).toBe(1);
 
-    // Another tab creates/deletes → broadcast fires our re-fetch; park the GET.
-    let resolveGate;
-    loadGate = new Promise((resolve) => { resolveGate = resolve; });
-    factionsFixture = [{ id: 'f2', name: 'Cult of the Deep', influence: 7 }];
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'replaced' } });
-    // Let the re-fetch start and any state flip render.
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(loadCallCount).toBe(2);
-
-    // No empty flash: the previous row is still mounted; neither the spinner
-    // nor the empty state replaces the list while the fetch is in flight.
-    expect(screen.getByText('The Iron Consortium')).toBeInTheDocument();
-    expect(screen.queryByText(/Loading factions/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No factions yet/)).not.toBeInTheDocument();
-
-    // Server truth swaps in once the fetch resolves — no reload needed.
-    await act(async () => { resolveGate(); });
+    capturedHandler({
+      key: 'factions-list-test-campaign',
+      data: {
+        action: 'replaced',
+        rows: [{ id: 'f2', name: 'Cult of the Deep', influence: 7 }],
+      },
+    });
     await findByText('Cult of the Deep');
     expect(screen.queryByText('The Iron Consortium')).not.toBeInTheDocument();
+    expect(loadCallCount).toBe(1);
     expect(screen.queryByText(/Loading factions/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No factions yet/)).not.toBeInTheDocument();
   });
 });

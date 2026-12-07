@@ -62,7 +62,7 @@ describe('loadDrafts — groups only draft:true rows per kind', () => {
     });
 });
 
-describe('loadDrafts — narrowed kinds (drafts-panel-fanout, 2026-12-07)', () => {
+describe('loadDrafts — full mount load (every kind lane exactly once)', () => {
     it('a full load hits every kind lane exactly once', async () => {
         [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
             .forEach(m => m.mockResolvedValue([]));
@@ -70,21 +70,16 @@ describe('loadDrafts — narrowed kinds (drafts-panel-fanout, 2026-12-07)', () =
         [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
             .forEach(m => expect(m).toHaveBeenCalledTimes(1));
     });
-
-    it('passing kinds fetches ONLY that lane and returns ONLY that key', async () => {
-        loadSettlements.mockResolvedValue({ settlements: [{ name: 'S', draft: true }] });
-        const drafts = await loadDrafts('C', ['settlements']);
-        expect(loadSettlements).toHaveBeenCalledTimes(1);
-        // No fan-out: the six other list GETs never fire.
-        expect(loadFactions).not.toHaveBeenCalled();
-        expect(loadNPCs).not.toHaveBeenCalled();
-        expect(loadQuests).not.toHaveBeenCalled();
-        expect(loadEncounters).not.toHaveBeenCalled();
-        expect(loadSessions).not.toHaveBeenCalled();
-        expect(loadMaps).not.toHaveBeenCalled();
-        // Partial result the panel merges into its mounted groups.
-        expect(Object.keys(drafts)).toEqual(['settlements']);
-        expect(drafts.settlements.map(r => r.name)).toEqual(['S']);
+    // 2026-12-07 payload adoption: the per-kind `kinds` narrowing (drafts-
+    // panel-fanout) is DEAD — the panel never re-fetches a lane on a frame;
+    // the `<kind>-list` payload carries the mutation (listFrameAdoption).
+    it('takes no kinds argument — the full seven-lane load is the ONLY fetch path', async () => {
+        [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
+            .forEach(m => m.mockResolvedValue([]));
+        const drafts = await loadDrafts('C');
+        expect(Object.keys(drafts).sort()).toEqual(
+            ['encounters', 'factions', 'maps', 'npcs', 'quests', 'sessions', 'settlements']
+        );
     });
 });
 

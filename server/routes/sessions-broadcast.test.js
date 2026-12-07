@@ -69,7 +69,11 @@ describe('Session live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'created', name: 'Session 8' },
+            {
+                action: 'created',
+                id: 'Session 8',
+                row: { name: 'Session 8', date: '2026-11-03', updatedAt: expect.any(Number) },
+            },
             'test-campaign'
         );
     });
@@ -84,7 +88,11 @@ describe('Session live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'updated', name: 'Session 7' },
+            {
+                action: 'updated',
+                id: 'Session 7',
+                row: { name: 'Session 7', date: '2026-10-28', updatedAt: expect.any(Number) },
+            },
             'test-campaign'
         );
     });
@@ -97,7 +105,7 @@ describe('Session live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'deleted', name: 'Session 7' },
+            { action: 'deleted', id: 'Session 7' },
             'test-campaign'
         );
     });
@@ -110,7 +118,7 @@ describe('Session live-sync broadcasts', () => {
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'sessions-list-test-campaign',
-            { action: 'replaced' },
+            { action: 'replaced', rows: [{ name: 'Session 7', updatedAt: expect.any(Number) }] },
             'test-campaign'
         );
     });

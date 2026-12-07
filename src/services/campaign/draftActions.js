@@ -60,20 +60,16 @@ const DRAFT_ROW_LOADERS = {
 };
 
 /**
- * AI drafts grouped for the review panel. Default: EVERY kind (a full panel
- * mount). Pass `kinds` (kind names) to fetch ONLY those lanes — an SSE
- * `<kind>-list` broadcast names its lane, so the Drafts panel refreshes just
- * that kind instead of fanning seven list GETs per write (backlog 2026-12-07
- * drafts-panel-fanout). A filtered result carries ONLY the named keys, so the
- * caller merges it into its existing groups.
+ * AI drafts grouped for the review panel — every kind (a full panel mount).
+ * Per-kind SSE updates never re-fetch a lane: the `<kind>-list` frames carry
+ * the row mutation and the panel merges it (see
+ * src/services/ui/listFrameAdoption.js, improve 2026-12-07), replacing the
+ * earlier per-kind filtered reload (drafts-panel-fanout narrowing).
  */
-export async function loadDrafts(campaignName, kinds) {
+export async function loadDrafts(campaignName) {
   const c = campaignName;
-  const selected = kinds
-    ? DRAFT_KINDS.filter(({ kind }) => kinds.includes(kind))
-    : DRAFT_KINDS;
   const entries = await Promise.all(
-    selected.map(({ kind }) => DRAFT_ROW_LOADERS[kind](c).then(rows => [kind, rows]))
+    DRAFT_KINDS.map(({ kind }) => DRAFT_ROW_LOADERS[kind](c).then(rows => [kind, rows]))
   );
   return Object.fromEntries(entries);
 }

@@ -222,7 +222,7 @@ describe('settlements — localhost GM lane unchanged (read + write + broadcast)
         expect(stored[0].updatedAt).toBe(GM_SETTLEMENT.updatedAt);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'replaced' },
+            expect.objectContaining({ action: 'replaced' }),
             'test-campaign'
         );
     });
@@ -240,7 +240,7 @@ describe('settlements — localhost GM lane unchanged (read + write + broadcast)
         expect(stored.map(s => s.name)).toEqual(['Ironhaven', 'Mudport', 'New Probe Hold']);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'created', name: 'New Probe Hold' },
+            expect.objectContaining({ action: 'created', id: 'New Probe Hold' }),
             'test-campaign'
         );
     });
@@ -255,7 +255,7 @@ describe('settlements — localhost GM lane unchanged (read + write + broadcast)
         expect(JSON.parse(FILE_SYSTEM.get(SETTLEMENTS_PATH)).map(s => s.name)).toEqual(['Mudport']);
         expect(publishSpy).toHaveBeenCalledWith(
             'settlements-list-test-campaign',
-            { action: 'deleted', name: 'Ironhaven' },
+            { action: 'deleted', id: 'Ironhaven' },
             'test-campaign'
         );
     });

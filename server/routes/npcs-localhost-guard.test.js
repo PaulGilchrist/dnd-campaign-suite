@@ -223,7 +223,7 @@ describe('npcs — localhost GM lane unchanged (read + write + broadcast)', () =
         expect(stored[0].updatedAt).toBe(GM_NPC_ONE.updatedAt);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'replaced' },
+            expect.objectContaining({ action: 'replaced' }),
             'test-campaign'
         );
     });
@@ -241,7 +241,7 @@ describe('npcs — localhost GM lane unchanged (read + write + broadcast)', () =
         expect(stored.map(n => n.name)).toEqual(['Marta Copperkettle', 'Oldhem the Ferryman', 'New Probe NPC']);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'created', name: 'New Probe NPC' },
+            expect.objectContaining({ action: 'created', id: 'New Probe NPC' }),
             'test-campaign'
         );
     });
@@ -256,7 +256,7 @@ describe('npcs — localhost GM lane unchanged (read + write + broadcast)', () =
         expect(JSON.parse(FILE_SYSTEM.get(NPCS_PATH)).map(n => n.name)).toEqual(['Oldhem the Ferryman']);
         expect(publishSpy).toHaveBeenCalledWith(
             'npcs-list-test-campaign',
-            { action: 'deleted', name: 'Marta Copperkettle' },
+            { action: 'deleted', id: 'Marta Copperkettle' },
             'test-campaign'
         );
     });
