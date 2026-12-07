@@ -55,6 +55,27 @@ export function hexGridPixelBounds(hexCols, hexRows) {
     };
 }
 
+// Axis-aligned SVG rect (x/y/width/height props) for the water "map sheet"
+// drawn behind the terrain (owner request 2026-12-07): the axial grid skews
+// one row per hex, so the terrain silhouette is a sawtooth parallelogram that
+// read as a strange non-rectangular shape floating on the old full-canvas
+// parchment when zoomed out. The sheet is EXACTLY the grid bounds — no
+// padding, so the outermost hexes touch the sheet edge and a sliced map (e.g.
+// Icewind Dale carved from the world map) renders as a clean section of the
+// larger world instead of floating inside a false water margin. The bounds
+// already include every hex tip, so nothing is cropped and edge POI anchors
+// (row centers) sit a full half-hex inside. Fill is the water terrain color,
+// so ocean hexes blend in and the only visible edge is the coastline.
+export function hexSheetBounds(hexCols, hexRows) {
+    const b = hexGridPixelBounds(hexCols, hexRows);
+    return {
+        x: b.offsetX,
+        y: b.offsetY,
+        width: b.width,
+        height: b.height,
+    };
+}
+
 // The pan bracket clampHexPan saturates against: the legal pan range per axis
 // at a given zoom — the viewport may align with the board EDGES and never
 // travel past them, so every cell and POI is reachable at every zoom while the

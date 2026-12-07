@@ -12,9 +12,10 @@ import {
     MIN_ZOOM, MAX_ZOOM, GRID_COLS_MULTIPLIER,
 } from '../../config/outdoorConfig.js';
 import {
-    hexGridPixelBounds, clampHexPan, centerHexView, fitHexView, resolveHexResetView,
+    hexGridPixelBounds, hexSheetBounds, clampHexPan, centerHexView, fitHexView, resolveHexResetView,
     HEX_FIT_INSET_PX, HEX_FIT_VERSION, VIEW_RESET_ZOOM, isHexPanClampPinned,
 } from './hexViewMath.js';
+import { HEX_SIZE } from '../../config/outdoorConfig.js';
 
 // Owner fixture shape: poi-showcase (gridSize 8 → 16 cols × 8 rows).
 const GRID_SIZE = 8;
@@ -175,5 +176,33 @@ describe('resolveHexResetView (R = restore the stored view)', () => {
                 zoom: VIEW_RESET_ZOOM, panX: centered.x, panY: centered.y,
             });
         }
+    });
+});
+
+describe('hexSheetBounds (water map sheet)', () => {
+    // Owner request 2026-12-07: the axial grid renders as a sawtooth
+    // parallelogram, so the zoomed-out face is a bounded water sheet on a
+    // dark surround. The sheet's law: it is EXACTLY the grid bounds (slice
+    // maps must read as a clean section of the larger world — no false water
+    // margin) while still CONTAINING every drawn hex pixel (tips included)
+    // and every edge-row POI anchor.
+    it('is exactly the grid bounds — zero padding, outer hexes touch the sheet edge', () => {
+        const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
+        const s = hexSheetBounds(HEX_COLS, GRID_SIZE);
+        expect(s.x).toBe(b.offsetX);
+        expect(s.y).toBe(b.offsetY);
+        expect(s.width).toBe(b.width);
+        expect(s.height).toBe(b.height);
+    });
+
+    it('still contains the extreme hex tips and every edge-row POI anchor', () => {
+        const s = hexSheetBounds(HEX_COLS, GRID_SIZE);
+        // Topmost hex tips (r=0 rows span y from −HEX_SIZE) reach the sheet
+        // top exactly; their POI anchors (centers at y=0) sit a full hex in.
+        expect(s.y).toBeLessThanOrEqual(-HEX_SIZE);
+        expect(s.y + s.height).toBeGreaterThanOrEqual(HEX_SIZE * (1.5 * (GRID_SIZE - 1) + 1));
+        expect(s.x).toBeLessThanOrEqual(-HEX_SIZE * Math.sqrt(3) / 2);
+        const xMax = HEX_SIZE * Math.sqrt(3) * ((HEX_COLS - 1) + (GRID_SIZE - 1) / 2 + 0.5);
+        expect(s.x + s.width).toBeGreaterThanOrEqual(xMax);
     });
 });

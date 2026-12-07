@@ -119,15 +119,32 @@
     overflow: hidden;
 }
 
-/* SVG canvas */
+/* SVG canvas — dark "table" surround (matches the sidebar card token).
+   The axial hex grid renders as a skewed parallelogram, so a full-canvas
+   parchment background used to expose that jagged silhouette when zoomed
+   out. The parchment is gone: a water-colored sheet (see .hex-map-sheet)
+   now bounds the map and the ocean hexes blend into its edges. */
 .hex-svg {
     width: 100%;
     height: 100%;
-    background: #F0E8D8;
+    background: var(--background-color-card);
     display: block;
     resize: none;
     user-select: none;
     -webkit-user-select: none;
+}
+
+/* Water "map sheet" behind the terrain — sized to the grid's axis-aligned
+   bounds + one hex of padding (hexSheetBounds in hexViewMath.js). Base fill
+   is the water terrain color (outdoorConfig TERRAIN_TYPES water.fill — keep
+   in sync): ocean hexes blend seamlessly into it, so the sawtooth grid edge
+   reads as open sea around the land instead of a jagged parchment margin.
+   Decorative: never intercepts board pointer events. */
+.hex-map-sheet {
+    fill: #4A7FB5;
+    stroke: #356090;
+    stroke-width: 2;
+    pointer-events: none;
 }
 
 /* Pointer cursor by tool/pan state (was dynamic inline style={{ cursor }},

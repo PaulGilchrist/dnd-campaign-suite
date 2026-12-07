@@ -8,7 +8,7 @@ import {
     TERRAIN_TYPES, POI_TYPES
 } from '../../config/outdoorConfig.js';
 import { hexKey, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
-import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
+import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, hexSheetBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
 import TerrainLayer from './TerrainLayer.jsx';
 import HexGridLayer from './HexGridLayer.jsx';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -897,6 +897,14 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             <SettlementSVG id="poi-settlement" />
                             <TowerSVG id="poi-tower" />
                         </defs>
+
+                        {/* Water sheet behind the terrain — see
+                            hexSheetBounds (hexViewMath.js) for the law. */}
+                        <rect
+                            className="hex-map-sheet"
+                            {...hexSheetBounds(hexCols, hexRows)}
+                            vectorEffect="non-scaling-stroke"
+                        />
 
                         <TerrainLayer hexCols={hexCols} hexRows={hexRows} terrain={terrain} />
                         <RiverLayer rivers={rivers} hexCols={hexCols} hexRows={hexRows} />
