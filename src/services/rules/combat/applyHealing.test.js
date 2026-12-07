@@ -5,6 +5,11 @@ import { applyHealingToTarget } from './applyHealing.js';
 
 vi.mock('../../shared/hpModifier.js', () => ({
   modifyHitPoints: vi.fn(),
+  // Dead-to-healing verdicts consumed by the healingBlock dead gate — these
+  // pins stay alive-target in this file; the refusal lane itself is pinned in
+  // applyHealing.dead.test.js, the verdict logic in hpModifier.test.js.
+  healTargetIsDead: vi.fn(() => false),
+  playerHealIsDead: vi.fn(() => false),
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({

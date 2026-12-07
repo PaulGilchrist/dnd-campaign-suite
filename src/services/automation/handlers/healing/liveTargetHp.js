@@ -10,6 +10,7 @@
 // which closes the chooser-vs-modal HP contradiction.
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { healTargetIsDead } from '../../../shared/hpModifier.js';
 import utils from '../../../ui/utils.js';
 
 // '' and non-numeric bucket values are the app's "no data" fingerprint
@@ -50,6 +51,25 @@ export function resolveLiveTargetHp(creature) {
     };
 }
 
+// Dead-row stamp (bug-heal-lanes-revive-dead-creatures, 2026-12-06): heal
+// choosers must not present a dead creature as a selectable heal target.
+// Candidates whose LIVE board row is dead-to-healing (canonical
+// healTargetIsDead verdict — monster row at 0 HP, PC with the terminal isDead
+// latch; a dying/stable 0-HP PC stays alive-to-healing) gain `dead: true`;
+// living and row-less candidates stay byte-identical (producers pin the exact
+// target shapes). The stamp mirrors the shared heal seam's refusal predicate,
+// so the cue can never contradict the post-commit enforcement — and unlike
+// the `At full HP` vacancy cue (informs only) the modal renders dead rows
+// DISABLED, because the commit could never land a heal there anyway.
+export function markDeadHealTargets(creatureTargets, campaignName) {
+    let cs = null;
+    try { cs = getCombatSummary(campaignName); } catch { /* no board — nothing to stamp */ }
+    if (!cs?.creatures) return creatureTargets;
+    return creatureTargets.map(target => (
+        healTargetIsDead(cs, target.name, campaignName) ? { ...target, dead: true } : target
+    ));
+}
+
 // Re-anchor a heal chooser's candidate list onto the LIVE board (moved from
 // HandOfHealingModal, LC 2026-11-14 picker-stage echo law, shared 2026-12-04
 // run AO vacancy-cue improve so the spell-picker heal lanes ride the same
@@ -57,16 +77,18 @@ export function resolveLiveTargetHp(creature) {
 // maxHp} pair from the current combatSummary row. Candidates with no live row
 // (cache absent, left the board) keep their snapshot values byte-identically,
 // and a name-only candidate with no row stays name-only — honest degradation
-// to the bare-name face, never a fabricated HP pair.
+// to the bare-name face, never a fabricated HP pair. Every consumer of this
+// leaf is a HEAL picker, so the anchor pass also stamps dead candidates
+// (markDeadHealTargets) for the disabled-row cue.
 export function reanchorTargetsToLiveBoard(creatureTargets, campaignName) {
     let cs = null;
     try { cs = getCombatSummary(campaignName); } catch { /* no board — snapshot stands */ }
     const rows = cs?.creatures;
     if (!Array.isArray(rows)) return creatureTargets;
-    return creatureTargets.map(target => {
+    return markDeadHealTargets(creatureTargets.map(target => {
         const row = rows.find(c => utils.getName(c.name) === utils.getName(target.name));
         if (!row) return target;
         const { currentHp, maxHp } = resolveLiveTargetHp(row);
         return { ...target, currentHp: currentHp ?? target.currentHp, maxHp: maxHp ?? target.maxHp };
-    });
+    }), campaignName);
 }

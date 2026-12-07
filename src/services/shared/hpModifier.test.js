@@ -30,7 +30,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { modifyHitPoints, isCreatureDead } from './hpModifier.js';
+import { modifyHitPoints, isCreatureDead, healTargetIsDead, playerHealIsDead } from './hpModifier.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -340,5 +340,54 @@ describe('isCreatureDead — canonical truth table', () => {
       ['Thorin', 'isDead'],
       ['Thorin', 'currentHitPoints'],
     ]); // never 'hitPoints', never the summary snapshot
+  });
+});
+
+describe('healTargetIsDead / playerHealIsDead — heal-seam verdict (bug-heal-lanes-revive-dead-creatures)', () => {
+  // The healing cut of the dead model: ordinary heals refuse the DEAD but a
+  // dying/stable 0-HP PC (no terminal isDead latch) stays HEALABLE (any HP
+  // regained wakes them); monsters are dead at 0 HP (canonical model — defeat
+  // is terminal). Revive lanes bypass the SEAM gate via { reviveAuthorized },
+  // pinned in applyHealing.dead.test.js — never by loosening this verdict.
+
+  it('monster row at 0 HP is dead-to-healing; positive HP is not', () => {
+    expect(healTargetIsDead(summary(makeNpc({ currentHp: 0 })), 'Goblin', CAMPAIGN)).toBe(true);
+    expect(healTargetIsDead(summary(makeNpc({ currentHp: -3 })), 'Goblin', CAMPAIGN)).toBe(true);
+    expect(healTargetIsDead(summary(makeNpc({ currentHp: 1 })), 'Goblin', CAMPAIGN)).toBe(false);
+  });
+
+  it('monster row with an ABSENT currentHp key stays healable (isCreatureDead parity, no HP-0 default)', () => {
+    const row = { name: 'Goblin', type: 'npc', maxHp: 15 };
+    expect(healTargetIsDead(summary(row), 'Goblin', CAMPAIGN)).toBe(false);
+  });
+
+  it('dying 0-HP PC without the isDead latch is NOT dead-to-healing (heal wakes them)', () => {
+    seedRuntime({ isDead: null, currentHitPoints: 0 });
+    expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(false);
+  });
+
+  it('isDead-latched PC at 0 HP is dead-to-healing; exact keyed reads', () => {
+    seedRuntime({ isDead: 1, currentHitPoints: 0 });
+    expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(true);
+    expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(true);
+    expect(getRuntimeValue.mock.calls[0]).toEqual(['Thorin', 'isDead', CAMPAIGN]);
+    expect(getRuntimeValue.mock.calls[1]).toEqual(['Thorin', 'currentHitPoints', CAMPAIGN]);
+  });
+
+  it('HP-consistent belt: a stale isDead latch never outvotes a positive bucket', () => {
+    seedRuntime({ isDead: 1, currentHitPoints: 5 });
+    expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(false);
+    expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(false);
+  });
+
+  it('latched death with an EMPTY-string bucket stays dead (no numeric coercion hole)', () => {
+    seedRuntime({ isDead: 1, currentHitPoints: '' });
+    expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(true);
+  });
+
+  it('absent row or absent summary reports alive without dereferencing the store', () => {
+    expect(healTargetIsDead(undefined, 'Goblin', CAMPAIGN)).toBe(false);
+    expect(healTargetIsDead(summary(makeNpc({ currentHp: 0 })), 'Dragon', CAMPAIGN)).toBe(false);
+    expect(getRuntimeValue).not.toHaveBeenCalled();
   });
 });

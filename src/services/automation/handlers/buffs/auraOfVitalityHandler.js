@@ -7,6 +7,7 @@ import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { featureSlug } from '../../common/refusalLog.js';
+import { healTargetIsDead } from '../../../shared/hpModifier.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await getCombatSummary(campaignName);
@@ -94,6 +95,56 @@ function unresolvedHpRefusal({ action, casterName, targetName, campaignName, rea
     };
 }
 
+// Death gate (bug-heal-lanes-revive-dead-creatures, 2026-12-06): ordinary
+// healing does not revive the dead — a defeated board creature (canonical
+// healTargetIsDead verdict: monster row at 0 HP, PC with the terminal isDead
+// latch) is refused BEFORE the roll with the lane's own aura_of_vitality_refused
+// idiom (reason dead_target per the animalFriendshipHandler token; same
+// refuse-must-log stance as unresolvedHpRefusal above — the paid/free honest
+// spend clause stays, activation casts already spent the slot). Exactly ONE
+// refusal row, zero other writes: no heal, no hp_change/ability_use row, no
+// badge, no clock, no concentration stamp.
+function deadTargetRefusal({ action, casterName, targetName, campaignName }) {
+    const freeRecast = isAuraOfVitalityActive(casterName, campaignName);
+    const paidClause = freeRecast
+        ? 'aura still active, no additional spell slot expended'
+        : 'spell slot expended';
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: `${featureSlug(action.name)}_refused`,
+        reason: 'dead_target',
+        characterName: casterName,
+        abilityName: action.name,
+        spellName: action.name,
+        targetName,
+        description: `${action.name} refused: ${targetName} is dead — healing does not revive a dead creature (a resurrection feature such as Revivify is required) — ${paidClause}. No healing.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[auraOfVitality] Error:', e); });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} cannot heal ${targetName} — the target is dead and healing does not revive the dead. ${freeRecast ? 'No additional spell slot was expended (the aura stays active);' : 'The spell slot was expended;'} no healing applied.`,
+        },
+    };
+}
+
+// Honesty belt (bug-heal-lanes-revive-dead-creatures): log what the seam
+// ACTUALLY committed, not this lane's pre-clamp intent — a target that died
+// during the picker dwell is refused at the shared heal gate (as is a
+// no_healing-blocked one), and the raw intent bytes would have stamped a
+// resurrecting delta over a zero write. Unresolved results (mocked/absent
+// seams) keep the historical intent bytes; a zero intent skips the seam call.
+function commitAuraHeal({ combatSummary, targetName, healAmount, campaignName, maxHp, currentHp }) {
+    const applied = healAmount > 0
+        ? applyHealingToTarget(combatSummary, targetName, healAmount, campaignName)
+        : null;
+    const actualHeal = applied ? (applied.actualHeal ?? healAmount) : healAmount;
+    const newHp = applied?.newHp ?? Math.min(maxHp, currentHp + actualHeal);
+    return { actualHeal, newHp };
+}
+
 export async function applyAuraOfVitality(action, playerStats, campaignName, mapName, targetNames) {
     if (!targetNames || !Array.isArray(targetNames) || targetNames.length === 0) {
         return null;
@@ -125,6 +176,10 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
                 description: `Target ${targetName} not found in combat.`,
             },
         };
+    }
+
+    if (healTargetIsDead(combatSummary, targetName, campaignName)) {
+        return deadTargetRefusal({ action, casterName, targetName, campaignName });
     }
 
     const expression = resolveHealExpression(auto, action);
@@ -169,16 +224,12 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
 
     const healAmount = Math.min(result.total, Math.max(0, maxHp - currentHp));
 
-    if (healAmount > 0) {
-        applyHealingToTarget(combatSummary, targetName, healAmount, campaignName);
-    }
-
-    const newHp = Math.min(maxHp, currentHp + healAmount);
+    const { actualHeal, newHp } = commitAuraHeal({ combatSummary, targetName, healAmount, campaignName, maxHp, currentHp });
 
     addEntry(campaignName, {
         type: 'hp_change',
         targetName,
-        delta: healAmount,
+        delta: actualHeal,
         currentHp: newHp,
         maxHp,
         isHealing: true,
@@ -205,7 +256,7 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
         type: 'ability_use',
         characterName: casterName,
         abilityName: action.name,
-        description: `${casterName} casts ${action.name} on ${targetName}. Target heals ${healAmount} HP (rolled ${expression}: ${result.total}). Concentration, up to 1 minute.`,
+        description: `${casterName} casts ${action.name} on ${targetName}. Target heals ${actualHeal} HP (rolled ${expression}: ${result.total}). Concentration, up to 1 minute.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[auraOfVitality] Error:', e); });
 
@@ -214,7 +265,7 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${casterName} casts ${action.name} on ${targetName}. Target heals ${healAmount} HP (${expression} rolled ${result.total}). Concentration maintained.`,
+            description: `${casterName} casts ${action.name} on ${targetName}. Target heals ${actualHeal} HP (${expression} rolled ${result.total}). Concentration maintained.`,
             automation: auto,
         },
     };

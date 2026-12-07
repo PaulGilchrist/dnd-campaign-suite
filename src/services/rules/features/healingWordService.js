@@ -119,6 +119,21 @@ function buildHealingWordExpression(spell, metaCtx, playerStats) {
     return { slotLevel, healExpression };
 }
 
+// Honesty belt (bug-heal-lanes-revive-dead-creatures): adopt the heal the
+// seam ACTUALLY committed — a dead target is refused at the shared heal gate
+// (one named healing_refused row) and the raw intent bytes would have logged
+// a resurrecting delta over the zero write. Unresolved results (mocked/absent
+// seams) keep the historical intent bytes; a non-positive intent skips the
+// seam call, exactly as the retired inline guard did.
+function commitHealingWordHeal({ combatSummary, targetName, clampedHeal, campaignName, maxHp, currentHp }) {
+    const applied = clampedHeal > 0
+        ? applyHealingToTarget(combatSummary, targetName, clampedHeal, campaignName)
+        : null;
+    const actualHeal = applied ? (applied.actualHeal ?? clampedHeal) : clampedHeal;
+    const newHp = applied?.newHp ?? Math.min(maxHp, currentHp + actualHeal);
+    return { actualHeal, newHp };
+}
+
 export async function triggerHealingWord(spell, metaCtx, playerStats, campaignName, _mapName) {
     if (!isHealingWord(spell)) {
         return null;
@@ -142,13 +157,9 @@ export async function triggerHealingWord(spell, metaCtx, playerStats, campaignNa
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
     const healAmount = result.total + bonusHeal;
     const { maxHp, currentHp } = resolveTargetHp(combatSummary, targetName, playerStats, campaignName);
-    const actualHeal = Math.min(healAmount, maxHp - currentHp);
+    const clampedHeal = Math.min(healAmount, maxHp - currentHp);
 
-    if (actualHeal > 0) {
-        applyHealingToTarget(combatSummary, targetName, actualHeal, campaignName);
-    }
-
-    const newHp = Math.min(maxHp, currentHp + actualHeal);
+    const { actualHeal, newHp } = commitHealingWordHeal({ combatSummary, targetName, clampedHeal, campaignName, maxHp, currentHp });
 
     await markFortifiedHealthIfApplied(playerStats, campaignName, actualHeal > 0, bonusDetails);
 

@@ -5,6 +5,8 @@ import useTrackedResource from '../../../../hooks/runtime/useTrackedResource.js'
 import { addEntry } from '../../../../services/ui/logService.js'
 import { getCombatContext } from '../../../../services/rules/combat/damageUtils.js'
 import { applyHealingToTarget } from '../../../../services/rules/combat/applyHealing.js'
+import { healTargetIsDead } from '../../../../services/shared/hpModifier.js'
+import { markDeadHealTargets } from '../../../../services/automation/handlers/healing/liveTargetHp.js'
 import { CONDITIONS } from '../../../../services/combat/conditions/conditionUtils.js'
 import utils from '../../../../services/ui/utils.js'
 import SecondaryTargetModal from '../shared/SecondaryTargetModal.jsx'
@@ -383,6 +385,17 @@ function hasRestoringTouchRow(restoringTouchConditions) {
     return !!restoringTouchConditions && restoringTouchConditions.length > 0;
 }
 
+// Zero-heal refusal copy (bug-heal-lanes-revive-dead-creatures): the shared
+// dead-target gate lands on the same zero-heal branch as the full-HP clamp
+// when a picked ally died during the picker dwell — name the real cause,
+// never the full-HP face. Hoisted module-scope so the commit handler stays
+// within the complexity budget (mirror the resolve* helpers above).
+function zeroHealPoolRefusalCopy(combatSummary, resolvedTargetName, campaignName) {
+    return healTargetIsDead(combatSummary, resolvedTargetName, campaignName)
+        ? `${resolvedTargetName} is dead — healing does not revive the dead. No pool spent.`
+        : `${resolvedTargetName} is already at full HP. No pool spent.`;
+}
+
 function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay On Hands', poolMax: poolMaxProp = 0, _poolExpression, isDicePool = false, dieType = null, resourceKey: resourceKeyProp, alsoCures, cureCost, restoringTouchConditions, bloodiedOnly = false, maxDicePerUse: maxDicePerUseProp = '', creatureTargets, resourceCost = '', onClose }) {
     const effectivePoolMax = resolveEffectivePoolMax(isDicePool, poolMaxProp, playerStats.level);
     const effectiveResourceKey = resolveHealingPoolResourceKey(resourceKeyProp, isDicePool, featureName);
@@ -568,7 +581,7 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
             // only the HP that really restored (zero → charged-with-no-ledger fix).
             const actualHeal = result ? result.actualHeal : 0;
             if (actualHeal <= 0) {
-                setHealRefusal(`${resolvedTargetName} is already at full HP. No pool spent.`);
+                setHealRefusal(zeroHealPoolRefusalCopy(combatSummary, resolvedTargetName, campaignName));
                 return;
             }
             consumeChannelDivinity();
@@ -795,7 +808,7 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
                     <SecondaryTargetModal
                         title={`Choose target for ${featureName}`}
                         titleId="healing-pool-target-modal-title"
-                        targets={creatureTargets}
+                        targets={markDeadHealTargets(creatureTargets, campaignName)}
                         onTargetSelected={handleTargetSelected}
                         onSkip={handleTargetSkip}
                         featureDescription={`Choose a creature within range to heal with ${featureName}.`}

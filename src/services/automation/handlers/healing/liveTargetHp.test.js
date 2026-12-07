@@ -17,7 +17,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(),
 }));
 
-import { resolveLiveTargetHp, reanchorTargetsToLiveBoard } from './liveTargetHp.js';
+import { resolveLiveTargetHp, reanchorTargetsToLiveBoard, markDeadHealTargets } from './liveTargetHp.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 
@@ -143,5 +143,70 @@ describe('reanchorTargetsToLiveBoard — max-only interleave degrades to the bar
 
     expect(reanchorTargetsToLiveBoard([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
       .toEqual([{ name: 'AasimarTest', type: 'creature', currentHp: 60, maxHp: 143 }]);
+  });
+});
+
+describe('markDeadHealTargets / reanchorTargetsToLiveBoard — dead-row stamp (bug-heal-lanes-revive-dead-creatures)', () => {
+  // Heal producers get the picker cue from this leaf: candidates whose LIVE
+  // row is dead-to-healing gain `dead: true` (the modal renders them
+  // disabled); living and row-less candidates stay byte-identical.
+  it('stamps ONLY dead candidates; living/row-less candidates stay byte-identical', () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [
+        { name: 'Goblin', type: 'npc', currentHp: 0, maxHp: 7 },
+        { name: 'Wolf', type: 'npc', currentHp: 3, maxHp: 11 },
+      ],
+    });
+    getRuntimeValue.mockReturnValue(null);
+
+    expect(markDeadHealTargets([
+      { name: 'Goblin', type: 'creature' },
+      { name: 'Wolf', type: 'creature' },
+      { name: 'Absent', type: 'creature' },
+    ], 'test-campaign')).toEqual([
+      { name: 'Goblin', type: 'creature', dead: true },
+      { name: 'Wolf', type: 'creature' },
+      { name: 'Absent', type: 'creature' },
+    ]);
+  });
+
+  it('dying 0-HP PC (no isDead latch) is NOT stamped — Healing Word must still wake them', () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [{ name: 'AasimarTest', type: 'player', maxHp: 143 }],
+    });
+    getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? 0 : null));
+
+    expect(markDeadHealTargets([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
+      .toEqual([{ name: 'AasimarTest', type: 'creature' }]);
+  });
+
+  it('isDead-latched PC is stamped dead-to-healing', () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [{ name: 'AasimarTest', type: 'player', maxHp: 143 }],
+    });
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'isDead') return 1;
+      if (key === 'currentHitPoints') return 0;
+      return null;
+    });
+
+    expect(markDeadHealTargets([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
+      .toEqual([{ name: 'AasimarTest', type: 'creature', dead: true }]);
+  });
+
+  it('no cached board → list stands unchanged (honest name-only face)', () => {
+    getCombatSummary.mockReturnValue(null);
+    const targets = [{ name: 'Goblin', type: 'creature' }];
+    expect(markDeadHealTargets(targets, 'test-campaign')).toBe(targets);
+  });
+
+  it('reanchorTargetsToLiveBoard folds the stamp onto its HP re-anchor', () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [{ name: 'Goblin', type: 'npc', currentHp: 0, maxHp: 7 }],
+    });
+    getRuntimeValue.mockReturnValue(null);
+
+    expect(reanchorTargetsToLiveBoard([{ name: 'Goblin', type: 'creature' }], 'test-campaign'))
+      .toEqual([{ name: 'Goblin', type: 'creature', currentHp: 0, maxHp: 7, dead: true }]);
   });
 });

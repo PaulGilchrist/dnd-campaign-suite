@@ -279,6 +279,86 @@ describe('auraOfVitalityHandler', () => {
             consoleSpy.mockRestore();
         });
 
+        // bug-heal-lanes-revive-dead-creatures (2026-12-06): the live witness
+        // healed a defeated 0/7 Goblin back to 7/7 — a free resurrection via a
+        // 3rd-level concentration heal. The lane now refuses BEFORE the roll
+        // with its own aura_of_vitality_refused idiom (dead_target token),
+        // zero effect writes — the full-HP `heals 0` face stays for FULL
+        // targets only.
+        it('refuses a dead npc target BEFORE the roll: popup + exactly one aura_of_vitality_refused row (dead_target), zero effect writes', async () => {
+            mockCreatures([{ name: 'Goblin', type: 'npc', maxHp: 7, currentHp: 0 }]);
+            const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Goblin']);
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Aura of Vitality',
+                    description: "Aura of Vitality cannot heal Goblin — the target is dead and healing does not revive the dead. The spell slot was expended; no healing applied.",
+                },
+            });
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry.mock.calls[0][1]).toEqual({
+                type: 'automation',
+                automationType: 'aura_of_vitality_refused',
+                reason: 'dead_target',
+                characterName: casterName,
+                abilityName: 'Aura of Vitality',
+                spellName: 'Aura of Vitality',
+                targetName: 'Goblin',
+                description: "Aura of Vitality refused: Goblin is dead — healing does not revive a dead creature (a resurrection feature such as Revivify is required) — spell slot expended. No healing.",
+                timestamp: expect.any(Number),
+            });
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(registerTargetEffect).not.toHaveBeenCalled();
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+        });
+
+        it('refuses an isDead-latched PC (terminal death) with the same dead_target face', async () => {
+            mockCreatures([{ name: 'Ally1', type: 'player', maxHp: 50 }]);
+            useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
+                if (entity === 'Ally1' && key === 'isDead') return 1;
+                if (entity === 'Ally1' && key === 'currentHitPoints') return 0;
+                return null;
+            });
+            await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry.mock.calls[0][1]).toMatchObject({
+                automationType: 'aura_of_vitality_refused',
+                reason: 'dead_target',
+                targetName: 'Ally1',
+            });
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        });
+
+        it('dying 0-HP PC WITHOUT the isDead latch still crosses (heal wakes them — RAW, not a refuse)', async () => {
+            mockCreatures([{ name: 'Ally1', type: 'player', maxHp: 50 }]);
+            useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
+                if (entity === 'Ally1' && key === 'hitPoints') return 50;
+                if (entity === 'Ally1' && key === 'currentHitPoints') return 0;
+                return null;
+            });
+            mockHealDice(6);
+            await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Ally1', 6, campaignName);
+            expect(logService.addEntry.mock.calls[0][1]).toMatchObject({ type: 'hp_change', delta: 6 });
+        });
+
+        it('honesty belt: a seam refusal mid-dwell (actualHeal 0) logs a zero delta, never the resurrecting intent', async () => {
+            mockDefaultCombat();
+            mockHealDice(10);
+            applyHealing.applyHealingToTarget.mockReturnValue({ actualHeal: 0, oldHp: 40, newHp: 40, maxHp: 50 });
+            await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(logService.addEntry.mock.calls[0][1]).toMatchObject({
+                type: 'hp_change',
+                delta: 0,
+                currentHp: 40,
+            });
+            expect(logService.addEntry.mock.calls[1][1].description).toContain('Target heals 0 HP (rolled 2d6: 10)');
+            applyHealing.applyHealingToTarget.mockReset(); // vi.clearAllMocks keeps implementations — never leak the refusal belt
+        });
+
         // Heal-expression resolution table: every expected value is distinct
         // from the '2d6' fallback where a specific branch is under test.
         it.each([

@@ -150,6 +150,9 @@ describe('useInitiativeEffects - active state clearing', () => {
             'illusoryRealityUsedRound': null,
             '_BrutalStrike_usedRound': null,
             '_fortifiedHealth_usedRound': null,
+            // added by 55dab5040 (AoV free-recast once-per-turn latch) — the
+            // latch rides the initiative-roll tracker loop (ONCE_PER_TURN_TRACKER_KEYS)
+            '_auraOfVitalityFree_usedRound': null,
             '_Shield_Bash_usedRound': null,
             'piercerPunctureUsedThisTurn': null,
             '_Savage_Attacker_usedRound': null,

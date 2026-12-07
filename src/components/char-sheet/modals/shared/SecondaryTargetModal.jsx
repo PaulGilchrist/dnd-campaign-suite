@@ -9,6 +9,17 @@ function isOptionTarget(target) {
     return 'value' in target;
 }
 
+// Dead-row law (bug-heal-lanes-revive-dead-creatures, 2026-12-06): heal
+// producers stamp dead candidates with `dead: true` (markDeadHealTargets /
+// reanchorTargetsToLiveBoard, mirroring the shared heal seam's refusal
+// predicate). Unlike the informs-only `At full HP` vacancy cue, a dead row
+// IS gated here — the commit seam refuses a positive heal on the dead, so a
+// selectable radio would only ever pay for a refusal; the row renders with a
+// `Dead` cue, a disabled radio, and clicks never select it.
+function isDeadTarget(target) {
+    return !isOptionTarget(target) && target.dead === true;
+}
+
 function targetKeyOf(target) {
     return isOptionTarget(target) ? target.value : target.name;
 }
@@ -57,7 +68,7 @@ function rowVisibilityFlags(target, showHp, showSize) {
 // nav no longer announces the mashed concatenation ("Name55/132 HP (4%)").
 // showFullHpCue (run AO vacancy-cue improve) rides the same comma-separated
 // segment law as the row's visible chip, so AT hears the vacancy disclosure too.
-function rowAriaLabel(target, shouldShowHp, showFullHpCue) {
+function rowAriaLabel(target, shouldShowHp, showFullHpCue, dead) {
     const name = isOptionTarget(target) ? target.label : target.name;
     let label = `Select ${name}`;
     if (!isOptionTarget(target) && hasHpValues(target)) {
@@ -66,10 +77,11 @@ function rowAriaLabel(target, shouldShowHp, showFullHpCue) {
             : `, ${hpPercent(target)}% HP`;
     }
     if (showFullHpCue) label += ', At full HP';
+    if (dead) label += ', Dead';
     return label;
 }
 
-function TargetNameContent({ target, shouldShowSize, shouldShowHp, showFullHpCue }) {
+function TargetNameContent({ target, shouldShowSize, shouldShowHp, showFullHpCue, showDeadCue }) {
     return (
         <>
             <strong>{target.name}</strong>
@@ -92,6 +104,14 @@ function TargetNameContent({ target, shouldShowSize, shouldShowHp, showFullHpCue
                     At full HP
                 </span>
             )}
+            {showDeadCue && (
+                <span
+                    className="secondary-target-dead"
+                    title="This creature is dead — healing does not revive the dead; a resurrection feature (e.g. Revivify) is required."
+                >
+                    Dead
+                </span>
+            )}
         </>
     );
 }
@@ -101,17 +121,24 @@ function SecondaryTargetRow({ target, selected, showHp, showSize, fullHpCue, han
     const { shouldShowHp, shouldShowSize } = rowVisibilityFlags(target, showHp, showSize);
     const status = !isOptionTarget(target) && mapStatuses ? mapStatuses[target.name] : null;
     const showFullHpCue = !!fullHpCue && !isOptionTarget(target) && isAtFullHp(target);
+    const dead = isDeadTarget(target);
+    // A dead row never selects: the disabled radio covers pointer hits on the
+    // input, and the label-level onClick fires independently of the input's
+    // disabled state, so the refusal is enforced here too (zero selection →
+    // the confirm CTA stays disabled → the commit can never run the seam).
+    const selectIfAlive = () => { if (!dead) handleSelect(targetKeyOf(target)); };
     return (
         <label
-            className={`secondary-target-row ${isSelected ? 'secondary-target-selected' : ''}`}
-            onClick={() => handleSelect(targetKeyOf(target))}
+            className={`secondary-target-row ${isSelected ? 'secondary-target-selected' : ''} ${dead ? 'secondary-target-disabled' : ''}`}
+            onClick={selectIfAlive}
         >
             <input
                 type="radio"
                 name="secondaryTarget"
-                aria-label={rowAriaLabel(target, shouldShowHp, showFullHpCue)}
+                aria-label={rowAriaLabel(target, shouldShowHp, showFullHpCue, dead)}
                 checked={isSelected}
-                onChange={() => handleSelect(targetKeyOf(target))}
+                disabled={dead}
+                onChange={selectIfAlive}
             />
             <span className="secondary-target-name">
                 {isOptionTarget(target) ? (
@@ -122,6 +149,7 @@ function SecondaryTargetRow({ target, selected, showHp, showSize, fullHpCue, han
                         shouldShowSize={shouldShowSize}
                         shouldShowHp={shouldShowHp}
                         showFullHpCue={showFullHpCue}
+                        showDeadCue={dead}
                     />
                 )}
             </span>

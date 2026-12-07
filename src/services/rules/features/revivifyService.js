@@ -111,7 +111,11 @@ export async function triggerRevivify(spell, metaCtx, playerStats, campaignName,
     // PATCH). The heal-block path returns a truthy zero-heal row
     // (healingBlock.js:40). So the old `: 1` / `: 1` / `: (maxHp ?? 0)` else
     // arms were structurally unreachable.
-    const applied = applyHealingToTarget(combatSummary, targetName, 1 - oldHp, campaignName);
+    // sanctioned resurrection crossing — opts out of the heal seam's
+    // dead-target gate (bug-heal-lanes-revive-dead-creatures): Revivify IS
+    // the resurrection feature that law reserves revival for (validateBefore-
+    // Consume above already refused any living target).
+    const applied = applyHealingToTarget(combatSummary, targetName, 1 - oldHp, campaignName, { reviveAuthorized: true });
 
     addEntry(campaignName, {
         type: 'hp_change',

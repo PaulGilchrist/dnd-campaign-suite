@@ -3,11 +3,19 @@ import { setRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRunt
 import storage from '../../ui/storage.js';
 import { modifyHitPoints } from '../../shared/hpModifier.js';
 import { stripUnconsciousOnRevive } from '../../shared/reviveTargetHp.js';
-import { isHealingBlocked, blockedHealResult } from './healingBlock.js';
+import { blockedHealResult, seamHealRefused } from './healingBlock.js';
 import { removeInfernalWoundOnHeal } from '../features/infernalWoundService.js';
 
-export function applyHealingToTarget(combatSummary, targetName, healAmount, campaignName) {
-    if (isHealingBlocked(targetName, campaignName, healAmount)) {
+// options (opt-in — every existing caller stays byte-identical):
+//   reviveAuthorized: the caller is a sanctioned resurrection lane (Revivify)
+//     whose whole purpose is the death→life crossing — skip the dead-target
+//     gate (bug-heal-lanes-revive-dead-creatures, 2026-12-06).
+export function applyHealingToTarget(combatSummary, targetName, healAmount, campaignName, options = {}) {
+    // Pre-HP-write refusal seam (healingBlock.js): the MA-0016 no_healing block
+    // plus the dead-target gate (bug-heal-lanes-revive-dead-creatures) — a
+    // refused call returns the zero-heal result shape so the calling lane's own
+    // hp_change math stays honest (no resurrecting delta over a zero write).
+    if (seamHealRefused(combatSummary, targetName, healAmount, campaignName, options)) {
         return blockedHealResult(combatSummary, targetName, campaignName);
     }
     // CLA-092 write-batching: opt into modifyHitPoints' defer seam (the ONLY

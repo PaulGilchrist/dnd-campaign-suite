@@ -3,7 +3,7 @@ import { hasHealingMaximizationForTarget } from '../../combat/automation/automat
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext, getTargetFromAttacker } from '../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../rules/combat/applyHealing.js';
-import { isHealingBlocked } from '../../rules/combat/healingBlock.js';
+import { isHealingBlocked, isDeadPlayerHealRefused } from '../../rules/combat/healingBlock.js';
 import { removeInfernalWoundOnHeal } from '../../rules/features/infernalWoundService.js';
 import { addEntry } from '../../ui/logService.js';
 
@@ -58,6 +58,14 @@ export function applyHealingDirectly(playerStats, targetName, amount, campaignNa
     const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
 
     if (isHealingBlocked(targetName, campaignName, amount)) {
+        return { maxHp, newHp: currentHp, actualHeal: 0 };
+    }
+
+    // Dead-target gate (bug-heal-lanes-revive-dead-creatures): this bucket
+    // choke writes currentHitPoints directly, so without the gate a heal onto
+    // a dead PC credited HP while the terminal isDead latch stayed set — the
+    // living-corpse half-state. Refuses with one named healing_refused row.
+    if (isDeadPlayerHealRefused(targetName, campaignName, amount)) {
         return { maxHp, newHp: currentHp, actualHeal: 0 };
     }
 

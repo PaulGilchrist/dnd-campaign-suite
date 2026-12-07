@@ -111,3 +111,16 @@
     white-space: nowrap;
     color: #facc15;
 }
+
+/* Dead-target cue (bug-heal-lanes-revive-dead-creatures, 2026-12-06): same
+   chip chrome as the vacancy/distance badges, red condition colour (the
+   effect-debuff / #ef4444 token) — the row is DISABLED (radio off, not-allowed
+   cursor via the shared .secondary-target-disabled row class), so unlike the
+   advisory `At full HP` cue this one gates: healing cannot revive the dead. */
+.secondary-target-dead {
+    margin-left: 8px;
+    font-size: 0.8em;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #ef4444;
+}

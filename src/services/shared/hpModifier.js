@@ -21,6 +21,43 @@ export function isCreatureDead(combatSummary, creatureName) {
   return creature.currentHp != null && Number(creature.currentHp) <= 0;
 }
 
+// Heal-seam dead verdict (bug-heal-lanes-revive-dead-creatures, 2026-12-06):
+// the healing-specific cut of the canonical isCreatureDead model above.
+// Ordinary healing never revives the dead — but "at 0 HP" is not "dead" for
+// every creature kind:
+//   MONSTER: per the canonical model a monster at 0 HP is DEAD — defeat is
+//     terminal (GM 'Clear death state' or a Revivify-class resurrection lane
+//     restores it), so a positive heal refuses at the seam (CLA-303 rows).
+//   PLAYER: only the terminal isDead latch (third death-save failure, instant
+//     death, or a GM mark) is dead-to-healing. A dying or Stable 0-HP PC is
+//     RAW-healable — any HP regained wakes them, and applyHealingToTarget's
+//     CLA-092 crossing resets the death-save buckets. The HP-consistent belt
+//     mirrors isCreatureDead: a positive bucket outranks a stale latch, so a
+//     heal never refuses a living ally (bug-revivify-stale-isdead-negative-
+//     heal lineage).
+// Revive lanes that LEGITIMATELY cross death→life (Revivify) opt out of the
+// seam gate via applyHealingToTarget's { reviveAuthorized: true } option;
+// Hand of Ultimate Mercy / Revivification own their resurrection writes and
+// never route through the heal seam; Spare the Dying stabilizes without
+// healing (no positive amount ever reaches the gate).
+export function playerHealIsDead(creatureName, campaignName) {
+  if (!getRuntimeValue(creatureName, 'isDead', campaignName)) return false;
+  const currentHp = getRuntimeValue(creatureName, 'currentHitPoints', campaignName);
+  if (currentHp != null && currentHp !== '' && Number.isFinite(Number(currentHp)) && Number(currentHp) > 0) {
+    return false;
+  }
+  return true;
+}
+
+export function healTargetIsDead(combatSummary, creatureName, campaignName) {
+  const creature = combatSummary?.creatures?.find(c => c.name === creatureName);
+  if (!creature) return false;
+  if (creature.type === 'player') {
+    return playerHealIsDead(creatureName, campaignName);
+  }
+  return creature.currentHp != null && Number(creature.currentHp) <= 0;
+}
+
 // Shared HP ladder for both lanes (the fix#352(a) twin-byte idiom now literally
 // shares one implementation): floor at 0, upper clamp only on a KNOWN max
 // (Math.min(undefined, n) === NaN once poisoned the summary), then the

@@ -51,6 +51,7 @@ vi.mock('../../rules/combat/applyHealing.js', () => ({
 
 vi.mock('../../rules/combat/healingBlock.js', () => ({
     isHealingBlocked: vi.fn(),
+    isDeadPlayerHealRefused: vi.fn(() => false),
     getHealingBlockEffect: vi.fn(),
     blockedHealResult: vi.fn(),
 }));
@@ -67,7 +68,7 @@ vi.mock('../../ui/logService.js', () => ({
 const { getRuntimeValue, setRuntimeValue } = await import(
     '../../../hooks/runtime/useRuntimeState.js'
 );
-const { isHealingBlocked } = await import('../../rules/combat/healingBlock.js');
+const { isHealingBlocked, isDeadPlayerHealRefused } = await import('../../rules/combat/healingBlock.js');
 const { removeInfernalWoundOnHeal } = await import(
     '../../rules/features/infernalWoundService.js'
 );
@@ -106,6 +107,7 @@ function popupsDuring(fn) {
 beforeEach(() => {
     vi.clearAllMocks();
     isHealingBlocked.mockReturnValue(null);
+    isDeadPlayerHealRefused.mockReturnValue(false);
     removeInfernalWoundOnHeal.mockReturnValue(Promise.resolve(false));
     addEntry.mockReturnValue(Promise.resolve());
 });
@@ -190,6 +192,17 @@ describe('applyHealingDirectly', () => {
             applyHealingDirectly(playerStats, targetName, 15, campaignName);
 
             expect(isHealingBlocked).toHaveBeenCalledWith(targetName, campaignName, 15);
+        });
+
+        it('refuses a dead PC (bug-heal-lanes-revive-dead-creatures): zero-heal shape, no HP write', () => {
+            getRuntimeValue.mockReturnValue(0);
+            isDeadPlayerHealRefused.mockReturnValue(true);
+
+            expect(applyHealingDirectly(playerStats, targetName, 15, campaignName)).toEqual({
+                maxHp: 30, newHp: 0, actualHeal: 0,
+            });
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(removeInfernalWoundOnHeal).not.toHaveBeenCalled();
         });
 
         it('dispatches combat-summary-updated event', () => {
