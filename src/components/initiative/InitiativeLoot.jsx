@@ -1,5 +1,5 @@
 import React from 'react'
-import { parseCurrencyFromLootText } from '../../services/items/lootGenerator.js'
+import { parseCurrencyFromLootText, filterNoLootSentinel } from '../../services/items/lootGenerator.js'
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { PLAYTEST_KEY } from '../../services/automation/common/campaignKeys.js'
 
@@ -16,10 +16,40 @@ import { PLAYTEST_KEY } from '../../services/automation/common/campaignKeys.js'
 // with the cause in their title — their writes (party inventory, XP, audit
 // rows) would evaporate at the End rollback anyway. All disabled/title
 // decisions are resolved here so LootPanel stays under its ceiling.
+//
+// Sentinel-only relabel (backlog 2026-12-07 BL): a draft whose only line is
+// the generator's 'No loot for these monsters' sentinel has no goods to
+// award — pressing through the two-step honestly lands just the XP audit
+// row + draft DELETE (zero currency/inventory writes, XP audit-only law).
+// The CTA therefore says `Record XP only` there, with an honest confirm
+// note, instead of promising a loot award. Write behavior is untouched;
+// real-loot drafts keep the `Award Loot` copy verbatim. Same wrapper-
+// resolves-copy doctrine as the playtest gate above.
+const XP_ONLY_LABEL = 'Record XP only'
+const XP_ONLY_AWARDING_LABEL = 'Recording...'
+const XP_ONLY_TITLE = 'Record an XP audit row — this draft has no goods to award'
+const XP_ONLY_CONFIRM_NOTE = 'XP audit record only — no goods move'
+
+// A draft is sentinel-only when every non-empty line of the effective draft
+// text (the textarea value, or the generated entries when it is untouched —
+// the exact same source the award handler filters) is the no-loot sentinel.
+function isSentinelOnlyDraft(lootData, lootTextValue) {
+    const entries = Array.isArray(lootData?.lootEntries) ? lootData.lootEntries : []
+    const lines = (lootTextValue || entries.join('\n'))
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0)
+    return lines.length > 0 && filterNoLootSentinel(lines).length === 0
+}
+
 export default function InitiativeLoot({ tvMode = false, campaignName, playtestActive: forced = null, ...panelProps }) {
     const stamp = useRuntimeValue('campaign', PLAYTEST_KEY, campaignName)
     const playtestActive = forced !== null ? forced : stamp?.active === true
     if (tvMode) return null
+    const sentinelOnly = isSentinelOnlyDraft(panelProps.lootData, panelProps.lootTextValue)
+    const awardLabel = panelProps.awardingLoot
+        ? (sentinelOnly ? XP_ONLY_AWARDING_LABEL : 'Awarding...')
+        : (sentinelOnly ? XP_ONLY_LABEL : 'Award Loot')
     return (
         <LootPanel
             {...panelProps}
@@ -27,7 +57,11 @@ export default function InitiativeLoot({ tvMode = false, campaignName, playtestA
             generateTitle={playtestActive ? 'Disabled during playtest' : 'Generate loot from defeated monsters in combat'}
             awardDisabled={panelProps.awardingLoot || playtestActive}
             awardOpenDisabled={playtestActive}
-            awardTitle={playtestActive ? 'Disabled during playtest' : 'Award loot and XP to party'}
+            awardTitle={playtestActive
+                ? 'Disabled during playtest'
+                : (sentinelOnly ? XP_ONLY_TITLE : 'Award loot and XP to party')}
+            awardLabel={awardLabel}
+            awardConfirmNote={sentinelOnly ? XP_ONLY_CONFIRM_NOTE : ''}
         />
     )
 }
@@ -39,7 +73,6 @@ function LootPanel({
     setLootTextValue,
     showAwardLoot,
     setShowAwardLoot,
-    awardingLoot,
     handleGenerateLoot,
     handleAwardLoot,
     handleClearLoot,
@@ -49,6 +82,8 @@ function LootPanel({
     awardDisabled,
     awardOpenDisabled,
     awardTitle,
+    awardLabel,
+    awardConfirmNote,
 }) {
     const hasLoot = lootData.lootEntries.length > 0 || lootTextValue.length > 0
     const xpPerCharacter = Math.floor(lootData.totalEncounterXp / (characters && characters.length > 0 ? characters.length : 1))
@@ -100,13 +135,21 @@ function LootPanel({
                             <i className="fa-solid fa-sack-dollar"></i>&nbsp;+{depositNote} to party inventory
                           </span>
                         )}
+                        {awardConfirmNote && (
+                          <span
+                            className='initiative-loot-deposit-note'
+                            title="The draft holds only the no-loot sentinel"
+                          >
+                            <i className="fa-solid fa-scroll"></i>&nbsp;{awardConfirmNote}
+                          </span>
+                        )}
                         <button
                           className='ct-btn ct-btn-primary'
                           onClick={handleAwardLoot}
                           disabled={awardDisabled}
                           title={awardTitle}
                         >
-                          <i className="fa-solid fa-trophy"></i>{awardingLoot ? 'Awarding...' : 'Award Loot'}
+                          <i className="fa-solid fa-trophy"></i>{awardLabel}
                         </button>
                         <button
                           className='ct-btn'
@@ -124,7 +167,7 @@ function LootPanel({
                         disabled={awardOpenDisabled}
                         title={awardTitle}
                       >
-                        <i className="fa-solid fa-trophy"></i>Award Loot
+                        <i className="fa-solid fa-trophy"></i>{awardLabel}
                       </button>
                     )}
                   </div>
