@@ -97,14 +97,41 @@ export const updateCharacter = async (campaignName, fileName, characterData, ori
     const response = await fetch(`/api/campaigns/${encodedCampaign}/${encodedFileName}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
+      // characterData carries the load-time `updatedAt` echo the server
+      // guard re-validates (campaigns-character.js PUT) — the caller seeds
+      // it from the character it loaded, never invents one.
       body: JSON.stringify({ ...characterData, originalFileName }),
     });
     if (!response.ok) {
-      throw new Error(`Failed to update character: ${response.statusText}`);
+      let serverError;
+      let conflict = false;
+      try {
+        const body = await response.json();
+        serverError = body?.error;
+        // Server 409 concurrent-edit conflicts carry { conflict: true } —
+        // the wizard's conflict face keys its "Reload list" recovery off
+        // this flag (npcsService family pattern).
+        conflict = body?.conflict === true;
+      } catch {
+        // Error response carried no JSON body — fall back to statusText.
+      }
+      const error = new Error(serverError || `Failed to update character: ${response.statusText}`);
+      error.conflict = conflict;
+      throw error;
     }
     return response.json();
   } catch (error) {
-    console.error('Error updating character:', error);
+    // A handled 409 concurrent-edit conflict (error.conflict — the server's
+    // sanctioned discriminator) is a benign rejected edit: the wizard's
+    // conflict banner + "Reload list" affordance already tell the user, so
+    // keep it off the red ERROR channel. This service line is the ONE console
+    // line per failed save leg (npcsService/useEntityManagement census law);
+    // genuine failures still log at error.
+    if (error.conflict) {
+      console.warn('Concurrent-edit conflict saving character:', error.message);
+    } else {
+      console.error('Error updating character:', error);
+    }
     throw error;
   }
 };

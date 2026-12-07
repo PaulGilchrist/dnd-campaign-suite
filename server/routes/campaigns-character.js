@@ -6,6 +6,7 @@ import { publish, removeChangeDataKey } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { campaignDir, campaignImagesDir } from '../utils/campaignPaths.js';
 import { normalizeCharacterName, characterFileName } from '../utils/characterName.js';
+import { conflictErrorBody } from '../utils/jsonEntityCrud.js';
 
 const router = express.Router();
 
@@ -132,6 +133,33 @@ function normalizeArrayInventoryFields(character) {
     }
 }
 
+// Concurrent-save guard (improve 2026-12-07 player-authoring lane): the
+// wizard echoes the updatedAt stamp it loaded with the file (the same
+// per-row contract as the npcs/settlements/factions PUT family — copy is
+// built by the shared conflictErrorBody). A stored stamp the echo does
+// not match — INCLUDING a missing echo against a stamped file — proves
+// this save never read the current file, so refuse 409 instead of
+// silently clobbering a player↔GM (or two-players-on-one-laptop) wizard
+// overlap. Fail-CLOSED and fully disk-inert: the caller runs this BEFORE
+// the rename unlink, image sync, file write and broadcast. A not-yet-
+// stamped file bootstraps (no stamp to conflict with; accepted and
+// stamped on its first guarded write). Returns the 409 body, or null
+// when the save may proceed.
+function staleSaveConflict(originalCharacter, incoming, displayName) {
+    if (typeof originalCharacter.updatedAt !== 'number') return null;
+    if (originalCharacter.updatedAt === incoming.updatedAt) return null;
+    return conflictErrorBody('Character', displayName);
+}
+
+// Stamp for an accepted PUT: every accepted write re-stamps with a value
+// forced strictly greater than the previous one (the jsonEntityCrud law:
+// same-millisecond saves never tie), so a later echo of the OLD stamp
+// provably conflicts. Unsigned files bootstrap from Date.now().
+function nextStamp(previousUpdatedAt) {
+    const previous = typeof previousUpdatedAt === 'number' ? previousUpdatedAt : 0;
+    return Math.max(Date.now(), previous + 1);
+}
+
 // API endpoint to get a specific character file in a campaign
 // NOTE: This wildcard route must be mounted AFTER all specific resource routes
 // (maps, encounters, notes, npcs, quests, factions) to avoid intercepting them
@@ -237,6 +265,14 @@ router.put('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => {
     // Read the original character to get the imagePath for image cleanup
     const originalCharacter = JSON.parse(fs.readFileSync(sourcePath, 'utf-8'));
 
+    // Concurrent-save guard: refuse a blind overwrite BEFORE any disk or
+    // image effect (see staleSaveConflict). A fresh-name PUT still 404s
+    // above (UPDATE-only semantics unchanged).
+    const conflict = staleSaveConflict(originalCharacter, character, name);
+    if (conflict) {
+        return res.status(409).json(conflict);
+    }
+
     if (isRename) {
         // Delete the original character file
         fs.unlinkSync(sourcePath);
@@ -247,10 +283,14 @@ router.put('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => {
         syncCharacterImage(campaign, character, originalCharacter.imagePath, true);
     }
 
-    // Write the updated character data
+    // Write the updated character data, re-stamped on every accepted PUT (see
+    // nextStamp). The response and the broadcast both carry the new stamp so
+    // saving tabs adopt it immediately (never a self-inflicted false conflict
+    // on the next save from the same tab).
     const filePath = path.join(dir, targetFile);
     delete character.originalFileName;
     delete character._fileName;
+    character.updatedAt = nextStamp(originalCharacter.updatedAt);
     fs.writeFileSync(filePath, JSON.stringify(character, null, 2));
 
     // Clean up stale change-data for renamed character (uses old name from file)
@@ -261,7 +301,7 @@ router.put('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) => {
     // Broadcast character update
     publish(`character-${campaign}-${targetFile}`, character, campaign);
 
-    res.json({ message: 'Character updated successfully' });
+    res.json({ message: 'Character updated successfully', updatedAt: character.updatedAt });
 }));
 
 // API endpoint to merge partial data into an existing character file.

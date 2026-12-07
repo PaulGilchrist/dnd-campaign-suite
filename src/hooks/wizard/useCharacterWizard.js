@@ -29,7 +29,7 @@ export function useCharacterWizard(campaignName) {
   // activeCharacter, so a remount (campaign re-select, view churn) can never silently
   // re-target a different character (2026-11-20 reattach bug).
   const [editingCharacter, setEditingCharacter] = useState(null);
-  const callbacksRef = useRef({ setCharacters: null, setActiveCharacter: null });
+  const callbacksRef = useRef({ setCharacters: null, setActiveCharacter: null, getActiveCharacter: null });
   const originalCharacterRef = useRef(null);
 
   // Item 7 (native-dialog retirement, wizard save lane): the level-change
@@ -60,6 +60,14 @@ export function useCharacterWizard(campaignName) {
     settleAsk(false);
     setPendingAsk({ kind: 'error', message });
   }, [settleAsk]);
+  // 409 concurrent-edit conflict face: like the error face the wizard and
+  // draft stay fully preserved (fail-CLOSED), but the confirm button offers
+  // the planner-family "Reload list" recovery (re-adopt server truth) and
+  // the copy names that loss up front (useReloadGuard toll precedent).
+  const showWizardConflict = useCallback((message) => {
+    settleAsk(false);
+    setPendingAsk({ kind: 'conflict', message });
+  }, [settleAsk]);
   // Never strand a pending toll on unmount (campaign switch mid-dialog): the
   // caller's proceed-branch is answered KEEP (useReloadGuard law).
   useEffect(() => () => {
@@ -67,6 +75,37 @@ export function useCharacterWizard(campaignName) {
     askResolveRef.current = null;
     if (resolve) resolve(false);
   }, []);
+  // Roster refetch straight from disk truth (shared by the create-lane
+  // refresh and the conflict "Reload list" recovery).
+  const refetchCharacters = useCallback(async () => {
+    const encodedCampaign = encodeURIComponent(campaignName);
+    const characterFiles = await fetch(`/api/campaigns/${encodedCampaign}`).then(res => res.json()).then(data => data.files);
+    return Promise.all(
+      characterFiles.map(file => fetch(`/api/campaigns/${encodedCampaign}/${encodeURIComponent(file)}`).then(res => res.json()))
+    );
+  }, [campaignName]);
+  // "Reload list" on the conflict face (npcs/settlements/factions pattern):
+  // re-adopt server truth for the roster and the open sheet, close the
+  // wizard, and drop the losing draft — the dialog named that discard up
+  // front. Cancel instead leaves the wizard and draft fully preserved.
+  const handleWizardConflictReload = useCallback(() => {
+    settleAsk(false);
+    refetchCharacters().then((newCharacters) => {
+      const { setCharacters, setActiveCharacter, getActiveCharacter } = callbacksRef.current;
+      setCharacters(newCharacters);
+      const editedName = originalCharacterRef.current?.name;
+      const active = getActiveCharacter?.();
+      if (editedName && active && active.name === editedName) {
+        const fresh = newCharacters.find((char) => char.name === editedName);
+        if (fresh) setActiveCharacter(cloneDeep(fresh));
+      }
+      setShowEditCharacterWizard(false);
+      setEditingCharacter(null);
+    }).catch((error) => {
+      console.error('Error reloading character roster:', error);
+      showWizardError(error.message);
+    });
+  }, [refetchCharacters, settleAsk, showWizardError]);
   const wizardDialog = pendingAsk
     ? pendingAsk.kind === 'level-change'
       ? createElement(DeleteConfirmModal, {
@@ -76,17 +115,25 @@ export function useCharacterWizard(campaignName) {
           onCancel: () => settleAsk(false),
           onConfirm: () => settleAsk(true),
         }, pendingAsk.message)
-      : createElement(DeleteConfirmModal, {
-          titleId: 'wizard-save-error-title',
-          title: 'Save Failed',
-          confirmLabel: 'OK',
-          onCancel: () => settleAsk(false),
-          onConfirm: () => settleAsk(false),
-        }, pendingAsk.message)
+      : pendingAsk.kind === 'conflict'
+        ? createElement(DeleteConfirmModal, {
+            titleId: 'wizard-save-conflict-title',
+            title: 'Save Conflict',
+            confirmLabel: 'Reload list',
+            onCancel: () => settleAsk(false),
+            onConfirm: handleWizardConflictReload,
+          }, `${pendingAsk.message} Reloading re-adopts the saved character and discards your unsaved edits.`)
+        : createElement(DeleteConfirmModal, {
+            titleId: 'wizard-save-error-title',
+            title: 'Save Failed',
+            confirmLabel: 'OK',
+            onCancel: () => settleAsk(false),
+            onConfirm: () => settleAsk(false),
+          }, pendingAsk.message)
     : null;
 
-  const setCharacterCallbacks = useCallback(({ setCharacters, setActiveCharacter }) => {
-    callbacksRef.current = { setCharacters, setActiveCharacter };
+  const setCharacterCallbacks = useCallback(({ setCharacters, setActiveCharacter, getActiveCharacter }) => {
+    callbacksRef.current = { setCharacters, setActiveCharacter, getActiveCharacter };
   }, []);
 
   const handleAddCharacter = useCallback(() => {
@@ -107,12 +154,7 @@ export function useCharacterWizard(campaignName) {
       const result = await campaignService.createCharacter(campaignName, payload);
       callbacksRef.current.setActiveCharacter(cloneDeep(result.character));
       setShowCharacterWizard(false);
-      const encodedCampaign = encodeURIComponent(campaignName);
-      const characterFiles = await fetch(`/api/campaigns/${encodedCampaign}`).then(res => res.json()).then(data => data.files);
-      const newCharacters = await Promise.all(
-        characterFiles.map(file => fetch(`/api/campaigns/${encodedCampaign}/${encodeURIComponent(file)}`).then(res => res.json()))
-      );
-      callbacksRef.current.setCharacters(newCharacters);
+      callbacksRef.current.setCharacters(await refetchCharacters());
     } catch (error) {
       console.error('Error creating character:', error);
       // Single-owner prefix (mirrors the delete lane, App.jsx wrapper): the
@@ -122,7 +164,7 @@ export function useCharacterWizard(campaignName) {
       // state machine above); the wizard stays open so the draft survives.
       showWizardError(error.message);
     }
-  }, [campaignName, showWizardError]);
+  }, [campaignName, refetchCharacters, showWizardError]);
 
   const handleEditCharacter = useCallback((originalCharacter) => {
     originalCharacterRef.current = originalCharacter;
@@ -159,6 +201,14 @@ export function useCharacterWizard(campaignName) {
       // Mirror the server's display-name normalization so the PUT URL, the
       // stored name, and local roster state all agree on the clean spelling.
       const savedData = { ...characterData, name: normalizeCharacterName(characterData.name) };
+      // Concurrent-save echo (server guard: campaigns-character.js PUT): send
+      // the exact updatedAt stamp this client loaded with the character so
+      // the server can refuse a blind overwrite of an edit made elsewhere.
+      // A file the client loaded un-stamped simply carries no echo (the
+      // server accepts and bootstraps the stamp on that first write).
+      if (typeof originalCharacter?.updatedAt === 'number') {
+        savedData.updatedAt = originalCharacter.updatedAt;
+      }
       const originalLevel = Number(originalCharacter?.level);
       const newLevel = Number(savedData?.level);
       if (
@@ -175,17 +225,29 @@ export function useCharacterWizard(campaignName) {
       }
       const originalFileName = characterFileName(originalCharacter.name);
       const fileName = characterFileName(savedData.name);
-      await campaignService.updateCharacter(campaignName, fileName, savedData, originalFileName);
+      const result = await campaignService.updateCharacter(campaignName, fileName, savedData, originalFileName);
+      // Adopt the server's fresh stamp into local state (the accepted PUT
+      // re-stamped the file) so the next save from this tab echoes a CURRENT
+      // stamp — never a self-inflicted false conflict.
+      const savedWithStamp = { ...savedData, updatedAt: result.updatedAt };
       // SP-074: inventory step (16) saves are the donning seam — armor newly added
       // to equipped[] ends Mage Armor before any consumer re-reads the sheet (§39).
       await endMageArmorOnDonning(originalCharacter, savedData, campaignName);
       stampLineageRuntime(originalCharacter, savedData, campaignName);
-      callbacksRef.current.setActiveCharacter(cloneDeep(savedData));
+      callbacksRef.current.setActiveCharacter(cloneDeep(savedWithStamp));
       setShowEditCharacterWizard(false);
       setEditingCharacter(null);
       const { setCharacters } = callbacksRef.current;
-      setCharacters(prev => prev.map(char => char.name === originalCharacter.name ? savedData : char));
+      setCharacters(prev => prev.map(char => char.name === originalCharacter.name ? savedWithStamp : char));
     } catch (error) {
+      // Server 409 concurrent-edit conflict (error.conflict — the service
+      // already logged the ONE warn, zero red lines): the conflict face owns
+      // user feedback; the wizard and draft stay fully preserved (fail-
+      // CLOSED) for a retry or the Reload list recovery.
+      if (error.conflict) {
+        showWizardConflict(error.message);
+        return;
+      }
       console.error('Error updating character:', error);
       // Single-owner prefix (see the create catch above): surface the service's
       // already-prefixed message verbatim — no "Failed to update character:
@@ -193,7 +255,7 @@ export function useCharacterWizard(campaignName) {
       // dialog face (was a native alert); wizard + draft stay for a retry.
       showWizardError(error.message);
     }
-  }, [campaignName, askLevelChange, showWizardError]);
+  }, [campaignName, askLevelChange, showWizardConflict, showWizardError]);
 
   return {
     showCharacterWizard,

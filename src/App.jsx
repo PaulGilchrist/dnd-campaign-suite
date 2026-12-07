@@ -890,7 +890,13 @@ function App() {
   const { autoSelectCampaign, restoredSnapshot, consumeRestore } = usePostRestoreNotice(activeView);
 
   useEffect(() => {
-    wizardRef.current.setCharacterCallbacks({ setCharacters: charMgmtRef.current.setCharacters, setActiveCharacter: charMgmtRef.current.setActiveCharacter });
+    wizardRef.current.setCharacterCallbacks({
+      setCharacters: charMgmtRef.current.setCharacters,
+      setActiveCharacter: charMgmtRef.current.setActiveCharacter,
+      // The wizard's 409 "Reload list" recovery needs to know which sheet is
+      // open to re-adopt server truth for it (ref-backed, like the setters).
+      getActiveCharacter: () => charMgmtRef.current.activeCharacter,
+    });
   }, []);
 
   const [combatSummaryLoaded, setCombatSummaryLoaded] = useState(false);

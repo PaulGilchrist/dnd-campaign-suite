@@ -305,18 +305,20 @@ describe('campaignService', () => {
     // PUT success census: full-shape RequestInit both for plain overwrite and
     // rename. JSON.stringify drops the undefined originalFileName key, so
     // same-name PUTs carry no rename hint; renames encode campaign + file.
+    // The load-time `updatedAt` echo rides the body verbatim (server guard:
+    // campaigns-character.js PUT) — the service never invents or strips it.
     it.each([
       [
         'same name',
-        ['campaign1', 'char1.json', { name: 'Updated Character', level: 5 }, undefined],
+        ['campaign1', 'char1.json', { name: 'Updated Character', level: 5, updatedAt: 1234567890 }, undefined],
         '/api/campaigns/campaign1/char1.json',
-        JSON.stringify({ name: 'Updated Character', level: 5 })
+        JSON.stringify({ name: 'Updated Character', level: 5, updatedAt: 1234567890 })
       ],
       [
         'rename',
-        ['My Campaign', 'new name.json', { name: 'New Name', level: 5 }, 'old name.json'],
+        ['My Campaign', 'new name.json', { name: 'New Name', level: 5, updatedAt: 42 }, 'old name.json'],
         '/api/campaigns/My%20Campaign/new%20name.json',
-        JSON.stringify({ name: 'New Name', level: 5, originalFileName: 'old name.json' })
+        JSON.stringify({ name: 'New Name', level: 5, updatedAt: 42, originalFileName: 'old name.json' })
       ]
     ])('PUTs full-shape RequestInit on %s and returns the parsed response', async (_label, args, url, body) => {
       const responseData = { character: args[2] };
@@ -347,6 +349,50 @@ describe('campaignService', () => {
       ).rejects.toThrow(message);
 
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error updating character:',
+        expect.any(Error)
+      );
+    });
+
+    // 409 concurrent-edit conflict (npcsService family pattern): reject with
+    // the server's plain-English copy verbatim + the `conflict` flag the
+    // wizard's Reload list recovery keys off — and keep the console census:
+    // ONE warn, ZERO red lines (the conflict face owns user feedback).
+    it('a flagged 409 rejects with the server copy + conflict flag and logs exactly one console.warn, zero console.error', async () => {
+      const CONFLICT_COPY = 'Character "Thorin" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchSpy.mockResolvedValue({
+        ok: false,
+        status: 409,
+        statusText: 'Conflict',
+        json: () => Promise.resolve({ error: CONFLICT_COPY, conflict: true }),
+      });
+
+      await expect(
+        updateCharacter('campaign1', 'Thorin.json', { name: 'Thorin', updatedAt: 1 })
+      ).rejects.toMatchObject({ message: CONFLICT_COPY, conflict: true });
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Concurrent-edit conflict saving character:',
+        CONFLICT_COPY
+      );
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    it('a 409 body without the conflict flag stays a genuine failure (red line, no conflict flag)', async () => {
+      fetchSpy.mockResolvedValue({
+        ok: false,
+        status: 409,
+        statusText: 'Conflict',
+        json: () => Promise.resolve({ error: 'Something else went wrong' }),
+      });
+
+      await expect(
+        updateCharacter('campaign1', 'Thorin.json', { name: 'Thorin' })
+      ).rejects.toMatchObject({ message: 'Something else went wrong', conflict: false });
+
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Error updating character:',
         expect.any(Error)
