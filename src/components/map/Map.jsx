@@ -770,7 +770,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 the WASD/arrow/+/-/R lane is discovered, not memorized. */}
             <div className="map-keyboard-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
-                <span>WASD/arrows to pan · +/- to zoom · Shift 2× · R to reset view</span>
+                <span>WASD/arrows to pan · +/- to zoom · Shift 2× pan · R to reset view</span>
             </div>
             <svg
                 ref={svgRef}

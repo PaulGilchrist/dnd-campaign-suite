@@ -10,7 +10,8 @@
 //     indoor stack absent, onBack routed (remount key → Map.outdoor-switch)
 //   • 2D/3D view-mode switch carrying live overlays down + the single-
 //     keyboard-camera law (keyboardEnabled off while 3D owns the view;
-//     WASD/arrow semantics → useZoomPan; hint chrome → Map3D.test.jsx)
+//     WASD/arrow semantics → useZoomPan; hint chrome → Map3D.test.jsx for
+//     the 3D chip, T10 pins the indoor 2D .map-keyboard-hint copy)
 //   • fog role wiring through the mounted SVG — mount-smoke only; exact
 //     cell bytes owned by FogOverlay.test.jsx (#901)
 //   • live-prop threading seam: loader options (mapName reload trigger +
@@ -504,5 +505,18 @@ describe('Map container — availability & composition', () => {
         expect(toast).toBeTruthy();
         expect(toast).toHaveAttribute('role', 'status');
         expect(toast).toHaveTextContent('EvasiveFighter moved only 10 ft of 20 requested.');
+    });
+
+    it('T10: keyboard-hint chip ties Shift 2× to panning — exact copy pin (HexMap.keyboard-hint sibling)', async () => {
+        // `Shift 2×` used to sit bare between zoom and reset and read as a
+        // zoom modifier — the indoor lane measures exactly 2.000× PAN-only
+        // (wheel/zoom ignore Shift here), same clarification 009b26729 made
+        // on the hex twin. Full-string pin in the Map3D.test.jsx hint idiom.
+        const { container } = await act(async () => renderMap());
+        const hint = container.querySelector('.map-keyboard-hint');
+        expect(hint).not.toBeNull();
+        expect(hint.textContent).toBe(
+            'WASD/arrows to pan · +/- to zoom · Shift 2× pan · R to reset view',
+        );
     });
 });
