@@ -75,6 +75,33 @@ function selectionHint({ isWorldMap, isCustom, overview, windowRows }) {
     return `${windowRows * 2} hexes × ${windowRows} hexes at 6 miles per hex`;
 }
 
+// The name field wears the label of the lane that honors it: the server gives
+// the preset displayName authority (carveDisplayName mirrors create), so on a
+// preset row the typed value only ever decides the file/slug. A custom window
+// has no preset — there the typed name IS the map's name, and the field keeps
+// the plain Map Name label.
+function MapNameField({ isCustom, preset, mapName, onEdit }) {
+    const label = isCustom ? 'Map Name' : 'File name';
+    return (
+        <label className="gen-modal-field">
+            <span>{label}</span>
+            <input
+                type="text"
+                aria-label={label}
+                value={mapName}
+                onChange={(e) => onEdit(e.target.value)}
+                placeholder="e.g. Sword Coast North"
+                autoFocus
+            />
+            {!isCustom && (
+                <span className="gen-modal-hint">
+                    Names the map&apos;s file only — the map displays as “{preset.displayName}”.
+                </span>
+            )}
+        </label>
+    );
+}
+
 // Preset select + custom window + name input. Owns its own field state; the
 // shell owns the fetch/error/carve state. Builds the request itself and calls
 // whichever lane the selection belongs to (the World Map row is a refresh, not
@@ -129,16 +156,7 @@ function CarveSectionForm({ sections, overview, onCarve, onRefresh, onCancel, di
             )}
 
             {!isWorldMap && (
-                <label className="gen-modal-field">
-                    <span>Map Name</span>
-                    <input
-                        type="text"
-                        value={mapName}
-                        onChange={(e) => setMapName(e.target.value)}
-                        placeholder="e.g. Sword Coast North"
-                        autoFocus
-                    />
-                </label>
+                <MapNameField isCustom={isCustom} preset={preset} mapName={mapName} onEdit={setMapName} />
             )}
 
             <div className="maps-manager-modal-actions">

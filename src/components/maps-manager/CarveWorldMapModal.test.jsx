@@ -36,6 +36,9 @@ const openModal = async () => {
 const chooseSection = (id) =>
   fireEvent.change(screen.getByLabelText('World-map section'), { target: { value: id } });
 
+const typeFileName = (name) =>
+  fireEvent.change(screen.getByLabelText('File name'), { target: { value: name } });
+
 const typeMapName = (name) =>
   fireEvent.change(screen.getByLabelText('Map Name'), { target: { value: name } });
 
@@ -72,6 +75,7 @@ describe('CarveWorldMapModal', () => {
       expect(screen.getByLabelText('World-map section').value).toBe('world-map');
       expect(screen.getByRole('button', { name: 'Refresh World Map' })).toBeEnabled();
       expect(screen.queryByLabelText('Map Name')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('File name')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Refresh World Map' }));
       await waitFor(() => expect(mapsServiceMocks.refreshWorldMap).toHaveBeenCalledWith('test-campaign'));
@@ -102,7 +106,7 @@ describe('CarveWorldMapModal', () => {
       render(<CarveWorldMapModal {...props} />);
       await openModal();
       chooseSection('icewind-dale');
-      typeMapName('Icewind Dale');
+      typeFileName('Icewind Dale');
       fireEvent.click(screen.getByRole('button', { name: 'Carve Section' }));
       await waitFor(() => expect(mapsServiceMocks.carveMap).toHaveBeenCalledWith(
         'test-campaign',
@@ -118,8 +122,22 @@ describe('CarveWorldMapModal', () => {
       // Choosing a preset pre-fills its id, so the CTA starts armed; clearing the
       // name is what disarms it.
       expect(screen.getByRole('button', { name: 'Carve Section' })).toBeEnabled();
-      typeMapName('   ');
+      typeFileName('   ');
       expect(screen.getByRole('button', { name: 'Carve Section' })).toBeDisabled();
+    });
+
+    it('labels the name field File name and says the displayed name follows the preset', async () => {
+      render(<CarveWorldMapModal {...props} />);
+      await openModal();
+      chooseSection('icewind-dale');
+      // Honest-label law: on a preset row the typed value only names the file/slug
+      // (carveDisplayName keeps the preset's displayName for the board/row), so the
+      // field must not call itself Map Name here.
+      expect(screen.queryByLabelText('Map Name')).not.toBeInTheDocument();
+      const fileInput = screen.getByLabelText('File name');
+      expect(fileInput).toBeInTheDocument();
+      expect(fileInput).toHaveValue('icewind-dale');
+      expect(screen.getByText("Names the map's file only — the map displays as “Faerûn — Icewind Dale & the Spine”.")).toBeInTheDocument();
     });
   });
 
@@ -136,5 +154,14 @@ describe('CarveWorldMapModal', () => {
       'test-campaign',
       { q: 12, r: 34, rows: 60, name: 'My Window' },
     ));
+  });
+
+  it('keeps the honest Map Name label on the custom window (there the typed name is the map name)', async () => {
+    render(<CarveWorldMapModal {...props} />);
+    await openModal();
+    chooseSection('custom');
+    expect(screen.getByLabelText('Map Name')).toBeInTheDocument();
+    expect(screen.queryByLabelText('File name')).not.toBeInTheDocument();
+    expect(screen.queryByText(/file only/)).not.toBeInTheDocument();
   });
 });
