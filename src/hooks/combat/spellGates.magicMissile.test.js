@@ -60,7 +60,10 @@ describe('SP-075 gateMagicMissile — dart total at the effective slot level', (
 
     expect(handled).toBe(true);
     expect(pending.totalMissiles).toBe(3);
-    expect(pending.missileDamage).toBe(MM.damage.damage_at_slot_level['1']);
+    // Per-dart formula (spellGates.js:585 hardcoded, popup says "Each missile deals").
+    // Disk damage_at_slot_level['1'] is the AGGREGATE '3d4 + 3' since the 2026-12-06
+    // data fix — count-scaling at a constant per-dart '1d4 + 1' — no longer byte-equal.
+    expect(pending.missileDamage).toBe('1d4 + 1');
     expect(pending.creatureTargets).toEqual(['DivinationWizard', 'Goblin A', 'Goblin B']);
     expect(pending.spell).toEqual(MM);
     // Auto-hit model: no save is armed on the pending state.
@@ -80,7 +83,8 @@ describe('SP-075 gateMagicMissile — dart total at the effective slot level', (
 
     expect(handled).toBe(true);
     expect(pending.totalMissiles).toBe(3);
-    expect(pending.missileDamage).toBe(MM2024.damage.damage_at_slot_level['1']);
+    // Per-dart formula, not the aggregate disk byte (see lv1 baseline test above).
+    expect(pending.missileDamage).toBe('1d4 + 1');
     expect(pending.spellSaveDc).toBeUndefined();
   });
 

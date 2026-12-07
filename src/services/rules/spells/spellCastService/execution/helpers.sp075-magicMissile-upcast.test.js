@@ -19,10 +19,10 @@
 // payload and is pinned exact); delegation gate -> ./noSavePath.test.js (#1488 T7).
 //
 // DISK EVIDENCE (#1365/1494, not memory RAW): REAL rows public/data/spells.json +
-// public/data/2024/spells.json; damage_at_slot_level is byte-constant '1d4 + 1' at
-// EVERY tier 1-9 in BOTH rulesets — 2024 did NOT rework the per-dart formula, so
-// upcast scaling is DART COUNT only; the per-tier log missileDamage byte is asserted
-// equal to the disk byte, never a remembered string. casting_time differs by ruleset
+// public/data/2024/spells.json; damage_at_slot_level is the AGGREGATE ladder
+// ('3d4 + 3' at lv1 ... '11d4 + 11' at lv9) since the 2026-12-06 data fix — the
+// (lv+2)× total encodes DART-COUNT scaling at a constant per-dart '1d4 + 1', which
+// helpers.js:669 hardcodes and the log stamps per dart. casting_time differs by ruleset
 // ('1 action' vs 'Action') and is forwarded verbatim (:549) — pinned once per face.
 // QUIRKS: :568 '|| spell.level' swallows BOTH implicit and explicit undefined
 // identically (#1488) — pinned here with both ctx shapes; :535/:558 shieldImmune is
@@ -133,7 +133,7 @@ describe('SP-075 executeMagicMissile — dart count tracks the paid slot level',
     consoleError.mockRestore();
   });
 
-  it('every disk upcast tier 2-9 of the REAL 2024 row: metaCtx.slotLevel lands verbatim as log.spellLevel, the ladder count slot+2 (#1480 split; disk higher_level +1 dart/slot) lands as log.missileCount and as exactly that many queue-consumed dart rolls, with exact rollDamage payload, exact applyDamage tuple, byte-equal disk missileDamage, full-set frozen log envelope, and console silent', async () => {
+  it('every disk upcast tier 2-9 of the REAL 2024 row: metaCtx.slotLevel lands verbatim as log.spellLevel, the ladder count slot+2 (#1480 split; disk higher_level +1 dart/slot) lands as log.missileCount and as exactly that many queue-consumed dart rolls, with exact rollDamage payload, exact applyDamage tuple, per-dart 1d4 + 1 missileDamage, full-set frozen log envelope, and console silent', async () => {
     const tiers = Object.keys(spell2024.damage.damage_at_slot_level).map(Number).filter(lv => lv > 1);
     expect(tiers).toEqual([2, 3, 4, 5, 6, 7, 8, 9]); // disk ladder range, not RAW memory
 
@@ -159,7 +159,7 @@ describe('SP-075 executeMagicMissile — dart count tracks the paid slot level',
         spellLevel: lv, // the regression byte: paid slot, not spell.level
         castingTime: spell2024.casting_time, // forwarded disk byte 'Action'
         missileCount: darts,
-        missileDamage: spell2024.damage.damage_at_slot_level[String(lv)], // byte-equal disk, formula never scales
+        missileDamage: '1d4 + 1', // per-dart formula (helpers.js:669 constant, rolled once per dart); the disk damage_at_slot_level byte is the AGGREGATE (lv+2)d4 + (lv+2) since the 2026-12-06 data fix, no longer byte-equal
         damageType: spell2024.damage.damage_type,
         targets: [{ name: TARGET, missiles: darts, rawDamage: raw, finalDamage: raw, shieldImmune: undefined }], // :535 silent-undefined, NOT false (#1480)
         totalRawDamage: raw,

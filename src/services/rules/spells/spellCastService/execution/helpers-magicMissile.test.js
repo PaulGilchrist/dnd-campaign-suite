@@ -36,8 +36,9 @@
 /*                                                                    */
 /*  DISK EVIDENCE: REAL rows public/data/spells.json +                */
 /*  public/data/2024/spells.json, exact name bytes 'Magic Missile',   */
-/*  level 1, damage_at_slot_level '1d4 + 1' byte-constant at EVERY    */
-/*  tier 1-9 -> scaling is DART COUNT, dice formula constant.         */
+/*  level 1, damage_at_slot_level the AGGREGATE ladder ('3d4 + 3' at   */
+/*  lv1 ... '11d4 + 11' at lv9, 2026-12-06 data fix) — the (lv+2)×      */
+/*  total encodes DART-COUNT scaling at a constant per-dart '1d4 + 1'. */
 /*  description 'three glowing darts' + higher_level 'one more dart   */
 /*  for each slot level above 1st' -> ladder darts = 2 + level,       */
 /*  verified against disk programmatically, not RAW memory (#1365).   */
@@ -206,9 +207,10 @@ describe('helpers.js magic-missile chain — module-direct sole runner', () => {
       const tiers2024 = Object.keys(spell2024.damage.damage_at_slot_level);
       expect(tiers5e).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
       expect(tiers2024).toEqual(tiers5e);
-      // disk bytes prove the DART formula never scales...
-      for (const lv of tiers5e) expect(spell5e.damage.damage_at_slot_level[lv]).toBe('1d4 + 1');
-      for (const lv of tiers2024) expect(spell2024.damage.damage_at_slot_level[lv]).toBe('1d4 + 1');
+      // disk bytes are the AGGREGATE total ladder (2026-12-06 data fix): tier lv
+      // stores (lv+2)d4 + (lv+2) — dart count scaling at a fixed per-dart '1d4 + 1'...
+      for (const lv of tiers5e) expect(spell5e.damage.damage_at_slot_level[lv]).toBe(`${Number(lv) + 2}d4 + ${Number(lv) + 2}`);
+      for (const lv of tiers2024) expect(spell2024.damage.damage_at_slot_level[lv]).toBe(`${Number(lv) + 2}d4 + ${Number(lv) + 2}`);
       // ...while the dart count does, per disk higher_level bytes. The ladder arithmetic
       // (numMissiles = getMagicMissileCount(slotLevel), helpers.js:654) reaches TWO
       // observable bytes on the live seam: the :628 decorative summary formula and the

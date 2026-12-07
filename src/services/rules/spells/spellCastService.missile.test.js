@@ -26,9 +26,12 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*  services, riders. Fixtures are REAL disk rows — disk-faithful     */
 /*  directive (#1455 dead-route discovery): both disk rows carry NO    */
 /*  `dc`, so index.js:754 no-dc branch -> handleNoSavePath ->          */
-/*  isMagicMissile(name) gate is reached verbatim. Disk shows          */
-/*  damage_at_slot_level '1d4 + 1' at EVERY tier — scaling is by dart */
-/*  COUNT (helpers.js:497-499), dice formula stays byte-constant.      */
+/*  isMagicMissile(name) gate is reached verbatim. Disk (2026-12-06    */
+/*  data fix) stores the AGGREGATE total ladder in damage_at_slot_level */
+/*  — '3d4 + 3' at lv1, (lv+2)d4 + (lv+2) per tier — i.e. dart COUNT    */
+/*  scaling at a fixed per-dart '1d4 + 1' (helpers.js hardcodes the    */
+/*  per-dart formula; the generic log's damageFormula forwards the      */
+/*  aggregate disk byte).                                               */
 /*                                                                    */
 /*  Boundary vs siblings (covered there, cited only):                  */
 /*   - getMagicMissileCount/isMagicMissile arithmetic + case gate ... */
@@ -51,7 +54,7 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*     the missile gate at noSavePath.js:60 returns BEFORE that        */
 /*     formula-bake block, and MM is level 1 on both disks — this lane */
 /*     pins auto-hit bypasses bake: every rollExpression call is the   */
-/*     exact disk '1d4 + 1', totals carry no INT modifier, and         */
+/*     exact per-dart '1d4 + 1' (helpers.js constant), totals carry no INT modifier, and   */
 /*     rollExpressionMaximized/Doubled are landmined (auto-hit cannot  */
 /*     crit — code stance at helpers.js:501-511, no crit branch).     */
 /*                                                                    */
@@ -347,7 +350,7 @@ describe('executeSpellCast - Magic Missile hub lane (no-save routing, REAL disk 
     vi.unstubAllGlobals()
   })
 
-  it('routes the disk row to the missile branch and auto-hits: 3 darts rolled at the byte-constant disk formula, one exact forwarding tuple, no attack roll, no crit bake, no rollDamage (swallowed by noSavePath.js:61), both logs shaped', async () => {
+  it('routes the disk row to the missile branch and auto-hits: 3 darts rolled at the byte-constant per-dart formula, one exact forwarding tuple, no attack roll, no crit bake, no rollDamage (swallowed by noSavePath.js:61), both logs shaped', async () => {
     const spell = diskMagicMissile5e()
     const summary = { creatures: [{ name: 'Goblin', maxHp: 15, currentHp: 15 }] }
     combatData.getCombatSummary.mockReturnValue(summary)
@@ -388,7 +391,7 @@ describe('executeSpellCast - Magic Missile hub lane (no-save routing, REAL disk 
     expect(Object.keys(entries[0])).toEqual(['type', 'characterName', 'targetName', 'spellName', 'spellLevel', 'castingTime', 'damageType', 'damageFormula', 'saveDC', 'concentration', 'description', 'timestamp'])
     expect(generic).toEqual({
       type: 'spell', characterName: 'TestWizard', targetName: 'Goblin', spellName: 'Magic Missile',
-      spellLevel: 1, castingTime: '1 action', damageType: 'Force', damageFormula: '1d4 + 1',
+      spellLevel: 1, castingTime: '1 action', damageType: 'Force', damageFormula: '3d4 + 3',
       saveDC: null, concentration: false, description: spells5e.find((s) => s.name === 'Magic Missile').description.join(' '),
     })
     const missile = withoutTimestamp(entries[1])
@@ -414,8 +417,9 @@ describe('executeSpellCast - Magic Missile hub lane (no-save routing, REAL disk 
     const services = makeServices({ playerStats: makePlayerStats({ rules: '2024' }) })
     await executeSpellCast(spell, { slotLevel: 2, magicMissileDistribution: { Goblin: 3, Orc: 1, Troll: 0 } }, services)
 
-    // disk byte evidence: damage_at_slot_level is '1d4 + 1' at EVERY tier (both disks) —
-    // lv2 scales the COUNT (missileCount 4), never the dice; Troll:0 target rolled nothing
+    // disk byte evidence: damage_at_slot_level is the AGGREGATE ladder ('3d4 + 3' at
+    // lv1, '4d4 + 4' at lv2 — both disks, 2026-12-06 data fix) — lv2 scales the COUNT
+    // (missileCount 4), the per-dart dice stay '1d4 + 1'; Troll:0 target rolled nothing
     expect(dice.rollExpression.mock.calls).toEqual([
       ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['4× 1d4 + 1'],
     ])
@@ -435,7 +439,7 @@ describe('executeSpellCast - Magic Missile hub lane (no-save routing, REAL disk 
     const generic = withoutTimestamp(entries[0])
     expect(generic).toEqual({
       type: 'spell', characterName: 'TestWizard', targetName: 'Goblin', spellName: 'Magic Missile',
-      spellLevel: 1, castingTime: 'Action', damageType: 'Force', damageFormula: '1d4 + 1',
+      spellLevel: 1, castingTime: 'Action', damageType: 'Force', damageFormula: '3d4 + 3',
       saveDC: null, concentration: false, description: spells2024.find((s) => s.name === 'Magic Missile').description.join(' '),
     })
     const missile = withoutTimestamp(entries[1])
@@ -472,7 +476,7 @@ describe('executeSpellCast - Magic Missile hub lane (no-save routing, REAL disk 
     expect(entries).toHaveLength(1)
     expect(withoutTimestamp(entries[0])).toEqual({
       type: 'spell', characterName: 'TestWizard', targetName: 'Goblin', spellName: 'Magic Missile',
-      spellLevel: 1, castingTime: '1 action', damageType: 'Force', damageFormula: '1d4 + 1',
+      spellLevel: 1, castingTime: '1 action', damageType: 'Force', damageFormula: '3d4 + 3',
       saveDC: null, concentration: false, description: spells5e.find((s) => s.name === 'Magic Missile').description.join(' '),
     })
   })
