@@ -47,19 +47,35 @@ async function draftRows(loader, key) {
   return unwrap(body, key).filter(row => row?.draft === true);
 }
 
-/** Every AI draft across all kinds, grouped for the review panel. */
-export async function loadDrafts(campaignName) {
+/** Per-kind draft-row fetchers — the ONE table of list lanes the review panel
+ * reads (keys are exactly DRAFT_KINDS' kinds). */
+const DRAFT_ROW_LOADERS = {
+  factions: c => draftRows(() => loadFactions(c), 'factions'),
+  settlements: c => draftRows(() => loadSettlements(c), 'settlements'),
+  npcs: c => draftRows(() => loadNPCs(c), 'npcs'),
+  quests: c => draftRows(() => loadQuests(c), 'quests'),
+  encounters: c => draftRows(() => loadEncounters(c), 'encounters'),
+  sessions: c => draftRows(() => loadSessions(c), 'sessions'),
+  maps: c => draftRows(async () => (await loadMaps(c)).maps, 'maps'),
+};
+
+/**
+ * AI drafts grouped for the review panel. Default: EVERY kind (a full panel
+ * mount). Pass `kinds` (kind names) to fetch ONLY those lanes — an SSE
+ * `<kind>-list` broadcast names its lane, so the Drafts panel refreshes just
+ * that kind instead of fanning seven list GETs per write (backlog 2026-12-07
+ * drafts-panel-fanout). A filtered result carries ONLY the named keys, so the
+ * caller merges it into its existing groups.
+ */
+export async function loadDrafts(campaignName, kinds) {
   const c = campaignName;
-  const [factions, settlements, npcs, quests, encounters, sessions, maps] = await Promise.all([
-    draftRows(() => loadFactions(c), 'factions'),
-    draftRows(() => loadSettlements(c), 'settlements'),
-    draftRows(() => loadNPCs(c), 'npcs'),
-    draftRows(() => loadQuests(c), 'quests'),
-    draftRows(() => loadEncounters(c), 'encounters'),
-    draftRows(() => loadSessions(c), 'sessions'),
-    draftRows(async () => (await loadMaps(c)).maps, 'maps'),
-  ]);
-  return { factions, settlements, npcs, quests, encounters, sessions, maps };
+  const selected = kinds
+    ? DRAFT_KINDS.filter(({ kind }) => kinds.includes(kind))
+    : DRAFT_KINDS;
+  const entries = await Promise.all(
+    selected.map(({ kind }) => DRAFT_ROW_LOADERS[kind](c).then(rows => [kind, rows]))
+  );
+  return Object.fromEntries(entries);
 }
 
 const identity = row => row.id ?? row.name ?? row.slug ?? row.fileName;

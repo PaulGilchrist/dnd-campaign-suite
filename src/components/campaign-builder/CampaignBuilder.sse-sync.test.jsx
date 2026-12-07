@@ -28,6 +28,10 @@ vi.mock('../../services/ui/sseClient.js', () => ({
 }));
 
 let loadCallCount = 0;
+// Every loadDrafts call, shaped like the real service contract: `kinds` is
+// undefined for a full mount load and an array for a narrowed broadcast
+// refresh (whose result carries ONLY those keys).
+let loadCalls = [];
 let groupsFixture = {};
 const emptyGroups = () => ({
   factions: [], settlements: [], npcs: [], quests: [], encounters: [], sessions: [], maps: [],
@@ -39,9 +43,11 @@ vi.mock('../../services/campaign/draftActions.js', async () => {
   const actual = await vi.importActual('../../services/campaign/draftActions.js');
   return {
     ...actual,
-    loadDrafts: vi.fn(async () => {
+    loadDrafts: vi.fn(async (_c, kinds) => {
       loadCallCount += 1;
-      return JSON.parse(JSON.stringify(groupsFixture));
+      loadCalls.push(kinds ? [...kinds] : null);
+      const full = JSON.parse(JSON.stringify(groupsFixture));
+      return kinds ? Object.fromEntries(kinds.map(k => [k, full[k] ?? []])) : full;
     }),
     approveDraft: vi.fn(),
     rejectDraft: vi.fn(async () => {}),
@@ -73,6 +79,7 @@ describe('CampaignBuilder drafts SSE sync', () => {
     capturedHandler = null;
     unsubscribeCalls = 0;
     loadCallCount = 0;
+    loadCalls = [];
     groupsFixture = withDraft();
     resolveApprove = null;
     approveDraft.mockReset().mockImplementation(
@@ -110,6 +117,9 @@ describe('CampaignBuilder drafts SSE sync', () => {
 
     await waitFor(() => expect(queryByText('Mudport')).toBeNull());
     expect(loadCallCount).toBe(2);
+    // Narrowed dispatch (drafts-panel-fanout): the settlements frame re-fetched
+    // ONLY the settlements lane, not the full seven-kind load.
+    expect(loadCalls).toEqual([null, ['settlements']]);
     // Unaffected kind still renders.
     expect(screen.getByText('Cult of the Frostmaw')).toBeInTheDocument();
   });
@@ -138,6 +148,8 @@ describe('CampaignBuilder drafts SSE sync', () => {
     });
     await findByText('Ferry Ambush');
     expect(loadCallCount).toBe(3);
+    // Both frames stayed narrowed to their own lane.
+    expect(loadCalls).toEqual([null, ['factions'], ['encounters']]);
   });
 
   it('ignores SSE events from other keys/campaigns', async () => {

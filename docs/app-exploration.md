@@ -166,8 +166,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **(2026-12-07, run BM)** Drafts-panel fan-out refreshes ALL FOUR planner kinds per broadcast: staging/deleting ONE settlement or npc draft row triggers the mounted CampaignBuilder to fire 4 list GETs (settlements+npcs+sessions+quests) before re-rendering the single changed row (censused live: `gets:4` for one row). Correct but chatty on every planner write in the campaign (a busy GM session fans a storm into every open Drafts tab). Consider narrowing: CampaignBuilder could subscribe per-kind and re-fetch ONLY the kind named in the `*-list-<campaign>` frame payload (the frames already identify their lane), keeping the four-kind fetch for the initial mount only. `src/components/campaign-builder/CampaignBuilder.jsx` (broadcast handler / loadAll), `src/hooks/useEntityManagement.js` (`loadItems`).
-
 
 
 

@@ -9,9 +9,12 @@ import './CampaignBuilder.css';
 
 /** SSE channels whose events mean "a draft row may have changed": every
  * approve/reject goes through the kind's normal save/delete lane, and each
- * server route broadcasts `<kind>-list-<campaign>` for those mutations. */
-const draftListKeys = campaignName =>
-  new Set(DRAFT_KINDS.map(({ kind }) => `${kind}-list-${campaignName}`));
+ * server route broadcasts `<kind>-list-<campaign>` for those mutations.
+ * Map of channel key → kind: the frame already names its lane, so a broadcast
+ * re-fetches ONLY that kind (drafts-panel-fanout narrowing, 2026-12-07). */
+const draftListKindOf = campaignName => new Map(
+  DRAFT_KINDS.map(({ kind }) => [`${kind}-list-${campaignName}`, kind])
+);
 
 /** Kinds whose rows can carry story tie-ins worth surfacing during review.
  * Every entry here is a DISPLAY STRING — a raw row object is not a valid React
@@ -222,6 +225,28 @@ function CampaignBuilder({ campaignName }) {
 
   useEffect(() => { reload(); }, [reload]);
 
+  // Narrowed broadcast refresh (backlog 2026-12-07 drafts-panel-fanout): a
+  // `<kind>-list` frame re-fetches ONLY that kind's rows and merges them into
+  // the mounted groups — staging/deleting one settlement draft used to fan a
+  // full seven-lane loadDrafts into every open Drafts tab. The merge is a
+  // FUNCTIONAL set so two same-tick frames of different kinds compose instead
+  // of clobbering each other; while the mount loadAll has not landed yet
+  // (groups still null) there is nothing to merge into, so handleSSEEvent
+  // keeps the full reload for that window.
+  const reloadKind = useCallback(async (kind) => {
+    if (!campaignName) return;
+    setBusy(true);
+    try {
+      const partial = await loadDrafts(campaignName, [kind]);
+      setGroups(prev => (prev ? { ...prev, ...partial } : prev));
+    } catch (err) {
+      console.error(`[CampaignBuilder] ${kind} draft reload failed:`, err);
+      setError(err.message || 'Failed to load drafts');
+    } finally {
+      setBusy(false);
+    }
+  }, [campaignName]);
+
   // `options.deferError` marks a step inside an "Approve all" batch (backlog
   // 2026-11-01 AU: mid-loop failures go invisible). The batch is ONE gesture,
   // so a row-k 409 must not flash and then be erased by row-k+1's opening
@@ -307,12 +332,19 @@ function CampaignBuilder({ campaignName }) {
   // both the success and the failure path — and a concurrent
   // reload would race its busy flag). Mirrors Settlements.jsx /
   // Notes.jsx via the shared Subscriber (one EventSource per campaign).
+  // Narrowed (drafts-panel-fanout): the frame's key names its lane, so only
+  // THAT kind re-fetches; every DRAFT_KINDS lane keeps exactly one mapping.
   const handleSSEEvent = useCallback((event) => {
-    if (!event || !draftListKeys(campaignName).has(event.key)) return;
+    const kind = event && draftListKindOf(campaignName).get(event.key);
+    if (!kind) return;
     if (busy) return;
     // keepError: syncing rows must never erase an unread action-error banner.
-    reload({ keepError: true });
-  }, [campaignName, busy, reload]);
+    if (!groups) {
+      reload({ keepError: true });
+      return;
+    }
+    reloadKind(kind);
+  }, [campaignName, busy, groups, reload, reloadKind]);
 
   const subscriber = <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />;
 

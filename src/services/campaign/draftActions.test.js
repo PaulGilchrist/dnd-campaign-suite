@@ -62,6 +62,32 @@ describe('loadDrafts — groups only draft:true rows per kind', () => {
     });
 });
 
+describe('loadDrafts — narrowed kinds (drafts-panel-fanout, 2026-12-07)', () => {
+    it('a full load hits every kind lane exactly once', async () => {
+        [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
+            .forEach(m => m.mockResolvedValue([]));
+        await loadDrafts('C');
+        [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
+            .forEach(m => expect(m).toHaveBeenCalledTimes(1));
+    });
+
+    it('passing kinds fetches ONLY that lane and returns ONLY that key', async () => {
+        loadSettlements.mockResolvedValue({ settlements: [{ name: 'S', draft: true }] });
+        const drafts = await loadDrafts('C', ['settlements']);
+        expect(loadSettlements).toHaveBeenCalledTimes(1);
+        // No fan-out: the six other list GETs never fire.
+        expect(loadFactions).not.toHaveBeenCalled();
+        expect(loadNPCs).not.toHaveBeenCalled();
+        expect(loadQuests).not.toHaveBeenCalled();
+        expect(loadEncounters).not.toHaveBeenCalled();
+        expect(loadSessions).not.toHaveBeenCalled();
+        expect(loadMaps).not.toHaveBeenCalled();
+        // Partial result the panel merges into its mounted groups.
+        expect(Object.keys(drafts)).toEqual(['settlements']);
+        expect(drafts.settlements.map(r => r.name)).toEqual(['S']);
+    });
+});
+
 describe('approveDraft — the draft field is gone, every other byte rides the normal lane', () => {
     it('uuid-array kind: re-reads the fresh list and clears the flag on the target only', async () => {
         loadQuests.mockResolvedValue([
