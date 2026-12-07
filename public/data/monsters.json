@@ -26937,7 +26937,6 @@
     "condition_immunities": [
       "blinded",
       "charmed",
-      "blinded",
       "frightened",
       "paralyzed",
       "petrified",
@@ -56274,7 +56273,6 @@
     "condition_immunities": [
       "blinded",
       "charmed",
-      "blinded",
       "frightened",
       "paralyzed",
       "petrified",
@@ -59573,7 +59571,6 @@
     "damage_resistances": [],
     "damage_vulnerabilities": [],
     "condition_immunities": [
-      "blinded",
       "blinded",
       "frightened"
     ],

@@ -2394,7 +2394,6 @@
                      }
               ],
               "action_types": [
-                     "Action",
                      "Action"
               ],
               "duration": "1 minute",
@@ -3951,8 +3950,7 @@
               ],
               "action_types": [
                      "Action",
-                     "Bonus Action",
-                     "Action"
+                     "Bonus Action"
               ],
               "range": {
                      "ranged_range": {
@@ -5170,7 +5168,6 @@
               "requiresAttunement": false,
               "type": "Wondrous Item",
               "action_types": [
-                     "Action",
                      "Action"
               ],
               "saving_throws": [
