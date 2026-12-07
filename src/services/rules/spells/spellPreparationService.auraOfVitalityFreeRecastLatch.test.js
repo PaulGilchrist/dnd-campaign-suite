@@ -15,12 +15,16 @@
 //           shape { round, activeCreature } from oncePerTurn.js markOncePerTurn).
 //           Blocked verdict = bare FALSE -> scan continues -> paid lane
 //           (banner drops, slot consumed) — the bug file's Expected face.
-//   STAMP   consumeFreeCast — the free commit stamps `_auraOfVitalityFree_usedRound`
+//   STAMP   prepareSpellCast claim seam — a cast the AoV free lane authorizes
+//           must WIN the awaited server-side claim of `_auraOfVitalityFree_usedRound`
 //           = { round: live combatSummary.round, activeCreature: caster } on the
-//           caster's own store. Key ends in "usedRound" so clearCombatLatches'
-//           /round$/i board-Clear census evicts it automatically; the round-wrap
-//           and initiative-roll evictions ride the explicit lists in
-//           navigationHandlers PLAYER_ROUND_LATCH_KEYS /
+//           caster's own store (claimOncePerRoundLatch → the PATCH lane's
+//           same-round latch guard; the consumeFreeCast fire-and-forget stamp was
+//           TOCTOU-raceable across tabs — bug-aov-free-recast-latch-toctou-double-
+//           free-heal). A lost claim DEMOTES the cast to the paid lane. Key ends
+//           in "usedRound" so clearCombatLatches' /round$/i board-Clear census
+//           evicts it automatically; the round-wrap and initiative-roll evictions
+//           ride the explicit lists in navigationHandlers PLAYER_ROUND_LATCH_KEYS /
 //           useInitiativeEffects ONCE_PER_TURN_TRACKER_KEYS /
 //           restRules-constants LONG_REST_RESOURCES (cited, not owned here).
 //
@@ -61,7 +65,10 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
   const setRuntimeValue = vi.fn((_name, key, value) => { mem.set(key, value); });
   const getRuntimeValue = vi.fn((_name, key) => (mem.has(key) ? mem.get(key) : undefined));
   const clearRuntimeState = vi.fn(() => mem.clear());
-  return { setRuntimeValue, getRuntimeValue, clearRuntimeState, __mem: mem };
+  // The awaited first-write-wins claim (useRuntimeState.js): the PATCH lane's
+  // server-side latch guard answers it; tests dial win/loss per leg.
+  const claimOncePerRoundLatch = vi.fn(() => Promise.resolve(true));
+  return { setRuntimeValue, getRuntimeValue, clearRuntimeState, claimOncePerRoundLatch, __mem: mem };
 });
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
@@ -88,7 +95,7 @@ vi.mock('./metamagicRules.js', () => ({
 }));
 
 import { isFreeCastAuthorized, prepareSpellCast } from './spellPreparationService.js';
-import { getRuntimeValue, setRuntimeValue, __mem as mem } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, claimOncePerRoundLatch, __mem as mem } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addEntry } from '../../../services/ui/logService.js';
 
@@ -185,8 +192,8 @@ describe('Aura of Vitality free recast — isFreeCastAuthorized gate #13 once-pe
   });
 });
 
-describe('Aura of Vitality free recast — prepareSpellCast consume face (stamp + paid fallback)', () => {
-  it('free recast commit stamps the caster latch with the live round, consumes NO slot, logs nothing extra', async () => {
+describe('Aura of Vitality free recast — prepareSpellCast claim seam (cross-client latch)', () => {
+  it('free recast commit WINS the awaited latch claim with the live round, consumes NO slot, writes nothing via setRuntimeValue', async () => {
     mem.set('targetEffects', auraRows());
     getCombatSummary.mockReturnValue({ round: 5, creatures: [] });
 
@@ -196,14 +203,46 @@ describe('Aura of Vitality free recast — prepareSpellCast consume face (stamp 
     expect(result.slotConsumed).toBe(false);
     expect(result.metaCtx.freeCastUsed).toBe(true);
     expect(result.metaCtx.slotConsumed).toBe(false);
-    // Store writes exact-of-1: the {round, activeCreature} stamp on the CASTER's own
-    // store (markOncePerTurn shape — never the cs.activeCreatureName mirror, FT-082).
-    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, LATCH, { round: 5, activeCreature: CASTER }, CAMPAIGN]]);
+    // Exact-of-1 claim: the {round, activeCreature} stamp on the CASTER's own
+    // store (markOncePerTurn shape — never the cs.activeCreatureName mirror,
+    // FT-082), awaited BEFORE the cast may commit free.
+    expect(claimOncePerRoundLatch.mock.calls).toEqual([[CASTER, LATCH, { round: 5, activeCreature: CASTER }, CAMPAIGN]]);
     expect(LATCH).toMatch(/usedRound$/); // clearCombatLatches /round$/i eviction census depends on this suffix
-    expect(addEntry).not.toHaveBeenCalled(); // the heal lane logs its own rows; the stamp itself is silent
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // the fire-and-forget stamp lane is DEAD
+    expect(addEntry).not.toHaveBeenCalled(); // the heal lane logs its own rows; the claim itself is silent
   });
 
-  it('second same-round recast with the stamped latch PAYS the lv3 slot — banner-off UI face (flag false), latch never re-stamped', async () => {
+  it('LOST claim (another tab won the same round) demotes to the PAID lane — the double-free-heal race closed', async () => {
+    mem.set('targetEffects', auraRows());
+    getCombatSummary.mockReturnValue({ round: 5, creatures: [] });
+    claimOncePerRoundLatch.mockResolvedValueOnce(false); // server 409 / unconfirmed write
+
+    const result = await cast(aovSpell(), { freeCastAuthorized: true });
+
+    expect(claimOncePerRoundLatch).toHaveBeenCalledTimes(1);
+    expect(result.freeCastUsed).toBe(false);   // never a second free cast in one round
+    expect(result.slotConsumed).toBe(true);    // mirror absent -> max 2 from playerStats -> pays down to 1
+    expect(result.metaCtx.freeCastUsed).toBe(false);
+    expect(result.metaCtx.slotConsumed).toBe(true); // SP-005 carriers see the paid truth
+    // Exact-of-1: slot only — the losing tab never stamps over the winner.
+    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_3', 1, CAMPAIGN]]);
+  });
+
+  it('LOST claim with ZERO slots spends nothing — slotConsumed:false feeds the confirm seam SP-005 unpaid refusal', async () => {
+    mem.set('targetEffects', auraRows());
+    mem.set('spell_slots_level_3', 0);
+    getCombatSummary.mockReturnValue({ round: 5, creatures: [] });
+    claimOncePerRoundLatch.mockResolvedValueOnce(false);
+
+    const result = await cast(aovSpell(), { freeCastAuthorized: true });
+
+    expect(result.freeCastUsed).toBe(false);
+    expect(result.slotConsumed).toBe(false);
+    expect(result.metaCtx.slotConsumed).toBe(false); // resolveUnpaidConfirmRefusal refuses on this exact byte
+    expect(setRuntimeValue).not.toHaveBeenCalled();  // zero slot bytes, zero latch bytes
+  });
+
+  it('second same-round recast with the stamped latch PAYS the lv3 slot — banner-off UI face (flag false), claim never spent', async () => {
     mem.set('targetEffects', auraRows());
     mem.set(LATCH, { round: 5, activeCreature: CASTER });
     getCombatSummary.mockReturnValue({ round: 5, creatures: [] });
@@ -212,11 +251,12 @@ describe('Aura of Vitality free recast — prepareSpellCast consume face (stamp 
 
     expect(result.freeCastUsed).toBe(false);
     expect(result.slotConsumed).toBe(true);
+    expect(claimOncePerRoundLatch).not.toHaveBeenCalled(); // the mirror gate blocks before any claim
     // mirror absent -> max 2 from playerStats -> pays down to 1. Exact-of-1: slot only.
     expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_3', 1, CAMPAIGN]]);
   });
 
-  it('next round re-arms the consume seam: round-6 cast is free again and re-stamps {round:6}', async () => {
+  it('next round re-arms the claim seam: round-6 cast is free again and claims {round:6}', async () => {
     mem.set('targetEffects', auraRows());
     mem.set(LATCH, { round: 5, activeCreature: CASTER });
     getCombatSummary.mockReturnValue({ round: 6, creatures: [] });
@@ -224,14 +264,16 @@ describe('Aura of Vitality free recast — prepareSpellCast consume face (stamp 
     const result = await cast(aovSpell(), { freeCastAuthorized: true });
 
     expect(result.freeCastUsed).toBe(true);
-    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, LATCH, { round: 6, activeCreature: CASTER }, CAMPAIGN]]);
+    expect(claimOncePerRoundLatch.mock.calls).toEqual([[CASTER, LATCH, { round: 6, activeCreature: CASTER }, CAMPAIGN]]);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('activation cast (no aura row yet) pays the slot and stamps the latch zero times', async () => {
+  it('activation cast (no aura row yet) pays the slot and claims the latch zero times', async () => {
     const result = await cast(aovSpell(), { freeCastAuthorized: false });
 
     expect(result.freeCastUsed).toBe(false);
     expect(result.slotConsumed).toBe(true);
+    expect(claimOncePerRoundLatch).not.toHaveBeenCalled();
     expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_3', 1, CAMPAIGN]]);
   });
 
@@ -244,6 +286,7 @@ describe('Aura of Vitality free recast — prepareSpellCast consume face (stamp 
       const result = await cast(aovSpell(), { freeCastAuthorized: true });
       expect(result.freeCastUsed).toBe(false);   // list re-query refutes the stale flag
       expect(result.slotConsumed).toBe(true);    // fail-safe toward consumption
+      expect(claimOncePerRoundLatch).not.toHaveBeenCalled(); // the refuted flag never reaches the claim
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('REFUTED'), expect.objectContaining({ spellName: SPELL_NAME }));
       expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_3', 1, CAMPAIGN]]); // slot only, latch untouched
     } finally {

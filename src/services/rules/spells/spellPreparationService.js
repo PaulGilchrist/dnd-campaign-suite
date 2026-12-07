@@ -1,4 +1,4 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, claimOncePerRoundLatch } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { breakConcentration, addConcentration, cleanupConcentrationEffects } from '../../../services/combat/concentration/concentrationService.js';
 import * as storageService from '../../../services/ui/storage.js';
@@ -384,7 +384,11 @@ function activeBuffFreeCast(playerName, spellName, buffKey, buffMatcher, campaig
 // activeCreature}) gates it: after this round's free recast is consumed, later
 // same-round casts fall back to the PAID lane (banner drops, slot consumed).
 // Re-arm is the round wrap (currentRound > storedRound); the board-Clear eviction
-// rides clearCombatLatches' /round$/i key census automatically.
+// rides clearCombatLatches' /round$/i key census automatically. This mirror read
+// is only the UI/gate cheap path — the AUTHORITATIVE spend is the awaited
+// server-side claim at the commit seam (claimAuraOfVitalityFreeRecastLatch):
+// check-then-act off a per-client mirror is raceable across tabs
+// (bug-aov-free-recast-latch-toctou-double-free-heal).
 function auraOfVitalityFreeRecastLatchBlocks(playerName, campaignName) {
   const stored = getRuntimeValue(playerName, '_auraOfVitalityFree_usedRound', campaignName);
   if (!stored) return false;
@@ -398,6 +402,35 @@ function auraOfVitalityFreeCast(playerName, spellName, campaignName) {
   const auraActive = Array.isArray(targetEffects) && targetEffects.some(te => te.effect === 'aura_of_vitality' && te.target === playerName);
   if (!auraActive) return false;
   return !auraOfVitalityFreeRecastLatchBlocks(playerName, campaignName);
+}
+
+// CROSS-CLIENT FREE-LANE CLAIM (bug-aov-free-recast-latch-toctou-double-free-heal):
+// the once-per-round free recast is a shared resource, and the mirror gate above
+// is a check-then-act window — two tabs committing inside the SSE-echo gap both
+// read "unlatched" and both land a FREE heal for zero slots (live-proved 2026-12-07:
+// two 2d6 heals, spell_slots_level_3 frozen at 0, one surviving stamp, zero console).
+// The spend therefore moves server-side BEFORE the cast commits: the stamp rides
+// the awaited first-write-wins claim (claimOncePerRoundLatch → the PATCH lane's
+// same-round latch guard, the adjudication-claim / combatSummary baseVersion
+// precedent). Winner proceeds free; a loser falls through to the PAID lane (with
+// zero slots the confirm seam's SP-005 unpaid gate refuses honestly — the same
+// face as the single-tab same-round recast). Rounds come from combatSummary only
+// — never a clock (no-timers law).
+async function claimAuraOfVitalityFreeRecastLatch(playerName, campaignName) {
+  const currentRound = getCombatSummary(campaignName)?.round || 1;
+  return claimOncePerRoundLatch(playerName, '_auraOfVitalityFree_usedRound',
+    { round: currentRound, activeCreature: playerName }, campaignName);
+}
+
+// Payment authority after the cross-client latch claim: a cast authorized by any
+// lane OTHER than the AoV free channel needs no claim (unchanged verdict); an
+// AoV-channel cast may only proceed free when its awaited server-side stamp
+// WINS. A lost claim returns false — the branch chain below then pays the slot
+// (and the confirm seam's SP-005 unpaid gate refuses honestly at zero slots).
+async function claimFreeCastLatchIfNeeded(spell, isFreeCast, playerName, campaignName) {
+  if (!isFreeCast) return false;
+  if (!auraOfVitalityFreeCast(playerName, spell.name, campaignName)) return true;
+  return claimAuraOfVitalityFreeRecastLatch(playerName, campaignName);
 }
 
 // Concentration recasts — free cast when already concentrating on the same spell
@@ -1028,15 +1061,10 @@ function consumeQuickRitual(spell, playerName, campaignName) {
 
 function consumeFreeCast(spell, playerName, playerStats, campaignName) {
   decrementFreeCastResource(playerName, spell.name, spell.level, playerStats, campaignName);
-  // Aura of Vitality (2024, "once per turn"): a free recast consumes the caster's
-  // once-per-turn allowance — stamp the round-scoped latch the gate read consults
-  // (auraOfVitalityFreeRecastLatchBlocks) so the NEXT same-round cast pays a slot.
-  // The re-check is the exact aura-lane predicate: activation casts (aura row not yet
-  // stamped at payment time) and other free-cast lanes never stamp here.
-  if (auraOfVitalityFreeCast(playerName, spell.name, campaignName)) {
-    const currentRound = getCombatSummary(campaignName)?.round || 1;
-    setRuntimeValue(playerName, '_auraOfVitalityFree_usedRound', { round: currentRound, activeCreature: playerName }, campaignName);
-  }
+  // Aura of Vitality (2024, "once per turn"): the round-scoped latch stamp moved
+  // to the claim seam in prepareSpellCast (claimAuraOfVitalityFreeRecastLatch) —
+  // it must be server-adjudicated BEFORE the cast commits, so this consume lane
+  // stamps nothing.
   // CLA-234: record ritual casts (Nature Speaker / Animal Speaker) explicitly —
   // cast as a Ritual, no spell slot consumed.
   if (spell._ritualOnly) {
@@ -1281,7 +1309,11 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
   // fix#341(a): payment authority is the INTERSECTION of the caller's flag and the
   // authorized lists — full byte-evidence comment lives on resolveFreeCastPayment
   // (:344). A refuted flag is LOUD and pays normally; never fail toward free-casting.
-  const isFreeCast = resolveFreeCastPayment({ spell, freeCastAuthorized, playerName, playerStats, effectiveSpellLevel, campaignName });
+  // The cross-client AoV latch claim (see claimFreeCastLatchIfNeeded) is awaited
+  // here, BEFORE the heal commits — a lost same-round claim demotes to the paid lane.
+  const isFreeCast = await claimFreeCastLatchIfNeeded(spell,
+    resolveFreeCastPayment({ spell, freeCastAuthorized, playerName, playerStats, effectiveSpellLevel, campaignName }),
+    playerName, campaignName);
 
   // CLA-138: arm-time "Skip Concentration" choice on a free-cast feature
   // (Fey Reinforcements → Summon Fey) — honored only on the free cast itself

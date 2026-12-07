@@ -299,6 +299,58 @@ function patchCharacterBucket(characterKey, store, changed, campaignName) {
 }
 
 /**
+ * First-write-wins CLAIM for once-per-round latch stamps (`<name>_usedRound`,
+ * the markOncePerTurn record shape { round, activeCreature }). Unlike
+ * setRuntimeValue this awaits the server verdict BEFORE the caller commits the
+ * benefit the latch pays for: the PATCH lane's latch guard (see
+ * staleRoundLatchStamp in server/routes/campaigns-changedata.js — the
+ * adjudication-claim / combatSummary baseVersion doctrine) 409s a stamp whose
+ * round does not exceed the stored one, because the field-merge protects
+ * DIFFERENT fields, never two clients' same-field check-then-act inside the
+ * SSE-echo window (bug-aov-free-recast-latch-toctou-double-free-heal: two tabs
+ * landed TWO free heals for zero slots). Resolves TRUE when the stamp landed
+ * (the caller owns this round's benefit), FALSE when another client's stamp
+ * won or the write could not confirm — callers must fail toward PAID, never
+ * toward free. The local mirror is written only AFTER an ack: a loser keeps
+ * pre-stamp bytes and adopts the winner's stamp via the full-bucket echo, so
+ * no optimistic latch the server refused ever latches the tab's own gate.
+ * Bucket-absent (404 / known-absent) is the creation case — the stamp ships
+ * inside the whole-mirror creation POST exactly like patchCharacterBucket's
+ * fallback (owner-accepted last-writer-wins law on that lane).
+ */
+export async function claimOncePerRoundLatch(characterKey, propertyName, value, campaignName) {
+  const store = getStore(characterKey);
+  const commitLocal = () => {
+    store.set(propertyName, value);
+    notify(characterKey);
+  };
+  if (campaignName && bucketKnownAbsent(campaignName, characterKey)) {
+    commitLocal();
+    const created = await postCharacterBucketMirror(characterKey, store, campaignName);
+    return !!(created && created.ok);
+  }
+  try {
+    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
+      method: 'PATCH',
+      mode: 'cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: { [propertyName]: value } })
+    });
+    if (res.status === 409) return false;
+    if (res.status === 404) {
+      commitLocal();
+      const created = await postCharacterBucketMirror(characterKey, store, campaignName);
+      return !!(created && created.ok);
+    }
+    commitLocal();
+    return res.ok;
+  } catch (e) {
+    console.error('[claimOncePerRoundLatch] stamp could not be confirmed — failing toward the paid lane:', e);
+    return false;
+  }
+}
+
+/**
  * Drain-to-evict companion of setRuntimeValue: DELETEs the key server-side
  * instead of persisting an emptied aggregate bucket as `{}` / `[]` cosmetic
  * dust (backlog 2026-11-03 CJ drained-save-buckets; mirrors the concentration

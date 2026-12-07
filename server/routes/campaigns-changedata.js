@@ -904,6 +904,39 @@ function dropStaleArmWrites(campaign, key, patch, stored) {
     return dropped;
 }
 
+/**
+ * Once-per-round latch guard for the scoped PATCH lane
+ * (bug-aov-free-recast-latch-toctou-double-free-heal): `<name>_usedRound` stamp
+ * fields carrying the markOncePerTurn record shape { round, activeCreature }
+ * (Aura of Vitality free recast, Fortified Health) are a same-field
+ * check-then-act ACROSS clients — the 2bdd32eab field-merge protects DIFFERENT
+ * fields from clobbering, but two tabs whose mirrors both still read "unlatched"
+ * both PATCH the SAME same-round stamp and both commits ride (live: two free
+ * 2d6 heals in one round for zero slots, one surviving stamp, zero feedback).
+ * The close lives at this shared chokepoint, first-write-wins, exactly like the
+ * adjudication-claim and combatSummary baseVersion gates: a record-shaped latch
+ * stamp is refused with 409 when the stored stamp already covers its round
+ * (`round <= stored.round` — the client gates' own re-arm law is
+ * `currentRound > storedRound`, so a fresh legitimate stamp can never trip
+ * this), BEFORE storing or publishing anything — the losing client reads the
+ * 409 and falls back to its paid lane. Eviction writes (null values, board
+ * Clear / rest sweeps) pass; scalar numeric latch fields (the MA-0013
+ * monster-reaction `usedRound === round` shape) pass — the guard fires ONLY
+ * on the record shape its claim writers produce. The wildcard whole-bucket
+ * REPLACE POST stays governed by the owner-accepted last-writer-wins mirror
+ * law; only the slice lane the stamp commits ride needs this gate.
+ */
+function staleRoundLatchStamp(patch, stored) {
+    for (const [field, value] of Object.entries(patch)) {
+        if (!field.endsWith('_usedRound') || !isPlainRecord(value) || typeof value.round !== 'number') continue;
+        const held = isPlainRecord(stored?.[field]) ? stored[field] : null;
+        if (held && typeof held.round === 'number' && value.round <= held.round) {
+            return { field, round: value.round, heldRound: held.round };
+        }
+    }
+    return null;
+}
+
 // PATCH /api/campaigns/:campaign/:key — see the merge doctrine above.
 router.patch('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     const { campaign, key } = req.params;
@@ -919,6 +952,21 @@ router.patch('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
         return res.status(404).json({
             error: `Cannot PATCH "${key}" — no object stored under this key. ` +
                 `Structural writes create the bucket via POST /api/campaigns/${campaign}/${key}.`,
+        });
+    }
+
+    const staleLatch = staleRoundLatchStamp(patch, data[key]);
+    if (staleLatch) {
+        console.warn(
+            `[campaigns-changedata] Refused stale once-per-round latch stamp on ${key}.${staleLatch.field} (${campaign}): ` +
+            `round ${staleLatch.round} vs held round ${staleLatch.heldRound} — the first same-round write already spent ` +
+            `the latch (409; the losing client falls back to its paid lane).`
+        );
+        return res.status(409).json({
+            error: 'This once-per-turn benefit was already spent this round in another tab.',
+            staleLatch: true,
+            field: staleLatch.field,
+            heldRound: staleLatch.heldRound,
         });
     }
 
