@@ -364,6 +364,27 @@ describe('hexMapUtils', () => {
     expect(orderHexPath(input)).toEqual(expected);
   });
 
+  // T17b — a chain whose hexes touch themselves (ring + two tails: the walk
+  // enters the ring and, under the old prev-only filter, orbits it forever —
+  // the OOM that crashed the renderer opening a coarse-scale world map). The
+  // visited-set walk terminates, visits each hex once, and drops the branch
+  // the main walk cannot reach.
+  it('orderHexPath terminates on a cyclic chain', () => {
+    // Ring (0,0)-(1,0)-(2,0)-(2,1)-(1,1)-(0,1)-(0,0) with two tail leaves
+    // (-1,0) and (2,2) — exactly two degree-1 ends, so the walk runs. Under
+    // the old prev-only filter the walk from -1,0 enters the ring and orbits
+    // it forever (ring-ward neighbors always come first); the visited-set
+    // walk terminates and drops the leaf branch it cannot reach (2,2).
+    const cyclic = [
+      { q: -1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 },
+      { q: 2, r: 1 }, { q: 1, r: 1 }, { q: 0, r: 1 }, { q: 2, r: 2 },
+    ];
+    const ordered = orderHexPath(cyclic);
+    const keys = ordered.map(h => `${h.q},${h.r}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual(['-1,0', '0,0', '1,0', '2,0', '2,1', '1,1', '0,1']);
+  });
+
   // T18 — descriptor is null, not throw, on falsy/empty input.
   it.each([
     ['null', null],

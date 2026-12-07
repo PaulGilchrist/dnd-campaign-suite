@@ -379,14 +379,19 @@ export function orderHexPath(hexes) {
     return hexes;
   }
 
+  // Walk the chain from one endpoint, never revisiting: a chain whose hexes
+  // touch themselves (a sharp meander, or two waypoints doubling back) forms
+  // a CYCLE — the old prev-only filter orbited it forever and grew `ordered`
+  // without bound (OOM-crashed the renderer opening a coarse-scale world map).
+  // The visited set also subsumes the prev exclusion.
   const ordered = [];
+  const visited = new Set();
   let current = ends[0];
-  let prev = null;
-  while (current) {
+  while (current && !visited.has(current)) {
+    visited.add(current);
     const [q, r] = current.split(',').map(Number);
     ordered.push({ q, r });
-    const nexts = adj[current].filter(k => k !== prev);
-    prev = current;
+    const nexts = adj[current].filter(k => !visited.has(k));
     current = nexts.length > 0 ? nexts[0] : null;
   }
 

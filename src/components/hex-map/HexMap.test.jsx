@@ -471,6 +471,7 @@ describe('HexMap', () => {
             onPoiEnter: expect.any(Function),
             validLinkedMaps: new Set(),
             roadStartPoiId: null,
+            zoom: 2,
         });
         expect(childProps.party).toEqual({
             position: ml.partyPosition,

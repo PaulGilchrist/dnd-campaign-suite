@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import lodash from 'lodash';
 import { publish, activeMaps, characterChangeData, markDirty, warnIfNewTopLevelKey } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
@@ -967,6 +968,199 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
     map: createdMap,
   });
 }));
+
+// ─── Faerûn world-atlas carving (plan .opencode/plans/faerun-world-map.md) ───
+// The canonical world map lives server-side as an atlas document
+// (public/data/world-maps/faerun-world.json): one exact-scale (6 mi/hex)
+// terrain/pois/roads/rivers source spanning the civilized world, far too
+// large for any browser to render as one board. A carve slices a named
+// preset or a custom {q, r, rows} window (cols = rows × GRID_COLS_MULTIPLIER)
+// out of the atlas and produces a NORMAL campaign outdoor map document, so
+// every existing lane (render, travel, SSE, editor, 3D) handles sections
+// without ever knowing the atlas exists. Sections overlap by preset design.
+
+// ESM has no __dirname (vitest shims it, Node does not — the live boot
+// crashed on it once); resolve from this module's file URL instead.
+const WORLD_MAPS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/data/world-maps');
+
+// Pure slice: re-key terrain/pois/roads/rivers from atlas coordinates into a
+// local 0-based window. Roads with fewer than two hexes inside the window are
+// dropped — RoadLayer needs ≥2 hexes to draw a path, and a one-hex stub would
+// render as nothing while still riding the doc.
+export function carveAtlasWindow(atlas, window) {
+  const { q: q0, r: r0, cols, rows } = window;
+  const inWindow = (q, r) => q >= q0 && q < q0 + cols && r >= r0 && r < r0 + rows;
+  const localKey = (q, r) => `${q - q0},${r - r0}`;
+  const parseKey = (key) => {
+    const parts = key.split(',').map(Number);
+    return parts.length === 2 && Number.isInteger(parts[0]) && Number.isInteger(parts[1])
+      ? { q: parts[0], r: parts[1] }
+      : null;
+  };
+
+  const terrain = {};
+  for (const [key, id] of Object.entries(atlas.terrain ?? {})) {
+    const point = parseKey(key);
+    if (point && inWindow(point.q, point.r)) terrain[localKey(point.q, point.r)] = id;
+  }
+
+  const pois = (atlas.pois ?? [])
+    .filter((poi) => inWindow(poi.q, poi.r))
+    .map((poi) => ({ ...poi, q: poi.q - q0, r: poi.r - r0 }));
+
+  const roads = (atlas.roads ?? [])
+    .map((road) => {
+      const hexes = (road.hexes ?? []).flatMap((key) => {
+        const point = parseKey(key);
+        return point && inWindow(point.q, point.r) ? [localKey(point.q, point.r)] : [];
+      });
+      return hexes.length >= 2 ? { id: road.id, hexes } : null;
+    })
+    .filter(Boolean);
+
+  const rivers = (atlas.rivers ?? []).flatMap((key) => {
+    const point = parseKey(key);
+    return point && inWindow(point.q, point.r) ? [localKey(point.q, point.r)] : [];
+  });
+
+  return { terrain, pois, roads, rivers };
+}
+
+// Read the published atlas + its preset table; { error } when either is absent.
+function readWorldAtlasSource() {
+  const sectionsFile = path.join(WORLD_MAPS_DIR, 'faerun-sections.json');
+  if (!fs.existsSync(sectionsFile)) {
+    return { error: 'No world-map atlas sections are published — public/data/world-maps/faerun-sections.json is missing' };
+  }
+  const sections = JSON.parse(fs.readFileSync(sectionsFile, 'utf-8'));
+  const atlasFile = path.join(WORLD_MAPS_DIR, `${sections.atlas}.json`);
+  if (!fs.existsSync(atlasFile)) {
+    return { error: `World-map atlas "${sections.atlas}" is missing from public/data/world-maps` };
+  }
+  return { sections, atlas: JSON.parse(fs.readFileSync(atlasFile, 'utf-8')) };
+}
+
+// Resolve the carve window from a preset id or a custom {q, r, rows}.
+function resolveCarveWindow(body, sections) {
+  if (body.preset !== undefined) {
+    const section = (sections.sections ?? []).find((s) => s.id === body.preset);
+    if (!section) {
+      return {
+        error: `Unknown world-map section "${body.preset}" — available: ${(sections.sections ?? []).map((s) => s.id).join(', ')}`,
+      };
+    }
+    return { presetSection: section, window: { q: section.q, r: section.r, rows: section.rows } };
+  }
+  const { q, r, rows } = body;
+  if (!Number.isInteger(q) || !Number.isInteger(r) || !Number.isInteger(rows)) {
+    return { error: 'Carving a custom window needs integer q, r and rows — or pass a preset id' };
+  }
+  return { window: { q, r, rows } };
+}
+
+// Name gates shared with the create lane, in one plain-English refusal.
+function carveNameError(name, mapsDir) {
+  if (!name || name.trim() === '') return 'Map name is required';
+  if (toKebabCase(name.trim()) === '') return 'Map name must contain letters or numbers';
+  if (fs.existsSync(path.join(mapsDir, sanitizeMapName(name)))) return 'A map with that name already exists';
+  return null;
+}
+
+// displayName precedence: authored body displayName, then the preset's, then
+// the raw name (mirrors createDisplayName's authored-wins law).
+function carveDisplayName(body, presetSection, name) {
+  if (typeof body.displayName === 'string' && body.displayName.trim() !== '') return body.displayName.trim();
+  if (presetSection?.displayName) return presetSection.displayName;
+  return name.trim();
+}
+
+function carveWindowBoundsError(window, atlas) {
+  if (window.q < 0 || window.r < 0
+    || window.q + window.cols > atlas.hexCols || window.r + window.rows > atlas.hexRows) {
+    return `Section window (${window.q},${window.r}) of ${window.cols}×${window.rows} hexes falls outside the atlas (${atlas.hexCols}×${atlas.hexRows})`;
+  }
+  return null;
+}
+
+// POST /api/campaigns/:campaign/maps/carve — GM-only, mirrors the create
+// lane's gates (name/kebab/dupe/bounds/row-shape) and its publish. The carved
+// doc is an ordinary outdoor map: gridSize rows, cols = 2×rows, party centred,
+// zoom/pan at the create defaults so the mount auto-fit stamps the view.
+router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
+  const { campaign } = req.params;
+  if (!refuseUnlessGm(req, res)) return;
+  const body = req.body || {};
+
+  const source = readWorldAtlasSource();
+  if (source.error) return res.status(404).json({ error: source.error });
+
+  const resolved = resolveCarveWindow(body, source.sections);
+  if (resolved.error) return res.status(400).json({ error: resolved.error });
+
+  const window = { ...resolved.window, cols: resolved.window.rows * GRID_COLS_MULTIPLIER };
+  if (window.rows < 5 || window.rows > 100) {
+    return res.status(400).json({
+      error: `Section rows must be 5-100 (got ${window.rows}) — a carved section is a normal outdoor map and keeps the engine's grid bounds`,
+    });
+  }
+  const boundsError = carveWindowBoundsError(window, source.atlas);
+  if (boundsError) return res.status(400).json({ error: boundsError });
+
+  const name = body.name;
+  const mapsDir = campaignMapsDir(campaign);
+  if (!fs.existsSync(mapsDir)) {
+    fs.mkdirSync(mapsDir, { recursive: true });
+  }
+  const nameError = carveNameError(name, mapsDir);
+  if (nameError) return res.status(400).json({ error: nameError });
+
+  const fileName = sanitizeMapName(name);
+  const filePath = path.join(mapsDir, fileName);
+
+  const sliced = carveAtlasWindow(source.atlas, window);
+  const mapData = {
+    displayName: carveDisplayName(body, resolved.presetSection, name),
+    name: toKebabCase(name.trim()),
+    type: 'outdoor',
+    gridSize: window.rows,
+    terrain: sliced.terrain,
+    pois: sliced.pois,
+    rivers: sliced.rivers,
+    roads: sliced.roads,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    partyPosition: centrePartyPosition(window.rows),
+  };
+
+  const rowsError = outdoorRowsShapeError(mapData);
+  if (rowsError) {
+    console.log(`[maps] BLOCKED POST ${campaign} (carve "${name}") — ${rowsError}`);
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, rowsError);
+    return res.status(400).json({ error: rowsError });
+  }
+  if (refuseCreateBoundsError(res, campaign, name, mapData, true)) return;
+
+  fs.writeFileSync(filePath, JSON.stringify(mapData, null, 2));
+
+  const createdMap = { name: name.trim(), fileName, slug: slugFromFileName(fileName) };
+  publish(`maps-list-${campaign}`, { action: 'created', map: createdMap }, campaign);
+  res.status(201).json({
+    ...saveResponse(mapData, mapData, 'Map carved successfully'),
+    map: createdMap,
+  });
+}));
+
+// GET /api/world-maps — published world-map atlases and their carve presets.
+// Read-only metadata (names, rects, scale): open to every origin like the
+// other read lanes; the atlas terrain itself never ships to clients.
+router.get('/api/world-maps', (req, res) => {
+  const sectionsFile = path.join(WORLD_MAPS_DIR, 'faerun-sections.json');
+  if (!fs.existsSync(sectionsFile)) {
+    return res.json({ atlases: [] });
+  }
+  res.json({ atlases: [JSON.parse(fs.readFileSync(sectionsFile, 'utf-8'))] });
+});
 
 // GET /api/campaigns/:campaign/maps/:mapname - Get map data
 // Resolves exact fileName/slug first, display names second (resolveMapFileName).

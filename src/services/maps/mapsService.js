@@ -80,6 +80,46 @@ export const createMap = async (campaignName, mapName, options = {}) => {
    return result;
  };	
 
+// World-map atlas metadata (plan .opencode/plans/faerun-world-map.md): the
+// published atlases + their carve presets. Read-only; the atlas terrain never
+// ships to clients — only the carve lane slices it server-side.
+export const loadWorldMaps = async () => {
+  try {
+    const response = await fetch('/api/world-maps', {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      const { error } = await response.json();
+      throw new Error(error || 'Failed to load world maps');
+    }
+    return response.json();
+  } catch (error) {
+    console.error('Error loading world maps:', error);
+    throw error;
+  }
+};
+
+// POST the carve lane: slice a preset or custom {q, r, rows} window out of a
+// world atlas into a normal outdoor map document for this campaign.
+export const carveMap = async (campaignName, body) => {
+  try {
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/maps/carve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to carve map section');
+    }
+    return data;
+  } catch (error) {
+    console.error('Error carving map section:', error);
+    throw error;
+  }
+};
+
 export const deleteMap = async (campaignName, mapName) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

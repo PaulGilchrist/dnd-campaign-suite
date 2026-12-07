@@ -71,3 +71,8 @@ coverage-report.txt
 
 # Local AI endpoint bearer key (server-local secret — never in aiConfig/change-data)
 server/config/ai-local.json
+
+# Rebuildable generator debug artifacts (plate PNG cache, probe/preview crops)
+scripts/data/faerun/.plate.png
+scripts/data/faerun/.crop-*.png
+scripts/data/faerun/.preview.png

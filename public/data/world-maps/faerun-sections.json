@@ -1,0 +1,126 @@
+{
+  "atlas": "faerun-world",
+  "displayName": "Faerûn",
+  "miPerHex": 6,
+  "hexCols": 462,
+  "hexRows": 345,
+  "sections": [
+    {
+      "id": "icewind-dale",
+      "name": "Icewind Dale",
+      "displayName": "Faerûn — Icewind Dale & the Spine",
+      "q": 111,
+      "r": 9,
+      "rows": 56,
+      "widthFits": true
+    },
+    {
+      "id": "sword-coast-north",
+      "name": "Sword Coast North",
+      "displayName": "Faerûn — Sword Coast North",
+      "q": 75,
+      "r": 45,
+      "rows": 98,
+      "widthFits": true
+    },
+    {
+      "id": "silver-marches",
+      "name": "Silver Marches",
+      "displayName": "Faerûn — Silver Marches & the Longdike",
+      "q": 186,
+      "r": 33,
+      "rows": 59,
+      "widthFits": true
+    },
+    {
+      "id": "western-heartlands",
+      "name": "Western Heartlands",
+      "displayName": "Faerûn — Western Heartlands",
+      "q": 75,
+      "r": 117,
+      "rows": 98,
+      "widthFits": true
+    },
+    {
+      "id": "amn-coast-south",
+      "name": "Amn & the Coast South",
+      "displayName": "Faerûn — Amn & the Sword Coast South",
+      "q": 32,
+      "r": 214,
+      "rows": 98,
+      "widthFits": true
+    },
+    {
+      "id": "tethyr",
+      "name": "Tethyr",
+      "displayName": "Faerûn — Tethyr",
+      "q": 39,
+      "r": 273,
+      "rows": 62,
+      "widthFits": true
+    },
+    {
+      "id": "vilhon-west",
+      "name": "Vilhon Reach West",
+      "displayName": "Faerûn — Vilhon Reach (West)",
+      "q": 136,
+      "r": 280,
+      "rows": 59,
+      "widthFits": true
+    },
+    {
+      "id": "vilhon-east",
+      "name": "Vilhon Reach East",
+      "displayName": "Faerûn — Vilhon Reach (East)",
+      "q": 201,
+      "r": 280,
+      "rows": 59,
+      "widthFits": true
+    },
+    {
+      "id": "moonsea-dales",
+      "name": "Moonsea & the Dalelands",
+      "displayName": "Faerûn — Moonsea & the Dalelands",
+      "q": 255,
+      "r": 143,
+      "rows": 72,
+      "widthFits": true
+    },
+    {
+      "id": "cormyr-sembia",
+      "name": "Cormyr & Sembia",
+      "displayName": "Faerûn — Cormyr & Sembia",
+      "q": 201,
+      "r": 195,
+      "rows": 72,
+      "widthFits": true
+    },
+    {
+      "id": "dragon-reach",
+      "name": "Dragon Reach",
+      "displayName": "Faerûn — Dragon Reach & the Eastern Heartlands",
+      "q": 164,
+      "r": 163,
+      "rows": 79,
+      "widthFits": true
+    },
+    {
+      "id": "moonshae-trackless",
+      "name": "Moonshae & the Trackless Sea",
+      "displayName": "Faerûn — Moonshae Isles & the Trackless Sea",
+      "q": 0,
+      "r": 182,
+      "rows": 66,
+      "widthFits": true
+    },
+    {
+      "id": "anauroch",
+      "name": "Anauroch",
+      "displayName": "Faerûn — Anauroch, the Great Desert",
+      "q": 198,
+      "r": 58,
+      "rows": 98,
+      "widthFits": true
+    }
+  ]
+}
