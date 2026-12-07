@@ -829,7 +829,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             <div className="hex-map-keyboard-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
                 <span className={hintPanClauseClass(hexCols, hexRows, zoom)}>WASD/arrows to pan</span>
-                <span>· Scroll or +/- to zoom · Right-drag to pan · Shift 2× · R to reset view</span>
+                <span>· Scroll or +/- to zoom · Right-drag to pan · Shift 2× pan · R to reset view</span>
             </div>
 
             {loading ? (
