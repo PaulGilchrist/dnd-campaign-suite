@@ -109,6 +109,11 @@ function useCharacterManagement(campaignName) {
             titleId: 'upload-complete-title',
             title: 'Upload Complete',
             confirmLabel: 'OK',
+            // Single-CTA notice (improve run BR): the import already landed —
+            // a Cancel here would imply an undo that does not exist.
+            // hideCancel drops it from the DOM; onCancel still answers
+            // Escape / backdrop close.
+            hideCancel: true,
             onCancel: closeUploadNotice,
             onConfirm: closeUploadNotice,
           }, uploadNotice.message)
@@ -116,6 +121,8 @@ function useCharacterManagement(campaignName) {
             titleId: 'upload-failed-title',
             title: 'Upload Failed',
             confirmLabel: 'OK',
+            // Single-CTA notice: the refusal already happened, nothing to undo.
+            hideCancel: true,
             onCancel: closeUploadNotice,
             onConfirm: closeUploadNotice,
           }, uploadNotice.message)

@@ -39,7 +39,12 @@ function getModalFocusable(modalEl) {
 // gate must live IN the button pass it true until the input matches — mirroring
 // the app's gated-button pattern (e.g. the rename modal's disabled Confirm).
 // Omitted (falsy) consumers keep the button always enabled as before.
-function DeleteConfirmModal({ titleId, title, confirmLabel, onCancel, onConfirm, children, typedConfirm, error, confirmDisabled = false }) {
+// Optional `hideCancel` (improve 2026-12-07 run BR, upload-notice faces): single-CTA
+// NOTICES (the action already happened — both buttons merely closed) render ONLY the
+// confirm button; no Cancel exists in the DOM, so the dialog never implies an undo.
+// `onCancel` still routes Escape and pure-backdrop dismiss, and initial focus moves
+// to the lone button. Omitted (falsy) consumers keep the two-button row byte-identical.
+function DeleteConfirmModal({ titleId, title, confirmLabel, onCancel, onConfirm, children, typedConfirm, error, confirmDisabled = false, hideCancel = false }) {
     const modalRef = useRef(null);
     // True while the in-flight drag STARTED inside the dialog panel, so a
     // mouseup that lands on the backdrop (text selection dragged off the
@@ -141,7 +146,9 @@ function DeleteConfirmModal({ titleId, title, confirmLabel, onCancel, onConfirm,
                     <p className="delete-confirm-error" role="alert">{error}</p>
                 )}
                 <div className="modal-shell-actions">
-                    <button onClick={onCancel}>Cancel</button>
+                    {!hideCancel && (
+                        <button onClick={onCancel}>Cancel</button>
+                    )}
                     <button className="delete-confirm-btn" onClick={onConfirm} disabled={confirmDisabled}>
                         {confirmLabel}
                     </button>

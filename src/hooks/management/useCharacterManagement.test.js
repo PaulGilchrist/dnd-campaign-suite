@@ -13,7 +13,7 @@
 // (incl. "no campaign → throw, API untouched") and the failed-delete error state
 // (deleteErrorName arm/re-throw/roster-untouched/dismiss/clear-on-success) in
 // useCharacterManagement.delete-error.test.js — both stronger than earlier lanes here.
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useCharacterManagement from './useCharacterManagement.js';
 
@@ -330,6 +330,89 @@ describe('useCharacterManagement', () => {
       expect(result.current.characters).toEqual([{ name: 'Merry' }]);
       expect(result.current.activeCharacter).toEqual({ name: 'Merry' });
       expect(result.current.uploadDialog).toBeNull();
+    });
+
+    // Notice-vs-conflict button kinds (improve 2026-12-07 run BR): the
+    // success/error faces are single-CTA notices — the mounted dialog carries
+    // exactly ONE button (no Cancel in the DOM, nothing implying an undo).
+    // Only the conflict face keeps two genuinely different branches.
+    describe('upload dialog button kinds', () => {
+      it('mounts the success notice as a single-CTA dialog whose OK closes with no extra writes', async () => {
+        const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+
+        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+        act(() => {
+          result.current.setCharacters([{ name: 'Pippin', updatedAt: 111 }]);
+        });
+        await act(async () => {
+          result.current.handleUploadChange(createMockEvent([
+            createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 5 })),
+          ]));
+        });
+
+        const { container } = render(result.current.uploadDialog);
+        expect(screen.getByRole('dialog', { name: 'Upload Complete' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+        const buttons = container.querySelectorAll('.modal-shell-actions button');
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]).toHaveTextContent('OK');
+
+        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+        expect(result.current.uploadDialog).toBeNull();
+        // Closing pays nothing beyond the upload's own PUT.
+        expect(updateCharacter).toHaveBeenCalledTimes(1);
+        expect(createCharacter).not.toHaveBeenCalled();
+      });
+
+      it('mounts the upload-failed notice as a single-CTA dialog that closes on OK', async () => {
+        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+        await act(async () => {
+          result.current.handleUploadChange(createMockEvent([
+            createMockFile('bad.json', '{oops'),
+          ]));
+        });
+
+        const { container } = render(result.current.uploadDialog);
+        expect(screen.getByRole('dialog', { name: 'Upload Failed' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+        const buttons = container.querySelectorAll('.modal-shell-actions button');
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]).toHaveTextContent('OK');
+
+        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+        expect(result.current.uploadDialog).toBeNull();
+      });
+
+      it('mounts the save-conflict face with BOTH branches: Cancel closes, Reload list re-fetches', async () => {
+        const { updateCharacter } = await import('../../services/campaign/campaignService.js');
+        const conflict = new Error('Character "Merry" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.');
+        conflict.conflict = true;
+        updateCharacter.mockRejectedValueOnce(conflict);
+        const fetchMock = stubRosterFetch([{ name: 'Merry', level: 1, updatedAt: 333 }]);
+
+        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+        act(() => {
+          result.current.setCharacters([{ name: 'Merry', level: 1, updatedAt: 111 }]);
+        });
+        await act(async () => {
+          result.current.handleUploadChange(createMockEvent([
+            createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 })),
+          ]));
+        });
+
+        const { container } = render(result.current.uploadDialog);
+        expect(screen.getByRole('dialog', { name: 'Save Conflict' })).toBeInTheDocument();
+        const buttons = container.querySelectorAll('.modal-shell-actions button');
+        expect(buttons).toHaveLength(2);
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reload list' })).toBeInTheDocument();
+
+        // Cancel = close only, zero additional fetches (fail-closed unchanged).
+        const fetchesBeforeCancel = fetchMock.mock.calls.length;
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(result.current.uploadDialog).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(fetchesBeforeCancel);
+      });
     });
   });
 

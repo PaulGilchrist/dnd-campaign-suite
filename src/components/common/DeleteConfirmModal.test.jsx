@@ -195,4 +195,58 @@ describe('DeleteConfirmModal', () => {
         fireEvent.click(confirm); // React suppresses onClick while disabled
         expect(onConfirm).not.toHaveBeenCalled();
     });
+
+    // Optional hideCancel (improve 2026-12-07 run BR, upload-notice faces):
+    // single-CTA notices must not imply an undo — NO Cancel button exists in
+    // the DOM at all. onCancel still owns the Escape/backdrop dismiss lanes,
+    // and initial focus moves to the lone confirm button. Consumers that
+    // omit the prop keep the two-button row (every face above re-pins that).
+    it('hideCancel renders a single-button notice: no Cancel in the DOM, confirm still closes', () => {
+        const onCancel = vi.fn();
+        const onConfirm = vi.fn();
+        const { container } = renderModal({ hideCancel: true, onCancel, onConfirm });
+
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+        const buttons = container.querySelectorAll('.modal-shell-actions button');
+        expect(buttons).toHaveLength(1);
+        const confirm = screen.getByRole('button', { name: 'Yes, Delete' });
+        expect(confirm).toBeEnabled();
+        expect(confirm).toHaveFocus(); // initial focus lands on the lone button
+
+        fireEvent.click(confirm);
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+        expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    it('hideCancel still routes Escape and a pure backdrop click to onCancel', () => {
+        const onCancel = vi.fn();
+        const onConfirm = vi.fn();
+        renderModal({ hideCancel: true, onCancel, onConfirm });
+
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(onCancel).toHaveBeenCalledTimes(1);
+
+        const overlay = document.querySelector('.modal-shell-overlay');
+        fireEvent.mouseDown(overlay);
+        fireEvent.click(overlay);
+        expect(onCancel).toHaveBeenCalledTimes(2);
+        expect(onConfirm).not.toHaveBeenCalled();
+    });
+
+    // Same-face parity with the two-button tier: a selection that STARTS in the
+    // notice body and releases over the backdrop must not dismiss it.
+    it('hideCancel keeps the drag guard: a panel-to-backdrop drag does not dismiss', () => {
+        const onCancel = vi.fn();
+        renderModal({ hideCancel: true, onCancel });
+        const overlay = document.querySelector('.modal-shell-overlay');
+        const panel = document.querySelector('.modal-shell');
+
+        fireEvent.mouseDown(panel.querySelector('p'));
+        fireEvent.click(overlay);
+        expect(onCancel).not.toHaveBeenCalled();
+
+        fireEvent.mouseDown(overlay);
+        fireEvent.click(overlay);
+        expect(onCancel).toHaveBeenCalledTimes(1);
+    });
 });
