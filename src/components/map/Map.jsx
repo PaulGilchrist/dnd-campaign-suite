@@ -780,12 +780,14 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 panel self-gates on empty/missing description, so this call
                 site adds zero branches. */}
             <MapDescriptionPanel mapData={mapData} />
-            {/* Keyboard camera hint (owner 2026-11-25, trackpad game-day):
-                the .map3d-hint idiom on the 2D board — muted one-liner so
-                the WASD/arrow/+/-/R lane is discovered, not memorized. */}
+            {/* Keyboard + wheel camera hint (owner 2026-11-25, trackpad
+                game-day; wheel wording folded to hex-chip parity 2026-12-08,
+                run BW): the .map3d-hint idiom on the 2D board — muted one-liner
+                so the WASD/arrow/+/-/R and plain-wheel zoom lanes are
+                discovered, not memorized. */}
             <div className="map-keyboard-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
-                <span>WASD/arrows to pan · +/- to zoom · Shift 2× pan · R to reset view</span>
+                <span>WASD/arrows to pan · Scroll or +/- to zoom · Shift 2× pan · R to reset view</span>
             </div>
             <svg
                 ref={svgRef}

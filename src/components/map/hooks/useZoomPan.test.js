@@ -1,18 +1,20 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-08
 // useZoomPan — square-map transform lane. Distinct from hex-map zoom lane (#807):
-// this hook mirrors zoomValueRef/panValueRefs via effects, so sequential wheel events
-// compound with no hex zoomRef staleness quirk — feed inputs, pin output bytes.
+// this hook mirrors zoomValueRef/panValueRefs via effects AND restates them
+// synchronously inside handleWheel, so rapid wheel events compound — feed
+// inputs, pin output bytes.
 // Sole owner: Map*.test.jsx consumers mock this hook wholesale; sibling hooks only
 // borrow the makeSvg capture-ledger canon, they never exercise this hook.
 // 2026-11-28 pass (21 -> 15): the four pan-gesture tests (button gate, move bytes,
-// #917 capture ledger, #917 failed starts) replayed one gesture from different angles —
-// consolidated into one full-gesture test (start commit + capture + move bytes +
-// release + inert-after-end + re-pair) and one zero-capture failed-start table.
-// Sub-threshold and accumulate-then-reset wheel tests merged (both pin the same
-// accumulator contract). clientToSVG + getGridFromEvent merged (same delegation, same
-// fake). zoomIn/zoomOut mirrors merged. Keyboard arm-state and no-svg-inert merged.
+// #917 capture ledger, #917 failed starts) consolidated into one full-gesture test
+// (start commit + capture + move bytes + release + inert-after-end + re-pair) and
+// one zero-capture failed-start table. clientToSVG + getGridFromEvent merged.
 // #917 release-pairing regression pins retained verbatim: release throws NotFoundError
 // unless that pointerId is captured (faithful capture-tracking element).
+// 2026-12-08 run BW (gesture parity): the wheel lane unified onto the hex twin's
+// model — plain wheel, continuous exponential of deltaY (WHEEL_ZOOM_RATE),
+// deltaMode-1 ×33 line normalization. The metaKey-inert and ±20 px accumulator-
+// threshold pins are retired with the gate and accumulator they pinned.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import useZoomPan, { resolveIndoorStoredView } from './useZoomPan.js';
@@ -20,6 +22,9 @@ import useZoomPan, { resolveIndoorStoredView } from './useZoomPan.js';
 // Pinned literals — the exact contract of useZoomPan. Do not import from config.
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
+// Wheel law mirrors the hex twin (hex-map/hooks/useZoomPan.js), owner 2026-12-08.
+const WHEEL_ZOOM_RATE = 0.002;
+const WHEEL_LINE_PX = 33;
 
 // Honest SVG fake: a mutable point whose matrixTransform applies the real affine
 // formula, driven by whatever coordinates the hook assigns. Not order-dependent,
@@ -58,11 +63,11 @@ const makeSvg = ({ ctm = { inverse: () => SCALE_2 } } = {}) => {
 };
 
 const wheelEvent = (deltaY, overrides = {}) => ({
-  metaKey: true,
   preventDefault: vi.fn(),
   clientX: 100,
   clientY: 100,
   deltaY,
+  deltaMode: 0,
   ...overrides,
 });
 
@@ -228,15 +233,16 @@ describe('useZoomPan', () => {
     expect(fresh.result.current.panning).toBeNull();
   });
 
-  it('wheel without metaKey is fully inert; wheel with metaKey but no SVG prevents default but does not zoom', () => {
+  it('plain (unmodified) wheel zooms and prevents default; a direct call with no SVG prevents default but does not zoom', () => {
     const svgRef = { current: makeSvg() };
     const { result } = renderHook(() => useZoomPan(svgRef));
-    const plain = wheelEvent(-30, { metaKey: false });
+    // Run BW (owner ruling 2026-12-08): the metaKey gate is gone — the gesture
+    // parity leg of the hex twin's law. preventDefault runs before the SVG
+    // projection bail, so every wheel reaching the zoom lane is suppressed.
+    const plain = wheelEvent(-30);
     act(() => { result.current.handleWheel(plain); });
-    expect(plain.preventDefault).not.toHaveBeenCalled();
-    expect(result.current.zoom).toBe(1);
-    expect(result.current.panX).toBe(0);
-    expect(result.current.panY).toBe(0);
+    expect(plain.preventDefault).toHaveBeenCalledTimes(1);
+    expect(result.current.zoom).toBeCloseTo(Math.exp(30 * WHEEL_ZOOM_RATE), 10);
 
     const nullRef = renderHook(() => useZoomPan({ current: null }));
     const noSvg = wheelEvent(-30);
@@ -245,74 +251,76 @@ describe('useZoomPan', () => {
     expect(nullRef.result.current.zoom).toBe(1);
   });
 
-  // #917(b) a sub-threshold wheel tick keeps factor === 1 — there is nothing to zoom.
-  // Pre-fix RED: the fall-through wrote setZoom/setPanX/setPanY every tick, and the
-  // lossy x-(x-pan) round trip churned the held pan bytes (-19.9 -> ...006) plus an
-  // extra re-render even though the zoom factor was 1. Also owns the accumulator
-  // contract: crossing fires once, then accumulation restarts from zero.
-  it('#917 sub-threshold wheel ticks perform zero zoom/pan writes; crossing fires byte-exact once, then accumulation restarts', () => {
-    let renders = 0;
-    const svgRef = { current: makeSvg() };
-    const { result } = renderHook(() => { renders += 1; return useZoomPan(svgRef); });
+  // Run BW: the ±20 px accumulator + fixed ×1.05/0.95 step model is REPLACED
+  // by the hex twin's continuous exponential — no threshold, no restart leg.
+  // This test owns the deltaMode normalization laws and the synchronous mirror
+  // restatement (rapid events inside one commit window compound, not restart).
+  it('wheel is threshold-free: tiny deltas zoom exponentially, deltaMode 1 normalizes ×33, deltaMode 2 rides raw px, same-window events compound', () => {
+    const { result } = renderHook(() => useZoomPan({ current: makeSvg() }));
+    // A -15 tick (sub-threshold dead under the old accumulator) now zooms live.
+    const tick = wheelEvent(-15);
+    act(() => { result.current.handleWheel(tick); });
+    expect(tick.preventDefault).toHaveBeenCalledTimes(1);
+    expect(result.current.zoom).toBeCloseTo(Math.exp(15 * WHEEL_ZOOM_RATE), 10);
 
-    // Arm a non-representable held pan via a real gesture: svg start(200,200),
-    // move delta (20,20) => panX = panY = fl(0.1 - 20) = -19.9.
-    act(() => { result.current.handlePanStart({ button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault: vi.fn() }, 0.1, 0.1); });
-    act(() => { result.current.handlePanMove({ clientX: 110, clientY: 110, preventDefault: vi.fn() }); });
-    act(() => { result.current.handlePanEnd({ pointerId: 1 }); });
-    expect(result.current.panX).toBe(-19.9);
-    expect(result.current.panY).toBe(-19.9);
+    // Firefox line-mode (~3 lines/notch) normalizes to px before the log.
+    act(() => { result.current.handleWheel(wheelEvent(-3, { deltaMode: 1 })); });
+    expect(result.current.zoom).toBeCloseTo(
+      Math.exp((15 + 3 * WHEEL_LINE_PX) * WHEEL_ZOOM_RATE), 10);
 
-    // Below the 20-delta threshold: factor stays 1 => zero writes.
-    const rendersBefore = renders;
-    const hold = wheelEvent(-15);
-    expect(() => { act(() => { result.current.handleWheel(hold); }); }).not.toThrow();
-    expect(hold.preventDefault).toHaveBeenCalledTimes(1); // default handling intact
-    expect(result.current.zoom).toBe(1);
-    expect(result.current.panX).toBe(-19.9); // churn pre-fix: -19.900000000000006
-    expect(result.current.panY).toBe(-19.9);
-    expect(renders).toBe(rendersBefore); // zero writes => zero re-renders (SSE/POST churn)
+    // Percent mode is spec-legal but no shipping browser emits DOM_DELTA_PERCENT
+    // — it rides raw px, the same documented law as the hex twin.
+    act(() => { result.current.handleWheel(wheelEvent(-100, { deltaMode: 2 })); });
+    expect(result.current.zoom).toBeCloseTo(
+      Math.exp((15 + 3 * WHEEL_LINE_PX + 100) * WHEEL_ZOOM_RATE), 10);
 
-    // Accumulation across the guard: -15 + -10 = -25 crosses, fires once, byte-exact.
-    expect(() => { act(() => { result.current.handleWheel(wheelEvent(-10)); }); }).not.toThrow();
-    expect(result.current.zoom).toBe(1.05);
-    expect(result.current.panX).toBe(-9.428571428571416);
-    expect(result.current.panY).toBe(-9.428571428571416);
-    expect(renders).toBe(rendersBefore + 1); // the real zoom renders exactly once
-
-    // Accumulator reset after firing: -15 alone must not fire again.
-    act(() => { result.current.handleWheel(wheelEvent(-15)); });
-    expect(result.current.zoom).toBe(1.05);
-    expect(renders).toBe(rendersBefore + 1);
+    // Synchronous mirror restatement: two events inside ONE act() (a commit
+    // window) compound against the live mirrors — without the restatement both
+    // would restart from the last committed zoom and land on e^0.2, not e^0.4.
+    const twin = renderHook(() => useZoomPan({ current: makeSvg() }));
+    act(() => {
+      twin.result.current.handleWheel(wheelEvent(-100));
+      twin.result.current.handleWheel(wheelEvent(-100));
+    });
+    expect(twin.result.current.zoom).toBeCloseTo(Math.exp(2 * 100 * WHEEL_ZOOM_RATE), 10);
   });
 
-  it('trackpad wheel zooms to the cursor with exact zoom and pan bytes in each direction', () => {
-    const inRef = { current: makeSvg() };
-    const zoomInCase = renderHook(() => useZoomPan(inRef));
-    // client(100,100) -> scale(2) -> anchor SVG(200,200)
+  // Criterion 5: gesture-to-button parity on both surfaces — one ≈100 px notch
+  // must land within 5% of the toolbar zoomIn/zoomOut factors (1.25 / 0.8).
+  it('gesture-to-button parity: a ~100 px notch is within 5% of each toolbar step factor', () => {
+    expect(Math.abs(Math.exp(100 * WHEEL_ZOOM_RATE) / 1.25 - 1)).toBeLessThan(0.05);
+    expect(Math.abs(Math.exp(-100 * WHEEL_ZOOM_RATE) / 0.8 - 1)).toBeLessThan(0.05);
+  });
+
+  it('wheel zoom anchors the cursor with exact zoom and pan bytes in each direction', () => {
+    const inCase = renderHook(() => useZoomPan({ current: makeSvg() }));
+    // client(100,100) -> scale(2) -> anchor world(200,200)
     const inEvent = wheelEvent(-30);
-    act(() => { zoomInCase.result.current.handleWheel(inEvent); });
+    act(() => { inCase.result.current.handleWheel(inEvent); });
     expect(inEvent.preventDefault).toHaveBeenCalledTimes(1);
-    expect(zoomInCase.result.current.zoom).toBe(1.05);
-    expect(zoomInCase.result.current.panX).toBe(9.523809523809547);
-    expect(zoomInCase.result.current.panY).toBe(9.523809523809547);
+    const zoomedIn = Math.exp(30 * WHEEL_ZOOM_RATE);
+    expect(inCase.result.current.zoom).toBeCloseTo(zoomedIn, 10);
+    // anchor law: pan = world − world × (1/newZoom)
+    expect(inCase.result.current.panX).toBeCloseTo(200 - 200 / zoomedIn, 6);
+    expect(inCase.result.current.panY).toBeCloseTo(200 - 200 / zoomedIn, 6);
 
     const outCase = renderHook(() => useZoomPan({ current: makeSvg() }));
     const outEvent = wheelEvent(30);
     act(() => { outCase.result.current.handleWheel(outEvent); });
     expect(outEvent.preventDefault).toHaveBeenCalledTimes(1);
-    expect(outCase.result.current.zoom).toBe(0.95);
-    expect(outCase.result.current.panX).toBe(-10.52631578947367);
-    expect(outCase.result.current.panY).toBe(-10.52631578947367);
+    const zoomedOut = Math.exp(-30 * WHEEL_ZOOM_RATE);
+    expect(outCase.result.current.zoom).toBeCloseTo(zoomedOut, 10);
+    expect(outCase.result.current.panX).toBeCloseTo(200 - 200 / zoomedOut, 6);
+    expect(outCase.result.current.panY).toBeCloseTo(200 - 200 / zoomedOut, 6);
   });
 
   it('consecutive wheel gestures compound multiplicatively and clamp at MIN/MAX_ZOOM', () => {
     const { result } = renderHook(() => useZoomPan({ current: makeSvg() }));
     act(() => { result.current.handleWheel(wheelEvent(-30)); });
     act(() => { result.current.handleWheel(wheelEvent(-30)); });
-    expect(result.current.zoom).toBe(1.1025);
+    expect(result.current.zoom).toBeCloseTo(Math.exp(60 * WHEEL_ZOOM_RATE), 10);
 
-    // Pinch-in at the ceiling: extra wheel events hold the exact max.
+    // Wheel up at the ceiling: extra wheel events hold the exact max.
     act(() => { result.current.resetView(); });
     act(() => {
       for (let i = 0; i < 7; i++) result.current.zoomIn();
@@ -321,7 +329,7 @@ describe('useZoomPan', () => {
     act(() => { result.current.handleWheel(wheelEvent(-300)); });
     expect(result.current.zoom).toBe(MAX_ZOOM);
 
-    // Pinch-out at the floor: hold the exact min.
+    // Wheel down at the floor: hold the exact min.
     act(() => { result.current.resetView(); });
     act(() => {
       for (let i = 0; i < 7; i++) result.current.zoomOut();
@@ -483,17 +491,18 @@ describe('useZoomPan stored-view lane', () => {
     // Adoption alone stays quiet (the mount-never-writes precondition).
     expect(onViewCommit).not.toHaveBeenCalled();
 
-    // Wheel zoom (metaKey trackpad lane): committed bytes are the live view.
+    // Wheel zoom (plain-wheel lane, run BW parity with hex): committed bytes
+    // are the live view.
     act(() => { result.current.handleWheel(wheelEvent(-30)); });
     expect(onViewCommit).toHaveBeenCalledTimes(1);
     expect(onViewCommit).toHaveBeenLastCalledWith(result.current.zoom, result.current.panX, result.current.panY);
-    expect(result.current.zoom).toBeCloseTo(2 * 1.05, 10);
+    expect(result.current.zoom).toBeCloseTo(2 * Math.exp(30 * 0.002), 10);
 
     // Toolbar button step.
     act(() => { result.current.zoomIn(); });
     expect(onViewCommit).toHaveBeenCalledTimes(2);
     expect(onViewCommit).toHaveBeenLastCalledWith(result.current.zoom, result.current.panX, result.current.panY);
-    expect(result.current.zoom).toBeCloseTo(2 * 1.05 * 1.25, 10);
+    expect(result.current.zoom).toBeCloseTo(2 * Math.exp(30 * 0.002) * 1.25, 10);
 
     // Drag pan.
     act(() => { result.current.handlePanStart({ button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault: vi.fn() }, result.current.panX, result.current.panY); });
@@ -547,15 +556,17 @@ describe('useZoomPan stored-view lane', () => {
   });
 });
 
-// ── Non-passive window wheel listener (bug-indoor-map-meta-wheel-passive-preventdefault) ──
+// ── Non-passive window wheel listener (bug-indoor-map-meta-wheel-passive-preventdefault
+//    + run BW gesture unification 2026-12-08) ──
 // The old React `onWheel={handleWheel}` wiring (Map.jsx) ran inside React's
-// PASSIVE root wheel delegation: every metaKey wheel tick logged
-// "Unable to preventDefault inside passive event listener invocation." and the
-// browser's own Cmd+wheel page zoom was never suppressed. The hex twin
-// (hex-map/hooks/useZoomPan.js) proved the fix — a native window listener
-// registered { passive: false } behind an svg.contains Node-guard. These pins
-// own: the registration options + cleanup, preventDefault holding through the
-// REAL listener, the plain-wheel inert/un-prevented lane, and the silent
+// PASSIVE root wheel delegation: every wheel tick logged "Unable to preventDefault
+// inside passive event listener invocation." and the browser's own Cmd+wheel page
+// zoom was never suppressed. The hex twin (hex-map/hooks/useZoomPan.js) proved the
+// fix — a native window listener registered { passive: false } behind an
+// svg.contains Node-guard. Since run BW the SAME listener feeds an UNGATED
+// exponential zoom: every wheel over the board (plain or modifier) is prevented
+// and zooms. These pins own: the registration options + cleanup, preventDefault
+// holding through the REAL listener for plain AND metaKey wheels, and the silent
 // non-Node-target guard (mirrors the hex `window listener:` test).
 describe('useZoomPan non-passive wheel listener', () => {
   it('registers wheel on window with { passive: false } and removes the same handler on unmount', () => {
@@ -573,7 +584,7 @@ describe('useZoomPan non-passive wheel listener', () => {
     remove.mockRestore();
   });
 
-  it('metaKey wheel over the svg: preventDefault HOLDS through the real listener and the zoom fires; plain wheel stays un-prevented and inert; window-target dispatch is a silent no-op', () => {
+  it('every wheel over the svg is prevented AND zooms (plain and metaKey — page zoom suppressed); window-target dispatch is a silent no-op', () => {
     const nodeTarget = document.createElement('div');
     document.body.appendChild(nodeTarget);
     const svg = makeSvg();
@@ -593,31 +604,30 @@ describe('useZoomPan non-passive wheel listener', () => {
     // Window-target dispatch (a synthetic-harness-only shape — real wheel
     // targets are always Nodes): the guard drops it BEFORE contains, so zero
     // TypeErrors, nothing prevented, nothing zoomed.
-    const ghost = new WheelEvent('wheel', { deltaY: -30, metaKey: true, cancelable: true });
+    const ghost = new WheelEvent('wheel', { deltaY: -30, cancelable: true });
     act(() => { window.dispatchEvent(ghost); });
     expect(ghost.defaultPrevented).toBe(false);
     expect(result.current.zoom).toBe(1);
     expect(uncaught).toEqual([]);
 
-    // metaKey wheel on a Node inside the svg: preventDefault holds (pre-fix
-    // RED: passive-listener intervention per tick) and -30 crosses the strict
-    // ±20 accumulator threshold → exactly one 1.05 step.
-    const metaWheel = new WheelEvent('wheel', {
-      deltaY: -30, metaKey: true, clientX: 100, clientY: 100,
-      bubbles: true, cancelable: true,
-    });
-    act(() => { nodeTarget.dispatchEvent(metaWheel); });
-    expect(metaWheel.defaultPrevented).toBe(true);
-    expect(result.current.zoom).toBe(1.05);
-
-    // Plain wheel over the board stays fully inert and NOT prevented: the
-    // metaKey gate returns before preventDefault, so the page scrolls normally.
+    // PLAIN wheel on a Node inside the svg (run BW: the metaKey gate is gone):
+    // preventDefault HOLDS (the d383ea67d passive fix) and the exponential
+    // zoom fires — deltaY −30 → ×e^0.06.
     const plain = new WheelEvent('wheel', {
       deltaY: -30, clientX: 100, clientY: 100, bubbles: true, cancelable: true,
     });
     act(() => { nodeTarget.dispatchEvent(plain); });
-    expect(plain.defaultPrevented).toBe(false);
-    expect(result.current.zoom).toBe(1.05);
+    expect(plain.defaultPrevented).toBe(true);
+    expect(result.current.zoom).toBeCloseTo(Math.exp(30 * 0.002), 10);
+
+    // Cmd+wheel over the board is prevented too — the browser's own page zoom
+    // stays suppressed — and rides the same zoom law, compounding: ×e^0.12.
+    const metaWheel = new WheelEvent('wheel', {
+      deltaY: -30, metaKey: true, clientX: 100, clientY: 100, bubbles: true, cancelable: true,
+    });
+    act(() => { nodeTarget.dispatchEvent(metaWheel); });
+    expect(metaWheel.defaultPrevented).toBe(true);
+    expect(result.current.zoom).toBeCloseTo(Math.exp(60 * 0.002), 10);
 
     window.removeEventListener('error', onError);
     consoleError.mockRestore();

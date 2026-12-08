@@ -516,7 +516,7 @@ describe('Map container — availability & composition', () => {
         const hint = container.querySelector('.map-keyboard-hint');
         expect(hint).not.toBeNull();
         expect(hint.textContent).toBe(
-            'WASD/arrows to pan · +/- to zoom · Shift 2× pan · R to reset view',
+            'WASD/arrows to pan · Scroll or +/- to zoom · Shift 2× pan · R to reset view',
         );
     });
 });

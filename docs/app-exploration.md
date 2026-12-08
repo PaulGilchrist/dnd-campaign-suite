@@ -217,7 +217,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run BW) Map-surface wheel-gesture parity:** the two zoom wheels now live-diverge three ways — hex zooms on PLAIN wheel with deltaMode-1 line events normalized ×33 (`WHEEL_LINE_PX`), indoor zooms ONLY on metaKey+wheel with line events accumulating RAW px (7 events ≈ 1 step vs 1 event ≈ 1 step on hex). Same physical trackpad gesture produces wildly different behavior per surface. When the indoor passive-listener bug is fixed (its own file), fold the gesture contract: pick one modifier posture + one deltaMode normalization for both `useZoomPan` twins, or document the split as intentional in the hint chips (hex chip already says `Scroll or +/- to zoom`, indoor chip promises only `+/- to zoom` — the metaKey wheel is currently undiscoverable UI).
 - **2026-12-08 (run BW) Travel panel budget honesty:** the `Budget <left> left <accrued> / <total>` row and the FM `Daily budget: N%` chip are computed independently; when they disagree (the filed dedupe bug's face) the panel shows `0.0 / 3` beside `83%`. Even post-fix, render the percent chip FROM the effective budget rather than `getExhaustionMultiplierPercent(hours)` so the two rows can never tell different stories.
 
 

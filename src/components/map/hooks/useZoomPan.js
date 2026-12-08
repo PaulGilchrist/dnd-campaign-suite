@@ -9,6 +9,15 @@ import useHeldKeys from '../../../hooks/ui/useHeldKeys';
 const KEY_PAN_PX_PER_SEC = 900;
 const KEY_ZOOM_RATE = 0.9;
 
+// Wheel zoom (backlog run BW, owner ruling 2026-12-08 — gesture parity with
+// the hex twin): log-zoom per deltaY pixel (one ≈100 px mouse notch ≈ one
+// toolbar-button step), and the px-per-line normalization for deltaMode=1
+// wheel events (Firefox mouse wheels report ~3 lines per notch). Same
+// constants, same law as hex-map/hooks/useZoomPan.js — one physical trackpad
+// gesture now behaves identically on both boards.
+const WHEEL_ZOOM_RATE = 0.002;
+const WHEEL_LINE_PX = 33;
+
 // Adopt-on-mount view resolution (owner ruling 2026-12-07, backlog run BS):
 // the doc's FLAT top-level trio zoom/panX/panY (the maps.js:450 flat-view law,
 // same as the outdoor hex lane's stored view) initializes the camera. Absent
@@ -86,7 +95,6 @@ function useZoomPan(svgRef, {
     const zoomValueRef = useRef(1);
     const panXValueRef = useRef(0);
     const panYValueRef = useRef(0);
-    const accumulatedDeltaRef = useRef(0);
 
     const clientToSVG = useCallback((clientX, clientY) => {
         const svg = svgRef.current;
@@ -122,7 +130,7 @@ function useZoomPan(svgRef, {
     // live viewBox so a held key travels the same SCREEN distance at any zoom
     // (viewBox.width is always exactly the visible span). Zoom keeps the
     // viewport centre pinned — the deliberate keyboard-only choice; the wheel
-    // lane still anchors the cursor and the toolbar buttons are untouched.
+    // lane anchors the cursor and the toolbar buttons are untouched.
     const keyPanStep = useCallback((forward, strafe, shift, dt, scale) => {
         const step = KEY_PAN_PX_PER_SEC * (shift ? 2 : 1) * dt * scale;
         markGesture();
@@ -218,50 +226,57 @@ function useZoomPan(svgRef, {
         setPanning(null);
     }, [panning, svgRef]);
 
+    // Wheel zoom (backlog run BW, owner ruling 2026-12-08 — unified with the
+    // hex twin): a PLAIN mouse-wheel/trackpad scroll zooms, anchored at the
+    // cursor; the old metaKey gate is gone. Zoom is a continuous exponential of
+    // deltaY, so one mouse notch (≈100 px) ≈ one toolbar-button step (≈×1.22)
+    // while fine trackpad deltas stay smooth; the old ±20 px accumulator with
+    // its fixed ×1.05/0.95 steps is deleted. Line-mode deltas (Firefox wheels)
+    // normalize to px first. Accepted trade-off: a wheel over the board no
+    // longer scrolls the page — the same trade the hex board already makes.
     const handleWheel = useCallback((e) => {
-        if (!e.metaKey) return;
+        // Cancels the browser's own handling (page scroll, ctrl/cmd+wheel and
+        // trackpad-pinch PAGE zoom). Runs before any bail, so every wheel event
+        // that reaches the zoom lane is suppressed over the board. Mounted via
+        // the non-passive native listener below — React's root wheel listener
+        // is passive, where a preventDefault is ignored (and logs a console
+        // intervention).
         e.preventDefault();
         const svgPt = clientToSVG(e.clientX, e.clientY);
         if (!svgPt) return;
+        // deltaMode 2 (percent) rides raw px: no shipping browser emits DOM_DELTA_PERCENT, so there is nothing to normalize.
+        const dy = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
         const currentZoom = zoomValueRef.current;
-        const currentPanX = panXValueRef.current;
-        const currentPanY = panYValueRef.current;
-        accumulatedDeltaRef.current += e.deltaY;
-        const accumulated = accumulatedDeltaRef.current;
-        const ZOOM_THRESHOLD = 20;
-        let factor = 1;
-        if (accumulated < -ZOOM_THRESHOLD) {
-            factor = 1.05;
-            accumulatedDeltaRef.current = 0;
-        } else if (accumulated > ZOOM_THRESHOLD) {
-            factor = 0.95;
-            accumulatedDeltaRef.current = 0;
-        }
-        // #917: below the threshold factor stays 1 — nothing to zoom. Return before
-        // the writes: falling through called setZoom/setPanX/setPanY on every
-        // sub-threshold trackpad tick, and the lossy x-(x-pan) round trip churned
-        // held pan bytes (e.g. -19.9 -> -19.900000000000006) even at factor 1.
-        // preventDefault already ran above, so default handling is unchanged.
-        if (factor === 1) return;
+        const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
+            currentZoom * Math.exp(-dy * WHEEL_ZOOM_RATE)));
+        // World point under the cursor (the CTM-inverse already projects it):
+        // anchor-zoom keeps it fixed —
+        // pan' = world − (world − pan) × (currentZoom / newZoom).
+        const newPanX = svgPt.x - (svgPt.x - panXValueRef.current) * (currentZoom / newZoom);
+        const newPanY = svgPt.y - (svgPt.y - panYValueRef.current) * (currentZoom / newZoom);
         markGesture();
-        const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom * factor));
-        const newPanX = svgPt.x - (svgPt.x - currentPanX) * (currentZoom / newZoom);
-        const newPanY = svgPt.y - (svgPt.y - currentPanY) * (currentZoom / newZoom);
+        // Synchronous mirror restatement (hex twin): rapid wheel events inside
+        // one commit window must compound against the LIVE values, not restart
+        // from the last committed ones. The sync effects below re-run them
+        // idempotently.
+        zoomValueRef.current = newZoom;
+        panXValueRef.current = newPanX;
+        panYValueRef.current = newPanY;
         setZoom(newZoom);
         setPanX(newPanX);
         setPanY(newPanY);
     }, [clientToSVG, markGesture]);
 
     // The listener lives on `window` (not the svg's React onWheel) so it can
-    // be non-passive — preventDefault inside handleWheel is what stops the
-    // browser's own Cmd+wheel page zoom. React's root wheel listener is
-    // passive, where a preventDefault is ignored and logs a console
-    // intervention (the hex twin hex-map/hooks/useZoomPan.js documents and
-    // solves the identical hazard). The window scope also sidesteps a mount
-    // race: the <svg> may not exist yet when this effect runs, so the guard
-    // checks the live ref per event. The metaKey gate inside handleWheel is
-    // unchanged — a plain wheel still returns before preventDefault and
-    // scrolls the page normally.
+    // be non-passive — preventDefault inside handleWheel is what stops both
+    // page scroll and the browser's own Cmd+wheel page zoom over the board.
+    // React's root wheel listener is passive, where a preventDefault is
+    // ignored and logs a console intervention (the hex twin
+    // hex-map/hooks/useZoomPan.js documents and solves the identical hazard).
+    // The window scope also sidesteps a mount race: the <svg> may not exist
+    // yet when this effect runs, so the guard checks the live ref per event.
+    // Since the 2026-12-08 gesture unification there is no modifier gate —
+    // every wheel whose target is inside the svg zooms the board.
     useEffect(() => {
         const onNativeWheel = (e) => {
             const svg = svgRef.current;
