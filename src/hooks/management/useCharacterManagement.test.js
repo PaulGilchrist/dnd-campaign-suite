@@ -332,6 +332,83 @@ describe('useCharacterManagement', () => {
       expect(result.current.uploadDialog).toBeNull();
     });
 
+    // Stable-node contract (improve run BR 2026-12-07): App.jsx mounts ONE
+    // permanent input (no more key={Date.now()} remount), so the ONLY thing
+    // that lets a later pick of the SAME file fire a change event is the
+    // handler deselecting it — pinned here as `event.target.value = ''` on
+    // every processed pick, including the refusal branches (a bad file must
+    // be re-pickable and re-show its notice).
+    describe('deselects the input after every processed pick', () => {
+      function createTrackedEvent(files) {
+        const target = { files, assignments: [] };
+        Object.defineProperty(target, 'value', {
+          set(value) { target.assignments.push(value); },
+          get() { return ''; },
+          configurable: true,
+        });
+        return { target };
+      }
+
+      it('clears value after a successful persisting upload', async () => {
+        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+        act(() => {
+          result.current.setCharacters([{ name: 'Pippin', updatedAt: 111 }]);
+        });
+        const event = createTrackedEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 5 }))]);
+
+        await act(async () => {
+          result.current.handleUploadChange(event);
+        });
+
+        expect(event.target.assignments).toEqual(['']);
+      });
+
+      it('clears value after a malformed-pick refusal so the same bad file re-fires change', async () => {
+        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+        const event = createTrackedEvent([createMockFile('bad.json', 'this is not json {{{')]);
+
+        await act(async () => {
+          result.current.handleUploadChange(event);
+        });
+
+        expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
+        expect(event.target.assignments).toEqual(['']);
+      });
+
+      it('clears value after a server 409 conflict (the save branch must not strand the pick)', async () => {
+        const { updateCharacter } = await import('../../services/campaign/campaignService.js');
+        const conflict = new Error('Character "Merry" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.');
+        conflict.conflict = true;
+        updateCharacter.mockRejectedValueOnce(conflict);
+        stubRosterFetch([{ name: 'Merry', level: 1, updatedAt: 333 }]);
+
+        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+        act(() => {
+          result.current.setCharacters([{ name: 'Merry', level: 1, updatedAt: 111 }]);
+        });
+        const event = createTrackedEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 }))]);
+
+        await act(async () => {
+          result.current.handleUploadChange(event);
+        });
+
+        expect(result.current.uploadDialog?.props.title).toBe('Save Conflict');
+        expect(event.target.assignments).toEqual(['']);
+      });
+
+      it('clears value even when no campaign is selected', async () => {
+        const { result } = renderHook(() => useCharacterManagement());
+        const event = createTrackedEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin' }))]);
+
+        await act(async () => {
+          result.current.handleUploadChange(event);
+        });
+
+        expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
+        expect(event.target.assignments).toEqual(['']);
+      });
+    });
+
     // Notice-vs-conflict button kinds (improve 2026-12-07 run BR): the
     // success/error faces are single-CTA notices — the mounted dialog carries
     // exactly ONE button (no Cancel in the DOM, nothing implying an undo).

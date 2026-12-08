@@ -263,4 +263,32 @@ describe('App hidden import input (aria-label pin)', () => {
     // still mounted FIRST in the DOM — only its accessible name is new.
     expect(document.querySelectorAll('input')[0]).toBe(input);
   });
+
+  // Stable-node pin (improve run BR 2026-12-07): the retired key={Date.now()}
+  // remounted this input on EVERY App render, so a pick made against the
+  // detached node (SSE ticks are routine while the OS chooser is open) could
+  // be silently dropped. The node must now survive re-renders — proven by an
+  // expando on the DOM element that a rerender cannot wash off.
+  it('keeps the SAME upload input node across App re-renders', async () => {
+    const { rerender } = render(<App />);
+    await selectCampaign();
+
+    const LABEL = 'Upload character JSON files (multiple allowed)';
+    const input = screen.getByLabelText(LABEL);
+    input.dataset.stabilityProbe = 'same-node';
+
+    // Distinct render timestamps: pre-fix these two renders produced two
+    // different keys and React replaced the node; post-fix the key prop is
+    // gone and the identical DOM element answers both queries.
+    let stamp = 1_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (stamp += 1000));
+    await act(async () => {
+      rerender(<App />);
+    });
+    nowSpy.mockRestore();
+
+    expect(document.querySelectorAll(`input[aria-label="${LABEL}"]`)).toHaveLength(1);
+    expect(screen.getByLabelText(LABEL)).toBe(input);
+    expect(input.dataset.stabilityProbe).toBe('same-node');
+  });
 });

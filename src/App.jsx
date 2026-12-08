@@ -1329,8 +1329,13 @@ function App() {
       {/* Hidden multi-file JSON import lane (CharSummary "Upload" clicks it via
           inputRef). It mounts as the FIRST `input` in the app DOM, so it needs
           an accessible name to keep aria-label locators off invisible elements
-          (2026-11-03 QA backlog). */}
-      <input key={Date.now()} type="file" accept=".json" multiple ref={inputRef} onChange={handleUploadChange} hidden aria-label="Upload character JSON files (multiple allowed)" />
+          (2026-11-03 QA backlog). NO key prop (improve run BR 2026-12-07): the
+          old key={Date.now()} remounted the node on every App render, so a pick
+          made against a detached input (SSE ticks are routine while the OS
+          chooser is open) could be silently dropped. This node is now stable
+          for the life of the shell; handleUploadChange clears its value after
+          each pick instead, which is what re-picking the same file needs. */}
+      <input type="file" accept=".json" multiple ref={inputRef} onChange={handleUploadChange} hidden aria-label="Upload character JSON files (multiple allowed)" />
       <div className="app-body">
         <SidebarShell
           campaignName={campaignName}

@@ -194,7 +194,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **[2026-12-07 run BR] Hidden upload input remounts on every render (`key={Date.now()}`, `App.jsx:1333`).** Each App re-render (SSE ticks are routine while the OS picker is open) replaces the `input[type=file]` DOM node; a file chosen against a detached node can be silently dropped with zero feedback (witnessed once via a synthetic setFiles leg — harness-ambiguous, never reproduced through the real chooser, so NOT filed as a bug). Suggested hardening: keep ONE stable input and clear it in the change handler (`event.target.value = ''`) instead of keying by render timestamp. File: `src/App.jsx` (:1333) + `useCharacterManagement.js` `handleUploadChange`.
 
 
 

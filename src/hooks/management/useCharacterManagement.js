@@ -136,7 +136,22 @@ function useCharacterManagement(campaignName) {
     setActiveCharacter(null);
   };
 
+  // Thin wrapper around the import body (improve run BR 2026-12-07): the
+  // hidden input is ONE stable DOM node (the App render no longer remounts it
+  // with key={Date.now()}), so the change handler must fully deselect it
+  // after every pick — otherwise re-picking the SAME file fires no change
+  // event at all (value unchanged). The `finally` covers EVERY exit: the
+  // success face, each fail-closed refusal, and the save/conflict branch, so
+  // a bad file can be re-picked and re-surfaces its named notice.
   const handleUploadChange = async (event) => {
+    try {
+      await processUpload(event);
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  const processUpload = async (event) => {
     const files = Array.from(event.target.files || []);
     if (files.length === 0) return;
     if (!campaignName) {
