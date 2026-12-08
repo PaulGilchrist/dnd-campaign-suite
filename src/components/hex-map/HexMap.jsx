@@ -1058,7 +1058,6 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     horseback={travelMgmt.horseback}
                     onToggleHorseback={travelMgmt.toggleHorseback}
                     forcedMarchHours={travelMgmt.forcedMarchHours}
-                    exhaustionMultiplier={travelMgmt.exhaustionMultiplier}
                     partyHasMaxExhaustion={travelMgmt.partyHasMaxExhaustion}
                 />
 

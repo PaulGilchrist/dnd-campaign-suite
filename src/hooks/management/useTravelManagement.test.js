@@ -24,7 +24,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
   applyExhaustionSpeedPenaltyToBudget: vi.fn((budget, stacks) => (
     stacks <= 0 ? budget : Math.floor(Math.pow(5 / 6, stacks) * budget)
   )),
-  getExhaustionMultiplierPercent: vi.fn((hours) => Math.round(Math.pow(5 / 6, hours) * 100)),
 }));
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
@@ -109,7 +108,7 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
   hasSelfRestoration: vi.fn(() => false),
 }));
 
-const { calculatePath, getDailyHexBudget, getHexMoveCostWithRoad, applyExhaustionSpeedPenaltyToBudget, getExhaustionMultiplierPercent } = await import('../../services/campaign/travelService.js');
+const { calculatePath, getDailyHexBudget, getHexMoveCostWithRoad, applyExhaustionSpeedPenaltyToBudget } = await import('../../services/campaign/travelService.js');
 const { shouldTriggerEvent, generateRandomEvent } = await import('../../services/campaign/randomEventService.js');
 const { generateEncounterSuggestions } = await import('../../services/encounters/encounterGenerator.js');
 const { getRuntimeValue, setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
@@ -145,7 +144,6 @@ describe('useTravelManagement', () => {
     applyExhaustionSpeedPenaltyToBudget.mockImplementation((b, stacks) => (
       stacks <= 0 ? b : Math.floor(Math.pow(5 / 6, stacks) * b)
     ));
-    getExhaustionMultiplierPercent.mockImplementation((h) => Math.round(Math.pow(5 / 6, h) * 100));
     shouldTriggerEvent.mockReturnValue(false);
     generateRandomEvent.mockReturnValue({ type: 'encounter', title: 'Random Event' });
     generateEncounterSuggestions.mockReturnValue([]);
@@ -188,7 +186,6 @@ describe('useTravelManagement', () => {
       expect(s.paceInfo).toEqual({ id: 'normal', name: 'Normal' });
       expect(s.eventFrequency).toBe('normal');
       expect(s.rerollsRemaining).toBe(3);
-      expect(s.exhaustionMultiplier).toBe(100);
       expect(s.partyHasMaxExhaustion).toBe(false);
     });
 
@@ -529,9 +526,8 @@ describe('useTravelManagement', () => {
   });
 
   describe('forcedMarch', () => {
-    it('adds exhaustion through the runtime store, re-pays the budget, and drops the multiplier', () => {
+    it('adds exhaustion through the runtime store, re-pays the budget, and tells the stored-budget story', () => {
       const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.exhaustionMultiplier).toBe(100);
 
       let returned;
       act(() => { returned = result.current.forcedMarch(); });
@@ -540,13 +536,17 @@ describe('useTravelManagement', () => {
       expect(result.current.forcedMarchHours).toBe(1);
       expect(result.current.dayExhausted).toBe(false);
       expect(result.current.accruedCost).toBe(0);
-      expect(result.current.lastMessage).toContain('Forced march');
       // Seam contract: exhaustion rides the runtime store per character
       // (the store is the only path to the character sheets).
       expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'exhaustionLevel', 1, 'test-campaign');
-      // Derived multiplier follows the new hours (budget math per-stack is the
+      // Budget-honesty (backlog 2026-12-08 BW): the message quotes the hex
+      // numbers of the stored budget the press wrote (6 → floor(6×5/6)=5),
+      // never a (5/6)^hours percent (budget math per-stack is the
       // forced-march-budget sibling's lane).
-      expect(result.current.exhaustionMultiplier).toBe(Math.round(Math.pow(5 / 6, 1) * 100));
+      expect(result.current.dailyBudget).toBe(5);
+      expect(result.current.lastMessage).toBe(
+        'Forced march — 1 exhaustion added to all party members. Daily budget reduced from 6 to 5 hexes.'
+      );
     });
 
     it('returns false and shows the refusal when a character has max exhaustion', () => {
@@ -583,7 +583,7 @@ describe('useTravelManagement', () => {
   // (prefix-matched) while maxed; every other message passes through. The
   // three cells below are the swap truth table (max × prefix).
   describe('stale-march copy display gate (backlog 2026-10-30-AN)', () => {
-    const SUCCESS_COPY = 'Forced march — 1 exhaustion added to all party members. Daily budget reduced to 33%.';
+    const SUCCESS_COPY = 'Forced march — 1 exhaustion added to all party members. Daily budget reduced from 1 to 0 hexes.';
     const REFUSAL_COPY = 'Cannot forced march — a party member has reached maximum exhaustion.';
     const seedMessage = (text) => getStore('campaign').set('travel-lastMessage', text);
     const seedLevel = (level) =>

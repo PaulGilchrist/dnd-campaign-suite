@@ -217,7 +217,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run BW) Travel panel budget honesty:** the `Budget <left> left <accrued> / <total>` row and the FM `Daily budget: N%` chip are computed independently; when they disagree (the filed dedupe bug's face) the panel shows `0.0 / 3` beside `83%`. Even post-fix, render the percent chip FROM the effective budget rather than `getExhaustionMultiplierPercent(hours)` so the two rows can never tell different stories.
 
 
 

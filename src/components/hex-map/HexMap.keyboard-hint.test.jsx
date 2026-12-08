@@ -116,7 +116,7 @@ function setupMocks() {
         lastMessage: null, pendingEvent: null, eventFrequency: 'normal',
         rerollsRemaining: 3, currentPosition: null, remainingSteps: [],
         paceInfo: { id: 'normal', name: 'Normal' }, hexesRemaining: 0, horseback: false,
-        forcedMarchHours: 0, exhaustionMultiplier: 100, partyHasMaxExhaustion: false,
+        forcedMarchHours: 0, partyHasMaxExhaustion: false,
         isTravelActive: false, startPlanning: vi.fn(), cancelTravel: vi.fn(),
         setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(), changePace: vi.fn(),
         advanceOneHex: vi.fn(() => ({ moved: false })), forceCamp: vi.fn(), forcedMarch: vi.fn(),

@@ -49,7 +49,6 @@ const makeProps = (overrides = {}) => ({
   horseback: false,
   onToggleHorseback: vi.fn(),
   forcedMarchHours: 0,
-  exhaustionMultiplier: 100,
   partyHasMaxExhaustion: false,
   ...overrides,
 });
@@ -193,13 +192,14 @@ describe('TravelPanel', () => {
         disabled: ['Select a destination'],
       },
       {
-        label: 'forced march status shows stacks and daily-budget bytes (never speed)',
-        // 3 stacks → 58% is the real budget multiplier ((5/6)^3, travelService
-        // getExhaustionMultiplierPercent — same math the budget-shrink helper
-        // uses). Backlog 2026-11-11 JU: copy is budget-framed.
-        props: { forcedMarchHours: 3, exhaustionMultiplier: 58 },
-        visible: ['3 / 6 stacks', 'Daily budget: 58%'],
-        absentText: ['Speed: 58%'],
+        label: 'forced march status shows stacks and the stored daily budget (never speed, never a law-percent)',
+        // Backlog 2026-12-08 BW: the chip reads the SAME stored `dailyBudget`
+        // prop the Budget rows render (here 2 of a 2-spent day), so the two
+        // surfaces are one byte and can never disagree. The old chip walked
+        // getExhaustionMultiplierPercent(3)=69% independently — pinned absent.
+        props: { forcedMarchHours: 3, dailyBudget: 2, accruedCost: 2 },
+        visible: ['3 / 6 stacks', 'Daily budget: 2 hexes', '2.0 / 2'],
+        absentText: ['Speed:', 'Daily budget: 69%', 'Daily budget: 58%'],
       },
     ])('$label', ({ props, visible = [], enabled = [], disabled = [], absentText = [], absentButtons = [] }) => {
       renderPanel(props);
@@ -333,6 +333,43 @@ describe('TravelPanel', () => {
       renderPanel({ terrain, travelPace });
       expect(screen.getByText('Next hex')).toBeInTheDocument();
       expect(screen.getByText(time)).toBeInTheDocument();
+    });
+  });
+
+  describe('FM chip is the stored budget byte (backlog 2026-12-08 BW)', () => {
+    // The chip used to render getExhaustionMultiplierPercent(hours) — a
+    // (5/6)^hours law INDEPENDENT of the stored travel-dailyBudget the
+    // Budget rows read, so the panel could show "0.0 / 3" beside "83%".
+    // With floor-steps off the day's bake the two diverge for every base.
+    // Now the chip IS the dailyBudget prop, so agreement is by construction;
+    // each row below pins the stored face beside the old law's number and
+    // asserts the law-percent never appears.
+    const CHIP = /Daily budget: \d+ hex(es)?/;
+
+    it.each([
+      // base 4 → 1 press stores floor(4×5/6)=3 (law said 83%)
+      { hours: 1, dailyBudget: 3, accrued: 0, lawPct: 'Daily budget: 83%' },
+      // storm-baked base 3 → 1 press stores floor(3×5/6)=2 (law said 83%)
+      { hours: 1, dailyBudget: 2, accrued: 0, lawPct: 'Daily budget: 83%' },
+      // base 4 → 2 presses store 2 (law said 69%)
+      { hours: 2, dailyBudget: 2, accrued: 0, lawPct: 'Daily budget: 69%' },
+      // base 2 → 2 presses store 1 — the singular face (follow-up: NOT "1 hexes")
+      { hours: 2, dailyBudget: 1, accrued: 0, lawPct: 'Daily budget: 69%' },
+    ])('hours=$hours budget=$dailyBudget chip shows the stored hexes, never $lawPct',
+      ({ hours, dailyBudget, accrued, lawPct }) => {
+        renderPanel({ forcedMarchHours: hours, dailyBudget, accruedCost: accrued });
+        const chipText = `Daily budget: ${dailyBudget} hex${dailyBudget === 1 ? '' : 'es'}`;
+        expect(screen.getByText(CHIP)).toHaveTextContent(chipText);
+        expect(screen.queryByText(`${dailyBudget === 1 ? 'Daily budget: 1 hexes' : 'Daily budget: 1 hex'}`)).not.toBeInTheDocument();
+        expect(screen.queryByText(lawPct)).not.toBeInTheDocument();
+        // The budget-bar denominator is the SAME byte (one story per press).
+        expect(screen.getByText(`${accrued.toFixed(1)} / ${dailyBudget}`)).toBeInTheDocument();
+      });
+
+    it('hours 0 shows no chip at all (baseline planning face stays bare)', () => {
+      renderPanel({ forcedMarchHours: 0 });
+      expect(screen.queryByText(CHIP)).not.toBeInTheDocument();
+      expect(document.querySelector('.travel-panel-exhaustion')).toBeNull();
     });
   });
 });

@@ -31,7 +31,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
     if (stacks <= 0) return baseBudget;
     return Math.floor(Math.pow(5 / 6, stacks) * baseBudget);
   }),
-  getExhaustionMultiplierPercent: vi.fn((stacks) => Math.round(Math.pow(5 / 6, stacks) * 100)),
 }));
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
@@ -146,7 +145,7 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
       ([key, prop]) => key === 'campaign' && prop === 'travel-dailyBudget');
     expect(budgetWrites.at(-1)[2]).toBe(2);
     expect(new Set(budgetWrites.map(([, , v]) => v))).toEqual(new Set([3, 2]));
-    expect(result.current.lastMessage).toContain('Daily budget reduced to 83%');
+    expect(result.current.lastMessage).toContain('Daily budget reduced from 3 to 2 hexes');
   });
 
   it('second FM stacks off the day budget again (2 → floor(2×5/6)=1), never re-bases from the current weather (old law re-derived floor(4×(5/6)²)=2 and collided)', () => {
@@ -160,7 +159,7 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
 
     expect(result.current.forcedMarchHours).toBe(2);
     expect(result.current.dailyBudget).toBe(1);
-    expect(result.current.lastMessage).toContain('Daily budget reduced to 69%');
+    expect(result.current.lastMessage).toContain('Daily budget reduced from 2 to 1 hex.');
   });
 
   it('FM refuses (returns false, zero exhaustion writes) when the day budget is already 0 — the one value the 5/6 step cannot reduce', () => {

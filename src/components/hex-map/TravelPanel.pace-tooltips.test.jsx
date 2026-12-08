@@ -46,7 +46,6 @@ const makeProps = (overrides = {}) => ({
   horseback: false,
   onToggleHorseback: vi.fn(),
   forcedMarchHours: 0,
-  exhaustionMultiplier: 100,
   partyHasMaxExhaustion: false,
   ...overrides,
 });

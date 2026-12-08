@@ -37,7 +37,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
   applyExhaustionSpeedPenaltyToBudget: vi.fn((budget, stacks) => (
     stacks <= 0 ? budget : Math.floor(Math.pow(5 / 6, stacks) * budget)
   )),
-  getExhaustionMultiplierPercent: vi.fn((hours) => Math.round(Math.pow(5 / 6, hours) * 100)),
 }));
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({

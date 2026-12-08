@@ -69,7 +69,7 @@ vi.mock('./EventDialog.jsx', () => ({
 // TravelPanel mock exposes forwarded travel state as readable spans and buttons only for the
 // commands exercised in this file (advance click is owned by HexMap.travel.test.jsx).
 vi.mock('./TravelPanel.jsx', () => ({
-    default: ({ isTravelActive, onAdvance, onForceCamp, onForcedMarch, onReRollWeather, eventFrequency, horseback, forcedMarchHours, exhaustionMultiplier, partyHasMaxExhaustion }) =>
+    default: ({ isTravelActive, onAdvance, onForceCamp, onForcedMarch, onReRollWeather, eventFrequency, horseback, forcedMarchHours, dailyBudget, partyHasMaxExhaustion }) =>
         <div data-testid="travel-panel">
             {isTravelActive && <>
                 <button data-testid="btn-advance" onClick={onAdvance}>Advance</button>
@@ -79,7 +79,7 @@ vi.mock('./TravelPanel.jsx', () => ({
                 <span data-testid="event-frequency">{eventFrequency}</span>
                 <span data-testid="horseback">{horseback ? 'true' : 'false'}</span>
                 <span data-testid="forced-march-hours">{forcedMarchHours}</span>
-                <span data-testid="exhaustion-multiplier">{exhaustionMultiplier}</span>
+                <span data-testid="travel-daily-budget">{dailyBudget}</span>
                 <span data-testid="party-max-exhaustion">{partyHasMaxExhaustion ? 'true' : 'false'}</span>
             </>}
         </div>,
@@ -209,7 +209,7 @@ function makeTravelMgmt(overrides = {}) {
         currentPosition: null, remainingSteps: [],
         paceInfo: { id: 'normal', name: 'Normal' },
         hexesRemaining: 0, horseback: false, forcedMarchHours: 0,
-        exhaustionMultiplier: 100, partyHasMaxExhaustion: false,
+        partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
         setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
@@ -525,7 +525,7 @@ describe('HexMap event & command wiring', () => {
                 isTravelActive,
                 horseback: true,
                 forcedMarchHours: 6,
-                exhaustionMultiplier: 50,
+                dailyBudget: 50,
                 partyHasMaxExhaustion: true,
                 eventFrequency: 'frequent',
             }));
@@ -538,7 +538,7 @@ describe('HexMap event & command wiring', () => {
                 expect(screen.getByTestId('event-frequency')).toHaveTextContent('frequent');
                 expect(screen.getByTestId('horseback')).toHaveTextContent('true');
                 expect(screen.getByTestId('forced-march-hours')).toHaveTextContent('6');
-                expect(screen.getByTestId('exhaustion-multiplier')).toHaveTextContent('50');
+                expect(screen.getByTestId('travel-daily-budget')).toHaveTextContent('50');
                 expect(screen.getByTestId('party-max-exhaustion')).toHaveTextContent('true');
             } else {
                 expect(screen.queryByTestId('btn-advance')).not.toBeInTheDocument();

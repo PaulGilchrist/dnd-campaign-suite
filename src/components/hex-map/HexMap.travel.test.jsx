@@ -141,7 +141,7 @@ function makeTravelMgmt(overrides = {}) {
         currentPosition: null, remainingSteps: [],
         paceInfo: { id: 'normal', name: 'Normal' },
         hexesRemaining: 0, horseback: false, forcedMarchHours: 0,
-        exhaustionMultiplier: 100, partyHasMaxExhaustion: false,
+        partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
         setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),

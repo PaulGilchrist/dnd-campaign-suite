@@ -9,7 +9,6 @@ import {
   TRAVEL_PACES,
   EXHAUSTION_LEVELS,
   applyExhaustionSpeedPenaltyToBudget,
-  getExhaustionMultiplierPercent,
 } from '../../services/campaign/travelService.js';
 import {
   shouldTriggerEvent,
@@ -744,7 +743,11 @@ export default function useTravelManagement({
     setDayExhausted(false);
     setAccruedCost(0);
     setDailyBudget(penalizedBudget);
-    setLastMessage(`Forced march — 1 exhaustion added to all party members. Daily budget reduced to ${getExhaustionMultiplierPercent(forcedMarchHours + 1)}%.`);
+    // Budget-honesty (backlog 2026-12-08 BW): the message quotes the SAME
+    // hex numbers the press writes — never a (5/6)^hours percent that could
+    // disagree with the stored travel-dailyBudget the panel rows read.
+    // Pluralization follows the app-wide inline `=== 1` ternary idiom.
+    setLastMessage(`Forced march — 1 exhaustion added to all party members. Daily budget reduced from ${dayBudget} to ${penalizedBudget} hex${penalizedBudget === 1 ? '' : 'es'}.`);
     return true;
   }, [partyHasMaxExhaustion, addExhaustionToAll, dailyBudget, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -831,7 +834,6 @@ export default function useTravelManagement({
     hexesRemaining,
     horseback,
     forcedMarchHours,
-    exhaustionMultiplier: getExhaustionMultiplierPercent(forcedMarchHours),
     partyHasMaxExhaustion: partyAtMax,
     isTravelActive,
     proposedBy: tripStampLabel(tripOwnerStampValue),

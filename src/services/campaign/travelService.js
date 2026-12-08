@@ -53,10 +53,6 @@ export function applyExhaustionSpeedPenaltyToBudget(baseBudget, exhaustionStacks
   return Math.floor(Math.pow(EXHAUSTION_SPEED_MULTIPLIER, exhaustionStacks) * baseBudget);
 }
 
-export function getExhaustionMultiplierPercent(exhaustionStacks) {
-  return Math.round(Math.pow(EXHAUSTION_SPEED_MULTIPLIER, exhaustionStacks) * 100);
-}
-
 export function getHexTravelTime(terrainType, paceId, horseback = false) {
   const pace = TRAVEL_PACES.find(p => p.id === paceId);
   if (!pace) return null;

@@ -8,7 +8,6 @@ import {
   EXHAUSTION_SPEED_MULTIPLIER,
   EXHAUSTION_LEVELS,
   applyExhaustionSpeedPenaltyToBudget,
-  getExhaustionMultiplierPercent,
   getHexTravelTime,
   getHexMoveCostWithRoad,
   getDailyHexBudget,
@@ -101,15 +100,6 @@ describe('travelService', () => {
       expect(applyExhaustionSpeedPenaltyToBudget(12, 1)).toBe(10); // floor(10.0)
       expect(applyExhaustionSpeedPenaltyToBudget(12, 2)).toBe(8);  // floor(8.33)
       expect(applyExhaustionSpeedPenaltyToBudget(12, 3)).toBe(6);  // floor(6.94)
-    });
-  });
-
-  describe('getExhaustionMultiplierPercent', () => {
-    it('should return 100 at 0 stacks and rounded percentages up to the max level', () => {
-      expect(getExhaustionMultiplierPercent(0)).toBe(100);
-      expect(getExhaustionMultiplierPercent(1)).toBe(83); // round(83.33)
-      expect(getExhaustionMultiplierPercent(2)).toBe(69); // round(69.44)
-      expect(getExhaustionMultiplierPercent(6)).toBe(33); // round(33.49), 6 = EXHAUSTION_LEVELS
     });
   });
 

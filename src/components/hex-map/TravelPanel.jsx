@@ -87,12 +87,17 @@ function TravelExtremeWeatherBanner({ weather, travelBlocked, onForceCamp }) {
 // `travel-dailyBudget` one ×5/6 floor step off the value the arm/camp/pace
 // seam baked (floor(dayBudget × 5/6) per stack) — it never re-bakes the day's
 // budget from the current weather (same-day trips share the pool;
-// bug-forced-march-budget-dedupe-zero-penalty). The percent comes from
-// getExhaustionMultiplierPercent — the (5/6)^stacks law the presses walk —
-// so this row and `travel-dailyBudget` tell one story. Never phrase it as a
-// speed cut (retired per-hex helper backlog 2026-11-11 JU).
-function TravelForcedMarchStatus({ forcedMarchHours, exhaustionMultiplier }) {
+// bug-forced-march-budget-dedupe-zero-penalty). Backlog 2026-12-08 BW: the
+// chip reads the STORED `dailyBudget` — the SAME prop the Budget rows render —
+// so the two surfaces are the same byte and can never tell different stories
+// (the old percent chip walked the (5/6)^hours law independently and showed
+// "83%" beside a stored "0.0 / 3"). Never phrase it as a speed cut (retired
+// per-hex helper backlog 2026-11-11 JU).
+function TravelForcedMarchStatus({ forcedMarchHours, dailyBudget }) {
   if (!(forcedMarchHours > 0)) return null;
+  // resolveInitialTravelState can park the lazy getter in the synced value
+  // until a bake lands — resolve it like buildPublishSnapshot does.
+  const budget = typeof dailyBudget === 'function' ? dailyBudget() : dailyBudget;
   return (
     <div className="travel-panel-exhaustion">
       <span className="travel-exhaustion-label">
@@ -100,7 +105,7 @@ function TravelForcedMarchStatus({ forcedMarchHours, exhaustionMultiplier }) {
       </span>
       <span className="travel-exhaustion-value">{forcedMarchHours} / 6 stacks</span>
       <span className="travel-exhaustion-budget">
-        <i className="fa-solid fa-hourglass-half"></i> Daily budget: {exhaustionMultiplier}%
+        <i className="fa-solid fa-hourglass-half"></i> Daily budget: {budget} hex{budget === 1 ? '' : 'es'}
       </span>
     </div>
   );
@@ -301,7 +306,6 @@ function TravelPanel({
   horseback,
   onToggleHorseback,
   forcedMarchHours,
-  exhaustionMultiplier,
   partyHasMaxExhaustion,
 }) {
   const panelRef = useRef(null);
@@ -420,7 +424,7 @@ function TravelPanel({
 
       <TravelForcedMarchStatus
         forcedMarchHours={forcedMarchHours}
-        exhaustionMultiplier={exhaustionMultiplier}
+        dailyBudget={dailyBudget}
       />
 
       {/* Weather section */}

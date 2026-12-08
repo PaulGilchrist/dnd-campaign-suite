@@ -28,7 +28,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
     if (stacks <= 0) return baseBudget;
     return Math.floor(Math.pow(5 / 6, stacks) * baseBudget);
   }),
-  getExhaustionMultiplierPercent: vi.fn((stacks) => Math.round(Math.pow(5 / 6, stacks) * 100)),
 }));
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
@@ -117,7 +116,7 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
     expect(returned).toBe(true);
     expect(result.current.forcedMarchHours).toBe(1);
     expect(result.current.dailyBudget).toBe(3); // floor(4 × 5/6), NOT 4
-    expect(result.current.lastMessage).toContain('Daily budget reduced to 83%');
+    expect(result.current.lastMessage).toContain('Daily budget reduced from 4 to 3 hexes');
   });
 
   it('second Forced March stacks the penalty on the day budget (hours 1 → 2, budget floor(3×5/6)=2)', () => {
@@ -131,7 +130,7 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
 
     expect(result.current.forcedMarchHours).toBe(2);
     expect(result.current.dailyBudget).toBe(2); // floor(3 × 5/6) off the day's penalized budget
-    expect(result.current.lastMessage).toContain('Daily budget reduced to 69%');
+    expect(result.current.lastMessage).toContain('Daily budget reduced from 3 to 2 hexes');
   });
 
   it('Camp from hours=1 clears the penalty on the fresh day (budget → un-penalized 4)', () => {
