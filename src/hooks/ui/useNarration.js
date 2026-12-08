@@ -234,8 +234,12 @@ export default function useNarration(campaignName) {
             askAiNarrate({ campaignName, event: { type: 'round', round: 1 } }).then((result) => {
                 if (!result.ok) console.error('[narration] warm-up:', result.code, result.error);
             });
+            // The status route's `reachable` is the nested probe OBJECT
+            // ({reachable:false, reason}) whenever configured — never a
+            // boolean; bare truthiness coerced the down face dead (run BT
+            // bug). Same read as AiConfigRow's AiStatusBadge.
             getAiStatus(campaignName)
-                .then((status) => setAiReady(!!(status.configured && status.reachable)))
+                .then((status) => setAiReady(!!(status.configured && status.reachable?.reachable)))
                 .catch(() => setAiReady(false));
         }
     }, [campaignName, queue]);

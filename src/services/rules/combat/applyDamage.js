@@ -479,7 +479,47 @@ async function revertPolymorphIfBufferDepleted(creature, campaignName) {
   }
 }
 
-function applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignName, rawDamage, finalDamage }) {
+// The app's "no data" HP fingerprint (liveTargetHp.storedNumber /
+// initiativeService.hpNumber idiom): '' / non-numeric / absent are null —
+// "this source carries no HP truth". 0 stays data (zero-is-data law).
+function hpNumber(value) {
+  if (value == null || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+// THIN-BUCKET DAMAGE ANCHOR (bug-thin-bucket-player-damage-silently-lost,
+// 2026-12-08): a player bucket carrying NO `currentHitPoints` is a legitimate
+// thin shape — the max-only `{hitPoints}` mount bake is exactly what the enter
+// seam gives the AUTO-MOUNTED sheet character — and the old no-fallback read
+// made every committed monster HIT absorb ZERO damage: zero HP, zero rows,
+// zero feedback, one console red. Mirrors the row-fallback lineage the app
+// already adopted for this shape — the display twin resolveLiveTargetHp
+// (bucket current → row current), the commit-lane twin fixed by 2feea79d2
+// (auraOfVitalityHandler.targetHpValues bucket-first + row fallback), and the
+// enter-seam re-bake twin resolvePlayerRowHpTruth (initiativeService.js, which
+// resolves a max-only bucket's current half to the max ⇒ full HP). Precedence:
+// the combatSummary row `currentHp` FIRST (the real-HP re-bake law — rows
+// carry REAL HP at bake), then the maxes read as at-full-HP (bucket
+// `hitPoints`, row `maxHp`). Returns the resolved value plus its source label
+// so the seed belt never misnames where the anchor came from; null ⇒ NO source
+// carries truth. The damage write below seeds `currentHitPoints` back into the
+// bucket, so a second hit rides the normal lane — one canonical shape, no
+// compat branch.
+function resolvePlayerDamageAnchor(creature, campaignName) {
+  const sources = [
+    { source: 'the combatSummary row currentHp', value: creature.currentHp },
+    { source: 'the bucket hitPoints max', value: getRuntimeValue(creature.name, 'hitPoints', campaignName) },
+    { source: 'the combatSummary row maxHp', value: creature.maxHp },
+  ];
+  for (const candidate of sources) {
+    const num = hpNumber(candidate.value);
+    if (num !== null) return { anchor: num, source: candidate.source };
+  }
+  return null;
+}
+
+function applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName }) {
   // #1185 FIXED: pass campaignName for arity CONSISTENCY with siblings
   // (:432/:443/:753). Honest caveat: getRuntimeValue is arity-2
   // (useRuntimeState.js:63) — this 3rd arg is structurally discarded, exactly
@@ -487,21 +527,39 @@ function applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignNam
   // cross-campaign isolation is the deferred infra item (#1520 unify call);
   // the shadow-read risk is store-wide, never site-specific.
   const storedCurrentHp = getRuntimeValue(creature.name, 'currentHitPoints', campaignName);
-  if (storedCurrentHp == null) {
-    const store = getStore(creature.name);
-    const storeKeys = [...store.keys()];
-    console.error(`[applyDamage] currentHitPoints not found for "${creature.name}"`, {
-      creatureNameChars: JSON.stringify(creature.name),
-      campaignName,
-      storeKeys,
-      creatureType: creature.type,
-      rawDamage,
-      finalDamage,
-    });
-    throw new Error(`currentHitPoints not found for ${JSON.stringify(creature.name)}`);
+  let oldHp = hpNumber(storedCurrentHp);
+  if (oldHp === null) {
+    const resolved = resolvePlayerDamageAnchor(creature, campaignName);
+    if (resolved === null) {
+      const store = getStore(creature.name);
+      const storeKeys = [...store.keys()];
+      console.error(`[applyDamage] currentHitPoints not found for "${creature.name}"`, {
+        creatureNameChars: JSON.stringify(creature.name),
+        campaignName,
+        storeKeys,
+        creatureType: creature.type,
+        rawDamage,
+        finalDamage,
+      });
+      // VISIBLE REFUSAL (bug-thin-bucket-player-damage-silently-lost): the
+      // throw alone was console-only silence — the Done-press lane commits no
+      // rows past this point (handlePlainDamage.js), so the campaign log kept
+      // showing an adjudicated attack with no consequence. This choke is
+      // shared by EVERY damage path, so the refusal is recorded here: the
+      // adjudication stays honest even when a caller swallows the rejection.
+      addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'damage_refused',
+        characterName: creature.name,
+        sourceName: attackerName || null,
+        description: `Damage refused: could not resolve ${creature.name}'s current Hit Points (neither the runtime bucket's currentHitPoints/hitPoints nor the combatSummary row carries a usable value) — ${finalDamage} damage from ${attackerName || 'the attack'} was NOT applied. Open ${creature.name}'s character sheet to initialize HP, then replay the attack.`,
+        timestamp: Date.now(),
+      }).catch((e) => { console.error('[applyDamage] Error logging refused damage:', e); });
+      throw new Error(`currentHitPoints not found for ${JSON.stringify(creature.name)}`);
+    }
+    console.warn(`[applyDamage] ${creature.name} has no runtime currentHitPoints — anchoring the ${finalDamage} damage on ${resolved.source} (${resolved.anchor} HP); the HP write below seeds the bucket (bug-thin-bucket-player-damage-silently-lost)`);
+    oldHp = resolved.anchor;
   }
-
-  const oldHp = storedCurrentHp;
   let newHp = Math.max(0, oldHp - damageAfterTempHp);
   const actualDamageTaken = oldHp - newHp;
   // If RE already fired in this damage sequence, don't let follow-up hits re-kill
@@ -1015,9 +1073,11 @@ function stampLastAttack(hit, campaignName) {
 }
 
 // HP application split: players track damage-taking options distinctly from creatures.
-function applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage }) {
+// attackerName rides through ONLY for the refusal-row copy (a named attacker keeps
+// the damage_refused disclosure honest); the happy lanes never read it.
+function applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName }) {
   if (isPlayer) {
-    return applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignName, rawDamage, finalDamage });
+    return applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName });
   }
   return applyCreatureHpDamage(creature, damageAfterTempHp, options, campaignName);
 }
@@ -1118,7 +1178,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
 
   await revertPolymorphIfBufferDepleted(creature, campaignName);
 
-  const { oldHp, newHp, actualDamageTaken } = applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage });
+  const { oldHp, newHp, actualDamageTaken } = applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName });
 
   // SP-107: Sleep ends on a target that takes damage (staged Incapacitated or Unconscious).
   if (actualDamageTaken > 0) {

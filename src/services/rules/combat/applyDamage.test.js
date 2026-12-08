@@ -328,11 +328,30 @@ describe('applyDamageToTarget', () => {
     expect(hpLog('Skeleton')).toBeUndefined();
   });
 
-  it('throws when runtime currentHitPoints is missing for a player target, before any log fires', async () => {
-    stubStore();
-    await expect(applyDamage(makeCs(makeCreature('Monk')), 'Monk', 5, ['Bludgeoning']))
-      .rejects.toThrow('currentHitPoints not found for "Monk"');
-    expect(global.fetch).not.toHaveBeenCalled();
+  // MIGRATED 2026-12-08 (bug-thin-bucket-player-damage-silently-lost): the old pin
+  // locked the bare throw for ANY missing runtime currentHitPoints. A thin bucket is
+  // now resolved via the row/max anchor fallback (full legs pinned in
+  // applyDamage.thinBucket.test.js) — the throw survives ONLY for the true data hole
+  // where no source carries HP truth, and it is no longer silent: a damage_refused
+  // log row commits before the rejection, while zero HP writes and zero hp_change
+  // rows stay the fail-closed face.
+  it('throws for a true HP data hole (no bucket current, no bucket max, no row HP) — after recording a visible damage_refused row', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const hole = makeCreature('Monk', { currentHp: null, maxHp: null });
+      stubStore();
+      await expect(applyDamage(makeCs(hole), 'Monk', 5, ['Bludgeoning'], { attackerName: 'Goblin' }))
+        .rejects.toThrow('currentHitPoints not found for "Monk"');
+      // No HP truth was fabricated and none was written to the victim bucket.
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('Monk', 'currentHitPoints', expect.anything(), CAMPAIGN);
+      const posts = logPosts();
+      expect(posts.some(b => b.type === 'hp_change')).toBe(false);
+      expect(posts.find(b => b.automationType === 'damage_refused')).toEqual(
+        expect.objectContaining({ type: 'automation', automationType: 'damage_refused', characterName: 'Monk', sourceName: 'Goblin' }),
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('removes Frightened/Charmed on real damage with reason bytes per lane, preserving other conditions', async () => {
