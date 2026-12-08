@@ -90,7 +90,7 @@ function selectionHint({ isWorldMap, isCustom, overview, windowRows }) {
             + `(${overview.cols}×${overview.rows} hexes at ${overview.miPerHex} miles per hex). `
             + `Its view, party position and description are kept.`;
     }
-    if (isCustom) return 'Type the atlas window directly; columns follow the square-board law (rows × √3/2).';
+    if (isCustom) return 'Type the atlas window directly; columns follow the square-board law (rows × √3/2) and the row must be EVEN — the lattice\'s rectangle tiling has a 2-row period.';
     return `${hexColsForSquare(windowRows)} hexes × ${windowRows} hexes at 6 miles per hex`;
 }
 

@@ -1,11 +1,11 @@
 // @maintained-by-ai
 // ─── Lane: whole-doc PUT gridSize clamp (backlog JII 2026-11-21) ───────────────
-// create clamps 5..100 (clampGridSize, maps.js) but the whole-document save
-// lane used to store any integer VERBATIM — a gridSize of 110 lived on disk, so
+// create clamps 5..150 (clampGridSize, maps.js) but the whole-document save
+// lane used to store any integer VERBATIM — a gridSize of 160 lived on disk, so
 // the fog-iteration blow-up the create clamp guards (0..gridSize-1 per render)
 // was reachable through PUT: two rules for one field. The PUT now runs the
 // same clampGridSize helper before the write. In-range values (boundaries 5
-// and 100) store verbatim; out-of-range clamp (110→100, 2→5); the GET, the
+// and 150) store verbatim; out-of-range clamp (160→150, 2→5); the GET, the
 // SSE echo AND the 200 response body (KKK 2026-11-21 honest echo: `gridSize`
 // carries the stored value, `clamped` flags a replaced request number) all
 // carry the stored (clamped) value; a body that OMITS the key
@@ -100,8 +100,8 @@ describe('maps PUT — gridSize clamp parity with create (JII 2026-11-21)', () =
     it.each([
         ['in-range 20 stores verbatim', 20, 20],
         ['lower boundary 5 stores verbatim', 5, 5],
-        ['upper boundary 100 stores verbatim', 100, 100],
-        ['110 clamps to 100', 110, 100],
+        ['upper boundary 150 stores verbatim', 150, 150],
+        ['160 clamps to 150', 160, 150],
         ['2 clamps to 5', 2, 5],
     ])('%s', async (_label, sent, expected) => {
         seedIndoor();
@@ -137,14 +137,14 @@ describe('maps PUT — gridSize clamp parity with create (JII 2026-11-21)', () =
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/maps/grid-map')
             .send({
-                type: 'outdoor', displayName: 'Grid Map', gridSize: 110,
+                type: 'outdoor', displayName: 'Grid Map', gridSize: 160,
                 terrain: {}, rivers: [], roads: [], pois: [],
-                partyPosition: { q: 3, r: 4 },
+                partyPosition: { col: 3, row: 4 },
             });
         expect(res.status).toBe(200);
-        expect(JSON.parse(MOCK_FS.get(FILE)).gridSize).toBe(100);
+        expect(JSON.parse(MOCK_FS.get(FILE)).gridSize).toBe(150);
         // The outdoor save lane echoes the stored value too.
-        expect(res.body.gridSize).toBe(100);
+        expect(res.body.gridSize).toBe(150);
         expect(res.body.clamped).toBe(true);
     });
 
@@ -155,16 +155,16 @@ describe('maps PUT — gridSize clamp parity with create (JII 2026-11-21)', () =
             .put('/api/campaigns/test-campaign/maps/grid-map')
             .send({
                 displayName: 'Grid Map', name: 'grid-map', type: 'indoor',
-                gridSize: 110, walls: [], placedItems: [], players: [],
-                revealed: ['50,50', '105,3'],
+                gridSize: 160, walls: [], placedItems: [], players: [],
+                revealed: ['50,50', '155,3'],
             });
         expect(res.status).toBe(200);
 
         const saved = JSON.parse(MOCK_FS.get(FILE));
-        expect(saved.gridSize).toBe(100);
-        expect(res.body.gridSize).toBe(100);
+        expect(saved.gridSize).toBe(150);
+        expect(res.body.gridSize).toBe(150);
         expect(res.body.clamped).toBe(true);
-        // 105,3 is out of bounds for the clamped 100-grid — pruned, not stored.
+        // 155,3 is out of bounds for the clamped 150-grid — pruned, not stored.
         expect(saved.revealed).toEqual(['50,50']);
     });
 
@@ -194,11 +194,11 @@ describe('maps PUT — gridSize clamp parity with create (JII 2026-11-21)', () =
     it('the 200 body reports the clamped value, never the requested one (honest-response doctrine)', async () => {
         seedIndoor();
 
-        const res = await putIndoor({ gridSize: 110 });
+        const res = await putIndoor({ gridSize: 160 });
         expect(res.status).toBe(200);
         expect(res.body.message).toBe('Map saved successfully');
-        expect(res.body.gridSize).toBe(100);
-        expect(res.body).not.toMatchObject({ gridSize: 110 });
+        expect(res.body.gridSize).toBe(150);
+        expect(res.body).not.toMatchObject({ gridSize: 160 });
         expect(res.body.clamped).toBe(true);
     });
 });

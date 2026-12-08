@@ -172,6 +172,16 @@ describe('maps POST /api/campaigns/:campaign/maps/carve', () => {
         expect(res.body.error).toContain('5-150');
     });
 
+    it('refuses an ODD custom row — the 2-row lattice period shear law', async () => {
+        const res = await request(createTestApp())
+            .post('/api/campaigns/test-campaign/maps/carve')
+            .send({ col: 0, row: 13, rows: 50, name: 'Odd Row' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain('EVEN row');
+        expect(res.body.error).toContain('2-row period');
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
+    });
+
     it('refuses a non-integer custom window', async () => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps/carve')
@@ -327,6 +337,49 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
 });
 
 describe('carveAtlasWindow (pure slice)', () => {
+  // The 2-row-period shear law (owner bug report 2026-12-08): translating the
+  // stored keys by an EVEN row shift is an exact lattice translation — stored
+  // river/road chains stay contiguous; an ODD shift shears the local frame and
+  // fragments them (the Icewind Dale carve at odd row 13 rendered one river as
+  // 59 disconnected stubs). Pinned against the real published atlas so the law
+  // can never regress silently.
+  it('even-row slicing preserves chain continuity; odd-row slicing fragments (why the route refuses odd rows)', async () => {
+    const fsReal = await vi.importActual('fs');
+    // vitest cwd = repo root; the published atlas is a repo fixture.
+    const atlas = JSON.parse(fsReal.readFileSync('public/data/world-maps/faerun-world.json', 'utf-8'));
+    const { offsetNeighbors } = await import('../../src/services/maps/hexMapUtils.js');
+    const chainCount = (rivers, hexCols, hexRows) => {
+      const set = new Set(rivers);
+      const visited = new Set();
+      let chains = 0;
+      for (const key of rivers) {
+        if (visited.has(key)) continue;
+        chains += 1;
+        const stack = [key];
+        visited.add(key);
+        while (stack.length) {
+          const cur = stack.pop();
+          const [col, row] = cur.split(',').map(Number);
+          for (const n of offsetNeighbors(col, row)) {
+            if (n.col < 0 || n.col >= hexCols || n.row < 0 || n.row >= hexRows) continue;
+            const nk = `${n.col},${n.row}`;
+            if (set.has(nk) && !visited.has(nk)) { visited.add(nk); stack.push(nk); }
+          }
+        }
+      }
+      return chains;
+    };
+    const win = (row0) => carveAtlasWindow(atlas, { col: 101, row: row0, cols: 130, rows: 150 });
+    const even = win(12);
+    const odd = win(13);
+    const evenChains = chainCount(even.rivers, 130, 150);
+    const oddChains = chainCount(odd.rivers, 130, 150);
+    // The source frame holds 4 chains in this window; even slicing keeps exactly
+    // those 4, odd slicing shatters them.
+    expect(evenChains).toBe(4);
+    expect(oddChains).toBeGreaterThan(evenChains);
+  });
+
     it('re-keys terrain, pois and rivers into the window and drops road stubs', () => {
         const sliced = carveAtlasWindow(ATLAS, { col: 2, row: 3, cols: 10, rows: 5 });
         expect(sliced.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '3,4': 'water' });

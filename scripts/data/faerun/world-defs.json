@@ -511,9 +511,9 @@
       "displayName": "Faer\u00fbn \u2014 Icewind Dale & the Spine",
       "rect": [
         1793,
-        200,
+        184,
         4092,
-        2498
+        2483
       ]
     },
     {
@@ -522,9 +522,9 @@
       "displayName": "Faer\u00fbn \u2014 Sword Coast North",
       "rect": [
         2751,
-        200,
+        184,
         5050,
-        2498
+        2483
       ]
     },
     {
@@ -533,9 +533,9 @@
       "displayName": "Faer\u00fbn \u2014 Silver Marches & the Longdike",
       "rect": [
         3675,
-        200,
+        184,
         5973,
-        2498
+        2483
       ]
     },
     {
@@ -566,9 +566,9 @@
       "displayName": "Faer\u00fbn \u2014 Tethyr",
       "rect": [
         3320,
-        2537,
+        2521,
         5618,
-        4835
+        4820
       ]
     },
     {
@@ -621,9 +621,9 @@
       "displayName": "Faer\u00fbn \u2014 Dragon Reach & the Eastern Heartlands",
       "rect": [
         4988,
-        2198,
+        2183,
         7287,
-        4497
+        4481
       ]
     },
     {
@@ -632,9 +632,9 @@
       "displayName": "Faer\u00fbn \u2014 Moonshae Isles & the Trackless Sea",
       "rect": [
         1349,
-        2137,
+        2122,
         3648,
-        4435
+        4420
       ]
     },
     {
@@ -643,9 +643,9 @@
       "displayName": "Faer\u00fbn \u2014 Anauroch, the Great Desert",
       "rect": [
         5041,
-        477,
+        461,
         7340,
-        2775
+        2759
       ]
     }
   ]

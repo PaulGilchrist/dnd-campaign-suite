@@ -95,9 +95,9 @@ describe('GenerateTerrainModal', () => {
 
     it('updates the hex count hint when the grid size changes', () => {
       render(<GenerateTerrainModal {...props} />);
-      expect(screen.getByText(/1800 hexes/)).toBeInTheDocument();
+      expect(screen.getByText(/780 hexes/)).toBeInTheDocument();
       setGridSize('50');
-      expect(screen.getByText(/5000 hexes/)).toBeInTheDocument();
+      expect(screen.getByText(/2150 hexes/)).toBeInTheDocument();
     });
   });
 

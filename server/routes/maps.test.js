@@ -503,7 +503,7 @@ describe('maps - POST /api/campaigns/:campaign/maps', () => {
         expect(res.status).toBe(201);
         const mapPath = `${mapsDir}/huge-map.json`;
         const mapData = JSON.parse(MOCK_FS.get(mapPath));
-        expect(mapData.gridSize).toBe(100);
+        expect(mapData.gridSize).toBe(150);
     });
 
     it('should use default gridSize of 20 when not provided', async () => {

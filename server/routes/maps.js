@@ -1103,6 +1103,16 @@ function resolveCarveWindow(body, sections) {
   if (!Number.isInteger(col) || !Number.isInteger(row) || !Number.isInteger(rows)) {
     return { error: 'Carving a custom window needs integer col, row and rows — or pass a preset id' };
   }
+  // The offset (odd-r) rectangle tiling has a 2-ROW PERIOD: translating the
+  // stored keys by an odd row shift flips every row's half-hex stagger, which
+  // shears the local frame against the source projection and FRAGMENTS the
+  // stored river/road chains (owner bug report 2026-12-08 — the Icewind Dale
+  // carve at odd row 13 rendered one river as 59 disconnected stubs). Even
+  // row shifts are exact lattice translations; odd ones are not expressible
+  // in any integer offset labeling, so the seam refuses them by name.
+  if (row % 2 !== 0) {
+    return { error: `Carving needs an EVEN row — the offset lattice's rectangle tiling has a 2-row period, and an odd row shift shears the board and fragments stored river/road chains (got row ${row})` };
+  }
   return { window: { col, row, rows } };
 }
 

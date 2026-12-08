@@ -175,17 +175,17 @@ describe('maps indoor walls-bounds guard', () => {
             expect(fs.writeFileSync).not.toHaveBeenCalled();
         });
 
-        it('checks against the EFFECTIVE (post-clamp) grid — a clamped 110 stays 100×100 bounds', async () => {
+        it('checks against the EFFECTIVE (post-clamp) grid — a clamped 160 stays 150×150 bounds', async () => {
             seedHallDoc();
 
-            const res = await putMap('hall', storedIndoor(['105,0']));
-            // body gridSize 110 clamps to 100 before the bounds check.
-            const clamped = await putMap('hall', { ...storedIndoor(['105,0']), gridSize: 110 });
+            const res = await putMap('hall', storedIndoor(['155,0']));
+            // body gridSize 160 clamps to 150 before the bounds check.
+            const clamped = await putMap('hall', { ...storedIndoor(['155,0']), gridSize: 160 });
 
-            expect(res.status).toBe(400); // 105 outside the stored 12-grid
+            expect(res.status).toBe(400); // 155 outside the stored 12-grid
             expect(clamped.status).toBe(400);
-            expect(clamped.body.error).toContain('100×100 grid (x 0..99, y 0..99)');
-            expect(clamped.body.error).toContain('"105,0"');
+            expect(clamped.body.error).toContain('150×150 grid (x 0..149, y 0..149)');
+            expect(clamped.body.error).toContain('"155,0"');
         });
     });
 
@@ -277,14 +277,14 @@ describe('maps indoor walls-bounds guard', () => {
             expect(echo.data.walls).toEqual(['5,5']); // broadcast sheds the tail too
         });
 
-        it('the 5..100 clamp counts as a shrink — a legacy 110-doc sheds walls outside the clamped 100 grid', async () => {
-            const legacy = { ...storedIndoor(['3,3', '105,5']), gridSize: 110 };
+        it('the 5..150 clamp counts as a shrink — a legacy 160-doc sheds walls outside the clamped 150 grid', async () => {
+            const legacy = { ...storedIndoor(['3,3', '155,5']), gridSize: 160 };
             seedHallDoc(legacy);
 
-            const res = await putMap('hall', legacy); // re-saves 110, clamps to 100
+            const res = await putMap('hall', legacy); // re-saves 160, clamps to 150
 
             expect(res.status).toBe(200);
-            expect(readStored().gridSize).toBe(100);
+            expect(readStored().gridSize).toBe(150);
             expect(readStored().walls).toEqual(['3,3']);
         });
 
