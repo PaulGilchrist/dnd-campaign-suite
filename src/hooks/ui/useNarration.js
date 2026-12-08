@@ -137,10 +137,22 @@ export default function useNarration(campaignName) {
     // null = not checked this session; true/false = last getAiStatus verdict.
     const [aiReady, setAiReady] = useState(null);
     // Phase 2 engine face: null = not probed this session; true/false = last
-    // Kokoro verdict (probed on the enabling click + refreshed after every
-    // synthesis — never a polling timer).
+    // Kokoro verdict (probed on the enabling click + on every popover Save +
+    // refreshed after every synthesis — never a polling timer).
     const [ttsReady, setTtsReady] = useState(null);
     const modeRef = useRef(mode);
+    // One-shot ENGINE probe (no timers): synthesizes a throwaway sentence to
+    // drive the control's honest engine face. The buffer is discarded, never
+    // spoken; a failure only logs — events fall back to the OS voice until the
+    // engine answers. Fired on the enabling click AND on a popover Save (Save
+    // is a deliberate click — the zero-keystroke-fetch law does not forbid it)
+    // so the tooltip face never goes stale against saved prefs.
+    const probeTtsEngine = useCallback(() => {
+        synthesizeSpeech({ ...readTtsPrefs(), text: 'ok' }).then((result) => {
+            setTtsReady(!!result.ok);
+            if (!result.ok) console.error('[narration] Kokoro probe:', result.error || result.code);
+        });
+    }, []);
     // The campaign's AI config from the runtime store (read-only, the
     // AiDressButton/AiRefineButton precedent): it carries `timeoutMs`, so the
     // narration abort budget matches the campaign's own model budget instead
@@ -238,16 +250,7 @@ export default function useNarration(campaignName) {
             // Web Audio's autoplay gate: this click IS the gesture that lets
             // the page create/resume the AudioContext.
             primeAudioContext();
-            // One-shot ENGINE probe (no timers — mirrors the model warm-up):
-            // synthesizes a throwaway sentence to drive the control's honest
-            // engine face. The buffer is discarded, never spoken; a failure
-            // only logs — events fall back to the OS voice until the engine
-            // answers.
-            const prefs = readTtsPrefs();
-            synthesizeSpeech({ ...prefs, text: 'ok' }).then((result) => {
-                setTtsReady(!!result.ok);
-                if (!result.ok) console.error('[narration] Kokoro probe:', result.error || result.code);
-            });
+            probeTtsEngine();
             // Warm-up: one throwaway completion fired INSIDE this click gesture
             // preloads the model (owner: "slow if not pre-loaded, very quick
             // once loaded"). The sentence is discarded; a failure only logs —
@@ -263,7 +266,7 @@ export default function useNarration(campaignName) {
                 .then((status) => setAiReady(!!(status.configured && status.reachable?.reachable)))
                 .catch(() => setAiReady(false));
         }
-    }, [campaignName, queue]);
+    }, [campaignName, queue, probeTtsEngine]);
 
-    return { mode, setNarrationMode, aiReady, ttsReady };
+    return { mode, setNarrationMode, aiReady, ttsReady, probeTtsEngine };
 }

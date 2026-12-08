@@ -12,7 +12,9 @@
 // The enabling click is also the browser autoplay-policy gesture for
 // speechSynthesis AND the Web Audio context. Prefs are UI prefs (localStorage,
 // ttsEngine.readTtsPrefs) — no validation on keystrokes; the engine answers
-// honestly at synthesis time with the OS-voice fallback.
+// honestly at synthesis time with the OS-voice fallback. Saving the popover
+// re-runs the hook's one-shot engine probe (probeTtsEngine) so the tooltip's
+// engine face tracks the SAVED endpoint without a mode re-cycle.
 
 import { useState } from 'react';
 import { useNarrationControl } from '../../hooks/ui/NarrationContext.js';
@@ -36,7 +38,7 @@ function buildTitle(mode, aiDown, engineDown, engineReady) {
 }
 
 export default function NarrationControl() {
-    const { mode, setNarrationMode, aiReady, ttsReady } = useNarrationControl()
+    const { mode, setNarrationMode, aiReady, ttsReady, probeTtsEngine } = useNarrationControl()
     const meta = MODE_META[mode]
     const aiDown = mode === 'ai' && aiReady === false
     const engineDown = mode === 'ai' && ttsReady === false
@@ -58,6 +60,11 @@ export default function NarrationControl() {
     const saveSettings = () => {
         writeTtsPrefs({ endpoint: endpointDraft, voice: voiceDraft })
         setShowSettings(false)
+        // Save is a deliberate click (the zero-keystroke-fetch law does not
+        // forbid it): re-run the one-shot engine probe against the SAVED prefs
+        // so the tooltip's engine face flips immediately instead of going
+        // stale until the next mode transition re-probes (run BU backlog).
+        probeTtsEngine()
     }
 
     return (

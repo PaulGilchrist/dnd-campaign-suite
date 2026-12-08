@@ -1,8 +1,8 @@
 // NarrationControl (Phase 1+2) — presentation only: the three-state cycle
 // (off → os → ai → off), the icon/aria/title face per mode, the honest
 // AI-unreachable down-face, the Phase 2 engine face in the AI-mode title,
-// the AI-only gear popover (endpoint/voice prefs — persisted on Save, no
-// validation fetches on keystrokes), and the INERT DEFAULT (a bare render
+// the AI-only gear popover (endpoint/voice prefs — persisted on Save, which
+// re-runs the engine probe; no validation fetches on keystrokes), and the INERT DEFAULT (a bare render
 // outside a NarrationProvider — e.g. Initiative unit tests — shows an OFF
 // button that does nothing; the audio lane only exists where a provider
 // mounts). The hook contract behind the provider is mocked; useNarration.test
@@ -22,7 +22,8 @@ const GEAR_LABEL = 'Narration voice settings';
 // aria-expanded — a stable discriminator when AI mode renders both.
 function renderWith(mode, extra = {}) {
     const setNarrationMode = vi.fn();
-    useNarration.mockReturnValue({ mode, setNarrationMode, aiReady: null, ...extra });
+    const probeTtsEngine = vi.fn();
+    useNarration.mockReturnValue({ mode, setNarrationMode, aiReady: null, probeTtsEngine, ...extra });
     const rendered = render(
         <NarrationProvider campaignName='test-campaign'>
             <NarrationControl />
@@ -34,6 +35,7 @@ function renderWith(mode, extra = {}) {
         button: buttons.find((b) => b.hasAttribute('aria-pressed')),
         gear: buttons.find((b) => b.getAttribute('aria-label') === GEAR_LABEL) || null,
         setNarrationMode,
+        probeTtsEngine,
         unmount: rendered.unmount,
     };
 }
@@ -142,18 +144,23 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
         expect(button.title).not.toContain('Kokoro');
     });
 
-    it('opening the gear prefills the stored prefs; Save persists and closes', () => {
+    it('opening the gear prefills the stored prefs; Save persists, re-probes the engine, and closes', () => {
         localStorage.setItem('tts-endpoint', 'http://192.168.1.9:8880/v1');
         localStorage.setItem('tts-voice', 'bm_george');
-        const { gear } = renderWith('ai');
+        const { gear, probeTtsEngine } = renderWith('ai');
         fireEvent.click(gear);
         expect(screen.getByLabelText('Engine endpoint')).toHaveValue('http://192.168.1.9:8880/v1');
         expect(screen.getByLabelText('Voice')).toHaveValue('bm_george');
         fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://localhost:9000/v1' } });
+        expect(probeTtsEngine).not.toHaveBeenCalled(); // keystrokes stay probe-free
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
         expect(localStorage.getItem('tts-endpoint')).toBe('http://localhost:9000/v1');
         expect(localStorage.getItem('tts-voice')).toBe('bm_george');
         expect(screen.queryByLabelText('Engine endpoint')).toBeNull(); // closed after save
+        // Save is a deliberate click: it re-runs the hook's one-shot engine
+        // probe (after the prefs are persisted) so the tooltip face flips
+        // without an off→os→ai re-cycle (run BU backlog).
+        expect(probeTtsEngine).toHaveBeenCalledTimes(1);
     });
 
     it('opening with nothing stored prefills the engine defaults', () => {
@@ -166,20 +173,22 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
     it('keystrokes never fire a validation fetch (the engine answers honestly at synthesis time)', () => {
         const fetchSpy = vi.fn();
         vi.stubGlobal('fetch', fetchSpy);
-        const { gear } = renderWith('ai');
+        const { gear, probeTtsEngine } = renderWith('ai');
         fireEvent.click(gear);
         fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://evil.example.com/v1' } });
         fireEvent.change(screen.getByLabelText('Voice'), { target: { value: 'x' } });
         expect(fetchSpy).not.toHaveBeenCalled();
+        expect(probeTtsEngine).not.toHaveBeenCalled(); // the probe rides Save only
     });
 
-    it('Cancel closes without persisting anything', () => {
-        const { gear } = renderWith('ai');
+    it('Cancel closes without persisting anything and without re-probing', () => {
+        const { gear, probeTtsEngine } = renderWith('ai');
         fireEvent.click(gear);
         fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://localhost:9000/v1' } });
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByLabelText('Engine endpoint')).toBeNull();
         expect(localStorage.getItem('tts-endpoint')).toBeNull();
+        expect(probeTtsEngine).not.toHaveBeenCalled();
     });
 
     it('the gear toggles shut on a second click', () => {

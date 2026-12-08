@@ -38,7 +38,7 @@ vi.mock('../../services/ui/ttsEngine.js', async (importOriginal) => {
 
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { askAiNarrate, getAiStatus } from '../../services/ai/aiClient.js';
-import { synthesizeSpeech, playWav, stopCurrentSpeech, primeAudioContext } from '../../services/ui/ttsEngine.js';
+import { synthesizeSpeech, playWav, stopCurrentSpeech, primeAudioContext, writeTtsPrefs } from '../../services/ui/ttsEngine.js';
 import useNarration from './useNarration.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -381,6 +381,30 @@ describe('useNarration', () => {
         act(() => result.current.setNarrationMode('ai'));
         await vi.waitFor(() => expect(result.current.ttsReady).toBe(false));
         expect(errorSpy).toHaveBeenCalledWith('[narration] Kokoro probe:', 'engine down');
+    });
+
+    it('popover Save re-probes the SAVED endpoint/voice and flips ttsReady (run BU stale-face backlog)', async () => {
+        // beforeEach default: engine DOWN → the enabling-click probe flips
+        // ttsReady false. NarrationControl's Save then persists new prefs and
+        // calls the hook's probeTtsEngine — the SAME one-shot the enabling
+        // click fires, against the just-saved prefs, updating the SAME
+        // readiness state the tooltip reads (no second channel).
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        await vi.waitFor(() => expect(result.current.ttsReady).toBe(false));
+        expect(synthesizeSpeech).toHaveBeenCalledTimes(1); // the enable-click probe
+
+        writeTtsPrefs({ endpoint: 'http://localhost:9999/v1', voice: 'bm_george' });
+        synthesizeSpeech.mockResolvedValue({ ok: true, buffer: new ArrayBuffer(8) });
+        act(() => result.current.probeTtsEngine());
+        expect(synthesizeSpeech).toHaveBeenCalledTimes(2); // exactly ONE probe per Save
+        expect(synthesizeSpeech).toHaveBeenLastCalledWith({
+            endpoint: 'http://localhost:9999/v1',
+            voice: 'bm_george',
+            text: 'ok',
+        });
+        await vi.waitFor(() => expect(result.current.ttsReady).toBe(true));
+        expect(playWav).not.toHaveBeenCalled(); // the probe buffer is discarded, never spoken
     });
 
     it('AI mode + engine up: the resolved line speaks through Kokoro — the OS voice stays untouched', async () => {
