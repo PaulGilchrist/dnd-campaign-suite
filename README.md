@@ -23,6 +23,7 @@
   <strong>🐲 2,080 interactive monster actions across 636 monsters</strong> &nbsp;·&nbsp;
   <strong>🛡️ Optional rules enforcement (off by default)</strong> &nbsp;·&nbsp;
   <strong>🤖 Local, private AI referee &amp; campaign designer</strong> &nbsp;·&nbsp;
+  <strong>🎙️ Spoken combat narration — OS voice or a private local AI narrator</strong> &nbsp;·&nbsp;
   <strong>📺 TV presentation mode</strong> &nbsp;·&nbsp;
   <strong>📋 Campaign log with full audit trail</strong> &nbsp;·&nbsp;
   <strong>🎒 Shared party inventory</strong> &nbsp;·&nbsp;
@@ -48,6 +49,7 @@
 - [🏰 Campaign Tools (GM Features)](#-campaign-tools-gm-features)
 - [🛡️ Level 5: Optional Rules Enforcement](#-level-5-optional-rules-enforcement)
 - [🤖 Level 5: Local AI That Proposes, Never Decides](#-level-5-local-ai-that-proposes-never-decides)
+- [🎙️ Spoken Combat Narration — Optional, Per-Client](#-spoken-combat-narration--optional-per-client)
 - [🛡️ Cover System](#-cover-system)
 - [✨ Metamagic & Spell Automation](#-metamagic--spell-automation)
 - [💫 Aura Systems](#-aura-systems)
@@ -138,7 +140,7 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 |---------|-------------|
 | 🎚️ **Five Levels of Assistance** | Use as little or as much as you want — pre-game prep only, a live turn tracker, shared maps, full combat automation, or optional rules enforcement + local AI. Every level stays available forever |
 | 📜 **Campaign Management** | Multiple campaigns, switch/rename/delete, auto-saved to JSON |
-| 👤 **17-Step Character Wizard** | Ruleset, race, subrace, background, class, subclass, feats, ability scores, skills, tools, languages, resistances, spells, magic items, inventory, and custom actions |
+| 👤 **17-Step Character Wizard** | Ruleset, race, subrace, background, class, subclass, feats, ability scores, skills, tools, languages, resistances, spells, magic items, inventory, and custom actions — open on every device, so players build, level, and upkeep their own heroes |
 | 📊 **Digital Character Sheet** | Live-updating, click-to-roll, condition & exhaustion tracking, resource management |
 | 🖨️ **Print-Ready Sheets** | Single-page, clean layout, critical stats front and center |
 | ⚔️ **Initiative Tracker** | Turn order, round counter, NPC management, keyboard shortcuts, battle notes |
@@ -147,12 +149,13 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 | 🛡️ **Optional Rules Enforcement** | Ten server-validated switches (all default **off**): turn lock, action economy, movement budgets, teleport token-moves, auto-encounters, auto-rewards on clear, zones & areas, line of sight, opportunity attacks, and a server dice oracle for AI rulings — every refusal logged in plain English |
 | 🧑‍⚖️ **Claimable Referee** | Enforcement authority is a role, not a fixed machine — **Claim Referee** / **Release** from any browser, with the holder shown to everyone and a one-button **Take over manually** that flips enforcement and AI off instantly |
 | 🤖 **Local AI Suite** | A private, local-only AI that *proposes* and never decides: rules referee, NPC director, world keeper, and a campaign designer — all running against your own model server, all audited, all fail-closed |
+| 🎙️ **Spoken Combat Narration** | A per-client narrator button on the initiative tracker: OS voice template lines with zero setup, or AI-written narration from your local model — optionally voiced by a local Kokoro neural TTS engine, degrading honestly to the OS voice when it's down. Ephemeral by design: zero log rows, zero state writes |
 | ✍️ **AI Campaign Designer & Drafts** | Chat a brief → get a build plan → generate a whole interlinked adventure as **drafts** (NPCs, quests, factions, settlements, encounters, sessions, maps) that players cannot see until you approve them one by one |
 | 🎭 **AI Map Dressing & Refine** | Ask in plain English to furnish a battle map or polish an NPC — preview every proposed change, then apply |
 | 📅 **Session Planner** | Plan each night: link the maps, encounters, NPCs, quests and settlements you'll use, build a prep checklist, suggest XP budgets and rumours, then mark it Played and flow the recap into the log |
 | 🧭 **Play Phase Tracking** | Exploration / Encounter / Travel / Roleplay pills that move with your actions (or one click to declare the table's mode), plus a rolling enforcement & AI audit ledger |
 | 🎒 **Shared Party Inventory** | Collective party stash and currency — loot lands unclaimed, then gets given, moved, and split between pack and stash, with every transfer logged |
-| 🎵 **Ambience Player** | Five moods (Town, Outdoors, Combat, Dungeon, Tavern) with auto-play, transport controls, custom categories, and per-mood track editing — the DJ role is delegable to a player |
+| 🎵 **Ambience Player** | Five moods (Town, Outdoors, Combat, Dungeon, Tavern) with auto-play, transport controls, custom categories, and per-mood track editing — every mood opens with bundled CC0 beds that work offline, and you can upload your own audio per campaign — the DJ role is delegable to a player |
 | 🔊 **Combat Sound Cues** | Every crit, miss, fumble, save success/failure, player-down, and death chimes on every screen — cues ride the shared log lane, never double-voice a moment, and a movable **sound-screen** role keeps exactly one device (GM machine or TV) talking |
 | 🎉 **Nat 20 & Fumble Flourish** | A full-screen visual flourish when anyone rolls a natural 20 or a 1 — synced to the same log moments as the audio cues |
 | ⌨️ **Keyboard Camera Control** | WASD/arrows pan (2D) or orbit (3D), **+/-** zoom, **Shift** for speed, **R** resets — the identical key model on all four map surfaces, indoor and outdoor, 2D and 3D |
@@ -167,7 +170,8 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 | 🐲 **Interactive Monster Stat Blocks** | Fully clickable monster actions — **2,080 verified action rows across 636 monsters**: attacks, spellcasting, AoE save pickers, recharge gates, legendary action pools, lair actions with persistent hazard zones, reactions, summons into initiative |
 | 🗺️ **Indoor Maps** | Grid-based, fog of war, 25+ furniture types, spell overlays, ruler tool, door toggling, bulk selection |
 | 🧊 **3D Map View** | One-click WebGL view of any indoor map — extruded textured walls, 3D furniture models, portrait tokens, torch point lights, fog-of-war volumes, 3D spell-effect volumes, orbit/pan/zoom camera, live SSE sync |
-| 🏔️ **Outdoor Hex Maps** | Procedural terrain, rivers, roads, POIs, weather, overland travel with paces, indoor map linking |
+| 🏔️ **Outdoor Hex Maps** | Procedural terrain, rivers, roads, POIs, weather, overland travel with paces, indoor map linking — on rectangular offset-hex boards up to 150 rows |
+| 🌍 **Faerûn World Atlas** | A shipped, exact-scale world atlas (462×345 hexes at 6 miles/hex) — the GM carves any of 13 named sections (Icewind Dale, Sword Coast North, Moonsea & the Dalelands…) or a custom window out of it into a real campaign map, or publishes the full overview |
 | 🏚️ **Dungeon Generator** | BSP algorithm, configurable rooms, corridors, doors, triggered from outdoor encounters |
 | 🗺️ **Terrain Generator** | Procedural hex terrain using fractal noise with configurable seed, grid size, and biome weights |
 | 🏘️ **Settlement Generator** | Procedural settlements with culture-based naming, services, named NPCs, rumors, government, and threats |
@@ -177,6 +181,8 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 | 📜 **Quest Tracking** | Active/completed/failed statuses, color-coded badges, markdown descriptions, rewards, notes, search |
 | 🤝 **Faction Management** | Influence scale (1-10) with 4 color-coded tiers, goals, markdown notes, search |
 | 📋 **Campaign Activity Log** | Dice rolls with full details, manual notes, GM narrative prose (markdown), session recaps, travel events, loot awards, condition tracking, rests, summons, buffs, AI rulings, and enforcement refusals — all timestamped and filterable |
+| 📖 **Chronicle** | The campaign log re-composed as a readable story — narrative prose, session recaps, encounter seams, loot, camps, and travel beats grouped by session and read forward in time — with one-click markdown export or print. Works with the AI fully off |
+| 🖨️ **Printable Handouts** | One-click paper sheets from live campaign data: monster and NPC stat cards, encounter sheets, a quest-board handout, and a session one-pager — each with a WYSIWYG preview that prints the sheet only |
 | 🎲 **Built-In Dice Roller** | Advantage, disadvantage, custom expressions, animated rolls, auto-crit/fumble detection, resistance notices |
 | 🎲 **Dice Tray** | Inline d4, d6, d8, d10, d12, d20, d100 dice buttons in the sidebar for quick reference rolls |
 | 🎯 **Advanced Dice Results** | Indomitable Will reroll, Fanatical Focus, Disciplined Survivor, Stroke of Luck, Lucky feat, Potent Cantrip, Glorious Defense, Shield spell immunity, graze damage, Unbreakable Majesty, Veer (Mounted Combatant), Restore Balance, Quick-roll player saves |
@@ -413,11 +419,11 @@ When battle erupts, the app becomes your **tactical command center**:
 - Visual combat round counter
 - Advance or go back rounds easily
 
-### Keyboard Shortcuts (for fast combat)
+### Keyboard Shortcuts (for fast combat, GM only)
 
-- **↑ ↓** — Move to the next/previous creature
-- **← →** — Go back/forward one round
-- **+ -** — Add/remove NPCs
+- **→** — Advance to the next creature (runs the turn-end sweep seam)
+- **←** — Step back to the previous creature
+- **+** — Add an NPC slot
 
 ### Battle Notes
 
@@ -472,7 +478,7 @@ The sidebar includes a **Dice Tray** with clickable d4, d6, d8, d10, d12, d20, a
 
 ## 🏰 Campaign Tools (GM Features)
 
-The app includes a comprehensive suite of tools for Dungeon Masters. GM features (encounter builder, map editing, quest/faction/NPC/session management, enforcement settings, AI configuration) are automatically enabled when the app runs on localhost — players connecting over the network get a read-only view of the shared table (with a few deliberate exceptions where players *are* the table: they write their own character state, drag their own tokens, use the shared party inventory, and can be handed the music or a monster to run).
+The app includes a comprehensive suite of tools for Dungeon Masters. GM features (encounter builder, map editing, quest/faction/NPC/session management, enforcement settings, AI configuration) are automatically enabled when the app runs on localhost — players connecting over the network get a view of the shared table scoped to what *they* own (with deliberate exceptions where players *are* the table: they create and edit their own characters, write their own character state, drag their own tokens, use the shared party inventory, and can be handed the music or a monster to run — only deleting a character stays GM-only).
 
 ### 🎲 Initiative Tracker
 
@@ -627,9 +633,9 @@ Switch back to 2D any time with the **2D** button — all editing stays in the 2
 Full overland exploration system with hex-grid mapping, terrain painting, and overland travel:
 
 **Hex Grid:**
-- Pointy-top hex grid using axial coordinates
-- Configurable grid size (30–100, default 30×60)
-- Zoom (2x–8x) with scroll wheel and pan with bounds clamping
+- Pointy-top hex grid on rectangular boards using odd-r offset coordinates
+- Configurable grid size (30–150 rows; column count derives from rows so the board renders square)
+- Zoom (0.25x–8x) with scroll wheel and pan with bounds clamping
 - Same keyboard camera as the indoor grid: WASD/arrows pan, +/- zoom, Shift for speed, R to refit
 - Compass rose and scale legend ("1 hex = 6 miles")
 - SSE real-time sync of all map state across clients
@@ -689,6 +695,14 @@ Full overland exploration system with hex-grid mapping, terrain painting, and ov
 - Used for encounter player placement
 
 <img src="public/map-outdoor-example.png" alt="Outdoor Map Example" width="800" />
+
+### 🌍 Faerûn World Atlas
+
+A shipped, **exact-scale world atlas** comes with the app — Faerûn at 462×345 hexes, 6 miles per hex, with terrain, rivers, roads, and hundreds of points of interest:
+
+- **Carve a region** — the GM cuts any of **13 named sections** (Icewind Dale, Sword Coast North, Silver Marches, Moonsea & the Dalelands, Anauroch…) or a custom window out of the atlas, and it lands in your campaign as a real, fully editable outdoor map
+- **Publish the overview** — or drop the complete world map into the campaign as one board, with zoom-gated POI labels that appear as you zoom in
+- **Deterministic generator** — the atlas is generated, not drawn by hand, so every install carves the same world
 
 ### 🏚️ Procedural Dungeon Generator
 
@@ -928,6 +942,17 @@ Approved content lands through the normal save lanes, so it carries the same sta
 
 ---
 
+## 🎙️ Spoken Combat Narration — Optional, Per-Client
+
+The initiative tracker grows a narrator button that **speaks the battle aloud** — a per-client listening choice (default **off**) that renders on every device, GM and player alike, and keeps speaking while you work in other views:
+
+- **OS voice mode — zero setup.** Deterministic template lines ("Goblin takes 14 damage.", "Round 2.", "The goblin is Defeated!") spoken by the browser's built-in voice. No AI, no server, no configuration — just click and listen.
+- **AI narration mode.** Your *local* AI model composes the actual narration lines from real combat events (damage, crits, defeats, death saves, spell casts, encounter seams) — more flavourful prose ("Goblin lunges at the wizard!"), sanitized before it speaks, and strictly **ephemeral**: the narration lane writes zero log rows and zero game state. If the AI is off or unreachable, the button says so honestly and template lines take over.
+- **Optional neural voice (Phase 2).** Point the app at a local **Kokoro-FastAPI** engine for a natural narrator voice instead of the OS one — per-client endpoint and voice prefs, localhost/LAN-only by design. Engine down? Every line degrades to the OS voice rather than going silent. (`docs/ai-tts-setup.md` is the permanent install guide.)
+- **It follows the fight, not the view.** The audio lane lives above the views, so narration continues while the GM opens a monster card or a player checks their spell list; in TV mode the button hides but the mode persists and the narration keeps speaking.
+
+---
+
 ## 🧱 Cover System
 
 The app automatically determines cover for ranged attacks using line-of-sight ray casting:
@@ -991,7 +1016,7 @@ Paladin and party auras that compute bonuses based on actual map positions:
 
 ## ⚙️ Combat Automation Engine
 
-A comprehensive automation system with **~320 handlers**, **618 verified combat automations**, and **91 per-spell services** handles the mechanical heavy lifting during combat:
+A comprehensive automation system with **~320 handlers**, **618 verified combat automations**, and **92 per-spell and feature services** handles the mechanical heavy lifting during combat:
 
 - **Automated save prompts** — When a spell or effect requires a save, the target receives an SSE-pushed prompt with DC, damage, and type
 - **Auto-damage with saves** — Dealing damage to a target automatically prompts saving throws when applicable
@@ -1046,9 +1071,9 @@ This app supports **both** the classic 5th Edition rules and the new 2024 Essent
 |---------|-----------------|-----------------|
 | Classes | All 12 classes | All 12 classes with updates |
 | Races | 10 races with fixed ability bonuses | Same 10 races, updated; ability scores move to Backgrounds |
-| Spells | 331 spells | 393 spells (updated list) |
+| Spells | 341 spells | 394 spells (updated list) |
 | Feats | 42 feats | 71 feats |
-| Magic Items & Equipment | 416 magic items, 289 equipment rows (shared between both rulesets) | Same shared catalogue |
+| Magic Items & Equipment | 415 magic items, 290 equipment rows (shared between both rulesets) | Same shared catalogue |
 | Backgrounds | Not selectable (no 5e background data set — add the benefits as custom features) | Full background system (16 backgrounds, incl. racial ability bonuses) |
 | Weapon Mastery | Not included | Full mastery system (Push, Cleave, Graze, Nick, Vex, and more) |
 | Maneuvers | Defined inline in the class data | A dedicated 2024 maneuvers data set (20 maneuvers) |
@@ -1077,17 +1102,18 @@ You can even **mix and match** — different characters in the same campaign can
 - **Everyone** views character sheets and campaign tools from their own device
 - The **DM** manages combat, builds encounters, runs maps, and tracks rounds
 - **Players act from their own sheets** — click an attack to roll it against the target's AC, cast spells, spend resources, drag your own token, take rests, and answer the save prompts that get pushed to you
+- **Players own their characters** — **Add Character** builds a new sheet and **Edit** on the sheet is the daily lane for levelling up, re-choosing prepared spells, and recording purchases, on any device (only deleting stays with the DM)
 - **Players can run monsters too** — the GM hands any creature to a device with the 🎮 picker, and it becomes *theirs*, rolling through the same engine lanes with a "Your turn!" cue
 - **A TV or tablet across the room** can run TV presentation mode: spotlight, up-next strip, big HP bars, damage floaters
+- **Anyone can narrate** — the optional spoken combat narrator (OS voice or local AI) is a per-device listening choice, so each screen decides whether the fight is heard
 - When anyone makes a change, **everyone sees it instantly**
 
 ### Between Games
 
 Want to level up, buy gear, or prepare spells between sessions?
 
-1. **Download your character** — Click the download button on your character sheet to save a JSON file
-2. **Work on your character at home** — Run the app on your own computer, upload your character file, make changes, then download it again
-3. **Share with the DM** — Send the updated file to your DM before the next session, or upload it yourself if you have access
+1. **Edit your character directly** — the wizard's **Edit** lane is open on every device, so levelling, spell preparation, and buying or selling gear happen right on the shared sheet
+2. **Or work offline** — download your character as a JSON file, run the app on your own computer, make changes, and upload it back (a save that collides with someone else's is refused with a conflict reload, never a silent overwrite)
 
 ---
 
@@ -1168,11 +1194,11 @@ And it meets you where you are: bring it as a **prep bench** and keep paper at t
 | **Backend** | Express 5 — serves the API, the built SPA, and the SSE stream from one process |
 | **Real-time** | Server-Sent Events over exactly one shared connection per campaign |
 | **Persistence** | Flat JSON files per campaign folder — no database, no ORM, human-readable and git-friendly |
-| **Rules data** | ~8 MB of authored 5e + 2024 JSON: 12 classes per ruleset, 636 monsters, 331 + 393 spells, 42 + 71 feats, 416 magic items, 289 equipment rows, plus races, backgrounds, conditions and world-generation tables |
+| **Rules data** | ~7 MB of authored 5e + 2024 JSON: 12 classes per ruleset, 636 monsters, 341 + 394 spells, 42 + 71 feats, 415 magic items, 290 equipment rows, plus races, backgrounds, conditions and world-generation tables — and a 3 MB exact-scale Faerûn world atlas |
 | **Combat engine** | An event-chain pipeline (20+ ordered steps per attack) with pluggable feature riders and modals that can pause and resume mid-roll |
 | **Automation** | ~320 handlers and 618 verified combat automations, driven by declarative metadata inside the rules JSON |
-| **Enforcement & AI** | Server-side validators on every enforcement-relevant write; AI confined to a local provider funnel with schema-validated, fail-closed output |
-| **Tests** | 3,575 co-located Vitest files — roughly 38,000 unit/integration tests, plus verification registries that track every one of the 2,080 monster action rows and all 618 combat automations back to its source |
+| **Enforcement & AI** | Server-side validators on every enforcement-relevant write; AI confined to a local provider funnel with schema-validated, fail-closed output; narration and TTS lanes are ephemeral and local-only |
+| **Tests** | 3,836 co-located Vitest files — roughly 38,800 unit/integration tests, plus verification registries that track every one of the 2,080 monster action rows and all 618 combat automations back to its source |
 | **Quality gates** | Zero-warning ESLint with a **custom plugin that enforces the server-first architecture mechanically**, plus a guard script that fails the build if any timer touches game state |
 
 **Repo layout:** `src/` React app · `server/` Express routes and utils · `public/data/` 5e rules JSON · `public/data/2024/` 2024 Essentials JSON · `public/campaigns/<name>/` your runtime campaign data · `docs/` architecture, user guide, and verification registries.
@@ -1214,10 +1240,10 @@ Yes! You can add custom special actions, feats, and abilities during character c
 The app validates your character against the rules and shows warnings if something doesn't match. You can go back and fix it.
 
 **Can I work on my character between sessions?**
-Yes! Download your character as a JSON file, work on it at home, then upload it before the next session.
+Yes — and you don't even need to leave the table's server. **Add Character** and **Edit** are open on every device, so levelling up, re-choosing prepared spells, and recording purchases happen right on the shared sheet. You can also download your character as a JSON file, work on it at home, and upload it back.
 
 **What campaign tools are available?**
-Quite a lot — here's the honest list. **Combat:** initiative tracker with keyboard shortcuts and TV presentation mode, table-wide combat sound cues with a movable sound-screen role, encounter builder with XP budgets, auto-generation by environment and loot tables, and one-click **encounter playtest** that stages a randomized-cover battlefield and rolls the entire campaign back when you end the test. Monster stat blocks are fully interactive (2,080 verified clickable action rows across 636 monsters — attacks, AoE save pickers, recharge gates, legendary actions, lair hazards, reactions, summons into initiative), control delegation so players can run monsters, one ally-list model behind teams/PvP/betrayal, a 4-level cover system, range validation, Paladin/Druid/Cleric auras with combo effects, and a combat automation engine (~320 handlers, 618 verified automations, 91 per-spell services) covering save prompts, concentration checks, auto-damage, condition propagation, healing pools, buffs, reactions, and 70+ class-specific feature modals. **Maps:** indoor tactical grids with fog of war, 25+ furniture types, doors, rulers and server-synced spell overlays; a real-time 3D WebGL view of any indoor map; outdoor hex maps with procedural terrain, rivers, A\* roads, POIs, weather, overland travel and random events — all four surfaces with a WASD/arrow keyboard camera. **Generation:** BSP dungeon generator, adjacent dungeon generator, fractal terrain generator, settlement generator, NPC generator, auto-balanced encounters, CR-tiered loot. **World management:** quests, factions, NPCs with full stat blocks, settlements, sessions planner, markdown notes, shared party inventory, campaign log with a full audit trail. **Safety & admin:** campaign snapshots, download/upload, scoped clears, rename and typed-delete, transformation tracking (Polymorph/Shapechange/Animal Shapes/True Polymorph), summoned-creature lifecycle management, and passive skill computation. **Optional (all off by default):** ten rules-enforcement switches with server validation and a claimable referee, and a local AI suite — rules referee, NPC director, world keeper (with the campaign log as its hierarchical "Story so far" memory), campaign designer with a drafts-approval queue, map dressing, and entity refinement.
+Quite a lot — here's the honest list. **Combat:** initiative tracker with keyboard shortcuts and TV presentation mode, table-wide combat sound cues with a movable sound-screen role, encounter builder with XP budgets, auto-generation by environment and loot tables, and one-click **encounter playtest** that stages a randomized-cover battlefield and rolls the entire campaign back when you end the test. Monster stat blocks are fully interactive (2,080 verified clickable action rows across 636 monsters — attacks, AoE save pickers, recharge gates, legendary actions, lair hazards, reactions, summons into initiative), control delegation so players can run monsters, one ally-list model behind teams/PvP/betrayal, a 4-level cover system, range validation, Paladin/Druid/Cleric auras with combo effects, and a combat automation engine (~320 handlers, 618 verified automations, 92 per-spell and feature services) covering save prompts, concentration checks, auto-damage, condition propagation, healing pools, buffs, reactions, and 70+ class-specific feature modals. **Maps:** indoor tactical grids with fog of war, 25+ furniture types, doors, rulers and server-synced spell overlays; a real-time 3D WebGL view of any indoor map; outdoor hex maps with procedural terrain, rivers, A\* roads, POIs, weather, overland travel and random events; a shipped **Faerûn world atlas** you carve regional maps from — all four surfaces with a WASD/arrow keyboard camera. **Generation:** BSP dungeon generator, adjacent dungeon generator, fractal terrain generator, settlement generator, NPC generator, auto-balanced encounters, CR-tiered loot. **World management:** quests, factions, NPCs with full stat blocks, settlements, sessions planner, markdown notes, shared party inventory, campaign log with a full audit trail, the **Chronicle** (the log re-composed as a readable, exportable story), and **printable handouts** (monster/NPC stat cards, encounter sheets, quest board, session one-pagers). **Safety & admin:** campaign snapshots, download/upload, scoped clears, rename and typed-delete, transformation tracking (Polymorph/Shapechange/Animal Shapes/True Polymorph), summoned-creature lifecycle management, and passive skill computation. **Optional (all off by default):** ten rules-enforcement switches with server validation and a claimable referee, and a local AI suite — rules referee, NPC director, world keeper (with the campaign log as its hierarchical "Story so far" memory), campaign designer with a drafts-approval queue, map dressing, and entity refinement.
 
 **Is the AI going to send my campaign to OpenAI?**
 No — it can't. The app refuses to configure a remote endpoint: only a **local** model server (any OpenAI-compatible server on `localhost`, or Ollama) is accepted. If you don't configure one, no AI code runs at all. An optional API key is stored server-side only, never in campaign data, never sent to players. And the AI is a **proposer, never a decision-maker** — it can't roll dice, can't write state, and everything it proposes needs your click (or falls back to `needs_human` and waits for you).

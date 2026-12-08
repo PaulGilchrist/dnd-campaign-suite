@@ -374,14 +374,15 @@ All campaign state lives as JSON files under `public/campaigns/<name>/` — plai
 
 ## 19. Keyboard shortcuts
 
-### Initiative tracker (during combat)
+### Initiative tracker (during combat, GM only)
 
 | Key | Action |
 |-----|--------|
-| `→` | Next creature |
+| `→` | Next creature (runs the turn-end sweep seam) |
 | `←` | Previous creature |
-| `↑` / `↓` | Round counter +1 / −1 |
 | `+` | Add NPC slot |
+
+The turn-admin hotkeys only work on the GM's localhost screen — a player's keystrokes never move the shared tracker.
 
 ### Everywhere
 
