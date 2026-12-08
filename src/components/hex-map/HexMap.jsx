@@ -727,7 +727,17 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
     const handleForcedMarch = useCallback(() => {
-        travelMgmt.forcedMarch();
+        // forcedMarch() owns the march decision: true = exhaustion charged
+        // and the day's budget penalized; false = a refusal (party at max
+        // exhaustion OR the day's budget already spent to zero) that changed
+        // NO game state — the panel's lastMessage carries the refusal copy.
+        // A refused press must not mint a forced_march row: the Log view and
+        // Chronicle read that action as "the party marched", so logging the
+        // refusal would have the log claim a march the panel simultaneously
+        // reports as refused (bug-forced-march-refusal-still-logs-march).
+        // Same gate shape as handleAdvance's result.moved check.
+        const marched = travelMgmt.forcedMarch();
+        if (!marched) return;
         const pos = travelMgmt.currentPosition || partyPosition;
         logTravel('forced_march', pos, null, weather);
     }, [travelMgmt, partyPosition, weather, logTravel]);

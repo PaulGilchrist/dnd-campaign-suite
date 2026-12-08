@@ -271,14 +271,18 @@ describe('HexMap event & command wiring', () => {
     });
 
     describe('Force camp and forced march commands', () => {
+        // handlerReturn mirrors the real hook contract the gated log reads:
+        // forcedMarch() returns true on a successful march (its false-refusal
+        // side — zero log rows — is owned by HexMap.forced-march-refusal.test
+        // .jsx); forceCamp returns nothing and handleForceCamp ignores it.
         it.each([
             { label: 'camps at the travel position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: { q: 15, r: 8 }, fallbackPos: { q: 10, r: 5 }, weather: 'Clear', regeneratesWeather: true },
-            { label: 'forced-marches at the travel position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: { q: 15, r: 8 }, fallbackPos: { q: 10, r: 5 }, weather: 'Storm', regeneratesWeather: false },
+            { label: 'forced-marches at the travel position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: { q: 15, r: 8 }, fallbackPos: { q: 10, r: 5 }, weather: 'Storm', regeneratesWeather: false, handlerReturn: true },
             { label: 'camps at the party hex when travel has no position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: null, fallbackPos: { q: 20, r: 12 }, weather: 'Storm', regeneratesWeather: true },
-            { label: 'forced-marches at the party hex when travel has no position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: null, fallbackPos: { q: 20, r: 12 }, weather: 'Rain', regeneratesWeather: false },
-        ])('$label: dispatches the handler and logs once', ({ handler, action, btnTestId, currentPosition, fallbackPos, weather, regeneratesWeather }) => {
+            { label: 'forced-marches at the party hex when travel has no position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: null, fallbackPos: { q: 20, r: 12 }, weather: 'Rain', regeneratesWeather: false, handlerReturn: true },
+        ])('$label: dispatches the handler and logs once', ({ handler, action, btnTestId, currentPosition, fallbackPos, weather, regeneratesWeather, handlerReturn }) => {
             const addEntry = vi.fn();
-            const tm = makeTravelMgmt({ isTravelActive: true, [handler]: vi.fn(), currentPosition });
+            const tm = makeTravelMgmt({ isTravelActive: true, [handler]: vi.fn(() => handlerReturn), currentPosition });
             useTravelManagement.mockReturnValue(tm);
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
             useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: fallbackPos, weather: { label: weather } }));
