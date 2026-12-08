@@ -38,7 +38,7 @@ export function loadLog(campaign) {
 // trimmed; only the served GET window is capped (500). At the ~100 bytes/row
 // a combat row costs, a whole long campaign's log stays well under a few MB,
 // so unbounded disk is intentional; archival/rotation is a future concern
-// (see .opencode/plans/campaign-log-ai-memory-roadmap.md).
+// (the old roadmap plan is retired — recoverable from git history).
 function persistLogs() {
   for (const campaign of logCache.keys()) {
     if (!fs.existsSync(campaignDir(campaign))) {

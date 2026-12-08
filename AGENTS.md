@@ -94,7 +94,7 @@ This application has **never been released** — we want no legacy code. When ad
 - Keep exactly ONE canonical data shape per concept in the code.
 - When a change alters what the code expects from stored data, adjust `public/campaigns/**` (and any repo-tracked JSON the code owns) **once, in the same change**, to match the new code expectations — migrate on COLD disk (no server running), then delete (never write) the compat branch.
 - Test fixtures that pin a legacy shape are updated with the migration, not kept as regression-protectors of the removed branch.
-- Origin + worked examples: `.opencode/plans/no-legacy-compat-sweep.md` (owner policy 2026-11-16).
+- Origin: owner policy 2026-11-16. The dedicated sweep plan (`.opencode/plans/no-legacy-compat-sweep.md`) is COMPLETE and was retired from the plans folder — recover it from git history if a worked example is ever needed.
 
 ## Key Gotchas
 

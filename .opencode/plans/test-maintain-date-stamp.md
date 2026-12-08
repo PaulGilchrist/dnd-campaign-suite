@@ -19,7 +19,7 @@ return. Instead we make the marker **date-aware** so future runs queue only the
   `MonsterCardModal.ma0485-*.test.jsx` uses `@maintained-by-ai 2026-10-18 (notes)`).
 - A marker with NO date means "not yet backfilled" → always queues (safety).
 
-## Backfill (one-time) — `date-stamp-backfill.mjs`
+## Backfill (one-time — DONE 2026-11-26/27; `date-stamp-backfill.mjs` retired/deleted, recover from git history)
 
 Ground truth for "when was this file maintained" = the last git commit that
 touched the marker line (pickaxe), NOT the file's last commit (which is later
