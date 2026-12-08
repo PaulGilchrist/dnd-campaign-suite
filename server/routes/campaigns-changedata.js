@@ -6,6 +6,7 @@ import { resolveOverrideTitles } from '../utils/resolveTrackTitles.js';
 import { pruneUnreferencedAudio, LOCAL_TRACK_SRC_PATTERN, BUNDLED_TRACK_SRC_PATTERN } from '../utils/campaignAudio.js';
 import { validateRuntimeWrite } from '../validation/keyValidators.js';
 import { isInvalidCampaignName } from '../utils/campaignReadGuard.js';
+import { characterFileDeletePointer } from '../utils/characterName.js';
 import { addEntry as addLogEntry, validateLogEntryRequest } from './log.js';
 // Built-in mood catalogue: same shared-module pattern as maps.js importing
 // src/config/outdoorConfig.js — one source of truth, the server reads the
@@ -1125,7 +1126,12 @@ router.delete('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => 
     publish(`change-${campaign}-${key}`, null, campaign);
 
     if (!existed) {
-        return res.status(404).json({ error: `Change-data key not found: ${key}` });
+        // A space-bearing key is a character display name that fell through the
+        // character wildcard (files live underscored, run BS backlog 2026-12-07)
+        // — point at the real filename; unlike keys keep the bare honest copy.
+        return res.status(404).json({
+            error: `Change-data key not found: ${key}` + characterFileDeletePointer(campaign, key),
+        });
     }
     res.json({ message: 'Data deleted successfully' });
 }));

@@ -6,7 +6,7 @@
 // from server/) MUST stay byte-identical; this file is the equivalence
 // contract for a shared nasty-name fixture list.
 import { describe, expect, it } from 'vitest';
-import { normalizeCharacterName, characterFileName } from './characterName.js';
+import { normalizeCharacterName, characterFileName, characterFileDeletePointer } from './characterName.js';
 import { normalizeCharacterName as clientNormalize, characterFileName as clientFileName } from '../../src/services/campaign/characterFileName.js';
 
 describe('normalizeCharacterName (server-boundary display name)', () => {
@@ -67,5 +67,30 @@ describe('server === client mirror (equivalence contract)', () => {
             .toBe(characterFileName(normalizeCharacterName('QA Trim Probe')));
         expect(characterFileName(normalizeCharacterName('QA  Trim  Probe')))
             .toBe(characterFileName(normalizeCharacterName('QA Trim Probe')));
+    });
+});
+
+describe('characterFileDeletePointer (404 pointer clause, run BS backlog 2026-12-07)', () => {
+    it('names the underscored filename for a space-bearing display name', () => {
+        expect(characterFileDeletePointer('test-campaign', 'BS Upload Newbie')).toBe(
+            ' — characters are stored as files: try DELETE /api/campaigns/test-campaign/BS_Upload_Newbie.json'
+        );
+    });
+
+    it('strips a trailing .json before deriving the suggestion', () => {
+        expect(characterFileDeletePointer('test-campaign', 'BS Upload Newbie.json')).toBe(
+            ' — characters are stored as files: try DELETE /api/campaigns/test-campaign/BS_Upload_Newbie.json'
+        );
+    });
+
+    it('collapses whitespace runs in the derived filename', () => {
+        expect(characterFileDeletePointer('c', 'A  B')).toContain('/A_B.json');
+    });
+
+    it('returns "" for character-unlike requests (bare 404 copy preserved)', () => {
+        for (const request of ['combatSummary', 'savePrompt-Wolf-abc123', 'pendingOAs',
+            'BS_Upload_Newbie.json', 'nonexistent.json', '.json', '']) {
+            expect(characterFileDeletePointer('test-campaign', request)).toBe('');
+        }
     });
 });

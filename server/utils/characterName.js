@@ -34,3 +34,25 @@ export function normalizeCharacterName(name) {
 export function characterFileName(name) {
     return `${String(name).replace(/[^a-zA-Z0-9]/g, '_')}.json`;
 }
+
+/**
+ * Plain-English DELETE pointer clause for name forms that can never match the
+ * on-disk filename (run BS backlog 2026-12-07). A display-name DELETE —
+ * "BS Upload Newbie" on the change-data wildcard, or "BS Upload Newbie.json"
+ * on the character-file lane — 404s honestly but names the wrong concept for
+ * a caller hunting the character file; this clause adds the underscored
+ * filename derived from the request so the retry is one round trip.
+ *
+ * Gated on the request CONTAINING WHITESPACE (after stripping a trailing
+ * `.json`): unrelated change-data keys and the working underscored-filename
+ * form keep their existing bare 404 copy untouched.
+ * @param {string} campaign - campaign name, interpolated into the suggested path
+ * @param {string} requested - raw :key/:file route param (spaces already decoded)
+ * @returns {string} ' — …' clause, or '' when the request is not display-name-shaped
+ */
+export function characterFileDeletePointer(campaign, requested) {
+    const withoutExt = String(requested).replace(/\.json$/i, '');
+    if (!/\s/.test(withoutExt)) return '';
+    const fileName = characterFileName(normalizeCharacterName(withoutExt));
+    return ` — characters are stored as files: try DELETE /api/campaigns/${campaign}/${fileName}`;
+}
