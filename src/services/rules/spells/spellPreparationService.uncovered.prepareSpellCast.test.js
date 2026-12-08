@@ -193,7 +193,6 @@ import { resolve } from 'node:path';
 const spells2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/spells.json'), 'utf8'));
 const classes2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/classes.json'), 'utf8'));
 const feats2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/feats.json'), 'utf8'));
-const hexWarlock = JSON.parse(readFileSync(resolve(process.cwd(), 'public/campaigns/test-campaign/HexWarlock.json'), 'utf8'));
 
 function diskRow(name) {
   const row = spells2024.find(s => s.name === name);
@@ -264,13 +263,22 @@ const wgbDisk = diskFeature(classes2024,
   (o, autos) => autos.some(a => a.type === 'free_spell' && JSON.stringify(a.spell) === '["Shield of Faith","Spiritual Weapon"]'),
   'War Gods Blessing array-spell free_spell disk row');
 
-// REAL runtime-freeze automation entry, consumed VERBATIM (not retyped):
-// public/campaigns/test-campaign/HexWarlock.json computedStats.specialActions
-// 'Level 1 Spell [Instance 1]' {spell:'Burning Hands', uses:1, recharge:'long_rest'}.
-const instanceRow = (hexWarlock.computedStats?.specialActions || [])
-  .map(e => e.automation)
-  .find(a => a?.type === 'free_spell' && a.name === 'Level 1 Spell [Instance 1]' && a.spell === 'Burning Hands' && a.uses === 1 && a.recharge === 'long_rest');
-if (!instanceRow) throw new Error('campaign-runtime drift: HexWarlock.json no longer freezes the Level 1 Spell [Instance 1] free_spell row — re-read before editing this lane');
+// REAL runtime-freeze automation entry — the verbatim frozen shape (#1362-era
+// disk evidence): HexWarlock.json computedStats.specialActions carried
+// 'Level 1 Spell [Instance 1]' as {type:'free_spell', spell:'Burning Hands',
+// uses:1, recharge:'long_rest'}. public/campaigns/test-campaign is GITIGNORED
+// volatile sandbox state — the 2026-12-07 drift guard fired when play
+// re-authored HexWarlock and its computedStats freeze vanished — so the lane
+// consumes the documented frozen shape as an in-memory fixture instead of
+// riding the volatile file. The committed rule-disk guards above still
+// drift-throw at import (fabrication ban kept where bytes are tracked).
+const instanceRow = {
+  type: 'free_spell',
+  name: 'Level 1 Spell [Instance 1]',
+  spell: 'Burning Hands',
+  uses: 1,
+  recharge: 'long_rest',
+};
 if (wgbDisk.name !== "War God's Blessing") throw new Error('disk drift: WGB feature renamed — re-read classes2024');
 
 // ---------------------------------------------------------------------------

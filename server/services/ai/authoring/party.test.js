@@ -12,17 +12,18 @@ describe('readParty / partyLevelRange (test-campaign fixtures)', () => {
 
     it('reads every character file with class identity', () => {
         // Campaign baseline: every root *.json is a character file (readParty
-        // skips none). 15 since the 2026-12-08 re-pin: the sandbox rollback
-        // superseded the same-day 2026-12-07 one-per-class trim (12) — the
-        // restored roster carries the dedicated fixture characters
-        // (FixtureFighter5e 5e-era, FixtureLandDruid zone-immunity rig,
-        // HexWarlock spell-prep lanes); the pin sits here, re-run it when the
-        // roster moves.
+        // skips none). The roster SIZE is volatile local sandbox state —
+        // public/campaigns/test-campaign is GITIGNORED and rollbacks/play
+        // sessions move it (the 15↔12 pin history broke this lane twice,
+        // 2026-12-07/08) — so the durable invariants are: party === every
+        // file on disk, a non-empty roster, and STRUCTURAL class identity
+        // (no per-character pins — levels/subclasses change under play:
+        // FeyRanger was re-specced L17 Gloom Stalker → L14 Fey Wanderer on
+        // 2026-12-07). Never re-pin a roster count or a character here.
         const charFiles = fs.readdirSync(TEST_CAMPAIGN_ROOT).filter(f => f.endsWith('.json'));
         expect(party.length).toBe(charFiles.length);
-        expect(party.length).toBe(15);
-        const ranger = party.find(p => p.name === 'FeyRanger');
-        expect(ranger).toMatchObject({ level: 17, class: 'Ranger', subclass: 'Gloom Stalker' });
+        expect(charFiles.length).toBeGreaterThan(0);
+        expect(party.every(p => typeof p.class === 'string' && p.class.length > 0)).toBe(true);
         expect(party.every(p => typeof p.level === 'number' && p.level >= 1)).toBe(true);
     });
 

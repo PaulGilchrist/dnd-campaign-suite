@@ -36,11 +36,15 @@ const strLaw = abilityScoresDisk.find((a) => a.full_name === 'Strength').descrip
 const LAW_MULTIPLIER = Number(
   (strLaw.match(/carrying capacity is your Strength score multiplied by (\d+)/i) || [])[1]);
 
-// Disk character bytes (#1362): HexWarlock abilities/hitPoints come from campaign disk.
-const hexWarlockDisk = JSON.parse(readFileSync(
-  resolve(process.cwd(), 'public/campaigns/test-campaign/HexWarlock.json'), 'utf8'));
-const hexAbilities = hexWarlockDisk.computedStats.abilities;
-const hexStrScore = hexAbilities.find((a) => a.name === 'Strength').totalScore;
+// Anchor character bytes (#1362/#1348): the discriminating pair — STR
+// totalScore 8 → capacity 120 lb vs hitPoints 73 (the pre-fix facade made
+// capacity === HP, witnessed on HexWarlock.json's frozen computedStats).
+// public/campaigns/test-campaign is GITIGNORED volatile sandbox state — the
+// 2026-12-07 drift removed HexWarlock's computedStats — so the anchor is an
+// in-memory fixture preserving the same pair. The law-text read above stays
+// on committed disk (public/data/ability-scores.json).
+const anchorAbilities = [{ name: 'Strength', totalScore: 8 }];
+const anchorHitPoints = 73;
 
 function facadeCapacity(ruleset, strScore, sizeMultiplier) {
   return rules.getCarryingCapacity({
@@ -70,9 +74,9 @@ describe('rules.getCarryingCapacity law table (facade -> real carryingCapacity.j
   });
 
   it('capacity is never the HP number for the same character (#1348 distinguishable)', () => {
-    const capacity = rules.getCarryingCapacity({ rules: '5e', abilities: hexAbilities });
-    expect(capacity).toBe(hexStrScore * LAW_MULTIPLIER); // STR 8 disk -> 120 lb
-    expect(capacity).not.toBe(hexWarlockDisk.computedStats.hitPoints); // never 73 again
+    const capacity = rules.getCarryingCapacity({ rules: '5e', abilities: anchorAbilities });
+    expect(capacity).toBe(8 * LAW_MULTIPLIER); // STR 8 anchor -> 120 lb
+    expect(capacity).not.toBe(anchorHitPoints); // never the HP number again
   });
 
   it('facade bundle forwards the real shared re-export identity on both rulesets', () => {

@@ -16,7 +16,11 @@ describe('buildStoryBible', () => {
     const bible = buildStoryBible('test-campaign', { root: TEST_CAMPAIGN_ROOT });
 
     it('knows the party from the character files', () => {
-        expect(bible.partyLevels.size).toBe(15); // party baseline (see party.test.js): 15 = live post-rollback roster (2026-12-08 re-pin)
+        // Roster size is volatile local sandbox state (test-campaign is
+        // GITIGNORED — see party.test.js); the durable invariant is one
+        // partyLevels entry per character file on disk (size === roster).
+        const charFileCount = fs.readdirSync(TEST_CAMPAIGN_ROOT).filter((f) => f.endsWith('.json')).length;
+        expect(bible.partyLevels.size).toBe(charFileCount);
         expect(bible.party.every(p => p.class)).toBe(true);
     });
 

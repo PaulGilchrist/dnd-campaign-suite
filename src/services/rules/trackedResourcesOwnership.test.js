@@ -3,9 +3,11 @@
 // (improve tracked-resource-ghost-keys, 2026-11-14 pass — completes the
 // 03e419d35 Pool gate). Three acceptance faces:
 //   (a) STATICALLY_OWNABLE keys are ABSENT for non-owners — the census runs
-//       against the REAL test-campaign fixtures (EvasiveFighter: 2024 L18
-//       Battle Master Fighter, the 51-key live-ghost witness; ElderPaladin:
-//       2024 L20 Oath of Vengeance owner leg riding layOnHandsPool: 100).
+//       against SYNTHETIC fixtures pinned to the ladder levels (2024 L18
+//       Battle Master Fighter — the 51-key live-ghost witness; 2024 L20
+//       Oath of Glory owner leg riding layOnHandsPool: 100). The campaign-disk
+//       originals drifted under this lane (gitignored volatile sandbox state:
+//       re-level + re-subclass found 2026-12-07) and are no longer imported.
 //   (b) case-insensitive duplicate collapse — neither a computed bucket nor
 //       the registry may carry two casings of the same latch idiom
 //       (the retired `actionsurgeUses`+`actionSurgeUses` /
@@ -16,11 +18,10 @@
 //       pinned here; the fan byte itself is pinned in
 //       effects/restRules-longRest.test.js.
 // Real getClassFeatures (NOT mocked): these are full-disk census legs.
-// No timers, no campaign writes — fixture JSONs are read-only imports.
+// No timers, no campaign writes — the committed rule disk (classes.json) is
+// the read-only import; the census characters are synthetic in-memory.
 import { describe, it, expect } from 'vitest';
 
-import evasiveFighter from '../../../public/campaigns/test-campaign/EvasiveFighter.json';
-import elderPaladin from '../../../public/campaigns/test-campaign/ElderPaladin.json';
 import classes2024 from '../../../public/data/2024/classes.json';
 
 import {
@@ -51,15 +52,30 @@ const UNIVERSAL_KEYS = [
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => `spell_slots_level_${l}`),
 ];
 
-// Character JSON carries no class_levels (sheet load merges them from the
-// disk ladder) — mirror the sheet-load shape for the Fighter census.
+// Synthetic census fixtures at the PINNED ladder levels — public/campaigns/
+// test-campaign is GITIGNORED volatile sandbox state (roster size, levels and
+// subclasses have all drifted under this lane: on 2026-12-07 EvasiveFighter
+// was found re-leveled to L5 and ElderPaladin re-sworn to Oath of Glory —
+// the gloriousDefenseUses leg below keys on the Glory subclass). The census
+// legs need only shape+level+subclass fidelity; these inputs pin the exact
+// ladder the constants assert. Sheet-load shape mirrored: class carries the
+// committed 2024 disk ladder (real getClassFeatures, NOT mocked).
 const fighterDisk = classes2024.find((c) => c.name === 'Fighter');
+const paladinDisk = classes2024.find((c) => c.name === 'Paladin');
 const fighterStats = {
-  ...evasiveFighter,
-  class: { ...evasiveFighter.class, class_levels: fighterDisk.class_levels },
+  name: 'FixtureFighter',
+  level: 18,
+  rules: '2024',
+  class: { name: 'Fighter', subclass: { name: 'Battle Master' }, class_levels: fighterDisk.class_levels },
 };
 const fighterBucket = computeTrackedResources(fighterStats);
-const paladinBucket = computeTrackedResources(elderPaladin);
+const paladinStats = {
+  name: 'FixturePaladin',
+  level: 20,
+  rules: '2024',
+  class: { name: 'Paladin', subclass: { name: 'Oath of Glory' }, class_levels: paladinDisk.class_levels },
+};
+const paladinBucket = computeTrackedResources(paladinStats);
 
 describe('(a) statically-ownable keys: non-owner buckets carry ZERO of them', () => {
   // The live HZ census: EvasiveFighter (Fighter — not sorcerer/barbarian/
@@ -98,9 +114,10 @@ describe('(a) statically-ownable keys: non-owner buckets carry ZERO of them', ()
       ).toBe(true);
     }
     // The genuinely-owned fighter keys ride the 2024 disk ladder at the
-    // character's live level (18, re-pinned 2026-12-08 after the sandbox
-    // rollback restored the L18 Battle Master): second_wind 4 (2024 ladder
-    // 17+), action surges 2 (resolver rule 17+ → 2), superiority_dice 6.
+    // fixture's pinned level (18 — the ladder these constants were derived
+    // from; the campaign-disk original drifted to L5 on 2026-12-07 and is
+    // no longer the input): second_wind 4 (2024 ladder 17+), action surges
+    // 2 (resolver rule 17+ → 2), superiority_dice 6.
     expect(fighterBucket.secondWindUses).toEqual({ current: 4, max: 4 });
     expect(fighterBucket.actionSurgeUses).toEqual({ current: 2, max: 2 });
     expect(fighterBucket.superiorityDice).toEqual({ current: 6, max: 6 });
