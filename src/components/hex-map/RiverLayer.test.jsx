@@ -165,4 +165,28 @@ describe('RiverLayer', () => {
             expect(container.querySelector('g.river-layer')).not.toBeInTheDocument();
         }
     });
+
+    // bug-river-branches-dropped-by-orderHexPath: a BRANCHING chain keeps
+    // every hex on a stroke. The stem (3,5)-(6,5) with the tributary
+    // (5,6)-(5,8) hanging off it forks at (4,5) and (5,6) (the hex-lattice
+    // diagonal makes both stem-adjacent hexes degree-3), so the chain
+    // decomposes into six corridor strokes; the old single-spine orderHexPath
+    // emitted ONE path and left the tributary fills disconnected.
+    it('draws one stroke per corridor for a branching chain', () => {
+        const { container } = renderLayer({ rivers: ['3,5', '4,5', '5,5', '6,5', '5,6', '5,7', '5,8'] });
+        expectScene(container, {
+            paths: [
+                [{ col: 3, row: 5 }, { col: 4, row: 5 }],
+                [{ col: 4, row: 5 }, { col: 5, row: 5 }],
+                [{ col: 4, row: 5 }, { col: 5, row: 6 }],
+                [{ col: 5, row: 6 }, { col: 5, row: 7 }, { col: 5, row: 8 }],
+                [{ col: 5, row: 6 }, { col: 5, row: 5 }],
+                [{ col: 5, row: 5 }, { col: 6, row: 5 }],
+            ],
+            fills: softChainFills([
+                { col: 3, row: 5 }, { col: 4, row: 5 }, { col: 5, row: 6 },
+                { col: 5, row: 7 }, { col: 5, row: 8 }, { col: 5, row: 5 }, { col: 6, row: 5 },
+            ]),
+        });
+    });
 });

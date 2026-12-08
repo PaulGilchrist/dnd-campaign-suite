@@ -19,15 +19,16 @@
 // corners/path bytes, RECTANGLE grid enumeration + dimensions, offset projection centers,
 // winding-hash goldens (asymmetric, linear, default 5), road-connectable truth table, A* goldens
 // (open run, cheapest lane around water with unknown-id ?? 2 coercion, out-of-bounds null),
-// orderHexPath walk + edge shapes, descriptor bytes (multi full string / single-hex degenerate /
-// wind0 collinearity).
+// orderHexPath walk + edge shapes, decomposeHexChain branch/cycle coverage (T22 quintet),
+// descriptor bytes (multi full string / single-hex degenerate / wind0 collinearity).
 // Old->new map: hexKey+parse+roundtrip -> T1; offset<->axial round-trip -> T1c; offset projection
 // trio -> T2; pixelToAxial/pixelToHexSnapped pair -> T3; hexRound pair + tie rows -> T4;
 // cube-invariant fuzz/lattice -> T4b; neighbors pair -> T5; offset neighbors wrapper -> T5b;
 // distance trio (self-compare symmetry purged, folded into byte rows) -> T6; cornerOffset+corners
 // -> T7; svgPath -> T8; getAllHexes pair -> T9; dims pair -> T10; projection-vs-offset-center
 // identity -> T11; windingOffset trio -> T12; isRoadConnectable pair -> T13; findHexPath quad ->
-// T14+T15; orderHexPath quad -> T16+T17; buildWindingPathDescriptor sextet -> T18-T21.
+// T14+T15; orderHexPath quad -> T16+T17; decomposeHexChain quintet -> T22;
+// buildWindingPathDescriptor sextet -> T18-T21.
 import { describe, it, expect } from 'vitest';
 import {
   hexKey,
@@ -52,6 +53,7 @@ import {
   isRoadConnectable,
   findHexPath,
   orderHexPath,
+  decomposeHexChain,
   buildWindingPathDescriptor,
 } from './hexMapUtils.js';
 
@@ -517,5 +519,91 @@ describe('hexMapUtils', () => {
     expect(allY(windy).some((y) => y !== 0)).toBe(true);
     expect(buildWindingPathDescriptor(hexes, 30, '#ff0000', 2).path)
       .toBe(buildWindingPathDescriptor(hexes, 30, '#ff0000', 2, 4).path);
+  });
+
+  // T22 — decomposeHexChain: a BRANCHING chain keeps every hex and every
+  // in-set edge across its corridor segments (the single-spine orderHexPath
+  // walk dropped everything past a junction — bug-river-branches-dropped-
+  // by-orderHexPath). Branch shape: a row-5 stem with a tributary hanging
+  // off (5,5) through (5,6)-(5,8); the (4,5)-(5,6) diagonal makes (4,5) and
+  // (5,6) second forks — the same meshing real river networks make.
+  describe('decomposeHexChain', () => {
+    const key = h => `${h.col},${h.row}`;
+    const canon = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+    // Every in-set neighbour pair, canonically keyed — the coverage target.
+    const inSetEdges = hexes => {
+      const set = new Set(hexes.map(key));
+      const edges = new Set();
+      for (const h of hexes) {
+        for (const n of offsetNeighbors(h.col, h.row)) {
+          const nk = key(n);
+          if (set.has(nk)) edges.add(canon(key(h), nk));
+        }
+      }
+      return edges;
+    };
+    // Shared invariants: segments are ≥2-hex neighbour-contiguous walks,
+    // their hexes are EXACTLY the input set, their edges EXACTLY the in-set
+    // pairs — no hex dropped, no edge skipped, nothing invented.
+    const expectFullCoverage = (segments, hexes) => {
+      const covered = new Set();
+      const drawn = new Set();
+      for (const seg of segments) {
+        expect(seg.length).toBeGreaterThanOrEqual(2);
+        seg.forEach(h => covered.add(key(h)));
+        for (let i = 1; i < seg.length; i++) {
+          expect(offsetNeighbors(seg[i - 1].col, seg[i - 1].row)).toContainEqual(seg[i]);
+          drawn.add(canon(key(seg[i - 1]), key(seg[i])));
+        }
+      }
+      expect(covered).toEqual(new Set(hexes.map(key)));
+      expect(drawn).toEqual(inSetEdges(hexes));
+    };
+
+    it('decomposes a branching chain into corridors covering every hex and edge', () => {
+      const branch = [
+        { col: 3, row: 5 }, { col: 4, row: 5 }, { col: 5, row: 5 }, { col: 6, row: 5 },
+        { col: 5, row: 6 }, { col: 5, row: 7 }, { col: 5, row: 8 },
+      ];
+      // Contrast: the old single-spine walk truncates this very chain.
+      expect(orderHexPath(branch).length).toBeLessThan(branch.length);
+      const segments = decomposeHexChain(branch);
+      expect(segments.length).toBeGreaterThan(1);
+      expectFullCoverage(segments, branch);
+      // Fork hexes ride ≥2 segments — the strokes stay connected at the fork.
+      const segCount = {};
+      for (const seg of segments) for (const h of seg) segCount[key(h)] = (segCount[key(h)] || 0) + 1;
+      expect(segCount['4,5']).toBeGreaterThanOrEqual(2);
+      expect(segCount['5,6']).toBeGreaterThanOrEqual(2);
+      expect(segCount['5,5']).toBeGreaterThanOrEqual(2);
+    });
+
+    it('returns a plain chain as ONE segment in input order', () => {
+      const line = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }];
+      expect(decomposeHexChain(line)).toEqual([line]);
+    });
+
+    it('terminates on a cyclic chain and covers every hex and edge', () => {
+      // T17b's OOM shape (ring of six + two tail leaves): the edge-consumed
+      // guard is the same termination contract the visited-set walk pins.
+      const cyclic = [
+        { col: 1, row: 0 }, { col: 0, row: 1 }, { col: -1, row: 1 },
+        { col: -1, row: 0 }, { col: -1, row: -1 }, { col: 0, row: -1 },
+        { col: 2, row: 0 }, { col: 1, row: 2 },
+      ];
+      const segments = decomposeHexChain(cyclic);
+      expectFullCoverage(segments, cyclic);
+    });
+
+    it('passes a pure loop through as the single input-ordered segment', () => {
+      const loop = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 1 }];
+      expect(decomposeHexChain(loop)).toEqual([loop]);
+    });
+
+    it('handles the empty set and a bare pair', () => {
+      expect(decomposeHexChain([])).toEqual([]);
+      const pair = [{ col: 1, row: 0 }, { col: 0, row: 0 }];
+      expect(decomposeHexChain(pair)).toEqual([pair]);
+    });
   });
 });

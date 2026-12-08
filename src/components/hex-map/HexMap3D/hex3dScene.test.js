@@ -151,10 +151,22 @@ describe('poiShapeSpec', () => {
 });
 
 describe('chainRiverHexes', () => {
-    it('flood-fills connected keys into ONE ordered chain', () => {
+    it('flood-fills connected keys into ONE raw chain (member order is the renderer\'s to decompose)', () => {
         const chains = chainRiverHexes(['0,0', '1,0', '2,0'], 10, 10);
         expect(chains).toHaveLength(1);
         expect(chains[0]).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
+    });
+
+    it('keeps every hex of a branching chain (no spine truncation)', () => {
+        // bug-river-branches-dropped-by-orderHexPath: chains used to come back
+        // pre-ordered through orderHexPath, dropping every hex past a junction
+        // (Faerûn lost 61 of 234). Chains now carry RAW members; the renderers
+        // decompose them into corridor segments (decomposeHexChain).
+        const chains = chainRiverHexes(['3,5', '4,5', '5,5', '6,5', '5,6', '5,7', '5,8'], 10, 10);
+        expect(chains).toHaveLength(1);
+        expect(chains[0]).toHaveLength(7);
+        expect(new Set(chains[0].map(h => `${h.col},${h.row}`)))
+            .toEqual(new Set(['3,5', '4,5', '5,5', '6,5', '5,6', '5,7', '5,8']));
     });
 
     it('keeps disconnected groups as separate chains', () => {

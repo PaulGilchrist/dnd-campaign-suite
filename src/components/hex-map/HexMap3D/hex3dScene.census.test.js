@@ -168,6 +168,24 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(weather({ condition: 42 })).toBeNull();
     });
 
+    // bug-river-branches-dropped-by-orderHexPath: a branching river builds one
+    // tube per corridor segment and riverHexes counts EVERY chain hex — the
+    // old post-orderHexPath census undercounted branches (Faerûn read 173 of
+    // its 234 unique river hexes). The fork shape here meshes six corridors.
+    it('censuses a branching river as one tube per corridor, counting every hex', async () => {
+        const scene = headlessScene();
+        scene._loadPoiModel = async () => null;
+        await scene.buildMap({
+            ...STRUCTURE,
+            hexCols: 10,
+            hexRows: 10,
+            rivers: ['3,5', '4,5', '5,5', '6,5', '5,6', '5,7', '5,8'],
+        });
+        const census = scene.getCensus();
+        expect(census.rivers).toBe(6); // six corridor tubes through the forks
+        expect(census.riverHexes).toBe(7); // every hex built — none dropped
+    });
+
     it('is safe to read before any build (empty census, no throw)', () => {
         const fresh = new Hex3DScene({ clientWidth: 1, clientHeight: 1 });
         expect(() => fresh.getCensus()).not.toThrow();

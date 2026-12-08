@@ -8,7 +8,7 @@
 import { DEFAULT_TERRAIN, HEX_SIZE, TERRAIN_TYPES } from '../../../config/outdoorConfig.js';
 import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import {
-    hexToPixel, hexKey, offsetNeighbors, hexCornerOffset, getAllHexes, orderHexPath,
+    hexToPixel, hexKey, offsetNeighbors, hexCornerOffset, getAllHexes, decomposeHexChain,
     getHexGridPixelDimensions, isValidHexKey,
 } from '../../../services/maps/hexMapUtils.js';
 import { tintedTerrainRgb } from '../../../services/maps/hexColors.js';
@@ -197,8 +197,10 @@ export function poiShapeSpec(typeId) {
 }
 
 // Flood-fill connected river hex keys into chains (RiverLayer.jsx's private
-// builder, re-expressed for the 3D lane — same BFS semantics, output ordered
-// through orderHexPath so the tube follows the water).
+// builder, re-expressed for the 3D lane — same BFS semantics). Chains carry
+// their RAW members: the renderer decomposes each into corridor segments
+// (decomposeHexChain) so tributary branches keep their own tube instead of
+// being dropped by a single-spine walk.
 export function chainRiverHexes(rivers, hexCols, hexRows) {
     // Malformed rows skip themselves (RiverLayer logs the same doc in 2D —
     // no double console noise here), so one junk key never throws mid-build.
@@ -224,7 +226,7 @@ export function chainRiverHexes(rivers, hexCols, hexRows) {
                 }
             }
         }
-        chains.push(chain.length > 1 ? orderHexPath(chain) : chain);
+        chains.push(chain);
     }
     return chains;
 }
@@ -897,6 +899,11 @@ export class Hex3DScene {
     _buildRivers(rivers) {
         const THREE = this.THREE;
         const chains = chainRiverHexes(rivers, this._hexCols, this._hexRows);
+        // Census semantics: the raw chains partition the doc's unique river
+        // keys and EVERY member gets geometry below, so the raw sum is the
+        // honest built-hex count. A branching chain contributes its whole
+        // network — the old post-orderHexPath sum dropped every hex past a
+        // junction (bug-river-branches-dropped-by-orderHexPath).
         this._riverHexes = chains.reduce((n, chain) => n + chain.length, 0);
         for (const chain of chains) {
             if (chain.length === 1) {
@@ -910,18 +917,23 @@ export class Hex3DScene {
                 this.mapGroup.add(pool);
                 continue;
             }
-            const pts = chain.map(({ col, row }) => {
-                const { x, z } = this._world(col, row);
-                return { x, y: this._surface(col, row) + 2, z };
-            });
-            const curve = this._curveThrough(pts);
-            if (!curve) continue;
-            const tube = new THREE.Mesh(
-                new THREE.TubeGeometry(curve, pts.length * 6, 3.5, 6, false),
-                new THREE.MeshStandardMaterial({ color: RIVER_COLOR, roughness: 0.2, metalness: 0.15 }));
-            tube.receiveShadow = true;
-            tube.userData.census = { kind: 'rivers' };
-            this.mapGroup.add(tube);
+            // One tube per corridor segment: a branching chain renders each
+            // tributary; segments share junction hexes so the network stays
+            // connected. A plain chain decomposes to exactly one segment.
+            for (const segment of decomposeHexChain(chain)) {
+                const pts = segment.map(({ col, row }) => {
+                    const { x, z } = this._world(col, row);
+                    return { x, y: this._surface(col, row) + 2, z };
+                });
+                const curve = this._curveThrough(pts);
+                if (!curve) continue;
+                const tube = new THREE.Mesh(
+                    new THREE.TubeGeometry(curve, pts.length * 6, 3.5, 6, false),
+                    new THREE.MeshStandardMaterial({ color: RIVER_COLOR, roughness: 0.2, metalness: 0.15 }));
+                tube.receiveShadow = true;
+                tube.userData.census = { kind: 'rivers' };
+                this.mapGroup.add(tube);
+            }
         }
     }
 

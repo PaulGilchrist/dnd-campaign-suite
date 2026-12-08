@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { HEX_SIZE } from '../../config/outdoorConfig.js';
-import { hexToPixel, offsetNeighbors, isValidHexKey, parseHexKey, orderHexPath, buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
+import { hexToPixel, offsetNeighbors, isValidHexKey, parseHexKey, decomposeHexChain, buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
 
 function inBounds(n, hexCols, hexRows) {
     return n.col >= 0 && n.col < hexCols && n.row >= 0 && n.row < hexRows;
@@ -54,7 +54,7 @@ function buildRiverGraphics(chains) {
     const fills = [];
 
     // Build winding path for each chain plus circle fills for isolated hexes
-    for (const chain of chains) {
+    for (const [chainIndex, chain] of chains.entries()) {
         if (chain.length === 1) {
             // Isolated hex — just draw a circle fill
             const { col, row } = chain[0];
@@ -65,21 +65,27 @@ function buildRiverGraphics(chains) {
             continue;
         }
 
-        const ordered = orderHexPath(chain);
-        const desc = buildWindingPathDescriptor(ordered, HEX_SIZE, '#3A82D2', 2.5, 12);
-        if (desc && desc.path) {
-            paths.push(
-                <path
-                    key={`river-${ordered[0].col},${ordered[0].row}`}
-                    d={desc.path}
-                    fill="none"
-                    stroke={desc.stroke}
-                    strokeWidth={desc.strokeWidth}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-            );
-        }
+        // A branching chain decomposes into corridor segments (junction-to-
+        // junction), so every tributary keeps its own stroke instead of the
+        // single-spine walk dropping everything past the fork; a plain chain
+        // yields exactly one segment. Keys are index-based because segments
+        // of one fork share their junction start hex.
+        decomposeHexChain(chain).forEach((segment, segIndex) => {
+            const desc = buildWindingPathDescriptor(segment, HEX_SIZE, '#3A82D2', 2.5, 12);
+            if (desc && desc.path) {
+                paths.push(
+                    <path
+                        key={`river-${chainIndex}-${segIndex}`}
+                        d={desc.path}
+                        fill="none"
+                        stroke={desc.stroke}
+                        strokeWidth={desc.strokeWidth}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                );
+            }
+        });
 
         // Soft fill under each river hex
         for (const h of chain) {

@@ -464,6 +464,70 @@ export function orderHexPath(hexes) {
 }
 
 /**
+ * Decomposes a connected set of hexes into linear polyline SEGMENTS that
+ * together cover every hex and every in-set neighbour edge — including
+ * BRANCHING chains (river tributaries). Each segment runs one corridor:
+ * endpoint-to-endpoint / junction-to-junction, so a fork renders as several
+ * strokes sharing the junction hex instead of one truncated spine (the
+ * single-spine orderHexPath walk silently drops every hex past a junction —
+ * bug-river-branches-dropped-by-orderHexPath).
+ * Cycle-safe under the same contract as orderHexPath's visited-set walk:
+ * every edge is consumed at most once, so a chain whose hexes touch
+ * themselves terminates (the OOM guard T17b pins applies here too).
+ * @param {Array<{ col: number, row: number }>} hexes — unique, connected
+ * @returns {Array<Array<{ col: number, row: number }>>} one segment per
+ *   corridor, each ≥2 hexes; a pure loop (no hex with degree ≠ 2) passes
+ *   through as the single input-ordered segment
+ */
+export function decomposeHexChain(hexes) {
+  if (hexes.length === 0) return [];
+  if (hexes.length <= 2) return [hexes];
+
+  const keyOf = h => `${h.col},${h.row}`;
+  const hexKeys = new Set(hexes.map(keyOf));
+  const adj = {};
+  for (const h of hexes) {
+    const k = keyOf(h);
+    adj[k] = offsetNeighbors(h.col, h.row)
+      .filter(n => hexKeys.has(`${n.col},${n.row}`))
+      .map(n => `${n.col},${n.row}`);
+  }
+
+  // Special vertices = ends (degree 1) and forks (degree ≥3); degree-2 hexes
+  // are corridor interior. No special vertices = a pure loop — pass through.
+  const specials = Object.keys(adj).filter(k => adj[k].length !== 2);
+  if (specials.length === 0) return [hexes];
+
+  const edgeKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const parse = k => {
+    const [col, row] = k.split(',').map(Number);
+    return { col, row };
+  };
+  const used = new Set();
+  const segments = [];
+  for (const start of specials) {
+    for (const first of adj[start]) {
+      if (used.has(edgeKey(start, first))) continue;
+      used.add(edgeKey(start, first));
+      const segment = [parse(start), parse(first)];
+      let current = first;
+      // Follow the corridor through degree-2 hexes; it ends when the walk
+      // lands on another special (end/fork — already pushed — or `start`
+      // itself when a loop hangs off it) or no unused edge remains.
+      while (adj[current].length === 2) {
+        const next = adj[current].find(k => !used.has(edgeKey(current, k)));
+        if (next === undefined) break;
+        used.add(edgeKey(current, next));
+        segment.push(parse(next));
+        current = next;
+      }
+      segments.push(segment);
+    }
+  }
+  return segments;
+}
+
+/**
  * Generates a smooth winding SVG path string through ordered hex centers.
  * Uses cubic beziers with deterministic perpendicular offsets for a natural look.
  * @param {Array<{ col: number, row: number }>} orderedHexes
