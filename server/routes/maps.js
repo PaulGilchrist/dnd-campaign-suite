@@ -1724,7 +1724,11 @@ router.delete('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) 
 // PUT /api/campaigns/:campaign/maps/:mapname/rename - Rename a map
 router.put('/api/campaigns/:campaign/maps/:mapname/rename', asyncHandler((req, res) => {
   const { campaign, mapname } = req.params;
-  const { newName } = req.body;
+  // Body guard mirrors the create lane and the carve sibling: a PUT with no
+  // body (Express leaves req.body undefined) must fall through to the existing
+  // named `New map name is required` 400, never crash with a raw TypeError 500
+  // (bug-maps-rename-description-nobody-500).
+  const { newName } = req.body || {};
   if (!refuseUnlessGm(req, res)) return;
 
   if (!newName || newName.trim() === '') {
@@ -1881,8 +1885,22 @@ router.get('/api/campaigns/:campaign/active-map', asyncHandler((req, res) => {
 // PUT /api/campaigns/:campaign/maps/:mapname/description - Update map description
 router.put('/api/campaigns/:campaign/maps/:mapname/description', asyncHandler((req, res) => {
   const { campaign, mapname } = req.params;
-  const { description } = req.body;
+  // Body guard mirrors the create lane and the carve sibling (a no-body PUT
+  // leaves req.body undefined — an unguarded destructure crashes with a raw
+  // TypeError 500, bug-maps-rename-description-nobody-500). The guard alone is
+  // NOT enough here: an absent `description` would fall through to the
+  // `description || ''` write below and silently CLEAR the stored description —
+  // a state write from a malformed request. Field PRESENCE is the contract: an
+  // explicit `{description: ''}` is the tested clear face; an absent field
+  // (no-body, or `{}` behind the guard) is a named client error, refused
+  // before any write.
+  const { description } = req.body || {};
   if (!refuseUnlessGm(req, res)) return;
+
+  if (description === undefined) {
+    return res.status(400).json({ error: 'Map description is required' });
+  }
+
   const mapsDir = campaignMapsDir(campaign);
   const fileName = normalizeMapFile(mapname);
   const filePath = path.join(mapsDir, fileName);
