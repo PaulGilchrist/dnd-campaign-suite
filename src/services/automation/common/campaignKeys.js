@@ -35,7 +35,6 @@ export const CAMPAIGN_KEYS = new Set([
     'travel-dailyBudget',
     'travel-dayExhausted',
     'travel-forcedMarchHours',
-    'travel-log',
     'travel-lastMessage',
     'travel-pendingEvent',
     'travel-eventFrequency',

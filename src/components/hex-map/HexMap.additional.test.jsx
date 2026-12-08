@@ -12,7 +12,7 @@
 //   • weather→WeatherOverlay pass-through + roll/pace/setWeather depth of the panel reroll ⇒
 //     HexMap.weather-mount.test.jsx ('manual re-roll affordance still rolls…' pins generateWeather
 //     from party terrain, setWeather(fresh), changePace(pace, fresh)); this file keeps only the
-//     dispatch-from-noop-sync-harness and the no-travel-log-row arm.
+//     dispatch-from-noop-sync-harness and the no-campaign-log-row arm.
 //   • stale-link enter refusal / SSE chip retirement / slug-match enter ⇒
 //     HexMap.poi-enter-stale-link.test.jsx; this file keeps the mount-probe de-dup + never-validated
 //     and no-link early returns. The empty validLinkedMaps prop on link-free POIs is pinned by
@@ -216,7 +216,7 @@ function makeTravelMgmt(overrides = {}) {
         changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
-        setEventFrequency: vi.fn(), setTravelLog: vi.fn(), setLastMessage: vi.fn(),
+        setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
         ...overrides,
     };
 }

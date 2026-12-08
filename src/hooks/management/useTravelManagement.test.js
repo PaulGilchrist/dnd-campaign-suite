@@ -186,7 +186,6 @@ describe('useTravelManagement', () => {
       expect(s.rerollsRemaining).toBe(3);
       expect(s.exhaustionMultiplier).toBe(100);
       expect(s.partyHasMaxExhaustion).toBe(false);
-      expect(s.travelLog).toEqual([]);
     });
 
     it('restores full travel state from initialTravelState', () => {

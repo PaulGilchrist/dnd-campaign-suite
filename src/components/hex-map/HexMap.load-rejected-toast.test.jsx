@@ -120,7 +120,7 @@ function makeTravelMgmt() {
         changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
-        setEventFrequency: vi.fn(), setTravelLog: vi.fn(), setLastMessage: vi.fn(),
+        setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
     };
 }
 

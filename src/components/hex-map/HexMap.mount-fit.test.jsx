@@ -140,7 +140,7 @@ function setupMocks(loaderOverrides = {}) {
         setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(), changePace: vi.fn(),
         advanceOneHex: vi.fn(() => ({ moved: false })), forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
-        setEventFrequency: vi.fn(), setTravelLog: vi.fn(), setLastMessage: vi.fn(),
+        setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
     });
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry: vi.fn() });
     return { loader };

@@ -190,7 +190,6 @@ export default function useTravelManagement({
   const [dailyBudget, setDailyBudget] = useSyncedState('campaign', 'travel-dailyBudget', init.dailyBudget, campaignName);
   const [dayExhausted, setDayExhausted] = useSyncedState('campaign', 'travel-dayExhausted', init.dayExhausted, campaignName);
   const [forcedMarchHours, setForcedMarchHours] = useSyncedState('campaign', 'travel-forcedMarchHours', init.forcedMarchHours, campaignName);
-  const [travelLog, setTravelLog] = useSyncedState('campaign', 'travel-log', [], campaignName);
   const [lastMessage, setLastMessage] = useSyncedState('campaign', 'travel-lastMessage', null, campaignName);
   const [pendingEvent, setPendingEvent] = useSyncedState('campaign', 'travel-pendingEvent', null, campaignName);
   const [eventFrequency, setEventFrequency] = useSyncedState('campaign', 'travel-eventFrequency', 'normal', campaignName);
@@ -788,7 +787,6 @@ export default function useTravelManagement({
     accruedCost,
     dailyBudget,
     dayExhausted,
-    travelLog,
     lastMessage: partyAtMax && typeof lastMessage === 'string' && lastMessage.startsWith(FM_SUCCESS_COPY_PREFIX)
       ? FM_MAX_EXHAUSTION_MESSAGE
       : lastMessage,
@@ -818,7 +816,6 @@ export default function useTravelManagement({
     skipEvent,
     rerollEvent,
     setEventFrequency: handleSetEventFrequency,
-    setTravelLog,
     setLastMessage,
   };
 }
