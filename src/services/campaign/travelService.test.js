@@ -153,16 +153,16 @@ describe('travelService', () => {
   describe('calculatePath', () => {
     it('should return empty array for null inputs or same start/end', () => {
       const grid = { hexCols: 10, hexRows: 10, terrain: {}, roads: [] };
-      expect(calculatePath(null, { q: 1, r: 1 }, grid)).toEqual([]);
-      expect(calculatePath({ q: 0, r: 0 }, null, grid)).toEqual([]);
-      expect(calculatePath({ q: 0, r: 0 }, { q: 0, r: 0 }, grid)).toEqual([]);
+      expect(calculatePath(null, { col: 1, row: 1 }, grid)).toEqual([]);
+      expect(calculatePath({ col: 0, row: 0 }, null, grid)).toEqual([]);
+      expect(calculatePath({ col: 0, row: 0 }, { col: 0, row: 0 }, grid)).toEqual([]);
     });
 
     it('should return the unique two-step path including start and end hexes', () => {
       // On default-plains the only 2-step route (0,0)->(2,0) passes through
       // (1,0); every 3-step detour costs more, so the full array is pinned.
-      const result = calculatePath({ q: 0, r: 0 }, { q: 2, r: 0 }, { hexCols: 10, hexRows: 10, terrain: {}, roads: [] });
-      expect(result).toEqual([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
+      const result = calculatePath({ col: 0, row: 0 }, { col: 2, row: 0 }, { hexCols: 10, hexRows: 10, terrain: {}, roads: [] });
+      expect(result).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
     });
 
     it('should avoid high-cost terrain when alternatives exist', () => {
@@ -176,10 +176,10 @@ describe('travelService', () => {
         '3,1': 'plains',
         '4,0': 'plains',
       };
-      const result = calculatePath({ q: 0, r: 0 }, { q: 4, r: 0 }, { hexCols: 5, hexRows: 5, terrain, roads: [] });
-      expect(result.filter(h => terrain[`${h.q},${h.r}`] === 'mountains')).toEqual([]);
-      expect(result[0]).toEqual({ q: 0, r: 0 });
-      expect(result[result.length - 1]).toEqual({ q: 4, r: 0 });
+      const result = calculatePath({ col: 0, row: 0 }, { col: 4, row: 0 }, { hexCols: 5, hexRows: 5, terrain, roads: [] });
+      expect(result.filter(h => terrain[`${h.col},${h.row}`] === 'mountains')).toEqual([]);
+      expect(result[0]).toEqual({ col: 0, row: 0 });
+      expect(result[result.length - 1]).toEqual({ col: 4, row: 0 });
     });
 
     it('should never route off-grid even when out-of-bounds hexes would be cheaper', () => {
@@ -187,8 +187,8 @@ describe('travelService', () => {
       // the mountain (2 + 0.75 = 2.75). Dropping the bounds check would let
       // the diagonal (1,-1)/(diagonal) plains lane win at 1.5, so this pin
       // fails if isHexInBounds is removed.
-      const result = calculatePath({ q: 0, r: 0 }, { q: 2, r: 0 }, { hexCols: 5, hexRows: 1, terrain: { '1,0': 'mountains' }, roads: [] });
-      expect(result).toEqual([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
+      const result = calculatePath({ col: 0, row: 0 }, { col: 2, row: 0 }, { hexCols: 5, hexRows: 1, terrain: { '1,0': 'mountains' }, roads: [] });
+      expect(result).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
     });
 
     it('should route straight along cheap plains road when it is the shortest lane', () => {
@@ -196,18 +196,18 @@ describe('travelService', () => {
       // costs more, so the straight road lane wins deterministically.
       const roads = [{ hexes: ['1,0', '2,0', '3,0'] }];
       const terrain = { '1,0': 'plains', '2,0': 'plains', '3,0': 'plains' };
-      const result = calculatePath({ q: 0, r: 0 }, { q: 4, r: 0 }, { hexCols: 10, hexRows: 10, terrain, roads });
+      const result = calculatePath({ col: 0, row: 0 }, { col: 4, row: 0 }, { hexCols: 10, hexRows: 10, terrain, roads });
       expect(result).toEqual([
-        { q: 0, r: 0 },
-        { q: 1, r: 0 },
-        { q: 2, r: 0 },
-        { q: 3, r: 0 },
-        { q: 4, r: 0 },
+        { col: 0, row: 0 },
+        { col: 1, row: 0 },
+        { col: 2, row: 0 },
+        { col: 3, row: 0 },
+        { col: 4, row: 0 },
       ]);
     });
 
     it('should return empty array when destination is unreachable', () => {
-      const result = calculatePath({ q: 0, r: 0 }, { q: 5, r: 5 }, { hexCols: 2, hexRows: 2, terrain: {}, roads: [] });
+      const result = calculatePath({ col: 0, row: 0 }, { col: 5, row: 5 }, { hexCols: 2, hexRows: 2, terrain: {}, roads: [] });
       expect(result).toEqual([]);
     });
   });

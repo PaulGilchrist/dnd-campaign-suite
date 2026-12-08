@@ -33,7 +33,7 @@ import useMapLoader from './useMapLoader.js';
 // state/reducer logic runs for real.
 vi.mock('../../../config/outdoorConfig.js', () => ({
     DEFAULT_GRID_SIZE: 10,
-    GRID_COLS_MULTIPLIER: 2,
+    hexColsForSquare: (rows) => Math.max(1, Math.round(rows * Math.sqrt(3) / 2)),
     MIN_ZOOM: 2,
     DEFAULT_TERRAIN: 'plains',
     HEX_SIZE: 30,
@@ -50,6 +50,7 @@ vi.mock('../../../services/campaign/travelService.js', () => ({
 
 import * as mapsService from '../../../services/maps/mapsService.js';
 import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
+import { hexColsForSquare } from '../../../config/outdoorConfig.js';
 
 const CAMPAIGN = 'test-campaign';
 const MAP = 'test-map';
@@ -70,7 +71,7 @@ const characters = [
 // SAME computation HexMap's layout pass performs post-mount, so fixtures that
 // store these bytes are fully settled and open with zero PUTs.
 const settledPan = (gridSize, zoom, panX, panY) =>
-    clampHexPan(hexGridPixelBounds(gridSize * 2, gridSize), zoom, panX, panY);
+    clampHexPan(hexGridPixelBounds(hexColsForSquare(gridSize), gridSize), zoom, panX, panY);
 
 // Factory so each render gets fresh objects (the hook stores these by reference).
 // SETTLED, FITTED document: every adoption default present, pan already at the
@@ -87,11 +88,12 @@ const loadedMap = () => ({
     roads: [],
     pois: [{ name: 'Watchtower' }],
     gridSize: 12,
+    hexCols: hexColsForSquare(12),
     zoom: 3,
     panX: PAN_12.x,
     panY: PAN_12.y,
     marchingOrder: ['Gandalf', 'Thorin'],
-    partyPosition: { q: 7, r: 3 },
+    partyPosition: { col: 7, row: 3 },
     weather: 'fog',
     travelState: null,
     fitVersion: HEX_FIT_VERSION,
@@ -105,6 +107,7 @@ const savedSnapshot = (overrides = {}) => ({
     type: 'outdoor',
     displayName: 'Frostpeak Wilderness',
     gridSize: 12,
+    hexCols: hexColsForSquare(12),
     terrain: { '1,1': 'hills' },
     rivers: [{ hexes: ['2,2'] }],
     roads: [],
@@ -113,7 +116,7 @@ const savedSnapshot = (overrides = {}) => ({
     panX: PAN_12.x,
     panY: PAN_12.y,
     marchingOrder: ['Gandalf', 'Thorin'],
-    partyPosition: { q: 7, r: 3 },
+    partyPosition: { col: 7, row: 3 },
     weather: 'fog',
     travelState: null,
     fitVersion: HEX_FIT_VERSION,
@@ -153,7 +156,7 @@ describe('useMapLoader - API & persistence', () => {
             result.current.setRoads([{ hexes: ['1,1'] }]);
             result.current.setPois([{ name: 'Camp' }]);
             result.current.setMarchingOrder(['Thorin']);
-            result.current.setPartyPosition({ q: 3, r: 4 });
+            result.current.setPartyPosition({ col: 3, row: 4 });
             result.current.setWeather('rain');
             result.current.setTravelInit({ travelMode: 'active' });
             result.current.setZoom(5);
@@ -170,7 +173,7 @@ describe('useMapLoader - API & persistence', () => {
             roads: [{ hexes: ['1,1'] }],
             pois: [{ name: 'Camp' }],
             marchingOrder: ['Thorin'],
-            partyPosition: { q: 3, r: 4 },
+            partyPosition: { col: 3, row: 4 },
             weather: 'rain',
             zoom: 5,
             panX: 100,
@@ -209,8 +212,8 @@ describe('useMapLoader - API & persistence', () => {
         const midTripBytes = {
             travelMode: 'traveling',
             travelPace: 'normal',
-            destination: { q: 14, r: 10 },
-            path: [{ q: 18, r: 10 }, { q: 17, r: 10 }, { q: 16, r: 10 }],
+            destination: { col: 14, row: 10 },
+            path: [{ col: 18, row: 10 }, { col: 17, row: 10 }, { col: 16, row: 10 }],
             pathIndex: 2,
             accruedCost: 3,
             dailyBudget: 4,
@@ -286,11 +289,12 @@ describe('useMapLoader - API & persistence', () => {
             roads: [],
             pois: [{ name: 'Fen Shrine' }],
             gridSize: 14,
+            hexCols: hexColsForSquare(14),
             zoom: 4,
             panX: PAN_14.x,
             panY: PAN_14.y,
             marchingOrder: ['Gandalf', 'Thorin'],
-            partyPosition: { q: 5, r: 2 },
+            partyPosition: { col: 5, row: 2 },
             weather: 'clear',
             travelState: null,
             fitVersion: HEX_FIT_VERSION,
@@ -334,6 +338,7 @@ describe('useMapLoader - API & persistence', () => {
             type: 'outdoor',
             displayName: 'The Marshlands',
             gridSize: 14,
+            hexCols: hexColsForSquare(14),
             terrain: { '9,9': 'bog', '1,0': 'forest' },
             rivers: [],
             roads: [],
@@ -342,7 +347,7 @@ describe('useMapLoader - API & persistence', () => {
             panX: PAN_14.x,
             panY: PAN_14.y,
             marchingOrder: ['Gandalf', 'Thorin'],
-            partyPosition: { q: 5, r: 2 },
+            partyPosition: { col: 5, row: 2 },
             weather: 'clear',
             travelState: null,
             fitVersion: HEX_FIT_VERSION,
@@ -389,7 +394,7 @@ describe('useMapLoader - API & persistence', () => {
             zoom: 1,          // below MIN_ZOOM → view leg must settle to the reset bytes
             panX: 0,
             panY: 0,          // old default pan → centerHexView reset
-            partyPosition: { q: 12, r: 6 },
+            partyPosition: { col: 12, row: 6 },
             seed: 7,
             generationOpts: { mode: 'terrain', gridSize: 12, seed: 7 },
             // NO rivers/roads/marchingOrder/weather/travelState keys at all.
@@ -402,11 +407,12 @@ describe('useMapLoader - API & persistence', () => {
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         const body = mapsService.saveMapData.mock.calls[0][2];
-        const centered = centerHexView(24, 12, VIEW_RESET_ZOOM);
+        const centered = centerHexView(hexColsForSquare(12), 12, VIEW_RESET_ZOOM);
         expect(body).toEqual({
             type: 'outdoor',
             displayName: 'Raw Rock',
             gridSize: 12,
+            hexCols: 10,
             terrain: { '1,1': 'hills' },
             rivers: [],
             roads: [],
@@ -415,7 +421,7 @@ describe('useMapLoader - API & persistence', () => {
             panX: centered.x,
             panY: centered.y,
             marchingOrder: ['Thorin', 'Gandalf'],
-            partyPosition: { q: 12, r: 6 },
+            partyPosition: { col: 12, row: 6 },
             weather: null,
             travelState: null,
             seed: 7,

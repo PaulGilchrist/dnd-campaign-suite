@@ -29,7 +29,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { cloneDeep } from 'lodash';
 import useMapLoader from './useMapLoader.js';
-import { DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM } from '../../../config/outdoorConfig.js';
+import { DEFAULT_GRID_SIZE, hexColsForSquare, MIN_ZOOM } from '../../../config/outdoorConfig.js';
 import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM } from '../../../services/maps/hexViewMath.js';
 
 // Fake only the transport seam (#791). Config, hexKey, and travelService run
@@ -51,10 +51,11 @@ const characters = [
     { name: 'Gandalf' },
 ];
 
-// Real-config grid center for maps with no saved partyPosition.
+// Real-config grid center for maps with no saved partyPosition (OFFSET
+// {col,row} — the square-law board's centre).
 const CENTER_POS = {
-    q: Math.floor((DEFAULT_GRID_SIZE * GRID_COLS_MULTIPLIER) / 2),
-    r: Math.floor(DEFAULT_GRID_SIZE / 2),
+    col: Math.floor(hexColsForSquare(DEFAULT_GRID_SIZE) / 2),
+    row: Math.floor(DEFAULT_GRID_SIZE / 2),
 };
 
 // View bytes the loader pre-applies at mount (backlog 2026-11-12 VX): the
@@ -63,11 +64,11 @@ const CENTER_POS = {
 // computes, so the view leg no longer re-dirties the baseline one commit late.
 const settledView = (gridSize, zoom, panX, panY) => {
     const z = Math.max(MIN_ZOOM, zoom);
-    const p = clampHexPan(hexGridPixelBounds(gridSize * GRID_COLS_MULTIPLIER, gridSize), z, panX, panY);
+    const p = clampHexPan(hexGridPixelBounds(hexColsForSquare(gridSize), gridSize), z, panX, panY);
     return { zoom: z, panX: p.x, panY: p.y };
 };
 const centeredView = (gridSize) => {
-    const p = centerHexView(gridSize * GRID_COLS_MULTIPLIER, gridSize, VIEW_RESET_ZOOM);
+    const p = centerHexView(hexColsForSquare(gridSize), gridSize, VIEW_RESET_ZOOM);
     return { zoom: VIEW_RESET_ZOOM, panX: p.x, panY: p.y };
 };
 

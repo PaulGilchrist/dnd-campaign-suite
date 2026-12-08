@@ -9,17 +9,17 @@
 // this exact function through the hook — not duplicated here.
 import { describe, it, expect } from 'vitest';
 import {
-    MIN_ZOOM, MAX_ZOOM, GRID_COLS_MULTIPLIER,
+    MIN_ZOOM, MAX_ZOOM, hexColsForSquare,
 } from '../../config/outdoorConfig.js';
 import {
-    hexGridPixelBounds, hexSheetBounds, clampHexPan, centerHexView, fitHexView, resolveHexResetView,
+    hexGridPixelBounds, clampHexPan, centerHexView, fitHexView, resolveHexResetView,
     HEX_FIT_INSET_PX, HEX_FIT_VERSION, VIEW_RESET_ZOOM, isHexPanClampPinned,
 } from './hexViewMath.js';
-import { HEX_SIZE } from '../../config/outdoorConfig.js';
 
-// Owner fixture shape: poi-showcase (gridSize 8 → 16 cols × 8 rows).
+// Owner fixture shape: poi-showcase (gridSize 8 → the square-law 7 cols × 8
+// rows after the offset/rectangle migration).
 const GRID_SIZE = 8;
-const HEX_COLS = GRID_SIZE * GRID_COLS_MULTIPLIER;
+const HEX_COLS = hexColsForSquare(GRID_SIZE);
 
 // Replicate the renderer's mapping: <svg viewBox="panX panY w/zoom h/zoom">
 // with the default preserveAspectRatio="meet" scales the viewBox uniformly by
@@ -42,33 +42,35 @@ describe('golden fit constants', () => {
     // HEX_FIT_VERSION: the stamp the ONE branch of the mount-fit law reads
     // (YG backlog 2026-11-16): doc.fitVersion === HEX_FIT_VERSION → mount
     // verbatim; anything else → one mount fit + restamp. Bumping this constant
-    // re-runs the stamping pass for every doc — the disk fixture
-    // (public/campaigns/test-campaign/maps/poi-showcase.json) and the settled
-    // hook fixtures must migrate in the same change.
+    // re-runs the stamping pass for every doc — v2 (2026-12-08) is the
+    // offset/rectangle conversion: the cold migration stripped the
+    // parallelogram-era view trio + stamp from every stored doc
+    // (public/campaigns/**) so each re-fits once on its next mount.
     it('pins the 40 px inset and fit-stamp version the mount-fit law and disk fixtures rely on', () => {
         expect(HEX_FIT_INSET_PX).toBe(40);
-        expect(HEX_FIT_VERSION).toBe(1);
+        expect(HEX_FIT_VERSION).toBe(2);
     });
 });
 
 describe('fitHexView', () => {
-    // A QA-ish viewport WIDER (aspect 1.73) than the board extent (aspect 2.70):
-    // width is the constrained axis and the fit lands exactly on usable width.
+    // A QA-ish viewport (aspect 1.73) WIDER than the square-law board extent
+    // (7 cols × 8 rows → aspect ≈ 1.0): the board is height-limited at zoom 1,
+    // so the fit lands exactly on usable height.
     const EL_W = 1548;
     const EL_H = 895;
 
-    it('shrinks the VIEWPORT by the inset — width-constrained zoom is exact', () => {
+    it('shrinks the VIEWPORT by the inset — the constrained-axis zoom is exact', () => {
         const fit = fitHexView(HEX_COLS, GRID_SIZE, EL_W, EL_H);
-        // At zoom 1 the board spans exactly elW here (width-limited meet), so
-        // z = usable/width-at-zoom-1 = (elW − 2·inset) / elW.
-        expect(fit.zoom).toBeCloseTo((EL_W - 2 * HEX_FIT_INSET_PX) / EL_W, 10);
+        // At zoom 1 the board spans exactly elH here (height-limited meet), so
+        // z = usable/height-at-zoom-1 = (elH − 2·inset) / elH.
+        expect(fit.zoom).toBeCloseTo((EL_H - 2 * HEX_FIT_INSET_PX) / EL_H, 10);
         expect(fit.zoom).toBeLessThan(1); // a MIN_ZOOM of 1 could never fit — hence the floor drop
     });
 
     it('lands every board corner (and thus every POI) inside viewport minus inset, on both constrained axes', () => {
         const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
-        // Width-constrained (1.73) and height-constrained (4.8, so the fit
-        // lands on usable height and the board letterboxes horizontally).
+        // Height-constrained (1.73) and width-constrained (4.8, so the fit
+        // lands on usable width and the board letterboxes vertically).
         // Corner containment also proves the board is never cropped.
         for (const [elW, elH] of [[EL_W, EL_H], [2400, 500]]) {
             const fit = fitHexView(HEX_COLS, GRID_SIZE, elW, elH);
@@ -89,11 +91,12 @@ describe('fitHexView', () => {
         // 60×60 leaves usable = max(1, 60 − 2·inset) = 1 → raw fit far below
         // MIN_ZOOM; the clamp floor must answer exactly.
         expect(fitHexView(HEX_COLS, GRID_SIZE, 60, 60).zoom).toBe(MIN_ZOOM);
-        // Giant viewport is width-constrained: fit still lands on usable
-        // width — never above it, nowhere near MAX_ZOOM.
-        const hugeW = 100000;
-        expect(fitHexView(HEX_COLS, GRID_SIZE, hugeW, 90000).zoom)
-            .toBeCloseTo((hugeW - 2 * HEX_FIT_INSET_PX) / hugeW, 10);
+        // Giant viewport (aspect 1.111) is WIDER than the square-law board
+        // (aspect ≈ 1.0): height-constrained — fit still lands on usable
+        // height, never above it, nowhere near MAX_ZOOM.
+        const hugeH = 90000;
+        expect(fitHexView(HEX_COLS, GRID_SIZE, 100000, hugeH).zoom)
+            .toBeCloseTo((hugeH - 2 * HEX_FIT_INSET_PX) / hugeH, 10);
         // In-band sanity for the ceiling constant itself at these extremes.
         expect(fitHexView(HEX_COLS, GRID_SIZE, 60, 60).zoom).toBeLessThanOrEqual(MAX_ZOOM);
     });
@@ -179,30 +182,23 @@ describe('resolveHexResetView (R = restore the stored view)', () => {
     });
 });
 
-describe('hexSheetBounds (water map sheet)', () => {
-    // Owner request 2026-12-07: the axial grid renders as a sawtooth
-    // parallelogram, so the zoomed-out face is a bounded water sheet on a
-    // dark surround. The sheet's law: it is EXACTLY the grid bounds (slice
-    // maps must read as a clean section of the larger world — no false water
-    // margin) while still CONTAINING every drawn hex pixel (tips included)
-    // and every edge-row POI anchor.
-    it('is exactly the grid bounds — zero padding, outer hexes touch the sheet edge', () => {
-        const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
-        const s = hexSheetBounds(HEX_COLS, GRID_SIZE);
-        expect(s.x).toBe(b.offsetX);
-        expect(s.y).toBe(b.offsetY);
-        expect(s.width).toBe(b.width);
-        expect(s.height).toBe(b.height);
-    });
+// The water "map sheet" lane is retired with the axial parallelogram it hid
+// (owner 2026-12-08, plan hex-offset-rectangular-map.md §8): the offset board
+// renders as a RECTANGLE that fills the canvas, the surround matches the page
+// background, and hexSheetBounds/.hex-map-sheet are gone from the code.
 
-    it('still contains the extreme hex tips and every edge-row POI anchor', () => {
-        const s = hexSheetBounds(HEX_COLS, GRID_SIZE);
-        // Topmost hex tips (r=0 rows span y from −HEX_SIZE) reach the sheet
-        // top exactly; their POI anchors (centers at y=0) sit a full hex in.
-        expect(s.y).toBeLessThanOrEqual(-HEX_SIZE);
-        expect(s.y + s.height).toBeGreaterThanOrEqual(HEX_SIZE * (1.5 * (GRID_SIZE - 1) + 1));
-        expect(s.x).toBeLessThanOrEqual(-HEX_SIZE * Math.sqrt(3) / 2);
-        const xMax = HEX_SIZE * Math.sqrt(3) * ((HEX_COLS - 1) + (GRID_SIZE - 1) / 2 + 0.5);
-        expect(s.x + s.width).toBeGreaterThanOrEqual(xMax);
+describe('hexGridPixelBounds (rectangle law)', () => {
+    it('the board box is the RECTANGLE: odd rows extend half a hex east, never cumulatively', () => {
+        const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
+        // Leftmost = left corner of hex (0,0); rightmost = right corner of the
+        // easternmost hex (an odd row exists, so +0.5 shifts east); top/bottom
+        // = the hex tips of row 0 / the last row.
+        expect(b.offsetX).toBeCloseTo(-30 * Math.sqrt(3) / 2, 9);
+        expect(b.offsetX + b.width).toBeCloseTo(30 * Math.sqrt(3) * HEX_COLS, 9);
+        expect(b.offsetY).toBeCloseTo(-30, 9);
+        expect(b.offsetY + b.height).toBeCloseTo(30 * (1.5 * (GRID_SIZE - 1) + 1), 9);
+        // A single-row board has no odd row: its box is half a hex narrower.
+        const single = hexGridPixelBounds(HEX_COLS, 1);
+        expect(single.offsetX + single.width).toBeCloseTo(30 * Math.sqrt(3) * (HEX_COLS - 0.5), 9);
     });
 });

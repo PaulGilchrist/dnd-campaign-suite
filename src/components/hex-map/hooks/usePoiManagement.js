@@ -64,7 +64,7 @@ function usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, he
                         id: `road-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
                         fromPoiId: roadStartPoiId,
                         toPoiId: poiId,
-                        hexes: path.map(h => `${h.q},${h.r}`),
+                        hexes: path.map(h => `${h.col},${h.row}`),
                     };
                     setRoads(prev => [...prev, newRoad]);
                 }
@@ -75,20 +75,20 @@ function usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, he
 
         const poi = pois.find(p => p.id === poiId);
         if (!poi) return;
-        setPoiDragging({ poiId, startQ: poi.q, startR: poi.r });
+        setPoiDragging({ poiId, startCol: poi.col, startRow: poi.row });
     }, [pois, tool, roadStartPoiId, roads, terrain, hexCols, hexRows, setRoads]);
 
     const handlePoiPointerMove = useCallback((e) => {
         if (!poiDragging) return;
         const hex = getHexFromEvent(e);
         if (!hex) return;
-        if (hex.q < 0 || hex.q >= hexCols || hex.r < 0 || hex.r >= hexRows) return;
+        if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
 
-        const exists = pois.some(p => p.id !== poiDragging.poiId && p.q === hex.q && p.r === hex.r);
+        const exists = pois.some(p => p.id !== poiDragging.poiId && p.col === hex.col && p.row === hex.row);
         if (exists) return;
 
         setPois(prev => prev.map(p =>
-            p.id === poiDragging.poiId ? { ...p, q: hex.q, r: hex.r } : p
+            p.id === poiDragging.poiId ? { ...p, col: hex.col, row: hex.row } : p
         ));
     }, [poiDragging, pois, getHexFromEvent, hexCols, hexRows, setPois]);
 
@@ -103,7 +103,7 @@ function usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, he
                     if (movedPoi && otherPoi) {
                         const path = findHexPath(movedPoi, otherPoi, hexCols, hexRows, terrain);
                         if (path) {
-                            return { ...road, hexes: path.map(h => `${h.q},${h.r}`) };
+                            return { ...road, hexes: path.map(h => `${h.col},${h.row}`) };
                         }
                     }
                 }
@@ -116,7 +116,7 @@ function usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, he
     const handlePoiContextMenu = useCallback((poiId) => {
         const poi = pois.find(p => p.id === poiId);
         if (!poi) return;
-        setSelectedPoiMenu({ id: poi.id, q: poi.q, r: poi.r });
+        setSelectedPoiMenu({ id: poi.id, col: poi.col, row: poi.row });
     }, [pois]);
 
     const handleTogglePoiVisibility = useCallback((poiId) => {

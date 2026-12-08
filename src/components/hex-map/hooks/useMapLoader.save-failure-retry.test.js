@@ -43,11 +43,12 @@ const CHARACTERS = [{ name: 'Thorin' }];
 const SAVED_ORDER = ['Thorin'];
 
 // Fully-settled outdoor document (zero PUTs on a quiet open).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 2, -100, -50);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(26, 30), 2, -100, -50);
 const OUTDOOR_DOC = {
     type: 'outdoor',
     displayName: 'QA Hex Retry',
     gridSize: 30,
+    hexCols: 26,
     terrain: { '30,15': 'plains' },
     rivers: [],
     roads: [],
@@ -56,7 +57,7 @@ const OUTDOOR_DOC = {
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: SAVED_ORDER,
-    partyPosition: { q: 30, r: 15 },
+    partyPosition: { col: 30, row: 15 },
     weather: null,
     travelState: null,
 };

@@ -11,15 +11,15 @@ TERRAIN_TYPES.forEach(t => {
 function TerrainLayer({ hexCols, hexRows, terrain }) {
     const hexes = useMemo(() => {
         const allHexes = getAllHexes(hexCols, hexRows);
-        return allHexes.map(({ q, r }) => {
-            const key = hexKey(q, r);
+        return allHexes.map(({ col, row }) => {
+            const key = hexKey(col, row);
             const storedId = terrain[key];
             const terrainId = storedId || DEFAULT_TERRAIN;
             const colors = terrainLookup[terrainId] || terrainLookup[DEFAULT_TERRAIN];
-            const center = hexToPixel(q, r, HEX_SIZE);
+            const center = hexToPixel(col, row, HEX_SIZE);
             const d = hexToSVGPath(center.x, center.y, HEX_SIZE);
 
-            const fill = tintedTerrainFill(colors.fill, q, r);
+            const fill = tintedTerrainFill(colors.fill, col, row);
 
             // Editor drift signal: a stored id outside TERRAIN_TYPES still fills
             // as plains (byte-identical fallback), but gets a ⚠ glyph so legacy /

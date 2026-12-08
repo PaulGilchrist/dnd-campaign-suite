@@ -35,8 +35,8 @@ describe('POILayer — enter chip vs svg pointer capture', () => {
         props = {
             // poi at (0,1) is adjacent (real hexDistance) to party at (0,0).
             pois: [
-                { id: 'enterable-poi', type: 'dungeon', q: 0, r: 1, visible: true, label: null, linkedMap: 'dungeon-map.json' },
-                { id: 'plain-poi', type: 'camp', q: 3, r: 3, visible: true, label: null },
+                { id: 'enterable-poi', type: 'dungeon', col: 0, row: 1, visible: true, label: null, linkedMap: 'dungeon-map.json' },
+                { id: 'plain-poi', type: 'camp', col: 3, row: 3, visible: true, label: null },
             ],
             onPoiPointerDown: vi.fn(),
             onPoiContextMenu: vi.fn(),
@@ -44,7 +44,7 @@ describe('POILayer — enter chip vs svg pointer capture', () => {
             poiDragging: null,
             poiHover: null,
             isLocalhost: true,
-            partyPosition: { q: 0, r: 0 },
+            partyPosition: { col: 0, row: 0 },
             validLinkedMaps: new Set(['dungeon-map.json']),
             roadStartPoiId: null,
         };

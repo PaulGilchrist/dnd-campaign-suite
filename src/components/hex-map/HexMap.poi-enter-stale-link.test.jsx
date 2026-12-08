@@ -112,7 +112,7 @@ import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import * as mapsService from '../../services/maps/mapsService.js';
 import HexMap from './HexMap.jsx';
 
-const POI = { id: 'poi-qa', q: 19, r: 10, type: 'city', label: 'QA Door', linkedMap: 'QA Room', visible: true };
+const POI = { id: 'poi-qa', col: 19, row: 10, type: 'city', label: 'QA Door', linkedMap: 'QA Room', visible: true };
 const LINKED_ROW = { name: 'QA Room', slug: 'qa-room', type: 'indoor' };
 
 function makeMapLoader(overrides = {}) {
@@ -124,7 +124,7 @@ function makeMapLoader(overrides = {}) {
         roads: [], setRoads: vi.fn(),
         pois: [POI], setPois: vi.fn(),
         marchingOrder: [], setMarchingOrder: vi.fn(),
-        partyPosition: { q: 20, r: 10 }, setPartyPosition: vi.fn(),
+        partyPosition: { col: 20, row: 10 }, setPartyPosition: vi.fn(),
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
@@ -243,7 +243,7 @@ describe('HexMap POI enter — stale linked-map gate', () => {
         });
         // Honest audit row naming the vanished target (automation-must-log).
         expect(addEntry).toHaveBeenCalledWith({
-            type: 'travel', action: 'enter_refused', hex: { q: 19, r: 10 },
+            type: 'travel', action: 'enter_refused', hex: { col: 19, row: 10 },
             terrain: 'plains', weather: null, weatherIcon: null,
             eventType: null, eventTitle: null, linkedMap: 'QA Room', refusal: 'missing',
         });

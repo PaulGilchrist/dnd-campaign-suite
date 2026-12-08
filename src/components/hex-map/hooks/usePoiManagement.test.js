@@ -9,12 +9,12 @@ import { TOOL_NONE, TOOL_POI, TOOL_ROAD } from '../../../config/outdoorConfig.js
 // between two hexes 2 steps apart on the same row, so created-road hexes
 // are pinned exactly; repaths are checked by endpoints + optimal length.
 
-const DEFAULT_HEX = { q: 2, r: 0 };
+const DEFAULT_HEX = { col: 2, row: 0 };
 
 const basePois = [
-    { id: 'poi-1', label: 'City A', type: 'city', q: 1, r: 0, visible: true },
-    { id: 'poi-2', label: 'Settlement B', type: 'settlement', q: 3, r: 0, visible: true },
-    { id: 'poi-3', label: 'Dungeon C', type: 'dungeon', q: 5, r: 0, visible: false },
+    { id: 'poi-1', label: 'City A', type: 'city', col: 1, row: 0, visible: true },
+    { id: 'poi-2', label: 'Settlement B', type: 'settlement', col: 3, row: 0, visible: true },
+    { id: 'poi-3', label: 'Dungeon C', type: 'dungeon', col: 5, row: 0, visible: false },
 ];
 const baseRoads = [];
 const baseTerrain = {};
@@ -52,12 +52,12 @@ describe('usePoiManagement', () => {
         act(() => {
             result.current.handlePoiContextMenu('poi-1');
         });
-        expect(result.current.selectedPoiMenu).toEqual({ id: 'poi-1', q: 1, r: 0 });
+        expect(result.current.selectedPoiMenu).toEqual({ id: 'poi-1', col: 1, row: 0 });
 
         act(() => {
             result.current.handlePoiContextMenu('missing-poi');
         });
-        expect(result.current.selectedPoiMenu).toEqual({ id: 'poi-1', q: 1, r: 0 });
+        expect(result.current.selectedPoiMenu).toEqual({ id: 'poi-1', col: 1, row: 0 });
     });
 
     it('toggles visibility of exactly the target poi and closes the menu', () => {
@@ -69,7 +69,7 @@ describe('usePoiManagement', () => {
             result.current.handleTogglePoiVisibility('poi-1');
         });
         expect(applyUpdater(setPois, 0, basePois)).toEqual([
-            { id: 'poi-1', label: 'City A', type: 'city', q: 1, r: 0, visible: false },
+            { id: 'poi-1', label: 'City A', type: 'city', col: 1, row: 0, visible: false },
             basePois[1],
             basePois[2],
         ]);
@@ -123,7 +123,7 @@ describe('usePoiManagement', () => {
 
     it('names a staged delete honestly: label, then id, then generic', () => {
         const { result } = setup({
-            pois: [...basePois, { id: 'poi-4', type: 'ruins', q: 7, r: 0, visible: true }],
+            pois: [...basePois, { id: 'poi-4', type: 'ruins', col: 7, row: 0, visible: true }],
         });
         // Label-less row falls back to its id, not the generic.
         act(() => {
@@ -153,7 +153,7 @@ describe('usePoiManagement', () => {
         });
         expect(committed).toBe(true);
         expect(applyUpdater(setPois, 0, basePois)).toEqual([
-            { id: 'poi-1', label: 'New City Name', type: 'city', q: 1, r: 0, visible: true },
+            { id: 'poi-1', label: 'New City Name', type: 'city', col: 1, row: 0, visible: true },
             basePois[1],
             basePois[2],
         ]);
@@ -182,7 +182,7 @@ describe('usePoiManagement', () => {
         expect(setPois).not.toHaveBeenCalled();
         // Both the menu and the editor arm survive the refusal intact —
         // RenameInput owns the visible restore of the old label.
-        expect(result.current.selectedPoiMenu).toEqual({ id: 'poi-1', q: 1, r: 0 });
+        expect(result.current.selectedPoiMenu).toEqual({ id: 'poi-1', col: 1, row: 0 });
         expect(result.current.showRename).toBe('poi-1');
     });
 
@@ -234,7 +234,7 @@ describe('usePoiManagement', () => {
             });
             expect(event.preventDefault).toHaveBeenCalled();
             expect(event.stopPropagation).toHaveBeenCalled();
-            expect(result.current.poiDragging).toEqual({ poiId: 'poi-1', startQ: 1, startR: 0 });
+            expect(result.current.poiDragging).toEqual({ poiId: 'poi-1', startCol: 1, startRow: 0 });
         });
 
         it('right-press over a poi is claimed but inert: no drag, no preventDefault — and it never reaches the svg capture (POI menu lane)', () => {
@@ -346,7 +346,7 @@ describe('usePoiManagement', () => {
 
     describe('handlePoiPointerMove', () => {
         it('moves only the dragged poi to the hex under the pointer', () => {
-            const getHex = vi.fn(() => ({ q: 4, r: 1 }));
+            const getHex = vi.fn(() => ({ col: 4, row: 1 }));
             const { result, setPois } = setup({ getHex, tool: TOOL_POI });
             act(() => {
                 result.current.handlePoiPointerDown('poi-1', pointerEvent());
@@ -355,14 +355,14 @@ describe('usePoiManagement', () => {
                 result.current.handlePoiPointerMove({});
             });
             expect(applyUpdater(setPois, 0, basePois)).toEqual([
-                { ...basePois[0], q: 4, r: 1 },
+                { ...basePois[0], col: 4, row: 1 },
                 basePois[1],
                 basePois[2],
             ]);
         });
 
         it('does nothing without an active drag or an unresolved hex', () => {
-            const getHex = vi.fn(() => ({ q: 4, r: 1 }));
+            const getHex = vi.fn(() => ({ col: 4, row: 1 }));
             const { result, setPois } = setup({ getHex, tool: TOOL_POI });
             act(() => {
                 result.current.handlePoiPointerMove({});
@@ -383,7 +383,7 @@ describe('usePoiManagement', () => {
             act(() => {
                 result.current.handlePoiPointerDown('poi-1', pointerEvent());
             });
-            for (const hex of [{ q: -1, r: 0 }, { q: 0, r: -1 }, { q: hexCols, r: 0 }, { q: 0, r: hexRows }]) {
+            for (const hex of [{ col: -1, row: 0 }, { col: 0, row: -1 }, { col: hexCols, row: 0 }, { col: 0, row: hexRows }]) {
                 getHex.mockReturnValue(hex);
                 act(() => {
                     result.current.handlePoiPointerMove({});
@@ -391,7 +391,7 @@ describe('usePoiManagement', () => {
             }
             expect(setPois).not.toHaveBeenCalled();
 
-            getHex.mockReturnValue({ q: 4, r: 1 });
+            getHex.mockReturnValue({ col: 4, row: 1 });
             act(() => {
                 result.current.handlePoiPointerMove({});
             });
@@ -399,7 +399,7 @@ describe('usePoiManagement', () => {
         });
 
         it('does not move the poi onto a hex occupied by another poi', () => {
-            const getHex = vi.fn(() => ({ q: 3, r: 0 }));
+            const getHex = vi.fn(() => ({ col: 3, row: 0 }));
             const { result, setPois } = setup({ getHex, tool: TOOL_POI });
             act(() => {
                 result.current.handlePoiPointerDown('poi-1', pointerEvent());
@@ -417,7 +417,7 @@ describe('usePoiManagement', () => {
                 { id: 'road-1', fromPoiId: 'poi-1', toPoiId: 'poi-2', hexes: ['1,0', '2,0', '3,0'] },
                 { id: 'road-2', fromPoiId: 'poi-2', toPoiId: 'poi-3', hexes: ['3,0', '4,0'] },
             ];
-            const getHex = vi.fn(() => ({ q: 4, r: 1 }));
+            const getHex = vi.fn(() => ({ col: 4, row: 1 }));
             const { result, rerender, setPois, setRoads } = setup({ roads, getHex, tool: TOOL_POI });
 
             act(() => {

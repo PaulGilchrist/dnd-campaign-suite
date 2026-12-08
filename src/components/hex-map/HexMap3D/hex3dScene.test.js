@@ -154,7 +154,7 @@ describe('chainRiverHexes', () => {
     it('flood-fills connected keys into ONE ordered chain', () => {
         const chains = chainRiverHexes(['0,0', '1,0', '2,0'], 10, 10);
         expect(chains).toHaveLength(1);
-        expect(chains[0]).toEqual([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
+        expect(chains[0]).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
     });
 
     it('keeps disconnected groups as separate chains', () => {
@@ -166,7 +166,7 @@ describe('chainRiverHexes', () => {
 
     it('leaves isolated hexes as length-1 chains (pool lane)', () => {
         const chains = chainRiverHexes(['4,4'], 10, 10);
-        expect(chains).toEqual([[{ q: 4, r: 4 }]]);
+        expect(chains).toEqual([[{ col: 4, row: 4 }]]);
     });
 
     it('ignores out-of-bounds neighbours and tolerates empty input', () => {

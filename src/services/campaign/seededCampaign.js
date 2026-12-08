@@ -26,6 +26,7 @@
 import { mulberry32 } from '../maps/rng.js';
 import { generateDungeon } from '../maps/dungeonGenerator.js';
 import { generateHexTerrain } from '../maps/hexTerrainGenerator.js';
+import { offsetDistance, parseHexKey } from '../maps/hexMapUtils.js';
 import { toKebabCase, createMap, saveMapData, loadMapData, activateMap, deleteMap } from '../maps/mapsService.js';
 import { saveEncounter, updateEncounter } from '../encounters/encountersService.js';
 import { generateSettlement } from './settlementGenerator.js';
@@ -176,19 +177,9 @@ export function carveArena(dungeon) {
 // ---------------------------------------------------------------------------
 const WATER_TERRAINS = new Set(['water', 'beach']);
 
-function hexDistance(aq, ar, bq, br) {
-  const dq = aq - bq;
-  const dr = ar - br;
-  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
-}
-
-function parseHexKey(key) {
-  const [q, r] = key.split(',').map(Number);
-  return { q, r };
-}
-
 /** Pick settlement + dungeon hexes: settlement nearest land to the map centre,
- *  dungeon a land hex 4-8 away (fallback: furthest reachable land). */
+ *  dungeon a land hex 4-8 away (fallback: furthest reachable land). Terrain is
+ *  offset-keyed ("col,row"), so the distance rides the shared offset math. */
 function pickPoiHexes(terrain) {
   const land = Object.entries(terrain)
     .filter(([, t]) => !WATER_TERRAINS.has(t))
@@ -196,22 +187,22 @@ function pickPoiHexes(terrain) {
   if (land.length < 2) throw new Error('Generated hex map has too little dry land to seed');
 
   const centers = land.reduce((best, h) => {
-    const d = Math.abs(h.q - best.dq) + Math.abs(h.r - best.dr);
-    return d < best.d ? { d, dq: h.q, dr: h.r } : best;
-  }, { d: Infinity, dq: 0, dr: 0 });
+    const d = Math.abs(h.col - best.dcol) + Math.abs(h.row - best.drow);
+    return d < best.d ? { d, dcol: h.col, drow: h.row } : best;
+  }, { d: Infinity, dcol: 0, drow: 0 });
   const settlement = land.reduce(
-    (best, h) => (Math.abs(h.q - centers.dq) + Math.abs(h.r - centers.dr) <
-                  Math.abs(best.q - centers.dq) + Math.abs(best.r - centers.dr) ? h : best),
+    (best, h) => (Math.abs(h.col - centers.dcol) + Math.abs(h.row - centers.drow) <
+                  Math.abs(best.col - centers.dcol) + Math.abs(best.row - centers.drow) ? h : best),
     land[0],
   );
-  const candidates = land.filter(h => hexDistance(h.q, h.r, settlement.q, settlement.r) >= 4);
+  const candidates = land.filter(h => offsetDistance(h, settlement) >= 4);
   const dungeonHex = candidates.length
     ? candidates.reduce((best, h) => {
-        const d = hexDistance(h.q, h.r, settlement.q, settlement.r);
+        const d = offsetDistance(h, settlement);
         return d > best.d ? { d, ...h } : best;
       }, { d: 0, ...candidates[0] })
     : land.reduce((best, h) => {
-        const d = hexDistance(h.q, h.r, settlement.q, settlement.r);
+        const d = offsetDistance(h, settlement);
         return d > best.d ? { d, ...h } : best;
       }, { d: 0, ...land[0] });
 
@@ -380,11 +371,11 @@ const STARTER_PRESET = {
     const starterPois = [
       {
         id: 'poi-settlement', type: 'settlement', label: settlement.name,
-        q: pois.settlement.q, r: pois.settlement.r, visible: true,
+        col: pois.settlement.col, row: pois.settlement.row, visible: true,
       },
       {
         id: 'poi-dungeon', type: 'dungeon', label: dungeon.name,
-        q: pois.dungeon.q, r: pois.dungeon.r, visible: true,
+        col: pois.dungeon.col, row: pois.dungeon.row, visible: true,
         linkedMap: dungeonMap.slug,
       },
     ];
@@ -402,7 +393,7 @@ const STARTER_PRESET = {
       gridSize: hexGridSize,
       terrain,
       rivers,
-      partyPosition: { q: pois.settlement.q, r: pois.settlement.r },
+      partyPosition: { col: pois.settlement.col, row: pois.settlement.row },
       pois: starterPois,
       zoom: 1,
       panX: 0,

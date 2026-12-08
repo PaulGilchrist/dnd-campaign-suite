@@ -4,7 +4,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTerrainPainting from './useTerrainPainting.js';
 import { TOOL_PAINT, TOOL_ERASE, TOOL_RIVER } from '../../../config/outdoorConfig.js';
 
-const HEX = { q: 2, r: 3 };
+const HEX = { col: 2, row: 3 };
 const HEX_KEY = '2,3';
 
 const setup = ({
@@ -28,10 +28,10 @@ describe('useTerrainPainting', () => {
     describe('handleTerrainPointerDown', () => {
         it.each([
             ['no hex at all', null],
-            ['negative column', { q: -1, r: 3 }],
-            ['negative row', { q: 2, r: -1 }],
-            ['column past the last column', { q: 10, r: 3 }],
-            ['row past the last row', { q: 2, r: 10 }],
+            ['negative column', { col: -1, row: 3 }],
+            ['negative row', { col: 2, row: -1 }],
+            ['column past the last column', { col: 10, row: 3 }],
+            ['row past the last row', { col: 2, row: 10 }],
         ])('writes nothing when the event resolves to %s', (_, hex) => {
             const { result, setTerrain, setRivers } = setup({ getHex: () => hex });
 
@@ -101,7 +101,7 @@ describe('useTerrainPainting', () => {
         });
 
         it('paints each hex visited while dragging, preserving earlier paints', () => {
-            const getHex = (e) => (e.clientX < 5 ? HEX : { q: 4, r: 5 });
+            const getHex = (e) => (e.clientX < 5 ? HEX : { col: 4, row: 5 });
             const { result, setTerrain } = setup({ getHex, selectedTerrain: 'mountains' });
 
             act(() => {
@@ -120,7 +120,7 @@ describe('useTerrainPainting', () => {
         });
 
         it('ignores hexes outside the grid while dragging', () => {
-            const getHex = (e) => (e.clientX === 0 ? HEX : { q: -1, r: 3 });
+            const getHex = (e) => (e.clientX === 0 ? HEX : { col: -1, row: 3 });
             const { result, setTerrain } = setup({ getHex });
 
             act(() => {
@@ -136,7 +136,7 @@ describe('useTerrainPainting', () => {
         });
 
         it('river drags append new hexes without duplicating or toggling existing ones', () => {
-            const getHex = (e) => (e.clientX < 5 ? HEX : { q: 4, r: 5 });
+            const getHex = (e) => (e.clientX < 5 ? HEX : { col: 4, row: 5 });
             const { result, setRivers } = setup({ getHex });
 
             act(() => {

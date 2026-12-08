@@ -8,7 +8,7 @@
 import { DEFAULT_TERRAIN, HEX_SIZE, TERRAIN_TYPES } from '../../../config/outdoorConfig.js';
 import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import {
-    hexToPixel, hexKey, hexNeighbors, hexCornerOffset, getAllHexes, orderHexPath,
+    hexToPixel, hexKey, offsetNeighbors, hexCornerOffset, getAllHexes, orderHexPath,
     getHexGridPixelDimensions, isValidHexKey,
 } from '../../../services/maps/hexMapUtils.js';
 import { tintedTerrainRgb } from '../../../services/maps/hexColors.js';
@@ -57,8 +57,8 @@ export const TERRAIN_RELIEF = {
 
 // Deterministic 0..1 value noise — stable across reloads, same spirit as
 // hexVariation's hash (shared look between the 2D tint and the 3D relief).
-export function noiseAt(q, r) {
-    let h = (q * 374761393 + r * 668265263) | 0;
+export function noiseAt(col, row) {
+    let h = (col * 374761393 + row * 668265263) | 0;
     h = ((h ^ (h >> 13)) * 1274126177) | 0;
     h ^= h >> 16;
     return (h >>> 0) / 4294967295;
@@ -67,23 +67,23 @@ export function noiseAt(q, r) {
 // 1 at a spine hex, 0.5 for its 6-neighbours, 0 beyond — noise × this
 // corrugates mountain/hill hexes ALONG their ridgelines instead of
 // confetti-dotting every cell.
-export function ridgeWeight(q, r, terrain) {
-    const id = terrain[hexKey(q, r)] || DEFAULT_TERRAIN;
+export function ridgeWeight(col, row, terrain) {
+    const id = terrain[hexKey(col, row)] || DEFAULT_TERRAIN;
     if (id !== 'mountains' && id !== 'hills') return 0;
     const strong = id === 'mountains' ? 1 : 0.55;
     let best = 0;
-    for (const n of [{ q, r }, ...hexNeighbors(q, r)]) {
-        const nid = terrain[hexKey(n.q, n.r)] || DEFAULT_TERRAIN;
+    for (const n of [{ col, row }, ...offsetNeighbors(col, row)]) {
+        const nid = terrain[hexKey(n.col, n.row)] || DEFAULT_TERRAIN;
         const s = nid === 'mountains' ? 1 : nid === 'hills' ? 0.55 : 0;
         if (s > best) best = s;
     }
     return Math.min(strong, best);
 }
 
-export function elevationAt(terrainId, q, r, terrain = {}) {
+export function elevationAt(terrainId, col, row, terrain = {}) {
     const base = TERRAIN_BASE[terrainId] ?? TERRAIN_BASE[DEFAULT_TERRAIN];
     const relief = TERRAIN_RELIEF[terrainId] ?? TERRAIN_RELIEF[DEFAULT_TERRAIN];
-    return base + (noiseAt(q, r) * 2 - 1) * relief * ridgeWeight(q, r, terrain);
+    return base + (noiseAt(col, row) * 2 - 1) * relief * ridgeWeight(col, row, terrain);
 }
 
 // Terrace the elevation onto contour bands. Every hex/vertex height passes
@@ -114,17 +114,17 @@ const _ckey = (x, y) => `${Math.round(x * 4)},${Math.round(y * 4)}`;
 export function collectRelief(hexCols, hexRows, terrain = {}) {
     const centers = new Map();
     const corners = new Map();
-    for (const { q, r } of getAllHexes(hexCols, hexRows)) {
-        const id = terrain[hexKey(q, r)] || DEFAULT_TERRAIN;
+    for (const { col, row } of getAllHexes(hexCols, hexRows)) {
+        const id = terrain[hexKey(col, row)] || DEFAULT_TERRAIN;
         const def = TERRAIN_LOOKUP[id] || TERRAIN_LOOKUP[DEFAULT_TERRAIN];
-        const p = hexToPixel(q, r, HEX_SIZE);
+        const p = hexToPixel(col, row, HEX_SIZE);
         const center = {
-            q, r, id,
+            col, row, id,
             x: p.x, z: p.y,
-            e: elevationAt(id, q, r, terrain),
-            rgb: tintedTerrainRgb(def.fill, q, r),
+            e: elevationAt(id, col, row, terrain),
+            rgb: tintedTerrainRgb(def.fill, col, row),
         };
-        centers.set(hexKey(q, r), center);
+        centers.set(hexKey(col, row), center);
         for (let i = 0; i < 6; i++) {
             const off = hexCornerOffset(i, HEX_SIZE);
             const k = _ckey(p.x + off.x, p.y + off.y);
@@ -213,11 +213,11 @@ export function chainRiverHexes(rivers, hexCols, hexRows) {
         visited.add(start);
         while (stack.length > 0) {
             const cur = stack.pop();
-            const [q, r] = cur.split(',').map(Number);
-            chain.push({ q, r });
-            for (const n of hexNeighbors(q, r)) {
-                if (n.q < 0 || n.q >= hexCols || n.r < 0 || n.r >= hexRows) continue;
-                const nk = hexKey(n.q, n.r);
+            const [col, row] = cur.split(',').map(Number);
+            chain.push({ col, row });
+            for (const n of offsetNeighbors(col, row)) {
+                if (n.col < 0 || n.col >= hexCols || n.row < 0 || n.row >= hexRows) continue;
+                const nk = hexKey(n.col, n.row);
                 if (riverSet.has(nk) && !visited.has(nk)) {
                     visited.add(nk);
                     stack.push(nk);
@@ -327,13 +327,13 @@ export class Hex3DScene {
     }
 
     // ---- coordinates -----------------------------------------------------------
-    _world(q, r) {
-        const p = hexToPixel(q, r, HEX_SIZE);
+    _world(col, row) {
+        const p = hexToPixel(col, row, HEX_SIZE);
         return { x: p.x - this._centerX, z: p.y - this._centerY };
     }
 
-    _terrainAt(q, r) {
-        return this._terrain[hexKey(q, r)] || DEFAULT_TERRAIN;
+    _terrainAt(col, row) {
+        return this._terrain[hexKey(col, row)] || DEFAULT_TERRAIN;
     }
 
     async init() {
@@ -661,8 +661,8 @@ export class Hex3DScene {
     // Surface height the patch lanes stand on — byte-identical to the mesh's
     // center-vertex height, so roads/rivers/POIs/tokens never sink into or
     // float above the terraced topography.
-    _surface(q, r) {
-        return quantizeElevation(elevationAt(this._terrainAt(q, r), q, r, this._terrain));
+    _surface(col, row) {
+        return quantizeElevation(elevationAt(this._terrainAt(col, row), col, row, this._terrain));
     }
 
     // The topographic surface: one triangulated mesh (6 triangles per hex),
@@ -785,7 +785,7 @@ export class Hex3DScene {
             const h = quantizeElevation(c.e);
             const x = c.x - this._centerX;
             const z = c.z - this._centerY;
-            const n = noiseAt(c.q * 3 + 17, c.r * 5 - 11); // per-hex prop seed
+            const n = noiseAt(c.col * 3 + 17, c.row * 5 - 11); // per-hex prop seed
             const yaw = n * Math.PI * 2;
             if (c.id === 'forest') {
                 trees.push({ x, y: h + 8, z, s: 0.8 + n * 0.5, qy: yaw });
@@ -900,19 +900,19 @@ export class Hex3DScene {
         this._riverHexes = chains.reduce((n, chain) => n + chain.length, 0);
         for (const chain of chains) {
             if (chain.length === 1) {
-                const { x, z } = this._world(chain[0].q, chain[0].r);
+                const { x, z } = this._world(chain[0].col, chain[0].row);
                 const pool = new THREE.Mesh(
                     new THREE.SphereGeometry(5, 12, 8),
                     new THREE.MeshStandardMaterial({ color: RIVER_COLOR, roughness: 0.2, metalness: 0.2 }));
-                pool.position.set(x, this._surface(chain[0].q, chain[0].r) + 1.5, z);
+                pool.position.set(x, this._surface(chain[0].col, chain[0].row) + 1.5, z);
                 pool.scale.y = 0.5;
                 pool.userData.census = { kind: 'rivers' };
                 this.mapGroup.add(pool);
                 continue;
             }
-            const pts = chain.map(({ q, r }) => {
-                const { x, z } = this._world(q, r);
-                return { x, y: this._surface(q, r) + 2, z };
+            const pts = chain.map(({ col, row }) => {
+                const { x, z } = this._world(col, row);
+                return { x, y: this._surface(col, row) + 2, z };
             });
             const curve = this._curveThrough(pts);
             if (!curve) continue;
@@ -930,12 +930,12 @@ export class Hex3DScene {
         for (const road of roads || []) {
             if (!road || !road.hexes || road.hexes.length < 2) continue;
             const hexes = road.hexes.filter(isValidHexKey).map((k) => {
-                const [q, r] = k.split(',').map(Number);
-                return { q, r };
+                const [col, row] = k.split(',').map(Number);
+                return { col, row };
             });
-            const pts = hexes.map(({ q, r }) => {
-                const { x, z } = this._world(q, r);
-                return { x, y: this._surface(q, r) + 1.2, z };
+            const pts = hexes.map(({ col, row }) => {
+                const { x, z } = this._world(col, row);
+                return { x, y: this._surface(col, row) + 1.2, z };
             });
             const curve = this._curveThrough(pts);
             if (!curve) continue;
@@ -991,8 +991,8 @@ export class Hex3DScene {
         const label = this._makeLabel(poi.label || poi.type);
         label.position.y = top + 12;
         group.add(label);
-        const { x, z } = this._world(poi.q, poi.r);
-        group.position.set(x, this._surface(poi.q, poi.r), z);
+        const { x, z } = this._world(poi.col, poi.row);
+        group.position.set(x, this._surface(poi.col, poi.row), z);
         if (isLocalhost && poi.visible === false) this._setDimmed(group);
         return { group, label };
     }
@@ -1086,8 +1086,8 @@ export class Hex3DScene {
         if (!partyPosition) return;
         const THREE = this.THREE;
         const g = this.partyGroup;
-        const { x, z } = this._world(partyPosition.q, partyPosition.r);
-        const y = this._surface(partyPosition.q, partyPosition.r);
+        const { x, z } = this._world(partyPosition.col, partyPosition.row);
+        const y = this._surface(partyPosition.col, partyPosition.row);
         const disc = new THREE.Mesh(
             new THREE.CylinderGeometry(14, 14, 6, 20),
             new THREE.MeshStandardMaterial({ color: PARTY_COLOR, roughness: 0.4, metalness: 0.35 }));
@@ -1119,9 +1119,9 @@ export class Hex3DScene {
         this.pathGroup.userData.travelPath = null;
         if (!path || path.length < 2) return;
         const THREE = this.THREE;
-        const pts = path.map(({ q, r }) => {
-            const { x, z } = this._world(q, r);
-            return { x, y: this._surface(q, r) + 3.5, z };
+        const pts = path.map(({ col, row }) => {
+            const { x, z } = this._world(col, row);
+            return { x, y: this._surface(col, row) + 3.5, z };
         });
         const curve = this._curveThrough(pts);
         if (!curve) return;

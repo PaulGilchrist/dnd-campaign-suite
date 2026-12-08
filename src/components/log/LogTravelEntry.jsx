@@ -3,7 +3,7 @@ import { TRAVEL_ACTION_CONFIG } from './TravelActionConfig.js';
 
 export function TravelEntry({ entry }) {
   const config = TRAVEL_ACTION_CONFIG[entry.action] || TRAVEL_ACTION_CONFIG.advance;
-  const hexStr = entry.hex ? `(${entry.hex.q}, ${entry.hex.r})` : '';
+  const hexStr = entry.hex ? `(${entry.hex.col}, ${entry.hex.row})` : '';
 
   return (
     <div className="log-entry log-travel" style={{ borderLeftColor: config.color }}>

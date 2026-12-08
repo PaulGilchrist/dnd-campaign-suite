@@ -1,4 +1,4 @@
-import { hexKey, hexDistance, hexNeighbors } from '../maps/hexMapUtils.js';
+import { hexKey, offsetDistance, offsetNeighbors } from '../maps/hexMapUtils.js';
 import { DEFAULT_TERRAIN } from '../../config/outdoorConfig.js';
 
 export const TERRAIN_MOVE_COST = {
@@ -62,16 +62,16 @@ export function getHexTravelTime(terrainType, paceId, horseback = false) {
   return horseback ? time / HORSEBACK_SPEED_MULTIPLIER : time;
 }
 
-function isHexOnRoad(q, r, roads) {
+function isHexOnRoad(col, row, roads) {
     if (!roads || roads.length === 0) return false;
-    const key = `${q},${r}`;
+    const key = `${col},${row}`;
     return roads.some(road => road.hexes && road.hexes.includes(key));
 }
 
-export function getHexMoveCostWithRoad(terrainType, q, r, roads) {
+export function getHexMoveCostWithRoad(terrainType, col, row, roads) {
     const base = TERRAIN_MOVE_COST[terrainType];
     if (base === null) return null;
-    if (!isHexOnRoad(q, r, roads)) return base;
+    if (!isHexOnRoad(col, row, roads)) return base;
     return Math.max(1, base - 0.5);
 }
 
@@ -93,21 +93,21 @@ function reconstructPath(current) {
   const path = [];
   let node = current;
   while (node) {
-    path.unshift({ q: node.q, r: node.r });
+    path.unshift({ col: node.col, row: node.row });
     node = node.parent;
   }
   return path;
 }
 
-function isHexInBounds(q, r, hexCols, hexRows) {
-  return q >= 0 && q < hexCols && r >= 0 && r < hexRows;
+function isHexInBounds(col, row, hexCols, hexRows) {
+  return col >= 0 && col < hexCols && row >= 0 && row < hexRows;
 }
 
 function relaxNeighbor(current, nb, to, open, tentativeG) {
-  const nk = hexKey(nb.q, nb.r);
-  const f = tentativeG + hexDistance(nb, to);
+  const nk = hexKey(nb.col, nb.row);
+  const f = tentativeG + offsetDistance(nb, to);
   if (open.keys.has(nk)) {
-    const existing = open.set.find(n => n.q === nb.q && n.r === nb.r);
+    const existing = open.set.find(n => n.col === nb.col && n.row === nb.row);
     if (tentativeG < existing.g) {
       existing.g = tentativeG;
       existing.f = f;
@@ -117,7 +117,7 @@ function relaxNeighbor(current, nb, to, open, tentativeG) {
   }
 
   open.set.push({
-    q: nb.q, r: nb.r,
+    col: nb.col, row: nb.row,
     g: tentativeG,
     f,
     parent: current,
@@ -127,35 +127,38 @@ function relaxNeighbor(current, nb, to, open, tentativeG) {
 
 function neighborMoveCost(nk, nb, terrain, roads) {
   const terrainType = terrain[nk] || DEFAULT_TERRAIN;
-  if (roads) return getHexMoveCostWithRoad(terrainType, nb.q, nb.r, roads);
+  if (roads) return getHexMoveCostWithRoad(terrainType, nb.col, nb.row, roads);
   return TERRAIN_MOVE_COST[terrainType];
 }
 
+// A* over OFFSET (col, row) addresses — the stored/travel-lane coordinate
+// space. Neighbors and distance ride the offset↔axial conversion wrappers, so
+// the lattice math is the tested axial math underneath.
 export function calculatePath(from, to, grid) {
   if (!from || !to) return [];
-  if (from.q === to.q && from.r === to.r) return [];
+  if (from.col === to.col && from.row === to.row) return [];
 
   const { hexCols, hexRows, terrain, roads } = grid;
-  const openSet = [{ q: from.q, r: from.r, g: 0, f: hexDistance(from, to), parent: null }];
+  const openSet = [{ col: from.col, row: from.row, g: 0, f: offsetDistance(from, to), parent: null }];
   const closedKeys = new Set();
   const openKeys = new Set();
-  openKeys.add(hexKey(from.q, from.r));
+  openKeys.add(hexKey(from.col, from.row));
   const open = { set: openSet, keys: openKeys };
 
   while (openSet.length > 0) {
     const current = openSet.splice(findLowestFScoreIndex(openSet), 1)[0];
-    const ck = hexKey(current.q, current.r);
+    const ck = hexKey(current.col, current.row);
     openKeys.delete(ck);
 
-    if (current.q === to.q && current.r === to.r) {
+    if (current.col === to.col && current.row === to.row) {
       return reconstructPath(current);
     }
 
     closedKeys.add(ck);
 
-    for (const nb of hexNeighbors(current.q, current.r)) {
-      const nk = hexKey(nb.q, nb.r);
-      if (closedKeys.has(nk) || !isHexInBounds(nb.q, nb.r, hexCols, hexRows)) continue;
+    for (const nb of offsetNeighbors(current.col, current.row)) {
+      const nk = hexKey(nb.col, nb.row);
+      if (closedKeys.has(nk) || !isHexInBounds(nb.col, nb.row, hexCols, hexRows)) continue;
       if (TERRAIN_MOVE_COST[terrain[nk] || DEFAULT_TERRAIN] === null) continue;
       relaxNeighbor(current, nb, to, open, current.g + neighborMoveCost(nk, nb, terrain, roads));
     }

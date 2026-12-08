@@ -1,7 +1,23 @@
 // Hex map rendering constants
 export const HEX_SIZE = 30; // radius of each hex in SVG pixels
-export const DEFAULT_GRID_SIZE = 30; // default grid is 60×30 hexes (cols × rows)
-export const GRID_COLS_MULTIPLIER = 2; // columns = gridSize × this
+export const DEFAULT_GRID_SIZE = 30; // default grid is 26×30 hexes (cols × rows)
+
+// Square-board column law (owner ruling 2026-12-08, plan
+// .opencode/plans/hex-offset-rectangular-map.md §5=C): pointy-top hex columns
+// sit √3·size apart and rows 1.5·size apart, so a SQUARE rendered board needs
+// cols = rows × √3/2 (rows ≈ 1.155 × cols) — the inverse of the old 2:1
+// parallelogram invariant. NEW generated + newly carved maps derive their
+// column count from gridSize through this law; documents carry the result as
+// their stored `hexCols` (the Faerûn overview keeps its 2:1 aspect and stamps
+// its own hexCols, so nothing derives it from gridSize there).
+export const GRID_COLS_PER_ROW = Math.sqrt(3) / 2;
+export function hexColsForSquare(rows) {
+  return Math.max(1, Math.round(rows * GRID_COLS_PER_ROW));
+}
+// Grid ceiling (owner ruling 2026-12-08): rows 5..150 (clampGridSize at the
+// server). The ceiling board is 150 rows × hexColsForSquare(150)=130 cols =
+// 19,500 hexes — inside the proven 20,000-hex client envelope (140×140 "very
+// safe", 150×150 "probably safe enough").
 
 // Terrain types with distinct colors
 export const TERRAIN_TYPES = [

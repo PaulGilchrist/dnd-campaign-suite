@@ -44,7 +44,7 @@ describe('generateOutdoorEncounter', () => {
     expect(generateOutdoorEncounter('desert', 20, ['Finn', 'Zariel', 'Thorin', 'Lyra'], -5, 2)).toEqual({
       type: 'indoor',
       parentTerrain: 'desert',
-      parentHex: { q: -5, r: 2 },
+      parentHex: { col: -5, row: 2 },
       gridSize: 20,
       walls: [],
       placedItems: [

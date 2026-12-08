@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { HEX_SIZE } from '../../config/outdoorConfig.js';
-import { hexToPixel, hexNeighbors, isValidHexKey, parseHexKey, orderHexPath, buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
+import { hexToPixel, offsetNeighbors, isValidHexKey, parseHexKey, orderHexPath, buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
 
 function inBounds(n, hexCols, hexRows) {
-    return n.q >= 0 && n.q < hexCols && n.r >= 0 && n.r < hexRows;
+    return n.col >= 0 && n.col < hexCols && n.row >= 0 && n.row < hexRows;
 }
 
 // Legacy/corrupt docs can carry junk rows (objects, stray strings) in
@@ -13,7 +13,7 @@ function inBounds(n, hexCols, hexRows) {
 function toRiverKeys(rivers) {
     return rivers.filter((key) => {
         if (isValidHexKey(key)) return true;
-        console.error(`RiverLayer: skipping malformed river entry ${JSON.stringify(key) ?? String(key)} (expected a "q,r" hex-key string)`);
+        console.error(`RiverLayer: skipping malformed river entry ${JSON.stringify(key) ?? String(key)} (expected a "col,row" hex-key string)`);
         return false;
     });
 }
@@ -32,11 +32,11 @@ function buildRiverChains(rivers, hexCols, hexRows) {
         visited.add(key);
         while (stack.length > 0) {
             const cur = stack.pop();
-            const { q, r } = parseHexKey(cur);
-            chain.push({ q, r });
-            for (const n of hexNeighbors(q, r)) {
+            const { col, row } = parseHexKey(cur);
+            chain.push({ col, row });
+            for (const n of offsetNeighbors(col, row)) {
                 if (!inBounds(n, hexCols, hexRows)) continue;
-                const nk = `${n.q},${n.r}`;
+                const nk = `${n.col},${n.row}`;
                 if (riverSet.has(nk) && !visited.has(nk)) {
                     visited.add(nk);
                     stack.push(nk);
@@ -57,10 +57,10 @@ function buildRiverGraphics(chains) {
     for (const chain of chains) {
         if (chain.length === 1) {
             // Isolated hex — just draw a circle fill
-            const { q, r } = chain[0];
-            const c = hexToPixel(q, r, HEX_SIZE);
+            const { col, row } = chain[0];
+            const c = hexToPixel(col, row, HEX_SIZE);
             fills.push(
-                <circle key={`fill-${q},${r}`} cx={c.x} cy={c.y} r={4} fill="rgba(60, 130, 210, 0.45)" />
+                <circle key={`fill-${col},${row}`} cx={c.x} cy={c.y} r={4} fill="rgba(60, 130, 210, 0.45)" />
             );
             continue;
         }
@@ -70,7 +70,7 @@ function buildRiverGraphics(chains) {
         if (desc && desc.path) {
             paths.push(
                 <path
-                    key={`river-${ordered[0].q},${ordered[0].r}`}
+                    key={`river-${ordered[0].col},${ordered[0].row}`}
                     d={desc.path}
                     fill="none"
                     stroke={desc.stroke}
@@ -83,9 +83,9 @@ function buildRiverGraphics(chains) {
 
         // Soft fill under each river hex
         for (const h of chain) {
-            const c = hexToPixel(h.q, h.r, HEX_SIZE);
+            const c = hexToPixel(h.col, h.row, HEX_SIZE);
             fills.push(
-                <circle key={`fill-${h.q},${h.r}`} cx={c.x} cy={c.y} r={4} fill="rgba(60, 130, 210, 0.35)" />
+                <circle key={`fill-${h.col},${h.row}`} cx={c.x} cy={c.y} r={4} fill="rgba(60, 130, 210, 0.35)" />
             );
         }
     }

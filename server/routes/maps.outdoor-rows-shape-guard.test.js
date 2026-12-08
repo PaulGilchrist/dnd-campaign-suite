@@ -96,7 +96,7 @@ describe('maps - outdoor rivers/roads row-shape guard (PUT)', () => {
 
         expect(res.status).toBe(400);
         expect(res.body.error).toMatch(/Map save rejected/);
-        expect(res.body.error).toMatch(/every river must be a "q,r" hex-key string like "7,2" — entry 0 was object/);
+        expect(res.body.error).toMatch(/every river must be a "col,row" hex-key string like "7,2" — entry 0 was object/);
         expect(readMockFile(file)).toEqual(original);
         const { publish } = await import('../utils/changeData.js');
         expect(publish).not.toHaveBeenCalled();
@@ -128,7 +128,7 @@ describe('maps - outdoor rivers/roads row-shape guard (PUT)', () => {
         const legs = [
             [{ roads: ['4,4,5,4'] }, /every road must be an object shaped \{ id, hexes/],
             [{ roads: [{ id: 'road-1' }] }, /road entry 0 must carry "hexes"/],
-            [{ roads: [{ id: 'road-1', hexes: [{ q: 4, r: 4 }, '5,4'] }] }, /road hex must be a "q,r" hex-key string .* — road entry 0 hex 0 was object/],
+            [{ roads: [{ id: 'road-1', hexes: [{ q: 4, r: 4 }, '5,4'] }] }, /road hex must be a "col,row" hex-key string .* — road entry 0 hex 0 was object/],
             [{ roads: 'x' }, /"roads" must be a list of objects/],
         ];
         for (const [patch, copy] of legs) {
@@ -191,7 +191,7 @@ describe('maps - outdoor rivers/roads row-shape guard (POST create)', () => {
             .send({ name: 'QA Junk Hex', type: 'outdoor', gridSize: 10, rivers: [{ q: 1, r: 2 }] });
 
         expect(res.status).toBe(400);
-        expect(res.body.error).toMatch(/every river must be a "q,r" hex-key string/);
+        expect(res.body.error).toMatch(/every river must be a "col,row" hex-key string/);
         expect(MOCK_FS.has(`${MAPS_DIR}/qa-junk-hex.json`)).toBe(false);
     });
 

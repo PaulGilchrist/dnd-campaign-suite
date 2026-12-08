@@ -64,9 +64,9 @@ describe('RoadLayer', () => {
     });
 
     const roadA = { id: 'road-a', hexes: ['0,0', '1,0', '2,0'] };
-    const roadAPoints = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+    const roadAPoints = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }];
     const roadB = { id: 'road-b', hexes: ['3,0', '4,0', '5,0'] };
-    const roadBPoints = [{ q: 3, r: 0 }, { q: 4, r: 0 }, { q: 5, r: 0 }];
+    const roadBPoints = [{ col: 3, row: 0 }, { col: 4, row: 0 }, { col: 5, row: 0 }];
     const baseProps = { roads: [roadA, roadB] };
     const baseScene = [roadAPoints, roadBPoints];
 
@@ -105,7 +105,7 @@ describe('RoadLayer', () => {
         {
             label: 'renders the shortest legal road of two hexes',
             props: { roads: [{ id: 'two-hex', hexes: ['0,0', '1,0'] }] },
-            scene: [[{ q: 0, r: 0 }, { q: 1, r: 0 }]],
+            scene: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
         },
         {
             label: 'silently skips short and malformed rows, rendering valid roads unchanged',
@@ -128,13 +128,13 @@ describe('RoadLayer', () => {
             label: 'skips malformed hex entries with one log each, keeping the surviving chain',
             props: {
                 roads: [
-                    { id: 'junk-hexes', hexes: [{ q: 0, r: 0 }, 'junk', 42] },
-                    { id: 'partial', hexes: ['0,0', { q: 1, r: 0 }, '1,0'] },
+                    { id: 'junk-hexes', hexes: [{ col: 0, row: 0 }, 'junk', 42] },
+                    { id: 'partial', hexes: ['0,0', { col: 1, row: 0 }, '1,0'] },
                     ...baseProps.roads,
                 ],
             },
             errors: 4,
-            scene: [[{ q: 0, r: 0 }, { q: 1, r: 0 }], ...baseScene],
+            scene: [[{ col: 0, row: 0 }, { col: 1, row: 0 }], ...baseScene],
         },
         {
             label: 'leaves an empty layer when no road has a usable chain',

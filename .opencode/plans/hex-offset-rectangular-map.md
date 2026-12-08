@@ -3,6 +3,13 @@
 **Status: APPROVED — owner decisions resolved 2026-12-08 (§5 = option C, §12). The §13
 prompt is the handoff for the implementation session.**
 
+**Owner directive 2026-12-08 (live ride, post-implementation): the Faerûn overview's
+excess EAST water is cropped out — `padToTwoByOne` is REMOVED from the generator and the
+overview regenerates at the plate's true sampled extent (116×87 @ 24 mi/hex), copied
+verbatim into all five campaigns. §5=C's "overview keeps its 2:1 aspect" is SUPERSEDED
+for the east pad: the pad was uncharted sea, never geography, and read as a dead band a
+third of the board wide. Sanity anchors still pass (lattice distances unchanged).**
+
 Related: `.opencode/plans/faerun-world-map.md` (the atlas + carve architecture this
 change must not break).
 

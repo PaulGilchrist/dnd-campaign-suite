@@ -163,7 +163,7 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
         // zero-edit open writes nothing (backlog 2026-11-12 VX zero-write
         // contract; an UNSETTLED document gets exactly ONE settling write,
         // pinned in useMapLoader.api.test.js).
-        const settled = centerHexView(20, 10, VIEW_RESET_ZOOM);
+        const settled = centerHexView(9, 10, VIEW_RESET_ZOOM);
         mapsService.loadMapData.mockResolvedValue({
             type: 'outdoor',
             displayName: 'Good Map',
@@ -172,11 +172,12 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
             roads: [],
             pois: [],
             gridSize: 10,
+            hexCols: 9,
             zoom: VIEW_RESET_ZOOM,
             panX: settled.x,
             panY: settled.y,
             marchingOrder: [],
-            partyPosition: { q: 10, r: 5 },
+            partyPosition: { col: 10, row: 5 },
             weather: null,
             travelState: null,
         });

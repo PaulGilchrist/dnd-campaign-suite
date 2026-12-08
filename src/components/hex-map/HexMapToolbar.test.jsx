@@ -2,7 +2,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMapToolbar from './HexMapToolbar.jsx';
-import { TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_ROAD, TOOL_TRAVEL } from '../../config/outdoorConfig';
+import { TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_ROAD, TOOL_TRAVEL, hexColsForSquare } from '../../config/outdoorConfig';
 
 // Tool button titles mirror the component's title props.
 // Keeping them local avoids importing from the component source,
@@ -299,11 +299,13 @@ describe('HexMapToolbar', () => {
     });
 
     it('exposes grid size with min/max bounds, numeric change payload, and hex dimension hint', () => {
-        renderToolbar({ gridSize: 40 });
+        renderToolbar({ gridSize: 40, hexCols: hexColsForSquare(40) });
         const input = screen.getByDisplayValue('40');
         expect(input).toHaveAttribute('min', '30');
-        expect(input).toHaveAttribute('max', '100');
-        expect(screen.getByText('80×40')).toBeInTheDocument();
+        expect(input).toHaveAttribute('max', '150');
+        // The hint names the DOCUMENT's column count (square law), never a
+        // fixed multiple of the rows.
+        expect(screen.getByText('35×40')).toBeInTheDocument();
 
         fireEvent.change(input, { target: { value: '50' } });
         expect(props.setGridSize).toHaveBeenCalledTimes(1);

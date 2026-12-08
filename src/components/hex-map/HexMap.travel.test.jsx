@@ -101,9 +101,10 @@ import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import useLog from '../../hooks/runtime/useLog.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import HexMap from './HexMap.jsx';
+import { hexColsForSquare } from '../../config/outdoorConfig.js';
 
 function makeMapLoader(overrides = {}) {
-    return {
+    const merged = {
         loading: false, setMapData: vi.fn(),
         gridSize: 30, setGridSize: vi.fn(),
         terrain: {}, setTerrain: vi.fn(),
@@ -121,6 +122,7 @@ function makeMapLoader(overrides = {}) {
         needsResetViewRef: { current: false },
         ...overrides,
     };
+    return { ...merged, hexCols: hexColsForSquare(merged.gridSize), setHexCols: vi.fn() };
 }
 
 function makeHexHover(overrides = {}) {
@@ -181,8 +183,8 @@ function renderWithTravelTool({ tmOverrides = {}, hoverOverrides = {}, mapOverri
     return { tm, hover, rerender: utils.rerender };
 }
 
-const PARTY = { q: 15, r: 8 };
-const DEST = { q: 20, r: 10 };
+const PARTY = { col: 15, row: 8 };
+const DEST = { col: 20, row: 10 };
 
 describe('HexMap travel', () => {
     beforeEach(() => {
@@ -198,16 +200,16 @@ describe('HexMap travel', () => {
             { label: 'sets a new destination without restarting planning while travelling', isTravelActive: true, partyPosition: PARTY, hex: DEST, button: 0, expectStartPlanning: false, expectDestination: true },
             { label: 'does nothing when there is no party position', isTravelActive: false, partyPosition: null, hex: DEST, button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing when the click resolves to no hex', isTravelActive: false, partyPosition: PARTY, hex: null, button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing when the hex is off-grid (negative q)', isTravelActive: false, partyPosition: PARTY, hex: { q: -1, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing when the hex is off-grid (negative r)', isTravelActive: false, partyPosition: PARTY, hex: { q: 10, r: -2 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing when the hex is off-grid (negative q)', isTravelActive: false, partyPosition: PARTY, hex: { col: -1, row: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing when the hex is off-grid (negative r)', isTravelActive: false, partyPosition: PARTY, hex: { col: 10, row: -2 }, button: 0, expectStartPlanning: false, expectDestination: false },
             // Backlog 2026-10-26-E (mid-trip navigation guard): the owner's exact
             // scenario — a plan-click whose coordinates resolve off-grid WHILE a
             // trip is live must be a clean no-op: no re-plan, no destination write,
             // nothing cancelled. The click handler lives on the SVG, so the only
             // way an off-map click reaches it is an in-SVG but off-GRID coordinate.
             // (gridSize 30 ⇒ valid q 0..59, r 0..29; one far-edge row per axis.)
-            { label: 'does nothing for a past-the-far-column click mid-trip', isTravelActive: true, partyPosition: PARTY, hex: { q: 61, r: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing for a past-the-far-row click mid-trip', isTravelActive: true, partyPosition: PARTY, hex: { q: 10, r: 30 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing for a past-the-far-column click mid-trip', isTravelActive: true, partyPosition: PARTY, hex: { col: 61, row: 5 }, button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'does nothing for a past-the-far-row click mid-trip', isTravelActive: true, partyPosition: PARTY, hex: { col: 10, row: 30 }, button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing when the click resolves to the party hex', isTravelActive: false, partyPosition: PARTY, hex: PARTY, button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing on a right-click', isTravelActive: false, partyPosition: PARTY, hex: DEST, button: 2, expectStartPlanning: false, expectDestination: false },
         ])('$label', ({ isTravelActive, partyPosition, hex, button, expectStartPlanning, expectDestination }) => {
@@ -326,7 +328,7 @@ describe('HexMap travel', () => {
                 mapOverrides: { terrain: { '11,5': 'forest' }, weather: { label: 'Overcast', icon: 'cloud' } },
                 expected: {
                     action: 'advance',
-                    hex: { q: 11, r: 5 }, terrain: 'forest',
+                    hex: { col: 11, row: 5 }, terrain: 'forest',
                     weather: 'Overcast', weatherIcon: 'cloud',
                     eventType: null, eventTitle: null,
                 },
@@ -337,7 +339,7 @@ describe('HexMap travel', () => {
                 mapOverrides: { terrain: { '11,5': 'plains' }, weather: { label: 'Clear', icon: 'sun' } },
                 expected: {
                     action: 'advance_with_event',
-                    hex: { q: 11, r: 5 }, terrain: 'plains',
+                    hex: { col: 11, row: 5 }, terrain: 'plains',
                     weather: 'Clear', weatherIcon: 'sun',
                     eventType: 'combat', eventTitle: 'Ambush',
                 },
@@ -424,7 +426,7 @@ describe('HexMap travel', () => {
 function renderWithActiveTravel({ mapOverrides = {}, ...tmOverrides }) {
     const tm = makeTravelMgmt({
         isTravelActive: true,
-        path: [{ q: 10, r: 5 }, { q: 11, r: 5 }],
+        path: [{ col: 10, row: 5 }, { col: 11, row: 5 }],
         pathIndex: 0,
         ...tmOverrides,
     });

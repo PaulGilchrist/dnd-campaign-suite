@@ -112,7 +112,7 @@ import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import { generateWeather } from '../../services/campaign/weatherService.js';
 import HexMap from './HexMap.jsx';
 
-const PARTY = { q: 15, r: 8 };
+const PARTY = { col: 15, row: 8 };
 
 // weatherService.js production "extreme" row (label/icon verbatim).
 const EXTREME = { condition: 'extreme', label: 'Extreme', icon: 'triangle-exclamation', moveCostMod: null, budgetMod: 0, encounterMod: 30 };
@@ -195,7 +195,7 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
             fireEvent.click(screen.getByTestId('btn-advance'));
             expect(addEntry).toHaveBeenCalledWith({
                 type: 'travel', action: 'extreme_weather',
-                hex: { q: 15, r: 8 }, terrain: 'mountains',
+                hex: { col: 15, row: 8 }, terrain: 'mountains',
                 weather: 'Extreme', weatherIcon: 'triangle-exclamation',
                 eventType: null, eventTitle: null,
             });
@@ -223,12 +223,12 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
 
         it('prefers the hook currentPosition over the raw party position', () => {
             const { addEntry } = renderActive({
-                tmOverrides: { currentPosition: { q: 12, r: 6 } },
+                tmOverrides: { currentPosition: { col: 12, row: 6 } },
                 mapOverrides: { partyPosition: PARTY, terrain: { '12,6': 'forest' }, weather: EXTREME },
             });
             fireEvent.click(screen.getByTestId('btn-advance'));
             expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({
-                action: 'extreme_weather', hex: { q: 12, r: 6 }, terrain: 'forest',
+                action: 'extreme_weather', hex: { col: 12, row: 6 }, terrain: 'forest',
             }));
         });
     });

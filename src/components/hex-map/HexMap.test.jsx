@@ -109,13 +109,13 @@ import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useLog from '../../hooks/runtime/useLog.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import * as mapsService from '../../services/maps/mapsService.js';
-import { GRID_COLS_MULTIPLIER, HEX_SIZE } from '../../config/outdoorConfig.js';
+import { hexColsForSquare, HEX_SIZE } from '../../config/outdoorConfig.js';
 import HexMap from './HexMap.jsx';
 
 // ── Mock factory helpers ──
 
 function makeMapLoader(overrides = {}) {
-    return {
+    const merged = {
         loading: false, mapData: null, setMapData: vi.fn(),
         gridSize: 30, setGridSize: vi.fn(),
         terrain: {}, setTerrain: vi.fn(),
@@ -133,6 +133,9 @@ function makeMapLoader(overrides = {}) {
         needsResetViewRef: { current: false },
         ...overrides,
     };
+    // hexCols is the DOCUMENT's column count — the mock mirrors the loader
+    // contract (stored value, square-law default for a hand-built fixture).
+    return { ...merged, hexCols: hexColsForSquare(merged.gridSize), setHexCols: vi.fn() };
 }
 
 function makeZoomPan(overrides = {}) {
@@ -405,7 +408,7 @@ describe('HexMap', () => {
     });
 
     it('dismisses POI menu and rename state via background click or menu close, not right-click', () => {
-        const pm = makePoiManagement({ selectedPoiMenu: { id: 'poi-1', q: 3, r: 4 } });
+        const pm = makePoiManagement({ selectedPoiMenu: { id: 'poi-1', col: 3, row: 4 } });
         usePoiManagement.mockReturnValue(pm);
         renderMap();
         expect(screen.getByTestId('poi-context-menu')).toBeInTheDocument();
@@ -449,8 +452,8 @@ describe('HexMap', () => {
             terrain: { '3,4': 'forest' },
             rivers: ['4,5'],
             roads: [{ id: 'road-1' }],
-            pois: [{ id: 'poi-1', q: 3, r: 4, type: 'city', visible: true, label: 'City' }],
-            partyPosition: { q: 10, r: 5 },
+            pois: [{ id: 'poi-1', col: 3, row: 4, type: 'city', visible: true, label: 'City' }],
+            partyPosition: { col: 10, row: 5 },
         });
         const pm = makePoiManagement();
         const tm = makeTravelMgmt();
@@ -465,7 +468,7 @@ describe('HexMap', () => {
         render(<HexMap campaignName="test" mapName="test-map" isLocalhost />);
 
         // hexCols is derived from the config oracle, never hand-computed.
-        const hexCols = 12 * GRID_COLS_MULTIPLIER;
+        const hexCols = hexColsForSquare(12);
         expect(childProps.terrain).toEqual({ hexCols, hexRows: 12, terrain: ml.terrain });
         expect(childProps.river).toEqual({ rivers: ml.rivers, hexCols, hexRows: 12 });
         expect(childProps.grid).toEqual({ hexCols, hexRows: 12 });
@@ -520,22 +523,22 @@ describe('HexMap', () => {
         }
 
         it('adds a dropped POI with exact payload bytes, preserving existing POIs', () => {
-            const { ml, dt, allowed } = dropWith({ dragData: 'city', hex: { q: 10, r: 5 } });
+            const { ml, dt, allowed } = dropWith({ dragData: 'city', hex: { col: 10, row: 5 } });
             expect(allowed).toBe(false); // handleDrop always calls preventDefault
             expect(dt.getData).toHaveBeenCalledTimes(1);
             expect(dt.getData).toHaveBeenCalledWith('text/plain');
             expect(ml.setPois).toHaveBeenCalledTimes(1);
 
-            const existing = [{ id: 'poi-0', q: 0, r: 0, type: 'camp', visible: true, label: 'Camp' }];
+            const existing = [{ id: 'poi-0', col: 0, row: 0, type: 'camp', visible: true, label: 'Camp' }];
             expect(ml.setPois.mock.calls[0][0](existing)).toEqual([
                 existing[0],
-                { id: expect.any(String), type: 'city', q: 10, r: 5, visible: true, label: 'City' },
+                { id: expect.any(String), type: 'city', col: 10, row: 5, visible: true, label: 'City' },
             ]);
         });
 
         it('ignores drops with an unknown type, out-of-bounds hex, or an occupied hex', () => {
-            const existing = [{ id: 'poi-0', q: 10, r: 5, type: 'camp', visible: true, label: 'Camp' }];
-            const getHex = vi.fn(() => ({ q: 10, r: 5 }));
+            const existing = [{ id: 'poi-0', col: 10, row: 5, type: 'camp', visible: true, label: 'Camp' }];
+            const getHex = vi.fn(() => ({ col: 10, row: 5 }));
             const ml = makeMapLoader({ pois: existing });
             useMapLoader.mockReturnValue(ml);
             useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: getHex }));
@@ -544,7 +547,7 @@ describe('HexMap', () => {
             const drop = (data) => fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => data) } });
             expect(drop('not-a-poi-type')).toBe(false);  // unknown drag data
             expect(drop('city')).toBe(false);              // hex already occupied by existing POI
-            getHex.mockReturnValue({ q: 10, r: 999 });     // outside hexRows bound
+            getHex.mockReturnValue({ col: 10, row: 999 });     // outside hexRows bound
             expect(drop('tower')).toBe(false);
             expect(ml.setPois).not.toHaveBeenCalled();
             expect(ml.setMarchingOrder).not.toHaveBeenCalled();

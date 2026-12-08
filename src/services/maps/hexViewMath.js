@@ -36,13 +36,23 @@ export const HEX_FIT_INSET_PX = 40;
 // edits are the only other writer of the view and carry the stamp through the
 // hex envelope (useMapLoader.js CARRIED_DOC_KEYS). Bumping this constant
 // re-runs the stamping pass for every doc — migrate repo-owned map fixtures
-// (public/campaigns/**, test fixtures) in the same change.
-export const HEX_FIT_VERSION = 1;
+// (public/campaigns/**, test fixtures) in the same change. v2 (2026-12-08):
+// the offset-coordinate rectangle conversion (plan
+// hex-offset-rectangular-map.md) changed every board's pixel geometry — the
+// cold migration strips the parallelogram-era view trio + stamp from all
+// stored docs so each re-fits once on its next mount.
+export const HEX_FIT_VERSION = 2;
 
-// Pixel bounds of the hexCols×hexRows grid (SVG user units).
+// Pixel bounds of the hexCols×hexRows OFFSET grid (SVG user units). The
+// offset (odd-r) layout shifts odd rows by a HALF hex — alternating, never
+// cumulative — so the board's axis-aligned box is a RECTANGLE (the axial
+// parallelogram era is over, plan hex-offset-rectangular-map.md §2-3):
+//   xMin: left corner of hex (0,0); xMax: right corner of the easternmost
+//     hex (odd rows extend half a hex further east; an odd row exists iff
+//     hexRows >= 2); yMin/yMax: top/bottom hex corners.
 export function hexGridPixelBounds(hexCols, hexRows) {
     const xMin = -HEX_SIZE * Math.sqrt(3) / 2;
-    const xMax = HEX_SIZE * Math.sqrt(3) * ((hexCols - 1) + (hexRows - 1) / 2 + 0.5);
+    const xMax = HEX_SIZE * Math.sqrt(3) * ((hexCols - 1) + (hexRows >= 2 ? 1 : 0.5));
     const yMin = -HEX_SIZE;
     const yMax = HEX_SIZE * (1.5 * (hexRows - 1) + 1);
     return {
@@ -52,27 +62,6 @@ export function hexGridPixelBounds(hexCols, hexRows) {
         offsetY: yMin,
         centerX: (xMin + xMax) / 2,
         centerY: (yMin + yMax) / 2,
-    };
-}
-
-// Axis-aligned SVG rect (x/y/width/height props) for the water "map sheet"
-// drawn behind the terrain (owner request 2026-12-07): the axial grid skews
-// one row per hex, so the terrain silhouette is a sawtooth parallelogram that
-// read as a strange non-rectangular shape floating on the old full-canvas
-// parchment when zoomed out. The sheet is EXACTLY the grid bounds — no
-// padding, so the outermost hexes touch the sheet edge and a sliced map (e.g.
-// Icewind Dale carved from the world map) renders as a clean section of the
-// larger world instead of floating inside a false water margin. The bounds
-// already include every hex tip, so nothing is cropped and edge POI anchors
-// (row centers) sit a full half-hex inside. Fill is the water terrain color,
-// so ocean hexes blend in and the only visible edge is the coastline.
-export function hexSheetBounds(hexCols, hexRows) {
-    const b = hexGridPixelBounds(hexCols, hexRows);
-    return {
-        x: b.offsetX,
-        y: b.offsetY,
-        width: b.width,
-        height: b.height,
     };
 }
 

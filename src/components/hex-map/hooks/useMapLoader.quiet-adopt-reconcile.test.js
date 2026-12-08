@@ -56,6 +56,7 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
 import * as mapsService from '../../../services/maps/mapsService.js';
 import * as runtimeModule from '../../../hooks/runtime/useRuntimeState.js';
 import { hexGridPixelBounds, clampHexPan, HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
+import { hexColsForSquare } from '../../../config/outdoorConfig.js';
 
 const campaignStore = runtimeModule.__campaignStore;
 
@@ -75,7 +76,7 @@ const characters = [{ name: 'Thorin' }];
 // apply the view verbatim), so a quiet open compares byte-equal against the
 // dirty baseline and the ONLY writes these lanes observe are the
 // travelState-reconcile ones under test.
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(20, 10), 3, 40, 60);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(hexColsForSquare(10), 10), 3, 40, 60);
 
 const createMapData = (travelState) => ({
     type: 'outdoor',
@@ -85,11 +86,12 @@ const createMapData = (travelState) => ({
     roads: [],
     pois: [],
     gridSize: 10,
+    hexCols: hexColsForSquare(10),
     zoom: 3,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: [],
-    partyPosition: { q: 7, r: 3 },
+    partyPosition: { col: 7, row: 3 },
     weather: null,
     travelState,
     fitVersion: HEX_FIT_VERSION,
@@ -100,8 +102,8 @@ const createMapData = (travelState) => ({
 const FILE_TRIP = {
     travelMode: 'traveling',
     travelPace: 'normal',
-    destination: { q: 17, r: 9 },
-    path: [{ q: 20, r: 10 }, { q: 19, r: 10 }, { q: 18, r: 10 }, { q: 17, r: 10 }, { q: 17, r: 9 }],
+    destination: { col: 17, row: 9 },
+    path: [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 17, row: 10 }, { col: 17, row: 9 }],
     pathIndex: 3,
     accruedCost: 2.25,
     dailyBudget: 4,
@@ -114,8 +116,8 @@ const FILE_TRIP = {
 const STORE_TRIP = {
     'travel-mode': 'planning',
     'travel-pace': 'normal',
-    'travel-destination': { q: 18, r: 9 },
-    'travel-path': [{ q: 20, r: 10 }, { q: 19, r: 10 }, { q: 18, r: 10 }, { q: 18, r: 9 }],
+    'travel-destination': { col: 18, row: 9 },
+    'travel-path': [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 18, row: 9 }],
     'travel-pathIndex': 0,
     'travel-accruedCost': 2.25,
     'travel-dailyBudget': 4,

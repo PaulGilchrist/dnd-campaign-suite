@@ -3,7 +3,7 @@
  * accepted travel events (owner design decision).
  *
  * The event-accept lane used to spawn a fresh indoor arena per accepted
- * combat event ("<Parent> - <Event> at (q,r)"), so GM campaigns accreted
+ * combat event ("<Parent> - <Event> at (col,row)"), so GM campaigns accreted
  * orphan encounter maps. Instead of per-event arenas, accepted events now
  * (re)target a single stable document resolved by slug
  * (`travel-encounter-stage.json`):
@@ -188,8 +188,8 @@ function placeFullCover(ctx) {
 export async function stageEventEncounterMap({
     campaignName,
     terrainType = 'plains',
-    q = 0,
-    r = 0,
+    col = 0,
+    row = 0,
     gridSize = 30,
     decorItems = [],
     monsterItems = [],
@@ -213,7 +213,7 @@ export async function stageEventEncounterMap({
         players,
         fog: [],
         parentTerrain: terrainType,
-        parentHex: { q, r },
+        parentHex: { col, row },
         bgFill,
         displayName: STAGING_MAP_NAME,
         name: STAGING_MAP_SLUG,
@@ -230,7 +230,7 @@ export async function stageEventEncounterMap({
             fog: [],
             walls: [],
             parentTerrain: terrainType,
-            parentHex: { q, r },
+            parentHex: { col, row },
             bgFill,
         });
     }

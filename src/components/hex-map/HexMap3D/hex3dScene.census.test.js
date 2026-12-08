@@ -34,9 +34,9 @@ const STRUCTURE = {
     rivers: ['0,0', '1,0', '3,2'], // one 2-hex chain + one isolated pool
     roads: [{ id: 'r1', hexes: ['0,1', '1,1', '2,1'] }],
     pois: [
-        { id: 'p1', type: 'tower', q: 0, r: 2, visible: true, label: 'Watchtower' },
-        { id: 'p2', type: 'camp', q: 2, r: 0, visible: true, label: 'Camp' },
-        { id: 'p3', type: 'void-gate', q: 3, r: 1, visible: true, label: 'Void Gate' },
+        { id: 'p1', type: 'tower', col: 0, row: 2, visible: true, label: 'Watchtower' },
+        { id: 'p2', type: 'camp', col: 2, row: 0, visible: true, label: 'Camp' },
+        { id: 'p3', type: 'void-gate', col: 3, row: 1, visible: true, label: 'Void Gate' },
     ],
     isLocalhost: true,
 };
@@ -90,8 +90,8 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(scene.getCensus()).toEqual(
             expect.objectContaining({ party: 0, travelPath: 0, weather: null }));
 
-        scene.updateParty({ q: 1, r: 1 });
-        scene.updateTravelPath([{ q: 0, r: 0 }, { q: 1, r: 1 }], 0);
+        scene.updateParty({ col: 1, row: 1 });
+        scene.updateTravelPath([{ col: 0, row: 0 }, { col: 1, row: 1 }], 0);
         scene.setWeather({ icon: 'cloud-rain' });
         expect(scene.getCensus()).toEqual(
             expect.objectContaining({
@@ -119,7 +119,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         const scene = await builtScene();
         const buildSpy = vi.spyOn(scene, 'buildMap');
         const trip = [
-            { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 2, r: 1 }, { q: 3, r: 1 },
+            { col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 2, row: 1 }, { col: 3, row: 1 },
         ]; // 5 points → 4 segments
 
         const progress = (idx) => {

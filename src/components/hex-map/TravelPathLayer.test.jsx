@@ -5,23 +5,23 @@ import TravelPathLayer from './TravelPathLayer.jsx';
 import { HEX_SIZE } from '../../config/outdoorConfig';
 import { hexToPixel } from '../../services/maps/hexMapUtils.js';
 
-// Oracle: this layer converts hexes with the plain hexToPixel(q, r, HEX_SIZE)
+// Oracle: this layer converts hexes with the plain hexToPixel(col, row, HEX_SIZE)
 // it imports itself — build the expected point strings with that same real,
 // un-mocked converter and compare bytes verbatim.
 const pointsFor = (hexes) =>
-    hexes.map(({ q, r }) => {
-        const { x, y } = hexToPixel(q, r, HEX_SIZE);
+    hexes.map(({ col, row }) => {
+        const { x, y } = hexToPixel(col, row, HEX_SIZE);
         return `${x},${y}`;
     }).join(' ');
 
-const centerOf = (hex) => hexToPixel(hex.q, hex.r, HEX_SIZE);
+const centerOf = (hex) => hexToPixel(hex.col, hex.row, HEX_SIZE);
 
 const defaultPath = [
-    { q: 0, r: 0 },
-    { q: 1, r: 0 },
-    { q: 1, r: 1 },
-    { q: 0, r: 1 },
-    { q: -1, r: 1 },
+    { col: 0, row: 0 },
+    { col: 1, row: 0 },
+    { col: 1, row: 1 },
+    { col: 0, row: 1 },
+    { col: -1, row: 1 },
 ];
 
 const renderLayer = (overrides = {}) =>
@@ -109,7 +109,7 @@ describe('TravelPathLayer', () => {
     });
 
     it('renders a lone-hex path as one ahead point, halo, and destination at the same hex', () => {
-        const hex = { q: 2, r: -1 };
+        const hex = { col: 2, row: -1 };
         const { container } = render(<TravelPathLayer path={[hex]} pathIndex={0} />);
         const oracle = centerOf(hex);
 

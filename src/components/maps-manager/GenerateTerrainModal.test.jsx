@@ -47,7 +47,7 @@ const clickGenerate = () =>
 const getGenerateButton = () =>
   screen.getByRole('button', { name: 'Generate' });
 
-const GRID_BANNER = 'Grid size must be between 30 and 100';
+const GRID_BANNER = 'Grid size must be between 30 and 150';
 const SEED_BANNER = 'Seed must be a whole number';
 
 describe('GenerateTerrainModal', () => {
@@ -224,16 +224,16 @@ describe('GenerateTerrainModal', () => {
     // equals what was typed (no silent 30-grid surprise). The minimum (30)
     // unclamped face is the untouched-defaults case above; the error→fix→
     // success recovery face is pinned by the seed-gate test below.
-    it('passes the boundary grid size 100 through unclamped', async () => {
-      generateWith({ gridSize: '100' });
+    it('passes the boundary grid size 150 through unclamped', async () => {
+      generateWith({ gridSize: '150' });
       await waitFor(() => {
         expect(terrainMocks.generateHexTerrain).toHaveBeenCalledWith(
-          expect.objectContaining({ gridSize: 100 }),
+          expect.objectContaining({ gridSize: 150 }),
         );
         expect(mapsServiceMocks.createMap).toHaveBeenCalledWith('test-campaign', 'Test',
           expect.objectContaining({
-            gridSize: 100,
-            generationOpts: expect.objectContaining({ gridSize: 100 }),
+            gridSize: 150,
+            generationOpts: expect.objectContaining({ gridSize: 150 }),
           }));
       });
       expect(screen.queryByText(GRID_BANNER)).not.toBeInTheDocument();

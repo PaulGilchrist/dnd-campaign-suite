@@ -294,7 +294,7 @@ const CHARS = [{ name: 'Thorin' }];
 // observe is one the test caused (backlog 2026-11-12 VX; an unsettled payload
 // would legitimately earn its one settling write — even mid-switch, via the
 // unmount flush).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(24, 12), 12, 3, 40, 60);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(10, 12), 12, 3, 40, 60);
 
 // Distinct outdoor payloads: every observable byte (displayName, terrain,
 // pois, weather, view) differs between A and B so staleness is detectable.
@@ -304,13 +304,14 @@ const payloadA = () => ({
     terrain: { '1,1': 'hills' },
     rivers: [],
     roads: [],
-    pois: [{ id: 'poi-a', type: 'camp', q: 1, r: 1, label: 'Watchtower A', visible: true }],
+    pois: [{ id: 'poi-a', type: 'camp', col: 1, row: 1, label: 'Watchtower A', visible: true }],
     gridSize: 12,
+    hexCols: 10,
     zoom: 3,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: ['Thorin'],
-    partyPosition: { q: 7, r: 3 },
+    partyPosition: { col: 7, row: 3 },
     weather: 'fog',
     travelState: null,
 });
@@ -320,13 +321,14 @@ const payloadB = () => ({
     terrain: { '9,9': 'mountain' },
     rivers: [],
     roads: [],
-    pois: [{ id: 'poi-b', type: 'tower', q: 2, r: 2, label: 'Bastion B', visible: true }],
+    pois: [{ id: 'poi-b', type: 'tower', col: 2, row: 2, label: 'Bastion B', visible: true }],
     gridSize: 12,
+    hexCols: 10,
     zoom: 3,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: ['Thorin'],
-    partyPosition: { q: 7, r: 3 },
+    partyPosition: { col: 7, row: 3 },
     weather: 'stormy',
     travelState: null,
 });

@@ -2,7 +2,7 @@
 // ─── Lane: map CREATE gridSize clamp echo (backlog LLL 2026-11-21) ──────────────
 // The PUT twin's saveResponse (6572a5456) already reports the STORED post-clamp
 // gridSize + a `clamped` flag, but the create lane stayed echo-silent: POSTing
-// gridSize 110 stored 100 while the 201 body said nothing. The create response
+// gridSize 160 stored 150 while the 201 body said nothing. The create response
 // now mirrors the same law — `gridSize` carries the stored value, `clamped`
 // flags a replaced REQUEST number only. The create builders run the same
 // clampGridSize helper, and explicit null is the sanctioned clear on BOTH
@@ -73,11 +73,11 @@ beforeEach(() => {
 
 describe('maps POST create — honest gridSize clamp echo (LLL 2026-11-21)', () => {
     it.each([
-        ['110 clamps to 100', 110, 100, true],
+        ['160 clamps to 150', 160, 150, true],
         ['2 clamps up to 5', 2, 5, true],
         ['in-range 37 stores verbatim', 37, 37, false],
         ['lower boundary 5 stores verbatim', 5, 5, false],
-        ['upper boundary 100 stores verbatim', 100, 100, false],
+        ['upper boundary 150 stores verbatim', 150, 150, false],
     ])('%s — body echoes gridSize %i, clamped %s', async (_label, sent, expected, clamped) => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps')
@@ -133,7 +133,7 @@ describe('maps POST create — honest gridSize clamp echo (LLL 2026-11-21)', () 
     it('the echo ADDS to the existing shape: 201 body keeps message + map {name,fileName,slug}', async () => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps')
-            .send({ name: 'Clamp Shape', type: 'indoor', gridSize: 110 });
+            .send({ name: 'Clamp Shape', type: 'indoor', gridSize: 160 });
 
         expect(res.status).toBe(201);
         expect(res.body.message).toBe('Map created successfully');
@@ -142,21 +142,21 @@ describe('maps POST create — honest gridSize clamp echo (LLL 2026-11-21)', () 
             fileName: 'clamp-shape.json',
             slug: 'clamp-shape',
         });
-        expect(res.body.gridSize).toBe(100);
+        expect(res.body.gridSize).toBe(150);
         expect(res.body.clamped).toBe(true);
     });
 
     it('outdoor create echoes the clamp too, party pin centred on the CLAMPED grid', async () => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps')
-            .send({ name: 'ce-outdoor', type: 'outdoor', gridSize: 110 });
+            .send({ name: 'ce-outdoor', type: 'outdoor', gridSize: 160 });
 
         expect(res.status).toBe(201);
-        expect(res.body.gridSize).toBe(100);
+        expect(res.body.gridSize).toBe(150);
         expect(res.body.clamped).toBe(true);
         const doc = storedDoc('ce-outdoor');
-        expect(doc.gridSize).toBe(100);
-        // Centre of the derived 2×gridSize hexCols × gridSize hexRows grid.
-        expect(doc.partyPosition).toEqual({ q: 100, r: 50 });
+        expect(doc.gridSize).toBe(150);
+        // Centre of the square-law hexCols (130) × gridSize (150) board.
+        expect(doc.partyPosition).toEqual({ col: 65, row: 75 });
     });
 });

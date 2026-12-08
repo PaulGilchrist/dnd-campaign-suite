@@ -4,7 +4,7 @@
  *
  * Owns here: when loadMapData MISSES (falsy resolve — the legitimate
  * "no document yet" lane), the hook builds a fresh outdoor map from the REAL
- * config defaults (DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM,
+ * config defaults (DEFAULT_GRID_SIZE, hexColsForSquare, MIN_ZOOM,
  * DEFAULT_TERRAIN — not fixture-pinned numbers) and saves the exact create
  * payload; exposed state matches that payload byte-for-byte and an unmount
  * of the clean fresh document writes nothing; a rejected initial save stays
@@ -30,7 +30,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import useMapLoader from './useMapLoader.js';
-import { DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
+import { DEFAULT_GRID_SIZE, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
 import { hexKey } from '../../../services/maps/hexMapUtils.js';
 
 // Fake only the transport seam — config, hexKey, and travelService run real
@@ -50,9 +50,9 @@ const characters = [
     { name: 'Gandalf' },
 ];
 
-const COLS = DEFAULT_GRID_SIZE * GRID_COLS_MULTIPLIER;
+const COLS = hexColsForSquare(DEFAULT_GRID_SIZE);
 const ROWS = DEFAULT_GRID_SIZE;
-const CENTER_POS = { q: Math.floor(COLS / 2), r: Math.floor(ROWS / 2) };
+const CENTER_POS = { col: Math.floor(COLS / 2), row: Math.floor(ROWS / 2) };
 
 const fullPlainsTerrain = () => {
     const terrain = {};
@@ -69,6 +69,7 @@ const fullPlainsTerrain = () => {
 const freshPayload = (chars = characters) => ({
     type: 'outdoor',
     gridSize: DEFAULT_GRID_SIZE,
+    hexCols: COLS,
     terrain: fullPlainsTerrain(),
     pois: [],
     roads: [],

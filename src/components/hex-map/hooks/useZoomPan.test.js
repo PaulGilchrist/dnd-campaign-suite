@@ -94,9 +94,10 @@ describe('useZoomPan', () => {
         expect(result.current.svgHeight).toBe(b.height);
         expect(b.centerX).toBeCloseTo(b.offsetX + b.width / 2, 6);
         expect(b.centerY).toBeCloseTo(b.offsetY + b.height / 2, 6);
-        // 10 full column pitches + half-hex overhangs on each side;
-        // 9 row pitches (1.5 x radius) + one hex height (2 x radius).
-        expect(b.width).toBeCloseTo(14.5 * hexW, 6);
+        // RECTANGLE law: 10 column pitches + one half-hex overhang per side
+        // (odd rows shift half a column east, never cumulatively); rows only
+        // ever add height. 9 row pitches (1.5 x radius) + one hex height.
+        expect(b.width).toBeCloseTo(10.5 * hexW, 6);
         expect(b.height).toBeCloseTo((2 + 1.5 * 9) * HEX_SIZE, 6);
 
         // One more column adds exactly one hex width, no height change.
@@ -105,10 +106,11 @@ describe('useZoomPan', () => {
         expect(colStep.width).toBeCloseTo(b.width + hexW, 6);
         expect(colStep.height).toBeCloseTo(b.height, 6);
 
-        // One more row adds one row pitch of height and half a column of stagger.
+        // One more row adds one row pitch of height and NOTHING to the width
+        // (the rectangle law: rows never widen the box).
         rerender({ cols: 11, rows: 11 });
         expect(result.current.gridPixelBounds.height).toBeCloseTo(colStep.height + 1.5 * HEX_SIZE, 6);
-        expect(result.current.gridPixelBounds.width).toBeCloseTo(colStep.width + hexW / 2, 6);
+        expect(result.current.gridPixelBounds.width).toBeCloseTo(colStep.width, 6);
     });
 
     it('clampPan passes/mid and saturates at the grid edges; centerView centers the grid', () => {
@@ -124,7 +126,7 @@ describe('useZoomPan', () => {
         // right edge (the old margin-inset brackets hid ~30% of the width and
         // the entire top/bottom rims; the 2026-12-07 clamp fix ends at the
         // edges themselves).
-        expect(max.x).toBeCloseTo(633.2811, 3);
+        expect(max.x).toBeCloseTo(451.4157, 3);
         expect(min.x).toBeCloseTo(-25.9808, 3);
         // Saturating: pushing further out never moves further — edges are stable.
         expect(result.current.clampPan(8, 1e6 + 1, 1e6 + 1)).toEqual(max);
@@ -206,7 +208,7 @@ describe('useZoomPan', () => {
         // improve 2026-11-16).
         act(() => { result.current.resetView(); });
         expect(hostRef.zoom).toBe(VIEW_RESET_ZOOM);
-        expect(hostRef.panX).toBeCloseTo(162.3798, 3);
+        expect(hostRef.panX).toBeCloseTo(110.4182, 3);
         expect(hostRef.panY).toBeCloseTo(86.25, 3);
     });
 

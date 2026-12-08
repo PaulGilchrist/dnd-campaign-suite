@@ -123,11 +123,11 @@ const NPC_EVENT = { type: 'npc', title: 'Wandering Merchant', description: 'A me
 function makeTravelMgmt(overrides = {}) {
     return {
         travelMode: 'paused', travelPace: 'normal',
-        destination: { q: 4, r: 2 }, path: [{ q: 10, r: 5 }, { q: 4, r: 2 }], pathIndex: 0,
+        destination: { col: 4, row: 2 }, path: [{ col: 10, row: 5 }, { col: 4, row: 2 }], pathIndex: 0,
         accruedCost: 0, dailyBudget: 4, dayExhausted: false,
         lastMessage: '⚡ Pack of Gnolls', pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: { q: 10, r: 5 }, remainingSteps: [],
+        currentPosition: { col: 10, row: 5 }, remainingSteps: [],
         paceInfo: { id: 'normal', name: 'Normal' },
         hexesRemaining: 1, horseback: false, forcedMarchHours: 0,
         partyHasMaxExhaustion: false,
@@ -165,7 +165,7 @@ function renderHex({ isLocalhost, pendingEvent }) {
         roads: [], setRoads: vi.fn(),
         pois: [], setPois: vi.fn(),
         marchingOrder: [], setMarchingOrder: vi.fn(),
-        partyPosition: { q: 10, r: 5 }, setPartyPosition: vi.fn(),
+        partyPosition: { col: 10, row: 5 }, setPartyPosition: vi.fn(),
         weather: { label: 'Clear', icon: 'sun' }, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
@@ -213,7 +213,7 @@ describe('HexMap visitor combat-accept refusal', () => {
         expect(travelRows[0]).toMatchObject({
             type: 'travel',
             action: 'event_accept_refused',
-            hex: { q: 10, r: 5 },
+            hex: { col: 10, row: 5 },
             terrain: 'plains',
             weather: 'Clear',
             eventType: 'combat',

@@ -1,6 +1,6 @@
 // @maintained-by-ai
 // ─── Lane: world-atlas carve (plan .opencode/plans/faerun-world-map.md) ──────
-// POST /maps/carve slices a named preset or custom {q, r, rows} window out of
+// POST /maps/carve slices a named preset or custom {col, row, rows} window out of
 // the server-side Faerûn atlas into a NORMAL campaign outdoor map document.
 // These cases pin the slice math (0-based re-keying, road stubs dropped), the
 // window guards (rows range, atlas bounds, preset table), the GM-only gate and
@@ -51,24 +51,26 @@ const ATLAS_FILE = path.join(WORLD_MAPS_DIR, 'faerun-world.json');
 const MAPS_DIR = '/mock/campaigns/test-campaign/maps';
 const FOREIGN_HOST = '100.92.171.80';
 
-// 20×20 atlas; the 'mini' preset window is q 2..11, r 3..7 (rows 5 → cols 10).
+// 20×20 atlas; the 'mini' preset window is col 2..5, row 3..7 (rows 5 → the
+// square law gives cols 4).
 const ATLAS = {
     type: 'worldAtlas',
     id: 'faerun',
     hexCols: 20,
     hexRows: 20,
     terrain: {
-        '2,3': 'plains', '3,3': 'forest', '11,7': 'water', '12,3': 'mountains', '2,8': 'desert',
+        '2,3': 'plains', '3,3': 'forest', '5,7': 'water', '12,3': 'mountains', '2,8': 'desert',
     },
     pois: [
-        { id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 2, r: 3, visible: true },
-        { id: 'outside', type: 'city', label: 'Outside', q: 12, r: 3, visible: true },
-        { id: 'below', type: 'town', label: 'Below', q: 2, r: 8, visible: true },
+        { id: 'waterdeep', type: 'city', label: 'Waterdeep', col: 2, row: 3, visible: true },
+        { id: 'outside', type: 'city', label: 'Outside', col: 12, row: 3, visible: true },
+        { id: 'below', type: 'town', label: 'Below', col: 2, row: 8, visible: true },
     ],
     roads: [
         { id: 'trade-way', hexes: ['2,3', '3,3', '4,3'] },
         { id: 'stub', hexes: ['12,3'] },
-        { id: 'edge', hexes: ['11,7', '12,7'] },
+        { id: 'half-in', hexes: ['5,7', '12,7'] },
+        { id: 'east', hexes: ['11,7', '12,7'] },
     ],
     rivers: ['2,3', '3,3', '12,3'],
 };
@@ -80,7 +82,7 @@ const SECTIONS = {
     hexCols: 20,
     hexRows: 20,
     sections: [
-        { id: 'mini', name: 'Mini', displayName: 'Faerûn — Mini Section', q: 2, r: 3, rows: 5 },
+        { id: 'mini', name: 'Mini', displayName: 'Faerûn — Mini Section', col: 2, row: 3, rows: 5 },
     ],
 };
 
@@ -117,16 +119,19 @@ describe('maps POST /api/campaigns/:campaign/maps/carve', () => {
         expect(doc.type).toBe('outdoor');
         expect(doc.gridSize).toBe(5);
         expect(doc.displayName).toBe('Faerûn — Mini Section');
-        // Window q 2..11 × r 3..7 → local 0..9 × 0..4.
-        expect(doc.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '9,4': 'water' });
+        // Window col 2..5 × row 3..7 (square law: rows 5 → cols 4) → local
+        // 0..3 × 0..4, and the doc stores its column count.
+        expect(doc.gridSize).toBe(5);
+        expect(doc.hexCols).toBe(4);
+        expect(doc.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '3,4': 'water' });
         expect(doc.pois).toEqual([
-            { id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 0, r: 0, visible: true },
+            { id: 'waterdeep', type: 'city', label: 'Waterdeep', col: 0, row: 0, visible: true },
         ]);
         // The in-window road keeps its hexes re-keyed; the one-hex stub and the
-        // road leaving the window after one hex are both dropped.
+        // roads leaving the window after one hex are both dropped.
         expect(doc.roads).toEqual([{ id: 'trade-way', hexes: ['0,0', '1,0', '2,0'] }]);
         expect(doc.rivers).toEqual(['0,0', '1,0']);
-        expect(doc.partyPosition).toEqual({ q: 5, r: 2 });
+        expect(doc.partyPosition).toEqual({ col: 2, row: 2 });
         expect(fs.writeFileSync).toHaveBeenCalledTimes(1);
     });
 
@@ -154,23 +159,23 @@ describe('maps POST /api/campaigns/:campaign/maps/carve', () => {
     it('refuses a custom window outside the atlas bounds', async () => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps/carve')
-            .send({ q: 15, r: 0, rows: 5, name: 'Out There' });
+            .send({ col: 18, row: 0, rows: 5, name: 'Out There' });
         expect(res.status).toBe(400);
         expect(res.body.error).toContain('falls outside the atlas');
     });
 
-    it.each([[4], [101]])('refuses rows %i outside 5-100', async (rows) => {
+    it.each([[4], [151]])('refuses rows %i outside 5-150', async (rows) => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps/carve')
-            .send({ q: 0, r: 0, rows, name: 'Bad Rows' });
+            .send({ col: 0, row: 0, rows, name: 'Bad Rows' });
         expect(res.status).toBe(400);
-        expect(res.body.error).toContain('5-100');
+        expect(res.body.error).toContain('5-150');
     });
 
     it('refuses a non-integer custom window', async () => {
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps/carve')
-            .send({ q: 0, r: 0, rows: 5.5, name: 'Fractional' });
+            .send({ col: 0, row: 0, rows: 5.5, name: 'Fractional' });
         expect(res.status).toBe(400);
         expect(res.body.error).toContain('integer');
     });
@@ -219,13 +224,14 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
         type: 'outdoor',
         gridSize: 3,
         terrain: { '0,0': 'forest', '1,1': 'water' },
-        pois: [{ id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 1, r: 1, visible: true }],
+        hexCols: 5,
+        pois: [{ id: 'waterdeep', type: 'city', label: 'Waterdeep', col: 1, row: 1, visible: true }],
         rivers: ['0,0', '1,0'],
         roads: [{ id: 'trade-way', hexes: ['0,0', '1,0'] }],
         zoom: 1,
         panX: 0,
         panY: 0,
-        partyPosition: { q: 1, r: 1 },
+        partyPosition: { col: 1, row: 1 },
     };
 
     beforeEach(() => {
@@ -260,7 +266,7 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
             panX: 130,
             panY: -40,
             fitVersion: 1,
-            partyPosition: { q: 7, r: 4 },
+            partyPosition: { col: 7, row: 4 },
             weather: 'rain',
             travelState: { pace: 'Fast' },
             marchingOrder: ['AasimarTest', 'HexWarlock'],
@@ -286,7 +292,7 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
         expect(doc.panX).toBe(130);
         expect(doc.panY).toBe(-40);
         expect(doc.fitVersion).toBe(1);
-        expect(doc.partyPosition).toEqual({ q: 7, r: 4 });
+        expect(doc.partyPosition).toEqual({ col: 7, row: 4 });
         expect(doc.weather).toBe('rain');
         expect(doc.travelState).toEqual({ pace: 'Fast' });
         expect(doc.marchingOrder).toEqual(['AasimarTest', 'HexWarlock']);
@@ -322,15 +328,15 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
 
 describe('carveAtlasWindow (pure slice)', () => {
     it('re-keys terrain, pois and rivers into the window and drops road stubs', () => {
-        const sliced = carveAtlasWindow(ATLAS, { q: 2, r: 3, cols: 10, rows: 5 });
-        expect(sliced.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '9,4': 'water' });
+        const sliced = carveAtlasWindow(ATLAS, { col: 2, row: 3, cols: 10, rows: 5 });
+        expect(sliced.terrain).toEqual({ '0,0': 'plains', '1,0': 'forest', '3,4': 'water' });
         expect(sliced.rivers).toEqual(['0,0', '1,0']);
         expect(sliced.roads.map((r) => r.id)).toEqual(['trade-way']);
     });
 
     it('keeps a road that touches the window with ≥2 hexes, re-keyed', () => {
-        const sliced = carveAtlasWindow(ATLAS, { q: 10, r: 5, cols: 10, rows: 5 });
-        // 'edge' runs (11,7)→(12,7): the window q 10..19 × r 5..9 keeps both.
-        expect(sliced.roads).toEqual([{ id: 'edge', hexes: ['1,2', '2,2'] }]);
+        const sliced = carveAtlasWindow(ATLAS, { col: 10, row: 5, cols: 10, rows: 5 });
+        // 'east' runs (11,7)→(12,7): the window col 10..19 × row 5..9 keeps both.
+        expect(sliced.roads).toEqual([{ id: 'east', hexes: ['1,2', '2,2'] }]);
     });
 });

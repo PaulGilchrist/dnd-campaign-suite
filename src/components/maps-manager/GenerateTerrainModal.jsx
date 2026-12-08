@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { generateHexTerrain } from '../../services/maps/hexTerrainGenerator.js';
 import { parseGridInput } from '../../services/maps/gridInput.js';
+import { hexColsForSquare } from '../../config/outdoorConfig.js';
 import { parseSeedInput, SEED_INPUT_PLACEHOLDER } from '../../services/maps/seedInput.js';
 import * as mapsService from '../../services/maps/mapsService.js';
 import './GenerateTerrainModal.css';
@@ -35,12 +36,12 @@ function GenerateTerrainModal({ campaignName, initialMapName, onClose, onMapCrea
         }
 
         // Block an out-of-range grid size with a persistent inline error
-        // BEFORE generating — the old silent clamp (min 30, max 100) landed a
+        // BEFORE generating — the old silent clamp (min 30, max 150) landed a
         // bigger map than the hint promised and closed the modal so no notice
         // was ever seen, diverging from the dungeon twin's block law
         // (TE backlog 2026-11-12). Empty input reads as 0, so blanks and
         // non-integers are honestly refused here too.
-        const gridInput = parseGridInput(gridSize, 30, 100);
+        const gridInput = parseGridInput(gridSize, 30, 150);
         if (gridInput.error) {
             setError(gridInput.error);
             return;
@@ -123,12 +124,12 @@ function GenerateTerrainModal({ campaignName, initialMapName, onClose, onMapCrea
                         <input
                             type="number"
                             min={30}
-                            max={100}
+                            max={150}
                             value={gridSize}
                             onChange={editGrid}
                         />
                         <span className="gen-modal-hint">
-                            {gridSize * 2} hexes &times; {gridSize} hexes ({gridSize * gridSize * 2} hexes)
+                            {hexColsForSquare(gridSize)} hexes &times; {gridSize} hexes ({hexColsForSquare(gridSize) * gridSize} hexes)
                         </span>
                     </label>
 

@@ -15,7 +15,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -92,7 +92,7 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
     hexCols: 10,
     hexRows: 10,
     terrain: { '1,0': 'hills', '2,0': 'hills' },
-    partyPosition: { q: 0, r: 0 },
+    partyPosition: { col: 0, row: 0 },
     onPartyMove: vi.fn(),
     weather: null,
     monsters: [{ name: 'Cockatrice' }],
@@ -103,7 +103,7 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
   };
 
   function advanceIntoEvent(result) {
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     shouldTriggerEvent.mockReturnValue(true);
     let res;
     act(() => { res = result.current.advanceOneHex(); });

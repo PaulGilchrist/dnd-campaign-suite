@@ -120,7 +120,7 @@ const ENHANCED_EVENT = {
 function makeTravelMgmt(overrides = {}) {
     return {
         travelMode: 'planning', travelPace: 'normal',
-        destination: null, path: [{ q: 10, r: 5 }, { q: 11, r: 5 }], pathIndex: 0,
+        destination: null, path: [{ col: 10, row: 5 }, { col: 11, row: 5 }], pathIndex: 0,
         accruedCost: 0, dailyBudget: 4, dayExhausted: false,
         lastMessage: null, pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
@@ -148,7 +148,7 @@ function renderHex({ tm, addEntry }) {
         roads: [], setRoads: vi.fn(),
         pois: [], setPois: vi.fn(),
         marchingOrder: [], setMarchingOrder: vi.fn(),
-        partyPosition: { q: 10, r: 5 }, setPartyPosition: vi.fn(),
+        partyPosition: { col: 10, row: 5 }, setPartyPosition: vi.fn(),
         weather: { label: 'Clear', icon: 'sun' }, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),

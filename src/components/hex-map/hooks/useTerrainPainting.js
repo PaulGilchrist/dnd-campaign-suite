@@ -8,8 +8,8 @@ function useTerrainPainting({ hexCols, hexRows, getHexFromEvent, selectedTerrain
     const handleTerrainPointerDown = useCallback((e, tool) => {
         const hex = getHexFromEvent(e);
         if (!hex) return;
-        if (hex.q < 0 || hex.q >= hexCols || hex.r < 0 || hex.r >= hexRows) return;
-        const key = hexKey(hex.q, hex.r);
+        if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
+        const key = hexKey(hex.col, hex.row);
         if (tool === TOOL_RIVER) {
             setRivers(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
             paintingRef.current = true;
@@ -31,8 +31,8 @@ function useTerrainPainting({ hexCols, hexRows, getHexFromEvent, selectedTerrain
         if (!paintingRef.current) return;
         const hex = getHexFromEvent(e);
         if (!hex) return;
-        if (hex.q < 0 || hex.q >= hexCols || hex.r < 0 || hex.r >= hexRows) return;
-        const key = hexKey(hex.q, hex.r);
+        if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
+        const key = hexKey(hex.col, hex.row);
         if (tool === TOOL_RIVER) {
             setRivers(prev => prev.includes(key) ? prev : [...prev, key]);
             return;

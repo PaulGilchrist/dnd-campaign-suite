@@ -23,7 +23,7 @@ import { hexKey, hexToPixel, hexToSVGPath } from './hexMapUtils.js';
 
 const cellCoords = (row) => {
     if (!row) return null;
-    if (Number.isInteger(row.q) && Number.isInteger(row.r)) return { x: row.q, y: row.r };
+    if (Number.isInteger(row.col) && Number.isInteger(row.row)) return { x: row.col, y: row.row };
     if (Number.isInteger(row.gridX) && Number.isInteger(row.gridY)) return { x: row.gridX, y: row.gridY };
     return null;
 };
@@ -116,7 +116,7 @@ export function squareDressGeometry(gridCenterX, gridCenterY, cellSize = CELL_SI
 /** Hex (outdoor) pixel geometry: q,r addressing through the shared hex utils. */
 export function hexDressGeometry(size = HEX_SIZE) {
     return {
-        cellCenter: (q, r) => hexToPixel(q, r, size),
+        cellCenter: (col, row) => hexToPixel(col, row, size),
         cellPath: ({ x, y }) => hexToSVGPath(x, y, size),
     };
 }
@@ -137,6 +137,6 @@ export function indoorDressMarkers(ops, mapData, placedItems, gridSize) {
 export function hexDressMarkers(ops, { pois, terrain } = {}) {
     if (!ops) return null;
     return buildDressMarkers(ops, { pois }, {
-        isInside: (q, r) => Boolean(terrain?.[hexKey(q, r)]),
+        isInside: (col, row) => Boolean(terrain?.[hexKey(col, row)]),
     });
 }

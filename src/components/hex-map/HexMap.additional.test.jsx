@@ -249,12 +249,12 @@ function renderEventAccept({ pendingEvent, travelOverrides = {}, mapOverrides = 
         isTravelActive: true,
         pendingEvent,
         acceptEvent: vi.fn(() => pendingEvent),
-        currentPosition: { q: 10, r: 5 },
+        currentPosition: { col: 10, row: 5 },
         ...travelOverrides,
     });
     useTravelManagement.mockReturnValue(tm);
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
-    useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: { q: 10, r: 5 }, ...mapOverrides }));
+    useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: { col: 10, row: 5 }, ...mapOverrides }));
     useEncounterGeneration.mockReturnValue(encounter);
     // GM origin: the combat-accept chain is gated to localhost (visitor
     // refusal pinned in HexMap.visitor-event-accept.test.jsx).
@@ -276,10 +276,10 @@ describe('HexMap event & command wiring', () => {
         // side — zero log rows — is owned by HexMap.forced-march-refusal.test
         // .jsx); forceCamp returns nothing and handleForceCamp ignores it.
         it.each([
-            { label: 'camps at the travel position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: { q: 15, r: 8 }, fallbackPos: { q: 10, r: 5 }, weather: 'Clear', regeneratesWeather: true },
-            { label: 'forced-marches at the travel position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: { q: 15, r: 8 }, fallbackPos: { q: 10, r: 5 }, weather: 'Storm', regeneratesWeather: false, handlerReturn: true },
-            { label: 'camps at the party hex when travel has no position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: null, fallbackPos: { q: 20, r: 12 }, weather: 'Storm', regeneratesWeather: true },
-            { label: 'forced-marches at the party hex when travel has no position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: null, fallbackPos: { q: 20, r: 12 }, weather: 'Rain', regeneratesWeather: false, handlerReturn: true },
+            { label: 'camps at the travel position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: { col: 15, row: 8 }, fallbackPos: { col: 10, row: 5 }, weather: 'Clear', regeneratesWeather: true },
+            { label: 'forced-marches at the travel position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: { col: 15, row: 8 }, fallbackPos: { col: 10, row: 5 }, weather: 'Storm', regeneratesWeather: false, handlerReturn: true },
+            { label: 'camps at the party hex when travel has no position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: null, fallbackPos: { col: 20, row: 12 }, weather: 'Storm', regeneratesWeather: true },
+            { label: 'forced-marches at the party hex when travel has no position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: null, fallbackPos: { col: 20, row: 12 }, weather: 'Rain', regeneratesWeather: false, handlerReturn: true },
         ])('$label: dispatches the handler and logs once', ({ handler, action, btnTestId, currentPosition, fallbackPos, weather, regeneratesWeather, handlerReturn }) => {
             const addEntry = vi.fn();
             const tm = makeTravelMgmt({ isTravelActive: true, [handler]: vi.fn(() => handlerReturn), currentPosition });
@@ -315,7 +315,7 @@ describe('HexMap event & command wiring', () => {
             useTravelManagement.mockReturnValue(makeTravelMgmt({ isTravelActive: true }));
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
             useMapLoader.mockReturnValue(makeMapLoader({
-                partyPosition: { q: 10, r: 5 },
+                partyPosition: { col: 10, row: 5 },
                 terrain: { '10,5': 'desert' },
             }));
             render(<HexMap campaignName="test" mapName="test-map" />);
@@ -340,10 +340,10 @@ describe('HexMap event & command wiring', () => {
             const handleUnlinkMap = vi.fn();
             usePoiManagement.mockReturnValue(makePoiManagement({ handleUnlinkMap }));
             const pois = [
-                { id: 'poi-1', q: 10, r: 5, type: 'city', linkedMap: 'dungeon-1', visible: true },
-                { id: 'poi-2', q: 20, r: 10, type: 'dungeon', linkedMap: 'dungeon-1', visible: true },
-                { id: 'poi-3', q: 12, r: 6, type: 'tower', linkedMap: 'missing', visible: true },
-                { id: 'poi-4', q: 3, r: 3, type: 'camp', visible: true },
+                { id: 'poi-1', col: 10, row: 5, type: 'city', linkedMap: 'dungeon-1', visible: true },
+                { id: 'poi-2', col: 20, row: 10, type: 'dungeon', linkedMap: 'dungeon-1', visible: true },
+                { id: 'poi-3', col: 12, row: 6, type: 'tower', linkedMap: 'missing', visible: true },
+                { id: 'poi-4', col: 3, row: 3, type: 'camp', visible: true },
             ];
             useMapLoader.mockReturnValue(makeMapLoader({ pois }));
             render(<HexMap campaignName="test" mapName="test-map" onPoiEntered={onPoiEntered} />);
@@ -374,8 +374,8 @@ describe('HexMap event & command wiring', () => {
             };
             const { tm, addEntry } = renderEventAccept({
                 pendingEvent: { type: 'combat', title: 'Goblin Raid', encounter: { monsters: [{ name: 'goblin', qty: 2 }] } },
-                travelOverrides: { currentPosition: { q: 15, r: 8 } },
-                mapOverrides: { partyPosition: { q: 15, r: 8 }, terrain: { '15,8': 'plains' } },
+                travelOverrides: { currentPosition: { col: 15, row: 8 } },
+                mapOverrides: { partyPosition: { col: 15, row: 8 }, terrain: { '15,8': 'plains' } },
                 encounter,
             });
             fireEvent.click(screen.getByTestId('event-accept'));
@@ -396,7 +396,7 @@ describe('HexMap event & command wiring', () => {
             const acceptRows = addEntry.mock.calls.map(([e]) => e).filter((e) => e.action === 'event_accept');
             expect(acceptRows).toHaveLength(1);
             expect(acceptRows[0]).toEqual({
-                type: 'travel', action: 'event_accept', hex: { q: 15, r: 8 }, terrain: 'plains',
+                type: 'travel', action: 'event_accept', hex: { col: 15, row: 8 }, terrain: 'plains',
                 weather: null, weatherIcon: null, eventType: 'combat', eventTitle: 'Goblin Raid',
                 battleMap: 'Test Map - Goblin Raid at (15,8)',
             });
@@ -409,8 +409,8 @@ describe('HexMap event & command wiring', () => {
             };
             const { addEntry } = renderEventAccept({
                 pendingEvent: { type: 'combat', title: 'Goblin Raid', encounter: { monsters: [{ name: 'goblin', qty: 1 }] } },
-                travelOverrides: { currentPosition: { q: 15, r: 8 } },
-                mapOverrides: { partyPosition: { q: 15, r: 8 }, terrain: { '15,8': 'plains' } },
+                travelOverrides: { currentPosition: { col: 15, row: 8 } },
+                mapOverrides: { partyPosition: { col: 15, row: 8 }, terrain: { '15,8': 'plains' } },
                 encounter,
             });
             fireEvent.click(screen.getByTestId('event-accept'));
@@ -418,13 +418,13 @@ describe('HexMap event & command wiring', () => {
             // once, with no battleMap field (never a stale/wrong name).
             await vi.waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
             expect(addEntry).toHaveBeenCalledWith({
-                type: 'travel', action: 'event_accept', hex: { q: 15, r: 8 }, terrain: 'plains',
+                type: 'travel', action: 'event_accept', hex: { col: 15, row: 8 }, terrain: 'plains',
                 weather: null, weatherIcon: null, eventType: 'combat', eventTitle: 'Goblin Raid',
             });
         });
 
         it.each([
-            { scenario: 'starts a bare encounter when the event has no monsters', pos: { q: 15, r: 8 }, expectStart: true },
+            { scenario: 'starts a bare encounter when the event has no monsters', pos: { col: 15, row: 8 }, expectStart: true },
             { scenario: 'starts no encounter when there is no position', pos: null, expectStart: false },
         ])('$scenario', async ({ pos, expectStart }) => {
             const encounter = { generateMonsterPlacements: vi.fn(), handleStartEncounter: vi.fn() };
@@ -485,7 +485,7 @@ describe('HexMap event & command wiring', () => {
             // a battleMap key — criterion: field absent when nothing spawns).
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith({
-                type: 'travel', action: 'event_accept', hex: { q: 10, r: 5 }, terrain: 'desert',
+                type: 'travel', action: 'event_accept', hex: { col: 10, row: 5 }, terrain: 'desert',
                 weather: null, weatherIcon: null, eventType, eventTitle: 'Storm Front',
             });
         });
@@ -501,7 +501,7 @@ describe('HexMap event & command wiring', () => {
                 isTravelActive: true,
                 pendingEvent: { type: eventType, title: eventTitle },
                 [handler]: vi.fn(),
-                currentPosition: { q: 12, r: 6 },
+                currentPosition: { col: 12, row: 6 },
             });
             useTravelManagement.mockReturnValue(tm);
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
@@ -509,7 +509,7 @@ describe('HexMap event & command wiring', () => {
             // name it exactly like the sibling accept/advance rows do
             // (bug-travel-event-skip-reroll-rows-null-terrain).
             useMapLoader.mockReturnValue(makeMapLoader({
-                partyPosition: { q: 10, r: 5 },
+                partyPosition: { col: 10, row: 5 },
                 terrain: { '12,6': 'forest' },
                 weather: { label: weather },
             }));
@@ -517,7 +517,7 @@ describe('HexMap event & command wiring', () => {
             fireEvent.click(screen.getByTestId(btnTestId));
             expect(tm[handler]).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith({
-                type: 'travel', action, hex: { q: 12, r: 6 }, terrain: 'forest',
+                type: 'travel', action, hex: { col: 12, row: 6 }, terrain: 'forest',
                 weather, weatherIcon: null, eventType, eventTitle,
             });
         });

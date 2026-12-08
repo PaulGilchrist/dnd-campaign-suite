@@ -5,8 +5,8 @@
  * only label. Both the spawn lane (useEncounterGeneration) and the
  * auto-encounter audit (autoEncounterService → HexMap log copy) build the
  * label here so the Maps list and the log entry name the arena with the
- * exact same readable bytes: `"<Parent Map> - <Event Title> at (q,r)"`
- * (or `… - Encounter at (q,r)` for manual spawns without an event).
+ * exact same readable bytes: `"<Parent Map> - <Event Title> at (col,row)"`
+ * (or `… - Encounter at (col,row)` for manual spawns without an event).
  * The on-disk fileName stays slug-shaped — it is still derived from this
  * display name via toKebabCase, exactly as before.
  */
@@ -14,8 +14,8 @@ import { formatMapName } from '../maps/mapsService.js';
 
 export function buildEncounterMapDisplayName({
     parentMapName,
-    q,
-    r,
+    col,
+    row,
     eventTitle = null,
     parentDisplayName = null,
 }) {
@@ -30,6 +30,6 @@ export function buildEncounterMapDisplayName({
         || 'Battle Map';
     const event = String(eventTitle || '').trim();
     return event
-        ? `${parent} - ${event} at (${q},${r})`
-        : `${parent} - Encounter at (${q},${r})`;
+        ? `${parent} - ${event} at (${col},${row})`
+        : `${parent} - Encounter at (${col},${row})`;
 }

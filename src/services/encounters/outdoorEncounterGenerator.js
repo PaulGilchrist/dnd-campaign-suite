@@ -9,8 +9,8 @@ function mulberry32(seed) {
   };
 }
 
-function hashSeed(q, r) {
-  return ((q + 13) * 7919 + (r + 7) * 6271) >>> 0;
+function hashSeed(col, row) {
+  return ((col + 13) * 7919 + (row + 7) * 6271) >>> 0;
 }
 
 const BIOME_FEATURES = {
@@ -137,8 +137,8 @@ function findPlacement(gridSize, taken, minDist, rng, maxAttempts) {
   return null;
 }
 
-export function generateOutdoorEncounter(terrainType, gridSize, marchingOrder, q, r) {
-  const seed = hashSeed(q, r);
+export function generateOutdoorEncounter(terrainType, gridSize, marchingOrder, col, row) {
+  const seed = hashSeed(col, row);
   const rng = mulberry32(seed);
   const biome = BIOME_FEATURES[terrainType] || BIOME_FEATURES.plains;
 
@@ -183,7 +183,7 @@ export function generateOutdoorEncounter(terrainType, gridSize, marchingOrder, q
   return {
     type: 'indoor',
     parentTerrain: terrainType,
-    parentHex: { q, r },
+    parentHex: { col, row },
     gridSize,
     walls: [],
     placedItems,

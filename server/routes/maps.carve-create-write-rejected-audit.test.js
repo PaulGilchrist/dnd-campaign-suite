@@ -60,14 +60,14 @@ const ATLAS_FILE = path.join(WORLD_MAPS_DIR, 'faerun-world.json');
 const MAPS_DIR = '/mock/campaigns/test-campaign/maps';
 const FOREIGN_HOST = '192.168.1.50';
 
-// 20×20 atlas; the 'mini' preset window is q 2..11, r 3..7 (rows 5 → cols 10).
+// 20×20 atlas; the 'mini' preset window is col 2..5, row 3..7 (square law).
 const ATLAS = {
     type: 'worldAtlas',
     id: 'faerun',
     hexCols: 20,
     hexRows: 20,
     terrain: { '2,3': 'plains', '3,3': 'forest', '11,7': 'water' },
-    pois: [{ id: 'waterdeep', type: 'city', label: 'Waterdeep', q: 2, r: 3, visible: true }],
+    pois: [{ id: 'waterdeep', type: 'city', label: 'Waterdeep', col: 2, row: 3, visible: true }],
     roads: [{ id: 'trade-way', hexes: ['2,3', '3,3', '4,3'] }],
     rivers: ['2,3', '3,3'],
 };
@@ -79,7 +79,7 @@ const SECTIONS = {
     hexCols: 20,
     hexRows: 20,
     sections: [
-        { id: 'mini', name: 'Mini', displayName: 'Faerûn — Mini Section', q: 2, r: 3, rows: 5 },
+        { id: 'mini', name: 'Mini', displayName: 'Faerûn — Mini Section', col: 2, row: 3, rows: 5 },
     ],
 };
 
@@ -131,25 +131,25 @@ beforeEach(() => {
 describe('carve + create refusals — write_rejected audit rows', () => {
     describe('carve refusals → exactly one audit row each', () => {
         it('rows-outside-5-100 400 stamps one server-validator row naming the requested map', async () => {
-            const res = await carve({ q: 0, r: 0, rows: 101, name: 'BO Carve Probe' });
-            expect(res.body.error).toContain('Section rows must be 5-100 (got 101)');
+            const res = await carve({ col: 0, row: 0, rows: 151, name: 'BO Carve Probe' });
+            expect(res.body.error).toContain('Section rows must be 5-150 (got 151)');
             expectOneAuditRow(res, { origin: 'server-validator', key: 'maps/bo-carve-probe' });
         });
 
         it('outside-atlas-bounds 400 stamps one row (positive and negative q)', async () => {
-            const res = await carve({ q: 400, r: 0, rows: 20, name: 'BO Carve Probe' });
+            const res = await carve({ col: 400, row: 0, rows: 20, name: 'BO Carve Probe' });
             expect(res.body.error).toContain('falls outside the atlas');
             expectOneAuditRow(res, { origin: 'server-validator', key: 'maps/bo-carve-probe' });
 
             addEntry.mockClear();
-            const neg = await carve({ q: -5, r: 0, rows: 10, name: 'BO Carve Probe' });
+            const neg = await carve({ col: -5, row: 0, rows: 10, name: 'BO Carve Probe' });
             expect(neg.body.error).toContain('falls outside the atlas');
             expectOneAuditRow(neg, { origin: 'server-validator', key: 'maps/bo-carve-probe' });
         });
 
         it('non-integer custom window 400 stamps one row', async () => {
-            const res = await carve({ q: 1.5, r: 0, rows: 10, name: 'BO Carve Probe' });
-            expect(res.body.error).toBe('Carving a custom window needs integer q, r and rows — or pass a preset id');
+            const res = await carve({ col: 1.5, row: 0, rows: 10, name: 'BO Carve Probe' });
+            expect(res.body.error).toBe('Carving a custom window needs integer col, row and rows — or pass a preset id');
             expectOneAuditRow(res, { origin: 'server-validator', key: 'maps/bo-carve-probe' });
         });
 

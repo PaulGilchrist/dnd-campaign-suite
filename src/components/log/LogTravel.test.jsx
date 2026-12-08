@@ -50,7 +50,7 @@ describe('TravelEntry (Log)', () => {
   it('renders every optional section with exact bytes when all authored', () => {
     setup(Log, [travel({
       timestamp: 1700000000000,
-      hex: { q: 5, r: -3 },
+      hex: { col: 5, row: -3 },
       terrain: 'Mountain',
       weather: 'Sunny',
       eventTitle: 'Ambush!',
@@ -69,7 +69,7 @@ describe('TravelEntry (Log)', () => {
 
   it('renders as-authored variants: 0-coords, custom weather icon, title-only event, omitted falsy terrain', () => {
     setup(Log, [travel({
-      hex: { q: 0, r: -1 }, // 0 q is truthy inside hex object — must render "(0, -1)" (#882 short-circuit watch)
+      hex: { col: 0, row: -1 }, // 0 col is truthy inside hex object — must render "(0, -1)" (#882 short-circuit watch)
       terrain: '',
       weather: 'Storms',
       weatherIcon: 'cloud-showers-heavy',

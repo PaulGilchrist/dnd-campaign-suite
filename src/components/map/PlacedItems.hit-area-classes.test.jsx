@@ -50,8 +50,8 @@ const renderIndoorPois = (pois, handlePoiContextMenu = vi.fn()) => {
 const makeHexPoi = (overrides = {}) => ({
   id: 'poi-1',
   type: 'city',
-  q: 0,
-  r: 0,
+  col: 0,
+  row: 0,
   label: 'City A',
   visible: true,
   linkedMap: null,
@@ -138,8 +138,8 @@ describe('placed-hit-area shared class (backlog 2026-11-01 BB)', () => {
     it('enterable hit rect carries the shared class too', () => {
       // Adjacent to the party with a valid linked map => enterable branch.
       const { container } = renderHexPois(
-        [makeHexPoi({ id: 'enter', type: 'dungeon', q: 0, r: 1, linkedMap: 'dungeon-map.json' })],
-        { partyPosition: { q: 0, r: 0 }, validLinkedMaps: new Set(['dungeon-map.json']) }
+        [makeHexPoi({ id: 'enter', type: 'dungeon', col: 0, row: 1, linkedMap: 'dungeon-map.json' })],
+        { partyPosition: { col: 0, row: 0 }, validLinkedMaps: new Set(['dungeon-map.json']) }
       );
       const hit = container.querySelector('g.poi-item-enterable rect.placed-hit-area');
       expect(hit).toBeInTheDocument();

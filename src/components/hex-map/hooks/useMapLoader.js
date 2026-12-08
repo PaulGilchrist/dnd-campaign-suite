@@ -7,7 +7,7 @@ import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FI
 import { getDailyHexBudget } from '../../../services/campaign/travelService.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { isDeterministicSaveRejection, mapSaveFailureCopy } from '../../../services/maps/mapSaveFailure.js';
-import { DEFAULT_GRID_SIZE, GRID_COLS_MULTIPLIER, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
+import { DEFAULT_GRID_SIZE, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
 
 // Coalescing window for the autosave chokepoint (mirrors the indoor lane's
 // AUTOSAVE_DEBOUNCE_MS in src/components/map/hooks/useMapLoader.js).
@@ -42,11 +42,12 @@ const docKey = (campaignName, mapName) => `${campaignName}\u0000${mapName}`;
 // outdoor emitted six no-op PUTs per open; 2026-11-12 VX follow-up: adoption +
 // view-reset used to be seeded ADOPTED, leaving the post-flip view-normalize
 // pass to re-dirty the just-seeded baseline — a separate write per mount leg).
-function buildHexEnvelope({ displayName, gridSize, terrain, rivers, roads, pois, zoom, panX, panY, marchingOrder, partyPosition, weather, travelState }, carriedStamp) {
+function buildHexEnvelope({ displayName, gridSize, hexCols, terrain, rivers, roads, pois, zoom, panX, panY, marchingOrder, partyPosition, weather, travelState }, carriedStamp) {
     return {
         type: 'outdoor',
         displayName,
         gridSize,
+        hexCols,
         terrain,
         rivers,
         roads,
@@ -103,13 +104,12 @@ function normalizeExistingView(existing) {
 // reset wrote a whole-document PUT of its own per open). When the layout pass
 // still runs (needsResetViewRef stays armed on the old-default case), every
 // setter it issues receives the identical value and React bails — zero drift.
-function settleLoadedView(loadedGridSize, { loadedZoom, loadedPanX, loadedPanY, isOldDefault }) {
-    const hexCols = loadedGridSize * GRID_COLS_MULTIPLIER;
+function settleLoadedView(loadedGridSize, loadedHexCols, { loadedZoom, loadedPanX, loadedPanY, isOldDefault }) {
     if (isOldDefault) {
-        const centered = centerHexView(hexCols, loadedGridSize, VIEW_RESET_ZOOM);
+        const centered = centerHexView(loadedHexCols, loadedGridSize, VIEW_RESET_ZOOM);
         return { zoom: VIEW_RESET_ZOOM, panX: centered.x, panY: centered.y };
     }
-    const clamped = clampHexPan(hexGridPixelBounds(hexCols, loadedGridSize), loadedZoom, loadedPanX, loadedPanY);
+    const clamped = clampHexPan(hexGridPixelBounds(loadedHexCols, loadedGridSize), loadedZoom, loadedPanX, loadedPanY);
     return { zoom: loadedZoom, panX: clamped.x, panY: clamped.y };
 }
 
@@ -127,6 +127,7 @@ function buildStoredEnvelope(existing) {
         // "what does disk hold?", never "what would we render".
         displayName: existing.displayName,
         gridSize: existing.gridSize,
+        hexCols: existing.hexCols,
         terrain: existing.terrain,
         rivers: existing.rivers,
         roads: existing.roads,
@@ -173,6 +174,14 @@ function resolveLoadedCollections(existing) {
         loadedRoads: existing.roads || [],
         loadedPois: existing.pois || [],
         loadedGridSize: existing.gridSize || DEFAULT_GRID_SIZE,
+        // The document's OWN column count (plan hex-offset-rectangular-map.md
+        // §5=C): square-law docs and the 2:1 Faerûn overview coexist, so the
+        // board reads hexCols from the doc instead of deriving it from gridSize.
+        // A doc missing the key (hand-authored fixture) lands on the same
+        // rules-defined square-law default a fresh create stamps — the #800
+        // "missing optional field → real config default" contract, exactly as
+        // gridSize's DEFAULT_GRID_SIZE does.
+        loadedHexCols: existing.hexCols ?? hexColsForSquare(existing.gridSize || DEFAULT_GRID_SIZE),
     };
 }
 
@@ -255,9 +264,9 @@ function adoptLoadedTrip(existing, ctx) {
 }
 
 function applyExistingMap(existing, mapName, characters, ctx) {
-    const { loadedTerrain, loadedRivers, loadedRoads, loadedPois, loadedGridSize } = resolveLoadedCollections(existing);
+    const { loadedTerrain, loadedRivers, loadedRoads, loadedPois, loadedGridSize, loadedHexCols } = resolveLoadedCollections(existing);
     const normalizedView = normalizeExistingView(existing);
-    const settledView = settleLoadedView(loadedGridSize, normalizedView);
+    const settledView = settleLoadedView(loadedGridSize, loadedHexCols, normalizedView);
     // Dirty baseline = the document's STORED bytes (built before any default
     // normalization touches them), so the flip-commit envelope differs exactly
     // when disk still needs its one settling write.
@@ -275,6 +284,7 @@ function applyExistingMap(existing, mapName, characters, ctx) {
 
     ctx.setMapData(existing);
     ctx.setGridSize(loadedGridSize);
+    ctx.setHexCols(loadedHexCols);
     ctx.setTerrain(loadedTerrain);
     ctx.setRivers(loadedRivers);
     ctx.setRoads(loadedRoads);
@@ -302,8 +312,8 @@ function applyExistingMap(existing, mapName, characters, ctx) {
     ctx.setMarchingOrder(loadOrder);
 
     const loadedPartyPos = existing.partyPosition || {
-        q: Math.floor((loadedGridSize * GRID_COLS_MULTIPLIER) / 2),
-        r: Math.floor(loadedGridSize / 2),
+        col: Math.floor(loadedHexCols / 2),
+        row: Math.floor(loadedGridSize / 2),
     };
     ctx.setPartyPosition(loadedPartyPos);
 
@@ -321,22 +331,23 @@ function applyExistingMap(existing, mapName, characters, ctx) {
 
 function buildInitialMapData(characters) {
     const initialTerrain = {};
-    const newCols = DEFAULT_GRID_SIZE * GRID_COLS_MULTIPLIER;
+    const newCols = hexColsForSquare(DEFAULT_GRID_SIZE);
     const newRows = DEFAULT_GRID_SIZE;
-    for (let r = 0; r < newRows; r++) {
-        for (let q = 0; q < newCols; q++) {
-            initialTerrain[hexKey(q, r)] = DEFAULT_TERRAIN;
+    for (let row = 0; row < newRows; row++) {
+        for (let col = 0; col < newCols; col++) {
+            initialTerrain[hexKey(col, row)] = DEFAULT_TERRAIN;
         }
     }
 
     const initialOrder = characters.length > 0 ? characters.map(c => c.name) : [];
     const initialPartyPos = initialOrder.length > 0
-        ? { q: Math.floor(newCols / 2), r: Math.floor(newRows / 2) }
+        ? { col: Math.floor(newCols / 2), row: Math.floor(newRows / 2) }
         : null;
 
     const newData = {
         type: 'outdoor',
         gridSize: DEFAULT_GRID_SIZE,
+        hexCols: newCols,
         terrain: initialTerrain,
         pois: [],
         roads: [],
@@ -360,6 +371,7 @@ function renderFreshMap(mapName, characters, ctx) {
     ctx.setMapData(newData);
     ctx.setTerrain(initialTerrain);
     ctx.setGridSize(DEFAULT_GRID_SIZE);
+    ctx.setHexCols(newData.hexCols);
     ctx.setMarchingOrder(initialOrder);
     ctx.setPartyPosition(initialPartyPos);
     ctx.setZoom(MIN_ZOOM);
@@ -394,6 +406,7 @@ function renderFreshMap(mapName, characters, ctx) {
         buildEnvelope: () => buildHexEnvelope({
             displayName: mapName,
             gridSize: DEFAULT_GRID_SIZE,
+            hexCols: hexColsForSquare(DEFAULT_GRID_SIZE),
             terrain: initialTerrain,
             rivers: [],
             roads: [],
@@ -483,6 +496,10 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     const [loading, setLoading] = useState(true);
     const [mapData, setMapData] = useState(null);
     const [gridSize, setGridSize] = useState(DEFAULT_GRID_SIZE);
+    // The held document's OWN column count (offset-board law, plan
+    // hex-offset-rectangular-map.md §5=C) — read from the doc, never derived
+    // from gridSize, so square-law docs and the 2:1 Faerûn overview coexist.
+    const [hexCols, setHexCols] = useState(() => hexColsForSquare(DEFAULT_GRID_SIZE));
     const [terrain, setTerrain] = useState({});
     const [rivers, setRivers] = useState([]);
     const [roads, setRoads] = useState([]);
@@ -780,7 +797,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
 
         const ctx = {
             campaignName,
-            setMapData, setGridSize, setTerrain, setRivers, setRoads, setPois,
+            setMapData, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois,
             setZoom, setPanX, setPanY, setWeather, setTravelInit,
             setMarchingOrder, setPartyPosition, setLoading, setHeldFitVersion,
             hexMapDisplayNameRef, needsResetViewRef, hexMapNameRef,
@@ -867,6 +884,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         const dataToSave = buildHexEnvelope({
             displayName: hexMapDisplayNameRef.current,
             gridSize,
+            hexCols,
             terrain,
             rivers,
             roads,
@@ -921,7 +939,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         saveRetryRef.current = 0;
         setSaveRetryExhausted(false);
         armQueuedFlush(HEX_AUTOSAVE_DEBOUNCE_MS);
-    }, [campaignName, mapName, loading, terrain, rivers, roads, pois, gridSize, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
+    }, [campaignName, mapName, loading, terrain, rivers, roads, pois, gridSize, hexCols, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
 
     // Unmount: flush the last document once (SPA navigation) and stop the
     // retry ladder — a timer must never fire into a dead board. `force`
@@ -957,6 +975,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     return {
         loading, mapData, setMapData,
         gridSize, setGridSize,
+        hexCols, setHexCols,
         terrain, setTerrain,
         rivers, setRivers,
         roads, setRoads,

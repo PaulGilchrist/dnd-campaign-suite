@@ -17,7 +17,7 @@ import {
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
 import { buildCombatEventProse } from '../../services/campaign/travelEventProse.js';
 import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject } from '../runtime/useRuntimeState.js';
-import { hexNeighbors } from '../../services/maps/hexMapUtils.js';
+import { offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
 import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
@@ -383,8 +383,8 @@ export default function useTravelManagement({
   // displays (ledger #2007 rate-contradiction: resolved by deleting the dead
   // getTotalTravelTime/getHexMoveCost carriers; this lane never re-derived a
   // rate, it consumes the canonical exports).
-  const effectiveHexCost = useCallback((terrainType, q, r, w, hb) => {
-    const base = getHexMoveCostWithRoad(terrainType, q, r, roads);
+  const effectiveHexCost = useCallback((terrainType, col, row, w, hb) => {
+    const base = getHexMoveCostWithRoad(terrainType, col, row, roads);
     if (base === null) return null;
     const mod = w?.moveCostMod;
     if (mod === null) return null;
@@ -418,9 +418,9 @@ export default function useTravelManagement({
   useEffect(() => {
     if (dayExhausted || !partyPosition || typeof dailyBudget !== 'number') return;
     const neighborCosts = [];
-    for (const nb of hexNeighbors(partyPosition.q, partyPosition.r)) {
-      if (nb.q < 0 || nb.q >= hexCols || nb.r < 0 || nb.r >= hexRows) continue;
-      const cost = effectiveHexCost(terrain[`${nb.q},${nb.r}`] || 'plains', nb.q, nb.r, weather, horseback);
+    for (const nb of offsetNeighbors(partyPosition.col, partyPosition.row)) {
+      if (nb.col < 0 || nb.col >= hexCols || nb.row < 0 || nb.row >= hexRows) continue;
+      const cost = effectiveHexCost(terrain[`${nb.col},${nb.row}`] || 'plains', nb.col, nb.row, weather, horseback);
       if (cost !== null) neighborCosts.push(cost);
     }
     if (neighborCosts.length === 0) return;
@@ -617,9 +617,9 @@ export default function useTravelManagement({
     }
 
     const nextHex = currentPath[nextIdx];
-    const key = `${nextHex.q},${nextHex.r}`;
+    const key = `${nextHex.col},${nextHex.row}`;
     const tileTerrain = terrain[key] || 'plains';
-    const cost = effectiveHexCost(tileTerrain, nextHex.q, nextHex.r, weather, horseback);
+    const cost = effectiveHexCost(tileTerrain, nextHex.col, nextHex.row, weather, horseback);
     if (cost === null) {
       if (weather?.moveCostMod === null) {
         // Label is "Extreme" (weatherService) — `${label} weather` reads
@@ -801,7 +801,7 @@ export default function useTravelManagement({
     setRerollsRemaining(prev => prev - 1);
     const pos = currentPosition || partyPosition;
     if (!pos) return;
-    const key = `${pos.q},${pos.r}`;
+    const key = `${pos.col},${pos.row}`;
     const tileTerrain = terrain[key] || 'plains';
     let newEvent = generateRandomEvent(tileTerrain);
     newEvent = enhanceCombatEvent(newEvent, tileTerrain);

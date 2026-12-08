@@ -1,43 +1,53 @@
 // @maintained-by-ai 2026-10-20
-// Lane: pure hex math/layout for pointy-top axial grids (SOLE OWNER — verified by consumer census).
+// Lane: pure hex math/layout for pointy-top OFFSET (odd-r) grids — the app's
+// canonical coordinate (plan hex-offset-rectangular-map.md §3): offset storage
+// + rendering, axial game-logic primitives kept behind conversion wrappers.
+// SOLE OWNER — verified by consumer census.
 // Production consumers cite here for hex arithmetic and keep their own integration bytes:
-//   hexTerrainGenerator.js ................. getAllHexes/hexKey/hexNeighbors consumption
-//   travelService.js ....................... hexKey/hexDistance/hexNeighbors consumption
+//   hexTerrainGenerator.js ................. getAllHexes/hexKey/offsetNeighbors consumption
+//   travelService.js ....................... hexKey/offsetDistance/offsetNeighbors consumption
 //   HexMap/TerrainLayer/HexGridLayer/PartyMarkerLayer ... render hexToPixel/hexToSVGPath bytes
 //   RiverLayer/RoadLayer .test.jsx ....... pin descriptor pass-through; use this file as the
 //                                          oracle for converted path bytes ("internals owned here")
 //   useHexHover.test.js .................. mocks pixelToHexSnapped; snap behavior owned here
 //   usePoiManagement.test.js ............. findHexPath/isRoadConnectable integration only
-// Pinned: key bytes + inverse, pixel<->axial goldens (0-is-data, signed coords), cube-rounding
-// incl. all three correction arms + exact-tie rows (fix#: canonical snap seals the strict-greater
-// fall-through), permanent q+r+s===0 fuzz invariant (T4b), exact ordered neighbor sets, distance table, golden hexagon
-// corners/path bytes, grid enumeration + dimensions, odd-r offset centers, winding-hash goldens
-// (asymmetric, linear, default 5), road-connectable truth table, A* goldens (open run, cheapest
-// lane around water with unknown-id ?? 2 coercion, out-of-bounds null), orderHexPath walk +
-// edge shapes, descriptor bytes (multi full string / single-hex degenerate / wind0 collinearity).
-// Old->new map: hexKey+parse+roundtrip -> T1; hexToPixel trio -> T2; pixelToHex pair -> T3;
-// hexRound pair + tie rows -> T4; cube-invariant fuzz/lattice -> T4b; neighbors pair -> T5; distance
-// trio (self-compare symmetry purged, folded into byte rows) -> T6; cornerOffset+corners -> T7;
-// svgPath -> T8; getAllHexes pair -> T9; dims pair -> T10; offsetCenter -> T11; windingOffset
-// trio -> T12; isRoadConnectable pair -> T13; findHexPath quad -> T14+T15; orderHexPath quad ->
-// T16+T17; buildWindingPathDescriptor sextet -> T18-T21.
+// Pinned: key bytes + inverse, offset<->axial round-trip identity (the safety net for every
+// conversion seam — a wrong conversion breaks travel SILENTLY), pixel<->hex goldens (0-is-data,
+// signed coords), cube-rounding incl. all three correction arms + exact-tie rows (fix#: canonical
+// snap seals the strict-greater fall-through), permanent q+r+s===0 fuzz invariant (T4b), exact
+// ordered neighbor sets (axial primitive + offset wrapper), distance table, golden hexagon
+// corners/path bytes, RECTANGLE grid enumeration + dimensions, offset projection centers,
+// winding-hash goldens (asymmetric, linear, default 5), road-connectable truth table, A* goldens
+// (open run, cheapest lane around water with unknown-id ?? 2 coercion, out-of-bounds null),
+// orderHexPath walk + edge shapes, descriptor bytes (multi full string / single-hex degenerate /
+// wind0 collinearity).
+// Old->new map: hexKey+parse+roundtrip -> T1; offset<->axial round-trip -> T1c; offset projection
+// trio -> T2; pixelToAxial/pixelToHexSnapped pair -> T3; hexRound pair + tie rows -> T4;
+// cube-invariant fuzz/lattice -> T4b; neighbors pair -> T5; offset neighbors wrapper -> T5b;
+// distance trio (self-compare symmetry purged, folded into byte rows) -> T6; cornerOffset+corners
+// -> T7; svgPath -> T8; getAllHexes pair -> T9; dims pair -> T10; projection-vs-offset-center
+// identity -> T11; windingOffset trio -> T12; isRoadConnectable pair -> T13; findHexPath quad ->
+// T14+T15; orderHexPath quad -> T16+T17; buildWindingPathDescriptor sextet -> T18-T21.
 import { describe, it, expect } from 'vitest';
 import {
   hexKey,
   parseHexKey,
   isValidHexKey,
   hexToPixel,
-  pixelToHex,
+  pixelToAxial,
   hexRound,
   pixelToHexSnapped,
   hexNeighbors,
+  offsetNeighbors,
+  offsetToAxial,
+  axialToOffset,
   hexDistance,
+  offsetDistance,
   hexCornerOffset,
   hexCorners,
   hexToSVGPath,
   getAllHexes,
   getHexGridPixelDimensions,
-  getHexCenterFromOffset,
   windingOffset,
   isRoadConnectable,
   findHexPath,
@@ -51,9 +61,28 @@ describe('hexMapUtils', () => {
     ['0,0', 0, 0],
     ['-1,-2', -1, -2],
     ['999,-42', 999, -42],
-  ])('hexKey/parseHexKey roundtrip on "%s" <-> (%i,%i)', (key, q, r) => {
-    expect(hexKey(q, r)).toBe(key);
-    expect(parseHexKey(key)).toEqual({ q, r });
+  ])('hexKey/parseHexKey roundtrip on "%s" <-> (%i,%i)', (key, col, row) => {
+    expect(hexKey(col, row)).toBe(key);
+    expect(parseHexKey(key)).toEqual({ col, row });
+  });
+
+  // T1c — offset<->axial ROUND-TRIP IDENTITY in both directions, including
+  // negative rows (two's-complement parity). A wrong conversion breaks travel
+  // silently; this is the safety net every seam rides.
+  it.each([
+    [0, 0], [1, 0], [0, 1], [3, 2], [45, 12], [-1, -2], [999, -42], [-7, 5], [6, -7],
+  ])('offsetToAxial/axialToOffset round-trip on (%i,%i) in both directions', (col, row) => {
+    const ax = offsetToAxial(col, row);
+    const back = axialToOffset(ax.q, ax.r);
+    expect(back).toEqual({ col, row });
+    expect(offsetToAxial(back.col, back.row)).toEqual(ax);
+    // The offset projection and the converted-axial projection land on the
+    // SAME pixel — the lattice is one set, two labelings.
+    const size = 30;
+    const off = hexToPixel(col, row, size);
+    const axialPixel = { x: size * Math.sqrt(3) * (ax.q + ax.r / 2), y: size * 1.5 * ax.r };
+    expect(off.x).toBeCloseTo(axialPixel.x, 9);
+    expect(off.y).toBeCloseTo(axialPixel.y, 9);
   });
 
   // T1b — stored docs can drift (object rows, junk strings); the validator
@@ -85,28 +114,32 @@ describe('hexMapUtils', () => {
     }
   });
 
-  // T2 — pointy-top axial->pixel bytes. (q,r) chosen so an axis swap or a
-  // missing r/2 shear term changes every non-origin byte.
+  // T2 — pointy-top OFFSET->pixel bytes (the rectangle projection). (col,row)
+  // chosen so an axis swap, a missing half-hex odd-row shift, or a leftover
+  // cumulative r/2 shear term changes every non-origin byte.
   it.each([
     [0, 0, 30, 0, 0],
     [1, 0, 30, 51.96152422706631, 0],
     [0, 1, 30, 25.980762113533157, 45],
-    [-2, 3, 20, -17.32050807568877, 90],
-  ])('hexToPixel(%i,%i,size %i) lands on golden center', (q, r, size, x, y) => {
-    const p = hexToPixel(q, r, size);
+    [1, 1, 30, 77.94228634059947, 45],
+    [-2, 3, 20, -51.96152422706631, 90],
+  ])('hexToPixel(%i,%i,size %i) lands on golden center', (col, row, size, x, y) => {
+    const p = hexToPixel(col, row, size);
     expect(p.x).toBeCloseTo(x, 9);
     expect(p.y).toBeCloseTo(y, 9);
   });
 
-  // T3 — pixel->axial inverse of T2 plus honest fractional coercion:
-  // a point off-center stays fractional until pixelToHexSnapped rounds it.
+  // T3 — pixel->fractional-axial inverse of the lattice plus honest fractional
+  // coercion: a point off-center stays fractional until pixelToHexSnapped
+  // rounds it to the nearest OFFSET hex (cube-round, then relabel).
   it.each([
-    [0, 0, 30, { q: 0, r: 0 }, { q: 0, r: 0 }],
-    [51.96152422706631, 0, 30, { q: 1, r: 0 }, { q: 1, r: 0 }],
-    [25.980762113533157, 45, 30, { q: 0, r: 1 }, { q: 0, r: 1 }],
-    [70, 50, 30, { q: 0.7915950725535715, r: 1.111111111111111 }, { q: 1, r: 1 }],
-  ])('pixelToHex(%s,%s) inverts to %j and pixelToHexSnapped to %j', (x, y, size, frac, snapped) => {
-    const f = pixelToHex(x, y, size);
+    [0, 0, 30, { q: 0, r: 0 }, { col: 0, row: 0 }],
+    [51.96152422706631, 0, 30, { q: 1, r: 0 }, { col: 1, row: 0 }],
+    [25.980762113533157, 45, 30, { q: 0, r: 1 }, { col: 0, row: 1 }],
+    [77.94228634059947, 45, 30, { q: 1, r: 1 }, { col: 1, row: 1 }],
+    [70, 50, 30, { q: 0.7915950725535715, r: 1.111111111111111 }, { col: 1, row: 1 }],
+  ])('pixelToAxial(%s,%s) inverts to %j and pixelToHexSnapped to %j', (x, y, size, frac, snapped) => {
+    const f = pixelToAxial(x, y, size);
     expect(f.q).toBeCloseTo(frac.q, 9);
     expect(f.r).toBeCloseTo(frac.r, 9);
     expect(pixelToHexSnapped(x, y, size)).toEqual(snapped);
@@ -161,17 +194,24 @@ describe('hexMapUtils', () => {
       expect(Number.isInteger(rr)).toBe(true);
       // cube-consistency of the snapped point (s derived by constraint)
       expect(rq + rr + (-rq - rr)).toBe(0);
-      // Voronoi oracle: no integer hex center in a +/-2 window is nearer
-      const px = hexToPixel(q, r, 1);
+      // Voronoi oracle: no integer hex center in a +/-2 window is nearer.
+      // The fractional input is AXIAL (hexRound's space), so the point and
+      // the window centers use the axial projection; the output rides the
+      // production offset projection of the rounded cell's offset label —
+      // byte-identical pixels by the round-trip identity (T1c).
+      const axialPixel = (aq, ar) => ({ x: Math.sqrt(3) * (aq + ar / 2), y: 1.5 * ar });
+      const px = axialPixel(q, r);
       let min = Infinity;
       for (let dq = -2; dq <= 2; dq++) {
         for (let dr = -2; dr <= 2; dr++) {
-          const c = hexToPixel(rq + dq, rr + dr, 1);
+          const off = axialToOffset(rq + dq, rr + dr);
+          const c = hexToPixel(off.col, off.row, 1);
           const d = Math.hypot(c.x - px.x, c.y - px.y);
           if (d < min) min = d;
         }
       }
-      const out = hexToPixel(rq, rr, 1);
+      const snappedOffset = axialToOffset(rq, rr);
+      const out = hexToPixel(snappedOffset.col, snappedOffset.row, 1);
       expect(Math.hypot(out.x - px.x, out.y - px.y)).toBeLessThanOrEqual(min + 1e-9);
     };
     for (let i = 0; i < 200; i++) {
@@ -203,6 +243,42 @@ describe('hexMapUtils', () => {
     ]],
   ])('hexNeighbors(%i,%i) returns the exact six', (q, r, expected) => {
     expect(hexNeighbors(q, r)).toEqual(expected);
+  });
+
+  // T5b — the offset wrapper rides the SAME lattice adjacency: its six
+  // neighbors are the axial set relabeled, and offsetDistance agrees with the
+  // axial distance of the converted endpoints.
+  it.each([
+    // Even row (0,0): odd rows above/below sit half a column right, so the
+    // four diagonal neighbors relabel to cols -1/0 on rows -1/+1.
+    [0, 0, [
+      { col: 1, row: 0 }, { col: -1, row: 0 },
+      { col: 0, row: 1 }, { col: -1, row: -1 },
+      { col: 0, row: -1 }, { col: -1, row: 1 },
+    ]],
+    // Odd row (1,1): the half-column shift lands the diagonals on cols 1/2.
+    [1, 1, [
+      { col: 2, row: 1 }, { col: 0, row: 1 },
+      { col: 2, row: 2 }, { col: 1, row: 0 },
+      { col: 2, row: 0 }, { col: 1, row: 2 },
+    ]],
+  ])('offsetNeighbors(%i,%i) returns the relabeled six', (col, row, expected) => {
+    expect(offsetNeighbors(col, row)).toEqual(expected);
+  });
+
+  it('offsetDistance agrees with the axial distance of converted endpoints', () => {
+    const pairs = [
+      [{ col: 0, row: 0 }, { col: 0, row: 0 }, 0],
+      [{ col: 0, row: 0 }, { col: 1, row: 0 }, 1],
+      [{ col: 0, row: 0 }, { col: 0, row: 1 }, 1],
+      [{ col: 0, row: 0 }, { col: 1, row: 1 }, 2],
+      [{ col: 0, row: 0 }, { col: 2, row: 1 }, 3],
+      [{ col: 2, row: 1 }, { col: 4, row: 4 }, 3],
+    ];
+    for (const [a, b, d] of pairs) {
+      expect(offsetDistance(a, b)).toBe(d);
+      expect(offsetDistance(a, b)).toBe(hexDistance(offsetToAxial(a.col, a.row), offsetToAxial(b.col, b.row)));
+    }
   });
 
   // T6 — hex step distance bytes (order-distinct pair replaces old
@@ -247,9 +323,9 @@ describe('hexMapUtils', () => {
   // confusion); zero dims honestly yield [].
   it.each([
     [2, 3, [
-      { q: 0, r: 0 }, { q: 1, r: 0 },
-      { q: 0, r: 1 }, { q: 1, r: 1 },
-      { q: 0, r: 2 }, { q: 1, r: 2 },
+      { col: 0, row: 0 }, { col: 1, row: 0 },
+      { col: 0, row: 1 }, { col: 1, row: 1 },
+      { col: 0, row: 2 }, { col: 1, row: 2 },
     ]],
     [0, 5, []],
     [3, 0, []],
@@ -258,29 +334,38 @@ describe('hexMapUtils', () => {
   });
 
   // T10 — viewBox dimensions bytes (non-square grids pin the two formulas).
+  // RECTANGLE box (odd-row half-hex shift alternates, never accumulates):
+  // xMax gains a full half-hex only when an odd row exists (h >= 2).
   it.each([
     [2, 3, 10, {
-      width: 51.961524227066306, height: 50,
+      width: 43.301270189221924, height: 50,
       offsetX: -8.660254037844386, offsetY: -10,
-      centerX: 17.32050807568877, centerY: 15,
+      centerX: 12.990381056766578, centerY: 15,
     }],
     [4, 2, 30, {
       width: 233.8268590217984, height: 105,
       offsetX: -25.980762113533157, offsetY: -30,
       centerX: 90.93266739736605, centerY: 22.5,
     }],
+    [2, 1, 10, {
+      width: 34.64101615137754, height: 20,
+      offsetX: -8.660254037844386, offsetY: -10,
+      centerX: 8.660254037844386, centerY: 0,
+    }],
   ])('getHexGridPixelDimensions(%i,%i,size %i) matches golden box', (w, h, size, expected) => {
     expect(getHexGridPixelDimensions(w, h, size)).toEqual(expected);
   });
 
-  // T11 — odd-row offset->pixel centers: even row on the grid line,
-  // odd rows shifted half a column right, rows 1.5*size apart.
+  // T11 — the rendering projection IS the offset center: hexToPixel lands
+  // where the old getHexCenterFromOffset landed (even row on the grid line,
+  // odd rows shifted half a column right, rows 1.5*size apart) — byte-identical.
   it.each([
     [1, 0, 30, 51.96152422706631, 0],
     [0, 1, 30, 25.980762113533157, 45],
     [3, 2, 30, 155.88457268119893, 90],
-  ])('getHexCenterFromOffset(col %i,row %i,size %i) lands on golden center', (col, row, size, x, y) => {
-    const c = getHexCenterFromOffset(col, row, size);
+    [1, 1, 30, 77.94228634059947, 45],
+  ])('hexToPixel(col %i,row %i,size %i) lands on the golden offset center', (col, row, size, x, y) => {
+    const c = hexToPixel(col, row, size);
     expect(c.x).toBeCloseTo(x, 9);
     expect(c.y).toBeCloseTo(y, 9);
   });
@@ -310,12 +395,12 @@ describe('hexMapUtils', () => {
   // T14 — A* honest shapes: same-hex degenerate, straight open run,
   // out-of-bounds end returns null.
   it.each([
-    ['start equals end', { q: 3, r: 3 }, { q: 3, r: 3 }, 10, 10, {}, [{ q: 3, r: 3 }]],
+    ['start equals end', { col: 3, row: 3 }, { col: 3, row: 3 }, 10, 10, {}, [{ col: 3, row: 3 }]],
     [
-      'straight run on open ground', { q: 0, r: 0 }, { q: 3, r: 0 }, 10, 10, {},
-      [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }],
+      'straight run on open ground', { col: 0, row: 0 }, { col: 3, row: 0 }, 10, 10, {},
+      [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }],
     ],
-    ['end out of bounds', { q: 0, r: 0 }, { q: 5, r: 5 }, 3, 3, {}, null],
+    ['end out of bounds', { col: 0, row: 0 }, { col: 5, row: 5 }, 3, 3, {}, null],
   ])('findHexPath: %s', (_label, start, end, cols, rows, terrain, expected) => {
     expect(findHexPath(start, end, cols, rows, terrain)).toEqual(expected);
   });
@@ -330,8 +415,8 @@ describe('hexMapUtils', () => {
       '0,1': 'volcano', '1,1': 'hills', '2,1': 'hills', '3,1': 'hills',
       '0,2': 'swamp', '1,2': 'swamp', '2,2': 'swamp', '3,2': 'swamp',
     };
-    expect(findHexPath({ q: 0, r: 0 }, { q: 3, r: 0 }, 5, 5, terrain)).toEqual([
-      { q: 0, r: 0 }, { q: 0, r: 1 }, { q: 1, r: 1 }, { q: 2, r: 1 }, { q: 3, r: 0 },
+    expect(findHexPath({ col: 0, row: 0 }, { col: 3, row: 0 }, 5, 5, terrain)).toEqual([
+      { col: 0, row: 0 }, { col: 0, row: 1 }, { col: 1, row: 1 }, { col: 2, row: 1 }, { col: 3, row: 0 },
     ]);
   });
 
@@ -339,12 +424,12 @@ describe('hexMapUtils', () => {
   // inserted endpoint through every hex exactly once.
   it.each([
     [
-      'L-shaped chain', [{ q: 1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 1 }],
-      [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }],
+      'L-shaped chain', [{ col: 1, row: 0 }, { col: 0, row: 0 }, { col: 1, row: 1 }],
+      [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 1, row: 1 }],
     ],
     [
-      'straight chain entered backwards', [{ q: 2, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }],
-      [{ q: 2, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 0 }],
+      'straight chain entered backwards', [{ col: 2, row: 0 }, { col: 0, row: 0 }, { col: 1, row: 0 }],
+      [{ col: 2, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 0 }],
     ],
   ])('orderHexPath orders %s from its first endpoint', (_label, input, expected) => {
     expect(orderHexPath(input)).toEqual(expected);
@@ -354,35 +439,42 @@ describe('hexMapUtils', () => {
   // shortcut never re-sorts; a loop has no endpoints).
   it.each([
     ['empty', [], []],
-    ['single hex', [{ q: 1, r: 1 }], [{ q: 1, r: 1 }]],
-    ['unordered pair (not re-sorted)', [{ q: 1, r: 0 }, { q: 0, r: 0 }], [{ q: 1, r: 0 }, { q: 0, r: 0 }]],
+    ['single hex', [{ col: 1, row: 1 }], [{ col: 1, row: 1 }]],
+    ['unordered pair (not re-sorted)', [{ col: 1, row: 0 }, { col: 0, row: 0 }], [{ col: 1, row: 0 }, { col: 0, row: 0 }]],
     [
-      'triangle loop (no endpoints)', [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }],
-      [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }],
+      'triangle loop (no endpoints)', [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 1 }],
+      [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 1 }],
     ],
   ])('orderHexPath leaves %s as-is', (_label, input, expected) => {
     expect(orderHexPath(input)).toEqual(expected);
   });
 
-  // T17b — a chain whose hexes touch themselves (ring + two tails: the walk
-  // enters the ring and, under the old prev-only filter, orbits it forever —
-  // the OOM that crashed the renderer opening a coarse-scale world map). The
-  // visited-set walk terminates, visits each hex once, and drops the branch
-  // the main walk cannot reach.
+  // T17b — a chain whose hexes touch themselves (ring of six + two tail
+  // leaves: under the old prev-only filter the walk enters the ring and
+  // orbits it forever — the OOM that crashed the renderer opening a
+  // coarse-scale world map). The visited-set walk terminates, visits each
+  // hex exactly once, and stays neighbour-contiguous end to end.
   it('orderHexPath terminates on a cyclic chain', () => {
-    // Ring (0,0)-(1,0)-(2,0)-(2,1)-(1,1)-(0,1)-(0,0) with two tail leaves
-    // (-1,0) and (2,2) — exactly two degree-1 ends, so the walk runs. Under
-    // the old prev-only filter the walk from -1,0 enters the ring and orbits
-    // it forever (ring-ward neighbors always come first); the visited-set
-    // walk terminates and drops the leaf branch it cannot reach (2,2).
+    // Ring around (0,0): (1,0)-(0,1)-(-1,1)-(-1,0)-(-1,-1)-(0,-1)-(1,0) with
+    // tail leaves (2,0) and (1,2) — exactly two degree-1 ends, so the walk
+    // runs. Under the old prev-only filter the walk orbits the ring forever.
     const cyclic = [
-      { q: -1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 },
-      { q: 2, r: 1 }, { q: 1, r: 1 }, { q: 0, r: 1 }, { q: 2, r: 2 },
+      { col: 1, row: 0 }, { col: 0, row: 1 }, { col: -1, row: 1 },
+      { col: -1, row: 0 }, { col: -1, row: -1 }, { col: 0, row: -1 },
+      { col: 2, row: 0 }, { col: 1, row: 2 },
     ];
     const ordered = orderHexPath(cyclic);
-    const keys = ordered.map(h => `${h.q},${h.r}`);
+    const keys = ordered.map(h => `${h.col},${h.row}`);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toEqual(['-1,0', '0,0', '1,0', '2,0', '2,1', '1,1', '0,1']);
+    expect(keys).toEqual([
+      '2,0', '1,0', '0,-1', '-1,-1', '-1,0', '-1,1', '0,1', '1,2',
+    ]);
+    // Every consecutive pair is a hex neighbour (the walk never skips rings).
+    for (let i = 1; i < ordered.length; i++) {
+      const a = ordered[i - 1];
+      const b = ordered[i];
+      expect(offsetNeighbors(a.col, a.row)).toContainEqual(b);
+    }
   });
 
   // T18 — descriptor is null, not throw, on falsy/empty input.
@@ -396,7 +488,7 @@ describe('hexMapUtils', () => {
   // T19 — multi-hex descriptor bytes: full path string (3 subdivisions per
   // segment + closing center, winding offsets included) and style passthrough.
   it('buildWindingPathDescriptor emits the full golden descriptor for a 3-hex run', () => {
-    expect(buildWindingPathDescriptor([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], 30, '#00ff00', 3)).toEqual({
+    expect(buildWindingPathDescriptor([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }], 30, '#00ff00', 3)).toEqual({
       path: 'M0,-0.2724642438988667Q17.32050807568877,-0.2724642438988667 25.980762113533157,-0.2724642438988667Q34.64101615137754,-0.2724642438988667 43.301270189221924,-0.4363263861837219Q51.96152422706631,-0.6001885284685771 60.6217782649107,-0.6001885284685771Q69.28203230275508,-0.6001885284685771 77.94228634059947,-0.6001885284685771Q86.60254037844385,-0.6001885284685771 95.26279441628824,-0.30009426423428853Q86.60254037844385,-0.6001885284685771 103.92304845413263,0',
       fill: 'none',
       stroke: '#00ff00',
@@ -406,7 +498,7 @@ describe('hexMapUtils', () => {
 
   // T20 — single-hex degenerate: no path to draw, rendered as a fill dot.
   it('buildWindingPathDescriptor turns a single hex into a filled dot descriptor', () => {
-    expect(buildWindingPathDescriptor([{ q: 0, r: 0 }], 30, '#ff0000', 2)).toEqual({
+    expect(buildWindingPathDescriptor([{ col: 0, row: 0 }], 30, '#ff0000', 2)).toEqual({
       path: '', fill: '#ff0000', stroke: 'none', strokeWidth: 0,
     });
   });
@@ -415,7 +507,7 @@ describe('hexMapUtils', () => {
   // center line (all y bytes are 0 on this r=0 run), 10 meanders off it,
   // and the documented default is 4.
   it('buildWindingPathDescriptor windAmount 0 stays collinear, 10 meanders, default is 4', () => {
-    const hexes = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+    const hexes = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }];
     const allY = (path) => path.split(',').slice(1).map((part) => parseFloat(part));
     const flat = buildWindingPathDescriptor(hexes, 30, '#ff0000', 2, 0).path;
     expect(flat.startsWith('M')).toBe(true);

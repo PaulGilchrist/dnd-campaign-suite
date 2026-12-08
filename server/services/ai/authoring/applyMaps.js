@@ -9,9 +9,11 @@
  * makes every creative decision — the code only does the typing.
  *
  * Bounds truth per generator kind (learned from the generators themselves,
- * not assumed): hex grids are NOT square — gridSize N spans q 0..2N-1 /
- * r 0..N-1 — so hex placement validity is checked against the ACTUAL terrain
- * cells produced, and dungeon placement against the square grid.
+ * not assumed): hex boards are OFFSET-addressed (col,row) and a generated
+ * board spans col 0..hexCols-1 / row 0..gridSize-1 with hexCols = the square
+ * law (hexColsForSquare) — so hex placement validity is checked against the
+ * ACTUAL terrain cells produced, and dungeon placement against the square
+ * grid.
  *
  * Written as DRAFT maps mirroring POST /maps create semantics (file write +
  * `maps-list-<campaign>` 'created' broadcast with {id, row} per the
@@ -27,6 +29,7 @@ import { campaignMapsDir, ensureDataDir } from '../../../utils/campaignPaths.js'
 import { publish } from '../../../utils/changeData.js';
 import { generateDungeon } from '../../../../src/services/maps/dungeonGenerator.js';
 import { generateHexTerrain } from '../../../../src/services/maps/hexTerrainGenerator.js';
+import { hexColsForSquare } from '../../../../src/config/outdoorConfig.js';
 
 const aiId = (prefix, ...parts) => `ai-${prefix}-${parts.join('-')}`;
 
@@ -39,6 +42,7 @@ function generateDocument(plan) {
             weights: plan.params?.weights ?? null,
         });
         const cells = new Set(Object.keys(generated.terrain));
+        const gridSize = plan.params?.gridSize ?? 20;
         return {
             within: (x, y) => Number.isInteger(x) && Number.isInteger(y) && cells.has(`${x},${y}`),
             extent: `${cells.size} hex cells`,
@@ -46,7 +50,8 @@ function generateDocument(plan) {
                 displayName: plan.displayName,
                 name: plan.name,
                 type: 'outdoor',
-                gridSize: plan.params?.gridSize ?? 20,
+                gridSize,
+                hexCols: hexColsForSquare(gridSize),
                 terrain: generated.terrain,
                 rivers: generated.rivers,
                 pois: [],
@@ -88,7 +93,7 @@ function generateDocument(plan) {
     };
 }
 
-/** POIs: hex docs speak q/r + label + linkedMap; indoor docs gridX/gridY. */
+/** POIs: hex docs speak col/row + label + linkedMap; indoor docs gridX/gridY. */
 function dressPois(doc, within, extent, pois, errors) {
     const outdoor = doc.type === 'outdoor';
     (pois || []).forEach((poi, i) => {
@@ -99,7 +104,7 @@ function dressPois(doc, within, extent, pois, errors) {
         doc.pois.push({
             id: aiId('poi', doc.name, i),
             type: 'landmark',
-            ...(outdoor ? { q: poi.gridX, r: poi.gridY } : { gridX: poi.gridX, gridY: poi.gridY }),
+            ...(outdoor ? { col: poi.gridX, row: poi.gridY } : { gridX: poi.gridX, gridY: poi.gridY }),
             label: poi.name,
             description: poi.description || '',
             visible: true,

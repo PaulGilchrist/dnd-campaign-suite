@@ -105,7 +105,7 @@ describe('applyMapPlans — dungeon', () => {
 });
 
 describe('applyMapPlans — hex', () => {
-    it('builds an outdoor document with q/r POIs and linkedMap portals', () => {
+    it('builds an outdoor document with col/row POIs and linkedMap portals', () => {
         const plans = [
             { name: 'dusk-mere', displayName: 'Dusk Mere', generator: 'hex', params: { gridSize: 8, seed: 2 } },
             {
@@ -121,7 +121,7 @@ describe('applyMapPlans — hex', () => {
         expect(mere.draft).toBe(true);
 
         const north = readMap('north-reach');
-        expect(north.pois[0]).toMatchObject({ q: 2, r: 3, label: 'Temple Door', linkedMap: 'dusk-mere' });
+        expect(north.pois[0]).toMatchObject({ col: 2, row: 3, label: 'Temple Door', linkedMap: 'dusk-mere' });
     });
 
     it('refuses dungeon-only dressing on a hex map', () => {

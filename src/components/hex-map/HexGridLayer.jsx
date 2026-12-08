@@ -5,10 +5,10 @@ import { getAllHexes, hexToPixel, hexToSVGPath } from '../../services/maps/hexMa
 function HexGridLayer({ hexCols, hexRows }) {
     const paths = useMemo(() => {
         const allHexes = getAllHexes(hexCols, hexRows);
-        return allHexes.map(({ q, r }) => {
-            const center = hexToPixel(q, r, HEX_SIZE);
+        return allHexes.map(({ col, row }) => {
+            const center = hexToPixel(col, row, HEX_SIZE);
             const d = hexToSVGPath(center.x, center.y, HEX_SIZE);
-            return { key: `${q},${r}`, d };
+            return { key: `${col},${row}`, d };
         });
     }, [hexCols, hexRows]);
 

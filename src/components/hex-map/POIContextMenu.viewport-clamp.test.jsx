@@ -18,14 +18,14 @@ import POIContextMenu from './POIContextMenu.jsx';
 import { HEX_SIZE } from '../../config/outdoorConfig';
 import { hexToPixel } from '../../services/maps/hexMapUtils';
 
-const BASE_POI = { id: 'poi-1', type: 'city', q: 0, r: 0, label: 'City A', visible: true, linkedMap: null };
+const BASE_POI = { id: 'poi-1', type: 'city', col: 0, row: 0, label: 'City A', visible: true, linkedMap: null };
 
 // 1200×941 visible world rect at the page origin — the jsdom analog of the
 // live 941-px viewport from the backlog measurement.
 const BOUNDS = { left: 0, top: 0, right: 1200, bottom: 941 };
 
 const defaultProps = () => ({
-    selectedPoi: { id: 'poi-1', q: 0, r: 0 },
+    selectedPoi: { id: 'poi-1', col: 0, row: 0 },
     pois: [BASE_POI],
     onToggleVisibility: vi.fn(),
     onDelete: vi.fn(),
@@ -55,8 +55,8 @@ const rowBaseline = (container, label) => {
 };
 
 // Raw (pre-clamp) anchor the component derives from the POI hex center.
-const rawAnchor = (q, r) => {
-    const c = hexToPixel(q, r, HEX_SIZE);
+const rawAnchor = (col, row) => {
+    const c = hexToPixel(col, row, HEX_SIZE);
     return { x: c.x + 10, y: c.y + 10 };
 };
 
@@ -64,10 +64,10 @@ describe('viewport clamp — menu fully inside the visible board', () => {
     it('POI low on the board: panel bottom AND the last row clamp above the viewport bottom', () => {
         // q=0 r=20 → center y = 45*20 = 900 → raw menuY 910; the 4-row menu
         // (height 4*22+8 = 96) would end at 1006 — below the 941 fold.
-        const low = { id: 'poi-1', q: 0, r: 20 };
+        const low = { id: 'poi-1', col: 0, row: 20 };
         const { container, base } = renderMenu({
             selectedPoi: low,
-            pois: [{ ...BASE_POI, q: 0, r: 20 }],
+            pois: [{ ...BASE_POI, col: 0, row: 20 }],
         });
         const rect = rectAttrs(panelRect(container));
         // Clamp: bottom − height − 4 = 941 − 96 − 4 = 841.
@@ -81,8 +81,8 @@ describe('viewport clamp — menu fully inside the visible board', () => {
 
     it('Remove Roads row (extra row) keeps the taller menu clamped too', () => {
         const { container } = renderMenu({
-            selectedPoi: { id: 'poi-1', q: 0, r: 20 },
-            pois: [{ ...BASE_POI, q: 0, r: 20 }],
+            selectedPoi: { id: 'poi-1', col: 0, row: 20 },
+            pois: [{ ...BASE_POI, col: 0, row: 20 }],
             roads: [{ fromPoiId: 'poi-1', toPoiId: 'poi-2' }],
         });
         const rect = rectAttrs(panelRect(container));
@@ -94,8 +94,8 @@ describe('viewport clamp — menu fully inside the visible board', () => {
 
     it('opening the link picker near the bottom re-clamps the grown menu upward', () => {
         const { container } = renderMenu({
-            selectedPoi: { id: 'poi-1', q: 0, r: 20 },
-            pois: [{ ...BASE_POI, q: 0, r: 20 }],
+            selectedPoi: { id: 'poi-1', col: 0, row: 20 },
+            pois: [{ ...BASE_POI, col: 0, row: 20 }],
             indoorMaps: ['dungeon-map.json'],
         });
         fireEvent.click(screen.getByText('Link to Map...'));
@@ -110,8 +110,8 @@ describe('viewport clamp — menu fully inside the visible board', () => {
 
     it('menu at the top/right edge clamps back into view (same brackets as Y)', () => {
         const { container } = renderMenu({
-            selectedPoi: { id: 'poi-1', q: 40, r: -20 },
-            pois: [{ ...BASE_POI, q: 40, r: -20 }],
+            selectedPoi: { id: 'poi-1', col: 40, row: -20 },
+            pois: [{ ...BASE_POI, col: 40, row: -20 }],
             viewPortBounds: { left: 200, top: 300, right: 1400, bottom: 1200 },
         });
         const raw = rawAnchor(40, -20);
@@ -125,8 +125,8 @@ describe('viewport clamp — menu fully inside the visible board', () => {
 describe('unchanged when the menu fits (no regression near the top/middle)', () => {
     it('room below → raw anchor byte-identical to the unclamped placement', () => {
         const { container } = renderMenu({
-            selectedPoi: { id: 'poi-1', q: 0, r: 5 },
-            pois: [{ ...BASE_POI, q: 0, r: 5 }],
+            selectedPoi: { id: 'poi-1', col: 0, row: 5 },
+            pois: [{ ...BASE_POI, col: 0, row: 5 }],
         });
         const raw = rawAnchor(0, 5);
         const rect = rectAttrs(panelRect(container));
@@ -135,8 +135,8 @@ describe('unchanged when the menu fits (no regression near the top/middle)', () 
 
     it('null viewPortBounds → raw anchor (host without bounds keeps old placement)', () => {
         const { container } = renderMenu({
-            selectedPoi: { id: 'poi-1', q: 0, r: 20 },
-            pois: [{ ...BASE_POI, q: 0, r: 20 }],
+            selectedPoi: { id: 'poi-1', col: 0, row: 20 },
+            pois: [{ ...BASE_POI, col: 0, row: 20 }],
             viewPortBounds: null,
         });
         expect(rectAttrs(panelRect(container)).y).toBe(rawAnchor(0, 20).y);

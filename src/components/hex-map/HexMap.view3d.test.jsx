@@ -105,19 +105,19 @@ import useEncounterGeneration from './hooks/useEncounterGeneration.js';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useLog from '../../hooks/runtime/useLog.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
-import { GRID_COLS_MULTIPLIER } from '../../config/outdoorConfig.js';
+import { hexColsForSquare } from '../../config/outdoorConfig.js';
 import HexMap from './HexMap.jsx';
 
 const terrain = { '0,0': 'forest' };
 const rivers = ['2,2'];
 const roads = [{ id: 'r1', hexes: ['0,0', '1,0'] }];
-const pois = [{ id: 'p1', type: 'tower', q: 1, r: 1, visible: true, label: 'Watchtower' }];
-const partyPosition = { q: 1, r: 1 };
+const pois = [{ id: 'p1', type: 'tower', col: 1, row: 1, visible: true, label: 'Watchtower' }];
+const partyPosition = { col: 1, row: 1 };
 const weather = { label: 'Rain', icon: 'cloud-rain' };
-const travelPath = [{ q: 1, r: 1 }, { q: 2, r: 1 }];
+const travelPath = [{ col: 1, row: 1 }, { col: 2, row: 1 }];
 
 function makeMapLoader(overrides = {}) {
-    return {
+    const merged = {
         loading: false, mapData: { displayName: 'North Reach' }, setMapData: vi.fn(),
         gridSize: 30, setGridSize: vi.fn(),
         terrain, setTerrain: vi.fn(),
@@ -135,6 +135,7 @@ function makeMapLoader(overrides = {}) {
         needsResetViewRef: { current: false },
         ...overrides,
     };
+    return { ...merged, hexCols: hexColsForSquare(merged.gridSize), setHexCols: vi.fn() };
 }
 
 function setupDefaultMocks() {
@@ -221,7 +222,7 @@ describe('HexMap 2D ↔ 3D swap', () => {
         expect(screen.queryByTestId('toolbar')).not.toBeInTheDocument();
         expect(childProps.hex3d).toMatchObject({
             displayName: 'North Reach',
-            hexCols: 30 * GRID_COLS_MULTIPLIER,
+            hexCols: hexColsForSquare(30),
             hexRows: 30,
             terrain,
             rivers,

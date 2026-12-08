@@ -153,7 +153,7 @@ describe('useEncounterGeneration', () => {
                 fog: [],
                 walls: [],
                 parentTerrain: 'forest',
-                parentHex: { q: 1, r: 0 },
+                parentHex: { col: 1, row: 0 },
                 bgFill: '#2D5E37',
             });
             expect(saveMapData).toHaveBeenCalledTimes(1);
@@ -187,8 +187,8 @@ describe('useEncounterGeneration', () => {
             expect(stageEventEncounterMap).toHaveBeenCalledWith({
                 campaignName: 'test-campaign',
                 terrainType: 'plains',
-                q: 5,
-                r: 5,
+                col: 5,
+                row: 5,
                 gridSize: 30,
                 decorItems: generated.placedItems,
                 monsterItems: monsters,
@@ -221,7 +221,7 @@ describe('useEncounterGeneration', () => {
             expect(createMap).toHaveBeenCalledWith(
                 'test-campaign',
                 label,
-                expect.objectContaining({ parentHex: { q: 25, r: 10 } })
+                expect.objectContaining({ parentHex: { col: 25, row: 10 } })
             );
             expect(saveMapData).toHaveBeenCalledWith('test-campaign', label, expect.objectContaining({
                 displayName: label,

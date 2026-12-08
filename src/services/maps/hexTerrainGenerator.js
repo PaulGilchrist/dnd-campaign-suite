@@ -1,14 +1,17 @@
-import { getAllHexes, hexKey, hexNeighbors } from './hexMapUtils.js';
-import { TERRAIN_TYPES } from '../../config/outdoorConfig.js';
+import { getAllHexes, hexKey, offsetNeighbors } from './hexMapUtils.js';
+import { TERRAIN_TYPES, hexColsForSquare } from '../../config/outdoorConfig.js';
 
 const VALID_TERRAIN_IDS = new Set(TERRAIN_TYPES.map(t => t.id));
 
+// Square-board law (plan hex-offset-rectangular-map.md §5=C): a generated
+// board derives its column count from gridSize through hexColsForSquare
+// (cols = rows × √3/2), and every hex address is an OFFSET (col, row) key.
 export function generateHexTerrain({ gridSize = 30, seed, weights } = {}) {
   if (!Number.isInteger(gridSize) || gridSize < 1) {
     return { terrain: {}, rivers: [] };
   }
 
-  const hexCols = gridSize * 2;
+  const hexCols = hexColsForSquare(gridSize);
   const hexRows = gridSize;
 
   const effectiveSeed = seed !== undefined ? seed : Math.floor(Math.random() * 100000);
@@ -33,10 +36,10 @@ export function generateHexTerrain({ gridSize = 30, seed, weights } = {}) {
   const elevationMap = {};
   const moistureMap = {};
 
-  for (const { q, r } of allHexes) {
-    const elevation = sampleFractal({ octaveGrids: elevationOctaveGrids, octaves, q, r, hexCols, hexRows, baseResolution });
-    const moisture = sampleFractal({ octaveGrids: moistureOctaveGrids, octaves, q, r, hexCols, hexRows, baseResolution });
-    const key = hexKey(q, r);
+  for (const { col, row } of allHexes) {
+    const elevation = sampleFractal({ octaveGrids: elevationOctaveGrids, octaves, col, row, hexCols, hexRows, baseResolution });
+    const moisture = sampleFractal({ octaveGrids: moistureOctaveGrids, octaves, col, row, hexCols, hexRows, baseResolution });
+    const key = hexKey(col, row);
     elevationMap[key] = elevation;
     moistureMap[key] = moisture;
     terrain[key] = elevationMoistureToTerrain(elevation, moisture);
@@ -66,17 +69,19 @@ const TERRAIN_ELEVATION = {
   tundra: 0.90,
 };
 
-export function generateRiversFromTerrain(terrain, gridSize) {
-  if (!terrain || !gridSize) return [];
-
-  const hexCols = gridSize * 2;
-  const hexRows = gridSize;
+// Terrain-only river derivation over a STORED (already offset-keyed) terrain
+// map — the migration/regeneration seam that re-derives rivers from whatever
+// board survives a crop or re-label. Callers pass the board's ACTUAL column
+// count (a doc's hexCols, which for the 2:1 Faerûn overview is not the
+// square-law derivation).
+export function generateRiversFromTerrain(terrain, hexCols, hexRows) {
+  if (!terrain || !hexCols || !hexRows) return [];
 
   const allHexes = getAllHexes(hexCols, hexRows);
   const elevationMap = {};
 
-  for (const { q, r } of allHexes) {
-    const key = hexKey(q, r);
+  for (const { col, row } of allHexes) {
+    const key = hexKey(col, row);
     const type = terrain[key];
     elevationMap[key] = TERRAIN_ELEVATION[type] !== undefined ? TERRAIN_ELEVATION[type] : 0.5;
   }
@@ -109,10 +114,10 @@ function buildNoiseGrid(resolution, seed, channel, octaveIndex) {
   return grid;
 }
 
-function sampleNoiseGrid(grid, q, r, hexCols, hexRows) {
+function sampleNoiseGrid(grid, col, row, hexCols, hexRows) {
   const resolution = grid.length - 1;
-  const x = hexCols > 1 ? q / (hexCols - 1) : 0.5;
-  const y = hexRows > 1 ? r / (hexRows - 1) : 0.5;
+  const x = hexCols > 1 ? col / (hexCols - 1) : 0.5;
+  const y = hexRows > 1 ? row / (hexRows - 1) : 0.5;
   const gx = x * resolution;
   const gy = y * resolution;
   const cx = Math.min(Math.floor(gx), resolution);
@@ -130,13 +135,13 @@ function sampleNoiseGrid(grid, q, r, hexCols, hexRows) {
   return top + (bottom - top) * fy;
 }
 
-function sampleFractal({ octaveGrids, octaves, q, r, hexCols, hexRows, baseResolution }) {
+function sampleFractal({ octaveGrids, octaves, col, row, hexCols, hexRows, baseResolution }) {
   let value = 0;
   for (let i = 0; i < octaveGrids.length; i++) {
     const grid = octaveGrids[i];
     const { amplitude, frequency } = octaves[i];
     const effectiveSize = Math.max(Math.max(hexCols, hexRows), baseResolution * frequency + 1);
-    value += sampleNoiseGrid(grid, q * frequency, r * frequency, effectiveSize, effectiveSize) * amplitude;
+    value += sampleNoiseGrid(grid, col * frequency, row * frequency, effectiveSize, effectiveSize) * amplitude;
   }
   const maxPossible = octaves.reduce((s, o) => s + o.amplitude, 0);
   return value / maxPossible;
@@ -181,33 +186,33 @@ function elevationMoistureToTerrain(elevation, moisture) {
   return 'water';
 }
 
-function isOnEdge(q, r, hexCols, hexRows) {
-  return q === 0 || q === hexCols - 1 || r === 0 || r === hexRows - 1;
+function isOnEdge(col, row, hexCols, hexRows) {
+  return col === 0 || col === hexCols - 1 || row === 0 || row === hexRows - 1;
 }
 
-function inBounds(q, r, hexCols, hexRows) {
-  return q >= 0 && q < hexCols && r >= 0 && r < hexRows;
+function inBounds(col, row, hexCols, hexRows) {
+  return col >= 0 && col < hexCols && row >= 0 && row < hexRows;
 }
 
 function frameWithWater(terrain, hexCols, hexRows) {
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      if (isOnEdge(q, r, hexCols, hexRows)) {
-        terrain[hexKey(q, r)] = 'water';
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      if (isOnEdge(col, row, hexCols, hexRows)) {
+        terrain[hexKey(col, row)] = 'water';
       }
     }
   }
 }
 
 function applyBeaches(terrain, hexCols, hexRows) {
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      const key = hexKey(q, r);
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      const key = hexKey(col, row);
       if (terrain[key] === 'water') continue;
-      const neighbors = hexNeighbors(q, r);
+      const neighbors = offsetNeighbors(col, row);
       for (const n of neighbors) {
-        if (!inBounds(n.q, n.r, hexCols, hexRows)) continue;
-        if (terrain[hexKey(n.q, n.r)] === 'water') {
+        if (!inBounds(n.col, n.row, hexCols, hexRows)) continue;
+        if (terrain[hexKey(n.col, n.row)] === 'water') {
           terrain[key] = 'beach';
           break;
         }
@@ -218,9 +223,9 @@ function applyBeaches(terrain, hexCols, hexRows) {
 
 function floodLowGround(terrain, elevationMap, visited, hexCols, hexRows) {
   const waterThreshold = 0.4;
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      const key = hexKey(q, r);
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      const key = hexKey(col, row);
       if (terrain[key] === 'water') continue;
       if (visited.has(key)) continue;
       const elev = elevationMap[key];
@@ -235,10 +240,10 @@ function fillLakes(terrain, elevationMap, hexCols, hexRows) {
   const visited = new Set();
   const queue = [];
 
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      if (!isOnEdge(q, r, hexCols, hexRows)) continue;
-      const key = hexKey(q, r);
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      if (!isOnEdge(col, row, hexCols, hexRows)) continue;
+      const key = hexKey(col, row);
       if (terrain[key] !== 'water' && !visited.has(key)) {
         queue.push(key);
         visited.add(key);
@@ -248,11 +253,11 @@ function fillLakes(terrain, elevationMap, hexCols, hexRows) {
 
   while (queue.length > 0) {
     const current = queue.shift();
-    const [cq, cr] = current.split(',').map(Number);
-    const neighbors = hexNeighbors(cq, cr);
+    const [col, row] = current.split(',').map(Number);
+    const neighbors = offsetNeighbors(col, row);
     for (const n of neighbors) {
-      if (!inBounds(n.q, n.r, hexCols, hexRows)) continue;
-      const nk = hexKey(n.q, n.r);
+      if (!inBounds(n.col, n.row, hexCols, hexRows)) continue;
+      const nk = hexKey(n.col, n.row);
       if (visited.has(nk)) continue;
       if (terrain[nk] === 'water') continue;
       queue.push(nk);
@@ -272,12 +277,12 @@ function generateRivers(elevationMap, moistureMap, terrain, hexCols, hexRows) {
   const riverHexes = new Set();
   const candidates = [];
 
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      const key = hexKey(q, r);
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      const key = hexKey(col, row);
       const moist = moistureMap !== null ? moistureMap[key] : null;
       if (isValidRiverSource(elevationMap[key], moist, terrain[key])) {
-        candidates.push({ q, r, moisture: moist || 0.5 });
+        candidates.push({ col, row, moisture: moist || 0.5 });
       }
     }
   }
@@ -289,10 +294,10 @@ function generateRivers(elevationMap, moistureMap, terrain, hexCols, hexRows) {
 
   for (const source of candidates) {
     if (riverHexes.size >= maxRivers * 5) break;
-    const sk = hexKey(source.q, source.r);
+    const sk = hexKey(source.col, source.row);
     if (taken.has(sk)) continue;
 
-    const path = traceRiver({ startQ: source.q, startR: source.r, elevationMap, terrain, hexCols, hexRows });
+    const path = traceRiver({ startCol: source.col, startRow: source.row, elevationMap, terrain, hexCols, hexRows });
     if (path.length < 3) continue;
 
     for (const h of path) {
@@ -304,15 +309,15 @@ function generateRivers(elevationMap, moistureMap, terrain, hexCols, hexRows) {
   return Array.from(riverHexes);
 }
 
-function traceRiver({ startQ, startR, elevationMap, terrain, hexCols, hexRows }) {
+function traceRiver({ startCol, startRow, elevationMap, terrain, hexCols, hexRows }) {
   const path = [];
   const visited = new Set();
-  let q = startQ;
-  let r = startR;
+  let col = startCol;
+  let row = startRow;
   const maxSteps = (hexCols + hexRows) * 2;
 
   for (let step = 0; step < maxSteps; step++) {
-    const key = hexKey(q, r);
+    const key = hexKey(col, row);
     if (visited.has(key)) break;
     visited.add(key);
     path.push(key);
@@ -320,13 +325,13 @@ function traceRiver({ startQ, startR, elevationMap, terrain, hexCols, hexRows })
     const terrainType = terrain[key];
     if (terrainType === 'water') break;
 
-    const neighbors = hexNeighbors(q, r);
+    const neighbors = offsetNeighbors(col, row);
     let lowest = null;
     let lowestElev = Infinity;
 
     for (const n of neighbors) {
-      if (!inBounds(n.q, n.r, hexCols, hexRows)) continue;
-      const nk = hexKey(n.q, n.r);
+      if (!inBounds(n.col, n.row, hexCols, hexRows)) continue;
+      const nk = hexKey(n.col, n.row);
       if (visited.has(nk)) continue;
       const elev = elevationMap[nk];
       if (elev != null && elev < lowestElev) {
@@ -335,10 +340,10 @@ function traceRiver({ startQ, startR, elevationMap, terrain, hexCols, hexRows })
       }
     }
 
-    if (!lowest || lowestElev >= elevationMap[hexKey(q, r)]) break;
+    if (!lowest || lowestElev >= elevationMap[hexKey(col, row)]) break;
 
-    q = lowest.q;
-    r = lowest.r;
+    col = lowest.col;
+    row = lowest.row;
   }
 
   return path;
@@ -347,31 +352,31 @@ function traceRiver({ startQ, startR, elevationMap, terrain, hexCols, hexRows })
 function applyWeights(terrain, weights, allHexes, seed) {
   const rng = mulberry32((seed + 999999) >>> 0);
 
-  for (const { q, r } of allHexes) {
-    const key = hexKey(q, r);
+  for (const { col, row } of allHexes) {
+    const key = hexKey(col, row);
     const current = terrain[key];
     const w = weights[current];
 
     if (w !== undefined && VALID_TERRAIN_IDS.has(current) && w < 1.0) {
       if (rng() > w) {
-        const neighbors = hexNeighbors(q, r).filter(n =>
-          terrain[hexKey(n.q, n.r)] !== undefined
+        const neighbors = offsetNeighbors(col, row).filter(n =>
+          terrain[hexKey(n.col, n.row)] !== undefined
         );
         if (neighbors.length > 0) {
           const chosen = neighbors[Math.floor(rng() * neighbors.length)];
-          terrain[key] = terrain[hexKey(chosen.q, chosen.r)];
+          terrain[key] = terrain[hexKey(chosen.col, chosen.row)];
         }
       }
     }
   }
 
-  for (const { q, r } of allHexes) {
-    const key = hexKey(q, r);
+  for (const { col, row } of allHexes) {
+    const key = hexKey(col, row);
     const current = terrain[key];
-    const neighbors = hexNeighbors(q, r);
+    const neighbors = offsetNeighbors(col, row);
 
     for (const n of neighbors) {
-      const nk = hexKey(n.q, n.r);
+      const nk = hexKey(n.col, n.row);
       if (terrain[nk] === undefined) continue;
 
       const terrainType = terrain[nk];

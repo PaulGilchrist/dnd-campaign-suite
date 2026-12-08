@@ -5,7 +5,7 @@ function TravelPathLayer({ path, pathIndex }) {
   if (!path || path.length === 0) return null;
 
   const getHexCenter = (h) => {
-    const p = hexToPixel(h.q, h.r, HEX_SIZE);
+    const p = hexToPixel(h.col, h.row, HEX_SIZE);
     return { x: p.x, y: p.y };
   };
 
@@ -18,12 +18,12 @@ function TravelPathLayer({ path, pathIndex }) {
   const aheadPath = path.slice(pathIndex);
 
   const aheadPoints = aheadPath.map(h => {
-    const p = hexToPixel(h.q, h.r, HEX_SIZE);
+    const p = hexToPixel(h.col, h.row, HEX_SIZE);
     return `${p.x},${p.y}`;
   }).join(' ');
 
   const behindPoints = behindPath.map(h => {
-    const p = hexToPixel(h.q, h.r, HEX_SIZE);
+    const p = hexToPixel(h.col, h.row, HEX_SIZE);
     return `${p.x},${p.y}`;
   }).join(' ');
 

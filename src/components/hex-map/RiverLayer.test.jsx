@@ -19,7 +19,7 @@ const ISOLATED_FILL = 'rgba(60, 130, 210, 0.45)';
 const windingOracle = hexes =>
     buildWindingPathDescriptor(hexes, HEX_SIZE, '#3A82D2', 2.5, 12).path;
 
-const softChainFills = chain => chain.map(({ q, r }) => ({ q, r, fill: SOFT_FILL }));
+const softChainFills = chain => chain.map(({ col, row }) => ({ col, row, fill: SOFT_FILL }));
 
 // Exact-scene assertion: every rendered path/circle must be accounted for and
 // every expected node must exist with its exact bytes.
@@ -38,11 +38,11 @@ function expectScene(container, { paths = [], fills = [] }) {
     }
 
     expect(actualFills).toHaveLength(fills.length);
-    for (const { q, r, fill } of fills) {
-        const { x, y } = hexToPixel(q, r, HEX_SIZE);
+    for (const { col, row, fill } of fills) {
+        const { x, y } = hexToPixel(col, row, HEX_SIZE);
         const circle = actualFills.find(c =>
             c.getAttribute('cx') === String(x) && c.getAttribute('cy') === String(y));
-        expect(circle, `soft-fill circle at hex ${q},${r}`).toBeTruthy();
+        expect(circle, `soft-fill circle at hex ${col},${row}`).toBeTruthy();
         expect(circle).toHaveAttribute('r', '4');
         expect(circle).toHaveAttribute('fill', fill);
     }
@@ -81,23 +81,23 @@ describe('RiverLayer', () => {
             label: 'connects adjacent hexes into one winding path with soft fills',
             props: {},
             scene: {
-                paths: [[{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]],
-                fills: softChainFills([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]],
+                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
             },
         },
         {
             label: 'draws an isolated hex as a standalone circle with no path',
             props: { rivers: ['5,5'] },
-            scene: { paths: [], fills: [{ q: 5, r: 5, fill: ISOLATED_FILL }] },
+            scene: { paths: [], fills: [{ col: 5, row: 5, fill: ISOLATED_FILL }] },
         },
         {
             label: 'renders disconnected chains as independent paths and fills',
             props: { rivers: ['0,0', '3,3', '4,3'] },
             scene: {
-                paths: [[{ q: 3, r: 3 }, { q: 4, r: 3 }]],
+                paths: [[{ col: 3, row: 3 }, { col: 4, row: 3 }]],
                 fills: [
-                    { q: 0, r: 0, fill: ISOLATED_FILL },
-                    ...softChainFills([{ q: 3, r: 3 }, { q: 4, r: 3 }]),
+                    { col: 0, row: 0, fill: ISOLATED_FILL },
+                    ...softChainFills([{ col: 3, row: 3 }, { col: 4, row: 3 }]),
                 ],
             },
         },
@@ -105,8 +105,8 @@ describe('RiverLayer', () => {
             label: 'deduplicates repeated river keys',
             props: { rivers: ['0,0', '0,0', '1,0'] },
             scene: {
-                paths: [[{ q: 0, r: 0 }, { q: 1, r: 0 }]],
-                fills: softChainFills([{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
+                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
             },
         },
         {
@@ -114,16 +114,16 @@ describe('RiverLayer', () => {
             props: { rivers: ['0,0', '1,0'], hexCols: 1 },
             scene: {
                 paths: [],
-                fills: [{ q: 0, r: 0, fill: ISOLATED_FILL }, { q: 1, r: 0, fill: ISOLATED_FILL }],
+                fills: [{ col: 0, row: 0, fill: ISOLATED_FILL }, { col: 1, row: 0, fill: ISOLATED_FILL }],
             },
         },
         {
             label: 'skips an object row, rendering the valid rows unchanged',
-            props: { rivers: ['0,0', { q: 1, r: 0 }, '1,0'] },
+            props: { rivers: ['0,0', { col: 1, row: 0 }, '1,0'] },
             errors: 1,
             scene: {
-                paths: [[{ q: 0, r: 0 }, { q: 1, r: 0 }]],
-                fills: softChainFills([{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
+                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
             },
         },
         {
@@ -131,8 +131,8 @@ describe('RiverLayer', () => {
             props: { rivers: ['0,0', null, '1,0'] },
             errors: 1,
             scene: {
-                paths: [[{ q: 0, r: 0 }, { q: 1, r: 0 }]],
-                fills: softChainFills([{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
+                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
             },
         },
         {
@@ -140,13 +140,13 @@ describe('RiverLayer', () => {
             props: { rivers: ['0,0', 'junk', '1,0'] },
             errors: 1,
             scene: {
-                paths: [[{ q: 0, r: 0 }, { q: 1, r: 0 }]],
-                fills: softChainFills([{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
+                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
             },
         },
         {
             label: 'skips every row when all are malformed, leaving no layer',
-            props: { rivers: [{ q: 0, r: 0 }, 42] },
+            props: { rivers: [{ col: 0, row: 0 }, 42] },
             errors: 2,
             scene: null,
         },

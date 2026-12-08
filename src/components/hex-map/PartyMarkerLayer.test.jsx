@@ -8,7 +8,7 @@ const HEX_SIZE = 30;
 
 function makeProps(overrides = {}) {
     return {
-        position: { q: 0, r: 0 },
+        position: { col: 0, row: 0 },
         HEX_SIZE,
         hexCols: 10,
         hexRows: 10,
@@ -68,7 +68,7 @@ describe('PartyMarkerLayer', () => {
         });
 
         it('renders the P marker at the hex center given by the real converter', () => {
-            const { container } = renderMarker({ position: { q: 5, r: 3 } });
+            const { container } = renderMarker({ position: { col: 5, row: 3 } });
             const oracle = hexToPixel(5, 3, HEX_SIZE);
 
             const text = container.querySelector('g.party-marker-layer text');
@@ -90,7 +90,7 @@ describe('PartyMarkerLayer', () => {
             { travelMode: 'active', open: true, visible: ['Advance One Hex', 'Cancel Travel'], hidden: ['Start Encounter'] },
             { travelMode: 'active', open: false, visible: [], hidden: ['Start Encounter', 'Advance One Hex', 'Cancel Travel'] },
         ])('shows the $travelMode menu only when open ($open)', ({ travelMode, open, visible, hidden }) => {
-            renderMarker({ contextMenuOpen: open, travelMode, position: { q: 5, r: 3 } });
+            renderMarker({ contextMenuOpen: open, travelMode, position: { col: 5, row: 3 } });
             for (const item of visible) {
                 expect(screen.getByText(item)).toBeInTheDocument();
             }
@@ -102,7 +102,7 @@ describe('PartyMarkerLayer', () => {
 
     describe('context menu interactions', () => {
         it('forwards the marker position to onContextMenu on right-click', () => {
-            const { props, container } = renderMarker({ position: { q: 5, r: 3 } });
+            const { props, container } = renderMarker({ position: { col: 5, row: 3 } });
             fireEvent.contextMenu(container.querySelector('g.party-marker-layer path'));
             expect(props.onContextMenu).toHaveBeenCalledWith(5, 3);
         });
@@ -114,7 +114,7 @@ describe('PartyMarkerLayer', () => {
                 items: [['Advance One Hex', 'onAdvance', []], ['Cancel Travel', 'onCancelTravel', []]],
             },
         ])('invokes each $travelMode menu action from its hit target', ({ travelMode, items }) => {
-            const { props, container } = renderMarker({ contextMenuOpen: true, travelMode, position: { q: 5, r: 3 } });
+            const { props, container } = renderMarker({ contextMenuOpen: true, travelMode, position: { col: 5, row: 3 } });
             const hits = container.querySelectorAll('.party-menu-hit');
             expect(hits).toHaveLength(items.length);
             items.forEach(([label, callbackName, args], i) => {
@@ -129,7 +129,7 @@ describe('PartyMarkerLayer', () => {
         it('reports the snapped hex while dragging and stops after release', () => {
             const { props, move, release } = simulateDrag();
             move();
-            expect(props.onPositionChange).toHaveBeenCalledWith({ q: 1, r: 1 });
+            expect(props.onPositionChange).toHaveBeenCalledWith({ col: 1, row: 1 });
             release();
             move();
             expect(props.onPositionChange).toHaveBeenCalledTimes(1);

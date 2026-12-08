@@ -24,8 +24,8 @@ vi.mock('../../services/maps/mapsService.js', () => mapsServiceMocks);
 
 const OVERVIEW = { id: 'world-map', name: 'faerun-overview', displayName: 'Faerûn — World Map', miPerHex: 24, rows: 87, cols: 174 };
 const SECTIONS = [
-  { id: 'icewind-dale', name: 'Icewind Dale', displayName: 'Faerûn — Icewind Dale & the Spine', q: 114, r: 13, rows: 53 },
-  { id: 'sword-coast-north', name: 'Sword Coast North', displayName: 'Faerûn — Sword Coast North', q: 75, r: 45, rows: 98 },
+  { id: 'icewind-dale', name: 'Icewind Dale', displayName: 'Faerûn — Icewind Dale & the Spine', col: 114, row: 13, rows: 53, cols: 46 },
+  { id: 'sword-coast-north', name: 'Sword Coast North', displayName: 'Faerûn — Sword Coast North', col: 75, row: 45, rows: 98, cols: 85 },
 ];
 
 const openModal = async () => {
@@ -148,18 +148,18 @@ describe('CarveWorldMapModal', () => {
     });
   });
 
-  it('a custom window posts q/r/rows instead of a preset', async () => {
+  it('a custom window posts col/row/rows instead of a preset', async () => {
     render(<CarveWorldMapModal {...props} />);
     await openModal();
     chooseSection('custom');
-    fireEvent.change(screen.getByLabelText('Q (column)'), { target: { value: '12' } });
-    fireEvent.change(screen.getByLabelText('R (row)'), { target: { value: '34' } });
+    fireEvent.change(screen.getByLabelText('Col'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Row'), { target: { value: '34' } });
     fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '60' } });
     typeMapName('My Window');
     fireEvent.click(screen.getByRole('button', { name: 'Carve Section' }));
     await waitFor(() => expect(mapsServiceMocks.carveMap).toHaveBeenCalledWith(
       'test-campaign',
-      { q: 12, r: 34, rows: 60, name: 'My Window' },
+      { col: 12, row: 34, rows: 60, name: 'My Window' },
     ));
   });
 
@@ -172,23 +172,24 @@ describe('CarveWorldMapModal', () => {
     expect(screen.queryByText(/file only/)).not.toBeInTheDocument();
   });
 
-  it('bounds the custom q/r inputs to the atlas law the server enforces', async () => {
+  it('bounds the custom col/row inputs to the atlas law the server enforces', async () => {
     render(<CarveWorldMapModal {...props} />);
     await openModal();
     chooseSection('custom');
-    // carveWindowBoundsError: q + 2×rows ≤ hexCols, r + rows ≤ hexRows, rows ≥ 5.
-    // So the largest ever-acceptable q is 462 − 10 and r is 345 − 5; any smaller
-    // max vetoes a legal window, any larger one courts a server refusal.
-    expect(screen.getByLabelText('Q (column)')).toHaveAttribute('max', '452');
-    expect(screen.getByLabelText('Q (column)')).toHaveAttribute('min', '0');
-    expect(screen.getByLabelText('R (row)')).toHaveAttribute('max', '340');
-    expect(screen.getByLabelText('R (row)')).toHaveAttribute('min', '0');
+    // carveWindowBoundsError: col + hexColsForSquare(rows) ≤ hexCols, row + rows ≤
+    // hexRows, rows ≥ 5. So the largest ever-acceptable col is 462 − 4 (the
+    // square law at MIN_ROWS) and row is 345 − 5; any smaller max vetoes a legal
+    // window, any larger one courts a server refusal.
+    expect(screen.getByLabelText('Col')).toHaveAttribute('max', '458');
+    expect(screen.getByLabelText('Col')).toHaveAttribute('min', '0');
+    expect(screen.getByLabelText('Row')).toHaveAttribute('max', '340');
+    expect(screen.getByLabelText('Row')).toHaveAttribute('min', '0');
     // The rows bound is the server's own range, unchanged.
     expect(screen.getByLabelText('Rows')).toHaveAttribute('min', '5');
-    expect(screen.getByLabelText('Rows')).toHaveAttribute('max', '100');
+    expect(screen.getByLabelText('Rows')).toHaveAttribute('max', '150');
   });
 
-  it('omits the q/r max attributes when the payload carries no atlas dimensions', async () => {
+  it('omits the col/row max attributes when the payload carries no atlas dimensions', async () => {
     // Honest degradation: never render a bogus max derived from a hardcoded
     // fallback — the attribute waits for the fetched dimensions, and the
     // server stays the real gate meanwhile.
@@ -198,7 +199,7 @@ describe('CarveWorldMapModal', () => {
     render(<CarveWorldMapModal {...props} />);
     await openModal();
     chooseSection('custom');
-    expect(screen.getByLabelText('Q (column)')).not.toHaveAttribute('max');
-    expect(screen.getByLabelText('R (row)')).not.toHaveAttribute('max');
+    expect(screen.getByLabelText('Col')).not.toHaveAttribute('max');
+    expect(screen.getByLabelText('Row')).not.toHaveAttribute('max');
   });
 });

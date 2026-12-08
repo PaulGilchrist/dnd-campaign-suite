@@ -1,12 +1,12 @@
 import { HEX_SIZE, POI_MINOR_LABEL_ZOOM } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
-import { hexToPixel, hexDistance } from '../../services/maps/hexMapUtils';
+import { hexToPixel, offsetDistance } from '../../services/maps/hexMapUtils';
 import { poiSpriteHref } from '../../services/maps/poiSprites';
 
 function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom }) {
     const isAdjacentToParty = (poi) => {
         if (!partyPosition) return false;
-        const dist = hexDistance(partyPosition, { q: poi.q, r: poi.r });
+        const dist = offsetDistance(partyPosition, { col: poi.col, row: poi.row });
         return dist === 1;
     };
 
@@ -20,7 +20,7 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
     return (
         <g className="poi-layer">
             {pois.map(poi => {
-                const center = hexToPixel(poi.q, poi.r, HEX_SIZE);
+                const center = hexToPixel(poi.col, poi.row, HEX_SIZE);
                 const cx = center.x;
                 const cy = center.y;
                 const isDragging = poiDragging?.poiId === poi.id;

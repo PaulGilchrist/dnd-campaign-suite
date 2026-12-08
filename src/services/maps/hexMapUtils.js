@@ -1,20 +1,32 @@
 /**
- * Pure hex math utilities for pointy-top hex grids using axial coordinates (q, r).
+ * Pure hex math utilities for pointy-top hex grids.
+ *
+ * CANONICAL COORDINATES — OFFSET (odd-r): every stored hex address, rendered
+ * position and in-memory hex object in the outdoor lane speaks OFFSET
+ * (col, row): even rows sit at col·w, odd rows at (col + 0.5)·w, so a board
+ * renders as a RECTANGLE (owner ruling 2026-12-08, plan
+ * .opencode/plans/hex-offset-rectangular-map.md §3). The axial (q, r)
+ * primitives below (hexRound, hexNeighbors, hexDistance) label the SAME
+ * infinite hex lattice and stay the clean game-logic math; every seam that
+ * holds offset data converts through offsetToAxial/axialToOffset (or the
+ * offsetNeighbors/offsetDistance wrappers) and back. A wrong conversion
+ * breaks travel silently — the round-trip identity tests in
+ * hexMapUtils.test.js are the safety net for every seam.
  * No React dependencies, no side effects, no DOM access.
  */
 
 /**
- * Returns a "q,r" string for use as object keys.
- * @param {number} q
- * @param {number} r
+ * Returns a "col,row" string for use as object keys (offset coordinates).
+ * @param {number} col
+ * @param {number} row
  * @returns {string}
  */
-export function hexKey(q, r) {
-  return `${q},${r}`;
+export function hexKey(col, row) {
+  return `${col},${row}`;
 }
 
 /**
- * True when `key` is a usable "q,r" hex-key string (integer parts, optional
+ * True when `key` is a usable "col,row" hex-key string (integer parts, optional
  * surrounding spaces, optional negatives). Rows loaded from disk can drift
  * (legacy docs carried object rows — see backlog 2026-11-02 BD), so every
  * read lane that parses stored keys should pre-screen with this.
@@ -26,51 +38,82 @@ export function isValidHexKey(key) {
 }
 
 /**
- * Parses "q,r" back to { q, r } (numbers). Fail-soft: a malformed row
+ * Parses "col,row" back to { col, row } (numbers). Fail-soft: a malformed row
  * (non-string, missing comma, junk parts) logs and returns null instead of
  * throwing — one corrupt stored row must skip its layer, not hard-lock the
  * whole map editor in the ErrorBoundary. Callers filter with isValidHexKey
  * or null-check the result.
  * @param {unknown} key
- * @returns {{ q: number, r: number } | null}
+ * @returns {{ col: number, row: number } | null}
  */
 export function parseHexKey(key) {
   if (!isValidHexKey(key)) {
-    console.error(`parseHexKey: skipping malformed hex key ${JSON.stringify(key) ?? String(key)} (expected a "q,r" string like "7,2")`);
+    console.error(`parseHexKey: skipping malformed hex key ${JSON.stringify(key) ?? String(key)} (expected a "col,row" string like "7,2")`);
     return null;
   }
-  const [q, r] = key.split(',');
-  return { q: Number(q), r: Number(r) };
+  const [col, row] = key.split(',');
+  return { col: Number(col), row: Number(row) };
 }
 
 /**
- * Converts axial coordinates to pixel center coordinates (pointy-top).
+ * Offset (odd-r) → axial conversion: q = col − (row − (row & 1)) / 2, r = row.
+ * Exact bijection on the hex lattice — the same cell, relabeled. `row & 1`
+ * works for negative rows too (two's-complement), and the round-trip identity
+ * holds in both directions (pinned by the conversion tests).
+ * @param {number} col
+ * @param {number} row
+ * @returns {{ q: number, r: number }}
+ */
+export function offsetToAxial(col, row) {
+  return { q: col - (row - (row & 1)) / 2, r: row };
+}
+
+/**
+ * Axial → offset (odd-r) conversion: col = q + (r − (r & 1)) / 2, row = r.
+ * Exact inverse of offsetToAxial.
  * @param {number} q
  * @param {number} r
+ * @returns {{ col: number, row: number }}
+ */
+export function axialToOffset(q, r) {
+  return { col: q + (r - (r & 1)) / 2, row: r };
+}
+
+/**
+ * Converts OFFSET coordinates to pixel center coordinates (pointy-top).
+ * Even rows sit at col·w; odd rows shift +0.5·w — an alternating (never
+ * cumulative) offset, so a cols×rows board renders as a RECTANGLE. This is
+ * the one rendering projection: every layer, the 3D scene and the hover/click
+ * mapping all read stored offset addresses through here.
+ * @param {number} col
+ * @param {number} row
  * @param {number} size - hex radius in SVG pixels
  * @returns {{ x: number, y: number }}
  */
-export function hexToPixel(q, r, size) {
-  const x = size * Math.sqrt(3) * (q + r / 2);
-  const y = size * 3 / 2 * r;
+export function hexToPixel(col, row, size) {
+  const x = size * Math.sqrt(3) * (col + (row & 1) / 2);
+  const y = size * 3 / 2 * row;
   return { x, y };
 }
 
 /**
- * Converts pixel position to fractional axial coordinates.
+ * Converts pixel position to fractional AXIAL coordinates (the canonical
+ * inverse of the lattice projection — the offset layout places its hexes on
+ * the same lattice points, so the axial inverse is exact for both). Rounding
+ * to a nearest cell goes through pixelToHexSnapped.
  * @param {number} x
  * @param {number} y
  * @param {number} size - hex radius in SVG pixels
  * @returns {{ q: number, r: number }}
  */
-export function pixelToHex(x, y, size) {
+export function pixelToAxial(x, y, size) {
   const r = (2 / 3 * y) / size;
   const q = (x / (size * Math.sqrt(3))) - r / 2;
   return { q, r };
 }
 
 /**
- * Rounds fractional hex coordinates to the nearest integer axial coordinate
+ * Rounds fractional axial coordinates to the nearest integer axial coordinate
  * via the canonical cube-round: round q/r/s independently, then recompute the
  * axis with the largest rounding residual by constraint so the rounded cube
  * triple always satisfies rq + rr + rs === 0 (the invariant every
@@ -105,19 +148,24 @@ export function hexRound(q, r) {
 }
 
 /**
- * Converts pixel position to snapped integer hex coordinates.
+ * Converts pixel position to the nearest hex, returned as snapped OFFSET
+ * (col, row) — the click/hover mapping every interactive lane reads. The
+ * nearest-lattice-point answer is label-independent: cube-round the fractional
+ * axial coordinates (exact nearest on the lattice), then relabel to offset.
  * @param {number} x
  * @param {number} y
  * @param {number} size - hex radius in SVG pixels
- * @returns {{ q: number, r: number }}
+ * @returns {{ col: number, row: number }}
  */
 export function pixelToHexSnapped(x, y, size) {
-  const frac = pixelToHex(x, y, size);
-  return hexRound(frac.q, frac.r);
+  const frac = pixelToAxial(x, y, size);
+  const rounded = hexRound(frac.q, frac.r);
+  return axialToOffset(rounded.q, rounded.r);
 }
 
 /**
- * Returns the 6 neighboring axial coordinates for a given hex.
+ * Returns the 6 neighboring AXIAL coordinates for a given axial hex.
+ * Axial primitive — offset callers use offsetNeighbors.
  * @param {number} q
  * @param {number} r
  * @returns {Array<{ q: number, r: number }>}
@@ -134,13 +182,39 @@ export function hexNeighbors(q, r) {
 }
 
 /**
- * Returns the distance between two hexes in hex steps.
+ * Returns the 6 neighboring OFFSET (col, row) coordinates for a given hex —
+ * the seam wrapper game logic uses: convert to axial, take the axial
+ * neighbor set, convert back. The physical lattice adjacency is identical to
+ * hexNeighbors; only the labels differ.
+ * @param {number} col
+ * @param {number} row
+ * @returns {Array<{ col: number, row: number }>}
+ */
+export function offsetNeighbors(col, row) {
+  const { q, r } = offsetToAxial(col, row);
+  return hexNeighbors(q, r).map(n => axialToOffset(n.q, n.r));
+}
+
+/**
+ * Returns the distance between two AXIAL hexes in hex steps.
+ * Axial primitive — offset callers use offsetDistance.
  * @param {{ q: number, r: number }} a
  * @param {{ q: number, r: number }} b
  * @returns {number}
  */
 export function hexDistance(a, b) {
   return (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+}
+
+/**
+ * Returns the distance between two OFFSET hexes in hex steps — the seam
+ * wrapper: convert both to axial, run the axial distance.
+ * @param {{ col: number, row: number }} a
+ * @param {{ col: number, row: number }} b
+ * @returns {number}
+ */
+export function offsetDistance(a, b) {
+  return hexDistance(offsetToAxial(a.col, a.row), offsetToAxial(b.col, b.row));
 }
 
 /**
@@ -191,30 +265,33 @@ export function hexToSVGPath(cx, cy, size) {
 }
 
 /**
- * Returns an array of all { q, r } axial coordinates in a rectangular grid.
+ * Returns an array of all { col, row } OFFSET coordinates in a rectangular
+ * grid (row-major).
  * @param {number} width - number of columns
  * @param {number} height - number of rows
- * @returns {Array<{ q: number, r: number }>}
+ * @returns {Array<{ col: number, row: number }>}
  */
 export function getAllHexes(width, height) {
   const hexes = [];
-  for (let r = 0; r < height; r++) {
-    for (let q = 0; q < width; q++) {
-      hexes.push({ q, r });
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      hexes.push({ col, row });
     }
   }
   return hexes;
 }
 
 /**
- * Returns the total pixel dimensions and offsets of a full hex grid.
- * For axial coordinates (q in 0..width-1, r in 0..height-1) with pointy-top hexes:
+ * Returns the total pixel dimensions and offsets of a full OFFSET hex grid —
+ * a RECTANGLE (the odd-row half-hex shift alternates, never accumulates):
  *   Leftmost point: left corner of hex (0, 0) = -size * sqrt(3) / 2
- *   Rightmost point: right corner of hex (width-1, height-1)
- *     = size * sqrt(3) * ((width-1) + (height-1)/2 + 0.5)
+ *   Rightmost point: right corner of the easternmost hex. Odd rows extend
+ *     half a hex further east, and an odd row exists iff height >= 2:
+ *       height >= 2: size * sqrt(3) * width
+ *       height == 1: size * sqrt(3) * (width - 0.5)
  *   Topmost point: top corner of hex (0, 0) = -size
- *   Bottommost point: bottom corner of hex (0, height-1)
- *     = size * (1.5 * (height-1) + 1)
+ *   Bottommost point: bottom corner of the last row
+ *     = size * (1.5 * (height - 1) + 1)
  * @param {number} width - number of columns
  * @param {number} height - number of rows
  * @param {number} size - hex radius in SVG pixels
@@ -222,7 +299,7 @@ export function getAllHexes(width, height) {
  */
 export function getHexGridPixelDimensions(width, height, size) {
   const xMin = -size * Math.sqrt(3) / 2;
-  const xMax = size * Math.sqrt(3) * ((width - 1) + (height - 1) / 2 + 0.5);
+  const xMax = size * Math.sqrt(3) * ((width - 1) + (height >= 2 ? 1 : 0.5));
   const yMin = -size;
   const yMax = size * (1.5 * (height - 1) + 1);
 
@@ -237,31 +314,18 @@ export function getHexGridPixelDimensions(width, height, size) {
 }
 
 /**
- * Converts offset coordinates to pixel center (pointy-top, odd-row offset).
- * @param {number} col - column index
- * @param {number} row - row index
- * @param {number} size - hex radius in SVG pixels
- * @returns {{ x: number, y: number }}
- */
-export function getHexCenterFromOffset(col, row, size) {
-  const q = col - (row - (row & 1)) / 2;
-  const r = row;
-  return hexToPixel(q, r, size);
-}
-
-/**
  * Deterministic winding offset for a pair of adjacent hexes, producing
  * a perpendicular offset (in pixels) for smooth river/road curves.
  * Based only on hex coordinates, so it's consistent across reloads.
- * @param {number} q1
- * @param {number} r1
- * @param {number} q2
- * @param {number} r2
+ * @param {number} col1
+ * @param {number} row1
+ * @param {number} col2
+ * @param {number} row2
  * @param {number} [maxOffset=5]
  * @returns {number}
  */
-export function windingOffset(q1, r1, q2, r2, maxOffset = 5) {
-  const n = Math.sin(q1 * 127.1 + r1 * 311.7 + q2 * 74.7 + r2 * 243.3) * 43758.5453;
+export function windingOffset(col1, row1, col2, row2, maxOffset = 5) {
+  const n = Math.sin(col1 * 127.1 + row1 * 311.7 + col2 * 74.7 + row2 * 243.3) * 43758.5453;
   return (n - Math.floor(n)) * maxOffset * 2 - maxOffset;
 }
 
@@ -278,14 +342,15 @@ export function isRoadConnectable(typeA, typeB) {
 }
 
 /**
- * A* pathfinding on the hex grid between two coordinates.
- * Returns an ordered array of { q, r } waypoints (including start and end).
+ * A* pathfinding on the hex grid between two OFFSET coordinates.
+ * Returns an ordered array of { col, row } waypoints (including start and end).
  * Cost function prefers plains and avoids water/mountains.
- * @param {{ q: number, r: number }} start
- * @param {{ q: number, r: number }} end
- * @param {number} gridSize
+ * @param {{ col: number, row: number }} start
+ * @param {{ col: number, row: number }} end
+ * @param {number} hexCols
+ * @param {number} hexRows
  * @param {Record<string, string>} terrain - hex key → terrain id
- * @returns {Array<{ q: number, r: number }> | null}
+ * @returns {Array<{ col: number, row: number }> | null}
  */
 const HEX_TERRAIN_COST = {
   plains: 1, beach: 1.2, hills: 1.5, forest: 1.5,
@@ -306,26 +371,26 @@ function cheapestOpenKey(openSet, fScore) {
 }
 
 function reconstructHexPath(cameFrom, endKey, end) {
-  const path = [{ q: end.q, r: end.r }];
+  const path = [{ col: end.col, row: end.row }];
   let c = endKey;
   while (cameFrom[c]) {
-    const [pq, pr] = cameFrom[c].split(',').map(Number);
-    path.unshift({ q: pq, r: pr });
+    const [col, row] = cameFrom[c].split(',').map(Number);
+    path.unshift({ col, row });
     c = cameFrom[c];
   }
   return path;
 }
 
 export function findHexPath(start, end, hexCols, hexRows, terrain = {}) {
-  const key = (q, r) => `${q},${r}`;
-  const startKey = key(start.q, start.r);
-  const endKey = key(end.q, end.r);
+  const key = (col, row) => `${col},${row}`;
+  const startKey = key(start.col, start.row);
+  const endKey = key(end.col, end.row);
   if (startKey === endKey) return [start];
 
   const openSet = new Set([startKey]);
   const cameFrom = {};
   const gScore = { [startKey]: 0 };
-  const fScore = { [startKey]: hexDistance(start, end) };
+  const fScore = { [startKey]: offsetDistance(start, end) };
 
   while (openSet.size > 0) {
     const current = cheapestOpenKey(openSet, fScore);
@@ -335,18 +400,18 @@ export function findHexPath(start, end, hexCols, hexRows, terrain = {}) {
     }
 
     openSet.delete(current);
-    const [cq, cr] = current.split(',').map(Number);
+    const [col, row] = current.split(',').map(Number);
 
-    for (const n of hexNeighbors(cq, cr)) {
-      if (n.q < 0 || n.q >= hexCols || n.r < 0 || n.r >= hexRows) continue;
-      const nk = key(n.q, n.r);
+    for (const n of offsetNeighbors(col, row)) {
+      if (n.col < 0 || n.col >= hexCols || n.row < 0 || n.row >= hexRows) continue;
+      const nk = key(n.col, n.row);
       const terrainId = terrain[nk] || 'plains';
       const cost = HEX_TERRAIN_COST[terrainId] ?? 2;
       const tentative = (gScore[current] ?? Infinity) + cost;
       if (tentative >= (gScore[nk] ?? Infinity)) continue;
       cameFrom[nk] = current;
       gScore[nk] = tentative;
-      fScore[nk] = tentative + hexDistance(n, end);
+      fScore[nk] = tentative + offsetDistance(n, end);
       openSet.add(nk);
     }
   }
@@ -355,21 +420,21 @@ export function findHexPath(start, end, hexCols, hexRows, terrain = {}) {
 }
 
 /**
- * Orders a set of connected hex coordinates into a linear path
+ * Orders a set of connected OFFSET hex coordinates into a linear path
  * by walking from one endpoint to another.
- * @param {Array<{ q: number, r: number }>} hexes
- * @returns {Array<{ q: number, r: number }>}
+ * @param {Array<{ col: number, row: number }>} hexes
+ * @returns {Array<{ col: number, row: number }>}
  */
 export function orderHexPath(hexes) {
   if (hexes.length <= 2) return hexes;
 
-  const hexKeys = new Set(hexes.map(h => `${h.q},${h.r}`));
+  const hexKeys = new Set(hexes.map(h => `${h.col},${h.row}`));
   const adj = {};
   for (const h of hexes) {
-    const k = `${h.q},${h.r}`;
-    adj[k] = hexNeighbors(h.q, h.r)
-      .filter(n => hexKeys.has(`${n.q},${n.r}`))
-      .map(n => `${n.q},${n.r}`);
+    const k = `${h.col},${h.row}`;
+    adj[k] = offsetNeighbors(h.col, h.row)
+      .filter(n => hexKeys.has(`${n.col},${n.row}`))
+      .map(n => `${n.col},${n.row}`);
   }
 
   // Find endpoints (nodes with exactly 1 neighbor)
@@ -389,8 +454,8 @@ export function orderHexPath(hexes) {
   let current = ends[0];
   while (current && !visited.has(current)) {
     visited.add(current);
-    const [q, r] = current.split(',').map(Number);
-    ordered.push({ q, r });
+    const [col, row] = current.split(',').map(Number);
+    ordered.push({ col, row });
     const nexts = adj[current].filter(k => !visited.has(k));
     current = nexts.length > 0 ? nexts[0] : null;
   }
@@ -401,7 +466,7 @@ export function orderHexPath(hexes) {
 /**
  * Generates a smooth winding SVG path string through ordered hex centers.
  * Uses cubic beziers with deterministic perpendicular offsets for a natural look.
- * @param {Array<{ q: number, r: number }>} orderedHexes
+ * @param {Array<{ col: number, row: number }>} orderedHexes
  * @param {number} size - hex radius in pixels
  * @param {string} color - stroke color
  * @param {number} strokeWidth
@@ -411,7 +476,7 @@ export function orderHexPath(hexes) {
 export function buildWindingPathDescriptor(orderedHexes, size, color, strokeWidth, windAmount = 4) {
   if (!orderedHexes || orderedHexes.length === 0) return null;
 
-  const centers = orderedHexes.map(h => hexToPixel(h.q, h.r, size));
+  const centers = orderedHexes.map(h => hexToPixel(h.col, h.row, size));
   if (centers.length === 1) {
     return { path: '', fill: color, stroke: 'none', strokeWidth: 0 };
   }
@@ -441,7 +506,7 @@ export function buildWindingPathDescriptor(orderedHexes, size, color, strokeWidt
       const by = a.y + dy * t;
 
       // Per-segment offset from hex pair hash
-      const localOffset = windingOffset(hA.q, hA.r, hB.q, hB.r, windAmount);
+      const localOffset = windingOffset(hA.col, hA.row, hB.col, hB.row, windAmount);
       // Larger-scale meander based on overall position along the path
       const globalMeander = Math.sin(overallLength * 0.04) * windAmount * 0.6;
 

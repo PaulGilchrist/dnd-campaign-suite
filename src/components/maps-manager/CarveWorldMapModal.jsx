@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as mapsService from '../../services/maps/mapsService.js';
+import { hexColsForSquare } from '../../config/outdoorConfig.js';
 import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 import './CarveWorldMapModal.css';
 import './gen-modal-shared.css';
@@ -7,7 +8,7 @@ import './gen-modal-shared.css';
 // Carve a window out of the shared Faerûn world atlas into this campaign as a
 // normal outdoor map (plan .opencode/plans/faerun-world-map.md). The atlas is
 // server-side only; this control just picks a named preset or a custom
-// {q, r, rows} window and posts the carve lane. Sections overlap their
+// {col, row, rows} window and posts the carve lane. Sections overlap their
 // neighbours by design, so a party walking off one section's edge can always
 // find its continuation in the adjacent one. Renders as a toolbar button plus
 // its modal (the overlay is position:fixed, so nesting is harmless).
@@ -18,32 +19,34 @@ const CUSTOM_WINDOW = 'custom';
 // window. Its dropdown entry is the atlas's own id — never a section of it.
 const WORLD_MAP_WINDOW = 'world-map';
 
-// Server rows law (carve route): 5 ≤ rows ≤ 100, cols = 2×rows.
+// Server rows law (carve route): 5 ≤ rows ≤ 100, cols = the square-board law
+// hexColsForSquare(rows) (owner ruling 2026-12-08).
 const MIN_ROWS = 5;
-const MAX_ROWS = 100;
+const MAX_ROWS = 150;
 
 // Client pre-clamp of the atlas law in carveWindowBoundsError: a window must
-// satisfy q + 2×rows ≤ hexCols and r + rows ≤ hexRows, so with rows ≥ 5 the
-// largest q ever accepted is hexCols − 10 and the largest r is hexRows − 5.
-// Any smaller max would veto a legal window; any larger one would court a
-// server refusal. undefined until the atlas dimensions are fetched — the
-// attribute is then omitted entirely (mirrors how the overview-derived rows
-// hint waits for the payload) and the server stays the real gate. A typed
-// over-max value is still the server's to refuse; this only bounds spin/step.
-const windowMax = (extent, multiplier) =>
-    Number.isInteger(extent) ? extent - multiplier * MIN_ROWS : undefined;
+// satisfy col + hexColsForSquare(rows) ≤ hexCols and row + rows ≤ hexRows, so
+// with rows ≥ 5 (cols ≥ hexColsForSquare(5) = 4) the largest col ever accepted
+// is hexCols − 4 and the largest row is hexRows − 5. Any smaller max would
+// veto a legal window; any larger one would court a server refusal. undefined
+// until the atlas dimensions are fetched — the attribute is then omitted
+// entirely (mirrors how the overview-derived rows hint waits for the payload)
+// and the server stays the real gate. A typed over-max value is still the
+// server's to refuse; this only bounds spin/step.
+const windowMax = (extent, offset) =>
+    Number.isInteger(extent) ? extent - offset : undefined;
 
-// The custom q/r/rows trio — extracted to keep the form's complexity small.
-function CustomWindowFields({ customQ, customR, customRows, atlasCols, atlasRows, onEdit }) {
+// The custom col/row/rows trio — extracted to keep the form's complexity small.
+function CustomWindowFields({ customCol, customRow, customRows, atlasCols, atlasRows, onEdit }) {
     return (
         <div className="carve-world-window-row">
             <label className="gen-modal-field">
-                <span>Q (column)</span>
-                <input type="number" min={0} max={windowMax(atlasCols, 2)} value={customQ} onChange={(e) => onEdit('q', e.target.value)} />
+                <span>Col</span>
+                <input type="number" min={0} max={windowMax(atlasCols, hexColsForSquare(MIN_ROWS))} value={customCol} onChange={(e) => onEdit('col', e.target.value)} />
             </label>
             <label className="gen-modal-field">
-                <span>R (row)</span>
-                <input type="number" min={0} max={windowMax(atlasRows, 1)} value={customR} onChange={(e) => onEdit('r', e.target.value)} />
+                <span>Row</span>
+                <input type="number" min={0} max={windowMax(atlasRows, MIN_ROWS)} value={customRow} onChange={(e) => onEdit('row', e.target.value)} />
             </label>
             <label className="gen-modal-field">
                 <span>Rows</span>
@@ -53,9 +56,10 @@ function CustomWindowFields({ customQ, customR, customRows, atlasCols, atlasRows
     );
 }
 
-// One dropdown row's label. The overview publishes cols directly; a section's
-// column count is always 2× its rows (the engine's grid invariant).
-const optionLabel = (entry) => `${entry.displayName} (${entry.cols ?? entry.rows * 2}×${entry.rows} hexes)`;
+// One dropdown row's label. Every published entry (overview + section presets)
+// carries its own cols — the square-board law means a section's column count
+// is NOT a fixed multiple of its rows, so nothing derives it here.
+const optionLabel = (entry) => `${entry.displayName} (${entry.cols}×${entry.rows} hexes)`;
 
 // The published World Map leads the list (it is refreshed, never carved), then
 // the section presets, then the free-form window.
@@ -86,8 +90,8 @@ function selectionHint({ isWorldMap, isCustom, overview, windowRows }) {
             + `(${overview.cols}×${overview.rows} hexes at ${overview.miPerHex} miles per hex). `
             + `Its view, party position and description are kept.`;
     }
-    if (isCustom) return 'Type the atlas window directly; columns are always twice the rows.';
-    return `${windowRows * 2} hexes × ${windowRows} hexes at 6 miles per hex`;
+    if (isCustom) return 'Type the atlas window directly; columns follow the square-board law (rows × √3/2).';
+    return `${hexColsForSquare(windowRows)} hexes × ${windowRows} hexes at 6 miles per hex`;
 }
 
 // The name field wears the label of the lane that honors it: the server gives
@@ -124,8 +128,8 @@ function MapNameField({ isCustom, preset, mapName, onEdit }) {
 function CarveSectionForm({ sections, overview, atlasCols, atlasRows, onCarve, onRefresh, onCancel, disabled }) {
     const [selected, setSelected] = useState(overview?.id ?? sections[0]?.id ?? CUSTOM_WINDOW);
     const [mapName, setMapName] = useState(sections[0]?.id ?? '');
-    const [customQ, setCustomQ] = useState(0);
-    const [customR, setCustomR] = useState(0);
+    const [customCol, setCustomCol] = useState(0);
+    const [customRow, setCustomRow] = useState(0);
     const [customRows, setCustomRows] = useState(50);
 
     const isCustom = selected === CUSTOM_WINDOW;
@@ -141,15 +145,15 @@ function CarveSectionForm({ sections, overview, atlasCols, atlasRows, onCarve, o
         if (next) setMapName(next.id);
     };
     const editCustom = (field, value) => {
-        if (field === 'q') setCustomQ(value);
-        else if (field === 'r') setCustomR(value);
+        if (field === 'col') setCustomCol(value);
+        else if (field === 'row') setCustomRow(value);
         else setCustomRows(value);
     };
 
     const submit = () => {
         if (isWorldMap) return onRefresh();
         return onCarve(isCustom
-            ? { q: Number(customQ), r: Number(customR), rows: Number(customRows), name: mapName.trim() }
+            ? { col: Number(customCol), row: Number(customRow), rows: Number(customRows), name: mapName.trim() }
             : { preset: selected, name: mapName.trim() });
     };
     const submitEnabled = !disabled && (isWorldMap || Boolean(mapName.trim()));
@@ -168,8 +172,8 @@ function CarveSectionForm({ sections, overview, atlasCols, atlasRows, onCarve, o
 
             {isCustom && (
                 <CustomWindowFields
-                    customQ={customQ}
-                    customR={customR}
+                    customCol={customCol}
+                    customRow={customRow}
                     customRows={customRows}
                     atlasCols={atlasCols}
                     atlasRows={atlasRows}
@@ -228,7 +232,7 @@ function CarveWorldMapModal({ campaignName, onCarved, isLocalhost = false }) {
 
     // One atlas for all derived faces: its sections/overview drive the form,
     // its board dimensions (hexCols×hexRows — the overview entry is a separate
-    // 24 mi/hex scale map, not the atlas) pre-clamp the custom window's q/r.
+    // 24 mi/hex scale map, not the atlas) pre-clamp the custom window's col/row.
     const atlas = atlases[0] || {};
     const sections = atlas.sections || [];
     const overview = atlas.overview ?? null;

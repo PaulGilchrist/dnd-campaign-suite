@@ -172,7 +172,7 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
 
     if (!selectedPoi) return null;
 
-    const center = hexToPixel(selectedPoi.q, selectedPoi.r, HEX_SIZE);
+    const center = hexToPixel(selectedPoi.col, selectedPoi.row, HEX_SIZE);
     let menuX = center.x + 10;
     let menuY = center.y + 10;
     const selectedItem = pois.find(i => i.id === selectedPoi.id);

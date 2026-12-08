@@ -25,24 +25,24 @@ export function applyVariation(r, g, b, factor) {
 }
 
 /**
- * Deterministic ±0.05 brightness factor for a hex, based only on its axial
- * coordinates (stable across reloads, mirrors the SVG paint).
+ * Deterministic ±0.05 brightness factor for a hex, based only on its offset
+ * (col,row) coordinates (stable across reloads, mirrors the SVG paint).
  */
-export function hexVariation(q, r) {
-    let h = (q ^ (r << 13)) * 0x45D9F3B;
+export function hexVariation(col, row) {
+    let h = (col ^ (row << 13)) * 0x45D9F3B;
     h = ((h ^ (h >> 13)) * 0x27D4EB2D) & 0x7FFFFFFF;
     const normalized = (h & 0x7FFFFFFF) / 0x7FFFFFFF;
     return (normalized - 0.5) * 0.1;
 }
 
 /** Tinted {r,g,b} (0-255, may exceed on the bright side like the SVG did). */
-export function tintedTerrainRgb(fill, q, r) {
+export function tintedTerrainRgb(fill, col, row) {
     const base = hexToRgb(fill);
-    return applyVariation(base.r, base.g, base.b, hexVariation(q, r));
+    return applyVariation(base.r, base.g, base.b, hexVariation(col, row));
 }
 
 /** rgb() string form used by the SVG fill attribute. */
-export function tintedTerrainFill(fill, q, r) {
-    const { r: rr, g: gg, b: bb } = tintedTerrainRgb(fill, q, r);
+export function tintedTerrainFill(fill, col, row) {
+    const { r: rr, g: gg, b: bb } = tintedTerrainRgb(fill, col, row);
     return rgbToString(rr, gg, bb);
 }

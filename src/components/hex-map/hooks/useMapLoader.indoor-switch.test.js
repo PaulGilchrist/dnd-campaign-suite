@@ -33,20 +33,21 @@ const CHARACTERS = [{ name: 'Thorin', class: 'Fighter' }];
 // loader's mount clamp point, defaults present — a zero-edit open writes
 // NOTHING, so every save observed in this lane's tests is one the test caused
 // (backlog 2026-11-12 VX zero-write contract).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 2, -100, -50);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(26, 30), 2, -100, -50);
 const OUTDOOR_DOC = {
     type: 'outdoor',
     displayName: 'QA Hex Fix',
     gridSize: 30,
-    terrain: { '30,15': 'plains' },
+    hexCols: 26,
+    terrain: { '10,15': 'plains' },
     rivers: [],
     roads: [],
-    pois: [{ id: 'poi-arena', type: 'dungeon', q: 31, r: 15, visible: true, linkedMap: 'battle-arena.json' }],
+    pois: [{ id: 'poi-arena', type: 'dungeon', col: 11, row: 15, visible: true, linkedMap: 'battle-arena.json' }],
     zoom: 2,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: ['Thorin'],
-    partyPosition: { q: 30, r: 15 },
+    partyPosition: { col: 30, row: 15 },
     weather: null,
     travelState: null,
 };

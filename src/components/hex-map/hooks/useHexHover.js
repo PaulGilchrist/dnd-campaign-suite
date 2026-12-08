@@ -17,7 +17,7 @@ function useHexHover(svgRef, hexCols, hexRows) {
 
     const handleHexHover = useCallback((e) => {
         const hex = getHexFromEvent(e);
-        if (hex && hex.q >= 0 && hex.q < hexCols && hex.r >= 0 && hex.r < hexRows) {
+        if (hex && hex.col >= 0 && hex.col < hexCols && hex.row >= 0 && hex.row < hexRows) {
             setHoveredHex(hex);
         } else {
             setHoveredHex(null);

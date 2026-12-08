@@ -2,7 +2,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import POILayer from './POILayer.jsx';
-import { hexToPixel, hexDistance } from '../../services/maps/hexMapUtils.js';
+import { hexToPixel, offsetDistance } from '../../services/maps/hexMapUtils.js';
 import { HEX_SIZE } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 
@@ -18,15 +18,15 @@ import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 // id-dispatch of the non-enterable branch.
 
 function makePoi(overrides = {}) {
-    return { id: 'poi-1', type: 'city', q: 0, r: 0, label: 'City A', visible: true, linkedMap: null, ...overrides };
+    return { id: 'poi-1', type: 'city', col: 0, row: 0, label: 'City A', visible: true, linkedMap: null, ...overrides };
 }
 
 function makeProps(overrides = {}) {
     return {
         pois: [
             makePoi(),
-            makePoi({ id: 'poi-2', type: 'camp', q: 1, r: 0, label: 'Camp B' }),
-            makePoi({ id: 'poi-3', type: 'dungeon', q: 0, r: 1, label: 'Dungeon C', linkedMap: 'dungeon-map.json' }),
+            makePoi({ id: 'poi-2', type: 'camp', col: 1, row: 0, label: 'Camp B' }),
+            makePoi({ id: 'poi-3', type: 'dungeon', col: 0, row: 1, label: 'Dungeon C', linkedMap: 'dungeon-map.json' }),
         ],
         onPoiPointerDown: vi.fn(),
         onPoiContextMenu: vi.fn(),
@@ -50,12 +50,12 @@ function renderLayer(overrides = {}) {
     return { props, ...result };
 }
 
-// poi-3 at (0,1) is adjacent to party at (0,0) per the real hexDistance.
+// poi-3 at (0,1) is adjacent to party at (0,0) per the real offsetDistance.
 function renderEnterable(overrides = {}) {
     return renderLayer({
-        partyPosition: { q: 0, r: 0 },
+        partyPosition: { col: 0, row: 0 },
         validLinkedMaps: new Set(['dungeon-map.json']),
-        pois: [makePoi({ id: 'enterable-poi', type: 'dungeon', q: 0, r: 1, linkedMap: 'dungeon-map.json', label: null })],
+        pois: [makePoi({ id: 'enterable-poi', type: 'dungeon', col: 0, row: 1, linkedMap: 'dungeon-map.json', label: null })],
         ...overrides,
     });
 }
@@ -75,8 +75,8 @@ describe('POILayer', () => {
             const { container } = renderLayer({
                 pois: [
                     makePoi(),
-                    makePoi({ id: 'poi-2', type: 'camp', q: 1, r: 0, label: 'Camp B' }),
-                    makePoi({ id: 'poi-3', type: 'ruins', q: 2, r: 1, label: null }),
+                    makePoi({ id: 'poi-2', type: 'camp', col: 1, row: 0, label: 'Camp B' }),
+                    makePoi({ id: 'poi-3', type: 'ruins', col: 2, row: 1, label: null }),
                 ],
             });
             const items = container.querySelectorAll('g.poi-item');
@@ -109,7 +109,7 @@ describe('POILayer', () => {
                 isLocalhost,
                 pois: [
                     makePoi({ id: 'poi-1', label: 'Visible POI' }),
-                    makePoi({ id: 'poi-2', q: 1, r: 0, label: 'Hidden POI', visible: false }),
+                    makePoi({ id: 'poi-2', col: 1, row: 0, label: 'Hidden POI', visible: false }),
                 ],
             });
             expect(renderedPoiIds(container)).toEqual(hiddenExpected ? ['Visible POI', 'Hidden POI'] : ['Visible POI']);
@@ -140,9 +140,9 @@ describe('POILayer', () => {
     });
 
     describe('enterable POIs', () => {
-        // Adjacency is computed by the REAL hexDistance — no stubs.
+        // Adjacency is computed by the REAL offsetDistance — no stubs.
         it('shows the Enter badge and gold glow ring on an adjacent POI with a valid linked map', () => {
-            expect(hexDistance({ q: 0, r: 0 }, { q: 0, r: 1 })).toBe(1); // fixture sanity
+            expect(offsetDistance({ col: 0, row: 0 }, { col: 0, row: 1 })).toBe(1); // fixture sanity
             const { container } = renderEnterable();
             expect(screen.getByText('Enter')).toBeInTheDocument();
             const oracle = hexToPixel(0, 1, HEX_SIZE);
@@ -152,11 +152,11 @@ describe('POILayer', () => {
         });
 
         it.each([
-            ['not adjacent to the party', { pois: [makePoi({ id: 'far', type: 'dungeon', q: 5, r: 5, linkedMap: 'dungeon-map.json' })] }],
-            ['missing a linked map', { pois: [makePoi({ id: 'nolink', q: 0, r: 1, linkedMap: null })] }],
+            ['not adjacent to the party', { pois: [makePoi({ id: 'far', type: 'dungeon', col: 5, row: 5, linkedMap: 'dungeon-map.json' })] }],
+            ['missing a linked map', { pois: [makePoi({ id: 'nolink', col: 0, row: 1, linkedMap: null })] }],
             ['linked to a map not in validLinkedMaps', { validLinkedMaps: new Set(['other-map.json']) }],
             ['when validLinkedMaps is null', { validLinkedMaps: null }],
-            ['marked invisible', { pois: [makePoi({ id: 'hidden', q: 0, r: 1, linkedMap: 'dungeon-map.json', visible: false })] }],
+            ['marked invisible', { pois: [makePoi({ id: 'hidden', col: 0, row: 1, linkedMap: 'dungeon-map.json', visible: false })] }],
             ['when the party has no position', { partyPosition: null }],
         ])('does not offer entry when the POI is %s', (_desc, overrides) => {
             const { container } = renderEnterable(overrides);

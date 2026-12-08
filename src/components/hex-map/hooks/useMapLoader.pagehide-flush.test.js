@@ -38,20 +38,21 @@ const CHARACTERS = [{ name: 'Thorin' }];
 // loader's mount clamp point, every adoption default present, fit stamped): a
 // zero-edit open writes NOTHING, so every save observed here is one the test
 // caused (backlog 2026-11-12 VX zero-write contract).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(60, 30), 2, -100, -50);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(26, 30), 2, -100, -50);
 const OUTDOOR_DOC = {
     type: 'outdoor',
     displayName: 'QA Hex Flush',
     gridSize: 30,
-    terrain: { '30,15': 'plains' },
+    hexCols: 26,
+    terrain: { '10,15': 'plains' },
     rivers: [],
     roads: [],
-    pois: [{ id: 'poi-1', name: 'Watchtower', q: 31, r: 15, visible: true }],
+    pois: [{ id: 'poi-1', name: 'Watchtower', col: 11, row: 15, visible: true }],
     zoom: 2,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: ['Thorin'],
-    partyPosition: { q: 30, r: 15 },
+    partyPosition: { col: 30, row: 15 },
     weather: null,
     travelState: null,
 };

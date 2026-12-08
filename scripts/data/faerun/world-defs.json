@@ -1,7 +1,12 @@
 {
   "k": 22,
-  "master": { "miPerHex": 6 },
-  "overview": { "miPerHex": 24, "displayName": "Faerûn — World Map" },
+  "master": {
+    "miPerHex": 6
+  },
+  "overview": {
+    "miPerHex": 24,
+    "displayName": "Faer\u00fbn \u2014 World Map"
+  },
   "clusterToTerrain": {
     "0": "forest",
     "1": "forest",
@@ -26,149 +31,622 @@
     "20": "desert",
     "21": "tundra"
   },
-  "plateFrame": { "left": 176, "top": 188, "right": 8014, "bottom": 5140 },
-  "rimCoast": { "minDepthMi": 14, "maxDepthMi": 56, "wavelengthMi": 210 },
+  "plateFrame": {
+    "left": 176,
+    "top": 188,
+    "right": 8014,
+    "bottom": 5140
+  },
+  "rimCoast": {
+    "minDepthMi": 14,
+    "maxDepthMi": 56,
+    "wavelengthMi": 210
+  },
   "correctionZones": [],
-  "hiddenPois": ["maelstrom", "shadowtop-cathedral"],
+  "hiddenPois": [
+    "maelstrom",
+    "shadowtop-cathedral"
+  ],
   "roads": [
     {
       "id": "trade-way",
       "name": "Trade Way",
-      "waypoints": ["waterdeep", "daggerford", "the-way-inn", "dragonspear-castle", "boareskyr-bridge", "soubar", "triel", "scornubel"]
+      "waypoints": [
+        "waterdeep",
+        "daggerford",
+        "the-way-inn",
+        "dragonspear-castle",
+        "boareskyr-bridge",
+        "soubar",
+        "triel",
+        "scornubel"
+      ]
     },
     {
       "id": "coast-way",
       "name": "Coast Way",
-      "waypoints": ["baldur-s-gate", "friendly-arm", "beregost", [4300, 4150], "athkatla"]
+      "waypoints": [
+        "baldur-s-gate",
+        "friendly-arm",
+        "beregost",
+        [
+          4300,
+          4150
+        ],
+        "athkatla"
+      ]
     },
     {
       "id": "high-road",
       "name": "High Road",
-      "waypoints": ["waterdeep", "thornhold", "leilon", "neverwinter", "port-llast", "luskan"]
+      "waypoints": [
+        "waterdeep",
+        "thornhold",
+        "leilon",
+        "neverwinter",
+        "port-llast",
+        "luskan"
+      ]
     },
     {
       "id": "long-road",
       "name": "Long Road",
-      "waypoints": ["waterdeep", "westbridge", "red-larch", "triboar", [3700, 900], "mirabar"]
+      "waypoints": [
+        "waterdeep",
+        "westbridge",
+        "red-larch",
+        "triboar",
+        [
+          3700,
+          900
+        ],
+        "mirabar"
+      ]
     },
-    { "id": "blackford-road", "name": "Blackford Road", "waypoints": ["mirabar", "luskan"] },
+    {
+      "id": "blackford-road",
+      "name": "Blackford Road",
+      "waypoints": [
+        "mirabar",
+        "luskan"
+      ]
+    },
     {
       "id": "evermoor-way",
       "name": "Evermoor Way",
-      "waypoints": ["silverymoon", "olostin-s-hold", "calling-horns", [4700, 1050]]
+      "waypoints": [
+        "silverymoon",
+        "olostin-s-hold",
+        "calling-horns",
+        [
+          4700,
+          1050
+        ]
+      ]
     },
-    { "id": "dusk-road", "name": "Dusk Road", "waypoints": ["triel", "hluthvar", "asbravn", "iriaebor"] },
+    {
+      "id": "dusk-road",
+      "name": "Dusk Road",
+      "waypoints": [
+        "triel",
+        "hluthvar",
+        "asbravn",
+        "iriaebor"
+      ]
+    },
     {
       "id": "way-of-the-manticore",
       "name": "Way of the Manticore",
-      "waypoints": ["wheloon", "hilp", "kulta", "huddagh"]
+      "waypoints": [
+        "wheloon",
+        "hilp",
+        "kulta",
+        "huddagh"
+      ]
     },
-    { "id": "moonsea-ride", "name": "Moonsea Ride", "waypoints": ["arabel", "tilverton-scar", "hillsfar"] },
-    { "id": "north-ride", "name": "North Ride", "waypoints": ["tilverton-scar", [7200, 2700], [7500, 2450]] },
-    { "id": "belduuk-road", "name": "Belduuk Road", "waypoints": ["saerloon", "saerb"] },
-    { "id": "tildaryn-s-ride", "name": "Tildaryn's Ride", "waypoints": ["ordulin", "yhaunn"] },
+    {
+      "id": "moonsea-ride",
+      "name": "Moonsea Ride",
+      "waypoints": [
+        "arabel",
+        "tilverton-scar",
+        "hillsfar"
+      ]
+    },
+    {
+      "id": "north-ride",
+      "name": "North Ride",
+      "waypoints": [
+        "tilverton-scar",
+        [
+          7200,
+          2700
+        ],
+        [
+          7500,
+          2450
+        ]
+      ]
+    },
+    {
+      "id": "belduuk-road",
+      "name": "Belduuk Road",
+      "waypoints": [
+        "saerloon",
+        "saerb"
+      ]
+    },
+    {
+      "id": "tildaryn-s-ride",
+      "name": "Tildaryn's Ride",
+      "waypoints": [
+        "ordulin",
+        "yhaunn"
+      ]
+    },
     {
       "id": "rauthauvyr-s-road",
       "name": "Rauthauvyr's Road",
-      "waypoints": [[7200, 2300], "twisted-tower-of-ashaba", "ashabenford", [7500, 3000]]
+      "waypoints": [
+        [
+          7200,
+          2300
+        ],
+        "twisted-tower-of-ashaba",
+        "ashabenford",
+        [
+          7500,
+          3000
+        ]
+      ]
     },
-    { "id": "trader-s-road", "name": "Trader's Road", "waypoints": ["iriaebor", "easting", "westgate"] },
-    { "id": "way-of-the-lion", "name": "Way of the Lion", "waypoints": ["beregost", "candlekeep"] },
-    { "id": "iron-road", "name": "Iron Road", "waypoints": ["bargewright-inn", "uluvin"] },
-    { "id": "delimbiyr-road", "name": "Delimbiyr Road", "waypoints": ["zelbross", "loudwater"] },
+    {
+      "id": "trader-s-road",
+      "name": "Trader's Road",
+      "waypoints": [
+        "iriaebor",
+        "easting",
+        "westgate"
+      ]
+    },
+    {
+      "id": "way-of-the-lion",
+      "name": "Way of the Lion",
+      "waypoints": [
+        "beregost",
+        "candlekeep"
+      ]
+    },
+    {
+      "id": "iron-road",
+      "name": "Iron Road",
+      "waypoints": [
+        "bargewright-inn",
+        "uluvin"
+      ]
+    },
+    {
+      "id": "delimbiyr-road",
+      "name": "Delimbiyr Road",
+      "waypoints": [
+        "zelbross",
+        "loudwater"
+      ]
+    },
     {
       "id": "tethir-road",
       "name": "Tethir Road",
-      "waypoints": ["arabel", "corm-orp", [5500, 3800], [5200, 4300]]
+      "waypoints": [
+        "arabel",
+        "corm-orp",
+        [
+          5500,
+          3800
+        ],
+        [
+          5200,
+          4300
+        ]
+      ]
     }
   ],
   "rivers": [
     {
       "id": "mirar",
-      "waypoints": [[3280, 280], "river-mirar", "luskan"]
+      "waypoints": [
+        [
+          3280,
+          280
+        ],
+        "river-mirar",
+        "luskan"
+      ]
     },
     {
       "id": "dessarin",
-      "waypoints": ["rivermoot", "dessarin-river", [3750, 1950], [3620, 2080]]
+      "waypoints": [
+        "rivermoot",
+        "dessarin-river",
+        [
+          3750,
+          1950
+        ],
+        [
+          3620,
+          2080
+        ]
+      ]
     },
     {
       "id": "surbrin",
-      "waypoints": [[4500, 350], "river-surbrin", "rivermoot", [4300, 900]]
+      "waypoints": [
+        [
+          4500,
+          350
+        ],
+        "river-surbrin",
+        "rivermoot",
+        [
+          4300,
+          900
+        ]
+      ]
     },
     {
       "id": "rauvyn",
-      "waypoints": [[4750, 850], "river-rauvin", "rivermoot"]
+      "waypoints": [
+        [
+          4750,
+          850
+        ],
+        "river-rauvin",
+        "rivermoot"
+      ]
     },
     {
       "id": "delimbiyr",
-      "waypoints": [[5000, 1700], "loudwater", "zelbross", "daggerford", [3650, 2280]]
+      "waypoints": [
+        [
+          5000,
+          1700
+        ],
+        "loudwater",
+        "zelbross",
+        "daggerford",
+        [
+          3650,
+          2280
+        ]
+      ]
     },
     {
       "id": "chionthar",
-      "waypoints": [[6100, 3500], "scornubel", "river-chionthar-2", "baldur-s-gate", [4080, 3560]]
+      "waypoints": [
+        [
+          6100,
+          3500
+        ],
+        "scornubel",
+        "river-chionthar-2",
+        "baldur-s-gate",
+        [
+          4080,
+          3560
+        ]
+      ]
     },
     {
       "id": "winding-water",
-      "waypoints": [[5100, 2600], "boareskyr-bridge", [4500, 3050], [4300, 3200]]
+      "waypoints": [
+        [
+          5100,
+          2600
+        ],
+        "boareskyr-bridge",
+        [
+          4500,
+          3050
+        ],
+        [
+          4300,
+          3200
+        ]
+      ]
     },
     {
       "id": "stojanow",
-      "waypoints": [[7750, 2100], "stojanow-river", "phlan"]
+      "waypoints": [
+        [
+          7750,
+          2100
+        ],
+        "stojanow-river",
+        "phlan"
+      ]
     },
     {
       "id": "ashaba",
-      "waypoints": ["dagger-river", "blackfeather-bridge", "river-ashaba", [7800, 3200]]
+      "waypoints": [
+        "dagger-river",
+        "blackfeather-bridge",
+        "river-ashaba",
+        [
+          7800,
+          3200
+        ]
+      ]
     },
     {
       "id": "tun",
-      "waypoints": [[6150, 3250], "tun-river", "bridge-of-fallen-men", [5650, 3720]]
+      "waypoints": [
+        [
+          6150,
+          3250
+        ],
+        "tun-river",
+        "bridge-of-fallen-men",
+        [
+          5650,
+          3720
+        ]
+      ]
     },
     {
       "id": "starwater",
-      "waypoints": [[6500, 3100], "starwater-river", "haunted-halls-of-eveningstar", [6300, 3450]]
+      "waypoints": [
+        [
+          6500,
+          3100
+        ],
+        "starwater-river",
+        "haunted-halls-of-eveningstar",
+        [
+          6300,
+          3450
+        ]
+      ]
     },
     {
       "id": "reaching",
-      "waypoints": [[5700, 2800], "skull-gorge", "river-reaching", [5400, 3600]]
+      "waypoints": [
+        [
+          5700,
+          2800
+        ],
+        "skull-gorge",
+        "river-reaching",
+        [
+          5400,
+          3600
+        ]
+      ]
     },
     {
       "id": "tesh",
-      "waypoints": [[6800, 2800], "river-tesh", "zhentil-keep"]
+      "waypoints": [
+        [
+          6800,
+          2800
+        ],
+        "river-tesh",
+        "zhentil-keep"
+      ]
     },
     {
       "id": "duathamper",
-      "waypoints": [[7800, 2550], "river-duathamper", [7950, 2950]]
+      "waypoints": [
+        [
+          7800,
+          2550
+        ],
+        "river-duathamper",
+        [
+          7950,
+          2950
+        ]
+      ]
     },
     {
       "id": "thent",
-      "waypoints": [[7900, 2200], "river-thent", "thentia"]
+      "waypoints": [
+        [
+          7900,
+          2200
+        ],
+        "river-thent",
+        "thentia"
+      ]
     },
     {
       "id": "shaengarne",
-      "waypoints": [[2960, 520], "shaengarne", [2900, 300]]
+      "waypoints": [
+        [
+          2960,
+          520
+        ],
+        "shaengarne",
+        [
+          2900,
+          300
+        ]
+      ]
     },
     {
       "id": "alaoreum",
-      "waypoints": [[7900, 4200], "alaoreum-river", [7980, 4500]]
+      "waypoints": [
+        [
+          7900,
+          4200
+        ],
+        "alaoreum-river",
+        [
+          7980,
+          4500
+        ]
+      ]
     },
     {
       "id": "esmel",
-      "waypoints": [[5450, 4250], "amstel-river", [5200, 4450], [5057, 4563]]
+      "waypoints": [
+        [
+          5450,
+          4250
+        ],
+        "amstel-river",
+        [
+          5200,
+          4450
+        ],
+        [
+          5057,
+          4563
+        ]
+      ]
     }
   ],
   "sections": [
-    { "id": "icewind-dale", "name": "Icewind Dale", "displayName": "Faerûn — Icewind Dale & the Spine", "rect": [2400, 150, 4200, 1000] },
-    { "id": "sword-coast-north", "name": "Sword Coast North", "displayName": "Faerûn — Sword Coast North", "rect": [3000, 700, 4800, 2200] },
-    { "id": "silver-marches", "name": "Silver Marches", "displayName": "Faerûn — Silver Marches & the Longdike", "rect": [4200, 500, 5600, 1400] },
-    { "id": "western-heartlands", "name": "Western Heartlands", "displayName": "Faerûn — Western Heartlands", "rect": [3500, 1800, 5600, 3300] },
-    { "id": "amn-coast-south", "name": "Amn & the Coast South", "displayName": "Faerûn — Amn & the Sword Coast South", "rect": [3700, 3300, 5600, 4800] },
-    { "id": "tethyr", "name": "Tethyr", "displayName": "Faerûn — Tethyr", "rect": [3700, 4200, 5300, 5150] },
-    { "id": "vilhon-west", "name": "Vilhon Reach West", "displayName": "Faerûn — Vilhon Reach (West)", "rect": [5600, 4300, 6800, 5200] },
-    { "id": "vilhon-east", "name": "Vilhon Reach East", "displayName": "Faerûn — Vilhon Reach (East)", "rect": [6800, 4300, 7900, 5200] },
-    { "id": "moonsea-dales", "name": "Moonsea & the Dalelands", "displayName": "Faerûn — Moonsea & the Dalelands", "rect": [6700, 2200, 8100, 3300] },
-    { "id": "cormyr-sembia", "name": "Cormyr & Sembia", "displayName": "Faerûn — Cormyr & Sembia", "rect": [5900, 3000, 7900, 4100] },
-    { "id": "dragon-reach", "name": "Dragon Reach", "displayName": "Faerûn — Dragon Reach & the Eastern Heartlands", "rect": [5300, 2500, 6900, 3700] },
-    { "id": "moonshae-trackless", "name": "Moonshae & the Trackless Sea", "displayName": "Faerûn — Moonshae Isles & the Trackless Sea", "rect": [1900, 2800, 3100, 3800] },
-    { "id": "anauroch", "name": "Anauroch", "displayName": "Faerûn — Anauroch, the Great Desert", "rect": [5200, 900, 7200, 2400] }
+    {
+      "id": "icewind-dale",
+      "name": "Icewind Dale",
+      "displayName": "Faer\u00fbn \u2014 Icewind Dale & the Spine",
+      "rect": [
+        1793,
+        200,
+        4092,
+        2498
+      ]
+    },
+    {
+      "id": "sword-coast-north",
+      "name": "Sword Coast North",
+      "displayName": "Faer\u00fbn \u2014 Sword Coast North",
+      "rect": [
+        2751,
+        200,
+        5050,
+        2498
+      ]
+    },
+    {
+      "id": "silver-marches",
+      "name": "Silver Marches",
+      "displayName": "Faer\u00fbn \u2014 Silver Marches & the Longdike",
+      "rect": [
+        3675,
+        200,
+        5973,
+        2498
+      ]
+    },
+    {
+      "id": "western-heartlands",
+      "name": "Western Heartlands",
+      "displayName": "Faer\u00fbn \u2014 Western Heartlands",
+      "rect": [
+        3391,
+        1414,
+        5689,
+        3713
+      ]
+    },
+    {
+      "id": "amn-coast-south",
+      "name": "Amn & the Coast South",
+      "displayName": "Faer\u00fbn \u2014 Amn & the Sword Coast South",
+      "rect": [
+        3533,
+        2829,
+        5831,
+        5127
+      ]
+    },
+    {
+      "id": "tethyr",
+      "name": "Tethyr",
+      "displayName": "Faer\u00fbn \u2014 Tethyr",
+      "rect": [
+        3320,
+        2537,
+        5618,
+        4835
+      ]
+    },
+    {
+      "id": "vilhon-west",
+      "name": "Vilhon Reach West",
+      "displayName": "Faer\u00fbn \u2014 Vilhon Reach (West)",
+      "rect": [
+        4935,
+        2829,
+        7234,
+        5127
+      ]
+    },
+    {
+      "id": "vilhon-east",
+      "name": "Vilhon Reach East",
+      "displayName": "Faer\u00fbn \u2014 Vilhon Reach (East)",
+      "rect": [
+        5698,
+        2829,
+        7997,
+        5127
+      ]
+    },
+    {
+      "id": "moonsea-dales",
+      "name": "Moonsea & the Dalelands",
+      "displayName": "Faer\u00fbn \u2014 Moonsea & the Dalelands",
+      "rect": [
+        5716,
+        2152,
+        8015,
+        4451
+      ]
+    },
+    {
+      "id": "cormyr-sembia",
+      "name": "Cormyr & Sembia",
+      "displayName": "Faer\u00fbn \u2014 Cormyr & Sembia",
+      "rect": [
+        5645,
+        2767,
+        7944,
+        5065
+      ]
+    },
+    {
+      "id": "dragon-reach",
+      "name": "Dragon Reach",
+      "displayName": "Faer\u00fbn \u2014 Dragon Reach & the Eastern Heartlands",
+      "rect": [
+        4988,
+        2198,
+        7287,
+        4497
+      ]
+    },
+    {
+      "id": "moonshae-trackless",
+      "name": "Moonshae & the Trackless Sea",
+      "displayName": "Faer\u00fbn \u2014 Moonshae Isles & the Trackless Sea",
+      "rect": [
+        1349,
+        2137,
+        3648,
+        4435
+      ]
+    },
+    {
+      "id": "anauroch",
+      "name": "Anauroch",
+      "displayName": "Faer\u00fbn \u2014 Anauroch, the Great Desert",
+      "rect": [
+        5041,
+        477,
+        7340,
+        2775
+      ]
+    }
   ]
 }

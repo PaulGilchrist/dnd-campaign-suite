@@ -10,7 +10,7 @@ import { addEntry as addLogEntry } from './log.js';
 // Shared with the client hex editor (hex-map/hooks/useMapLoader.js seeds the
 // same centre when a stored document carries no partyPosition) so the create
 // stamp and the editor fallback can never drift (backlog JT 2026-11-11).
-import { GRID_COLS_MULTIPLIER } from '../../src/config/outdoorConfig.js';
+import { hexColsForSquare } from '../../src/config/outdoorConfig.js';
 
 const { isEqual } = lodash;
 
@@ -286,7 +286,11 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
 }));
 
 const DEFAULT_GRID_SIZE = 20;
-const clampGridSize = (gridSize) => Math.max(5, Math.min(100, gridSize ?? DEFAULT_GRID_SIZE));
+// Owner ruling 2026-12-08 (hex-offset-rectangular-map.md): the grid ceiling rose
+// 5..100 → 5..150 — 140×140 was called "very safe", 150×150 "probably safe enough".
+// On the square law the ceiling board is 150 rows × 130 cols = 19,500 hexes, inside
+// the proven 20,000-hex client envelope.
+const clampGridSize = (gridSize) => Math.max(5, Math.min(150, gridSize ?? DEFAULT_GRID_SIZE));
 
 // revealed[] entries are "gx,gy" strings (see useFogOfWar / mergeNewlyRevealed).
 // Cells outside the current grid can never be rendered or matched by fog math
@@ -396,7 +400,7 @@ export function erasesStoredPlayers(storedData, incomingData) {
 // test (see the special arm in wholeMapErasureError) so one refusal names it
 // alongside every other omitted field instead of short-circuiting the list.
 const ERASURE_GUARD_FIELDS = {
-  outdoor: ['type', 'gridSize', 'terrain', 'pois'],
+  outdoor: ['type', 'gridSize', 'hexCols', 'terrain', 'pois'],
   indoor: ['type', 'gridSize', 'players', 'walls', 'placedItems'],
 };
 
@@ -406,6 +410,7 @@ const ERASURE_HARM = {
   players: 'every player token would be erased from the map',
   type: 'the map would be reclassified and reopen in the wrong editor',
   gridSize: 'its grid dimensions would be lost',
+  hexCols: 'the board column count would be lost and the rectangle could not render at its true width',
   walls: 'every wall would be erased from the map',
   placedItems: 'every placed item would be erased from the map',
   terrain: 'the entire terrain layout would be erased from the map',
@@ -467,7 +472,9 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //     into mapData so they ride the autosave PUT by design — a GM-authored
 //     boolean, absent-means-OFF);
 //   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
-//     roads, marchingOrder, partyPosition, weather, travelState + the
+//     roads, marchingOrder, partyPosition, weather, travelState, hexCols (the
+//     offset board's OWN column count — square-law docs and the 2:1 Faerûn
+//     overview coexist, so it is stored, never derived from gridSize) + the
 //     mount-fit stamp fitVersion (hexViewMath.js).
 export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'displayName', 'name', 'type', 'gridSize', 'description', 'seed',
@@ -477,7 +484,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'parentHex', 'parentTerrain', 'bgFill', 'rooms',
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
-  'weather', 'travelState', 'fitVersion',
+  'weather', 'travelState', 'fitVersion', 'hexCols',
 ]));
 
 // Returns a plain-English 400 naming EVERY top-level body key outside
@@ -557,8 +564,8 @@ export function normalizePlayerIds(mapData) {
 // "Reload the view" loop could only be healed by API surgery. Reject at the
 // write seam with the canonical shape spelled out; nothing on disk is touched.
 // Canonical shapes (see docs/app-exploration.md fixture recipes):
-//   rivers: ["q,r", …]                     — plain hex-key STRINGS
-//   roads:  [{id?, hexes: ["q,r", …]}, …]  — objects carrying hex-key arrays
+//   rivers: ["col,row", …]                 — plain hex-key STRINGS
+//   roads:  [{id?, hexes: ["col,row", …]}, …] — objects carrying hex-key arrays
 const HEX_KEY_ROW = /^\s*-?\d+\s*,\s*-?\d+\s*$/;
 const isHexKeyRow = (row) => typeof row === 'string' && HEX_KEY_ROW.test(row);
 const rowKind = (row) => (row === null ? 'null' : Array.isArray(row) ? 'an array' : typeof row);
@@ -566,11 +573,11 @@ const rowKind = (row) => (row === null ? 'null' : Array.isArray(row) ? 'an array
 function riversShapeError(rivers) {
   if (rivers === undefined || rivers === null) return null;
   if (!Array.isArray(rivers)) {
-    return 'Map save rejected: "rivers" must be a list of hex keys, each a "q,r" string like "7,2" — got ' + rowKind(rivers) + '.';
+    return 'Map save rejected: "rivers" must be a list of hex keys, each a "col,row" string like "7,2" — got ' + rowKind(rivers) + '.';
   }
   for (let i = 0; i < rivers.length; i++) {
     if (!isHexKeyRow(rivers[i])) {
-      return `Map save rejected: every river must be a "q,r" hex-key string like "7,2" — entry ${i} was ${rowKind(rivers[i])}.`;
+      return `Map save rejected: every river must be a "col,row" hex-key string like "7,2" — entry ${i} was ${rowKind(rivers[i])}.`;
     }
   }
   return null;
@@ -587,11 +594,11 @@ function roadsShapeError(roads) {
       return `Map save rejected: every road must be an object shaped { id, hexes: ["7,2", …] } — entry ${i} was ${rowKind(road)}.`;
     }
     if (!Array.isArray(road.hexes)) {
-      return `Map save rejected: road entry ${i} must carry "hexes" — a list of "q,r" hex-key strings like "7,2".`;
+      return `Map save rejected: road entry ${i} must carry "hexes" — a list of "col,row" hex-key strings like "7,2".`;
     }
     for (let j = 0; j < road.hexes.length; j++) {
       if (!isHexKeyRow(road.hexes[j])) {
-        return `Map save rejected: every road hex must be a "q,r" hex-key string like "7,2" — road entry ${i} hex ${j} was ${rowKind(road.hexes[j])}.`;
+        return `Map save rejected: every road hex must be a "col,row" hex-key string like "7,2" — road entry ${i} hex ${j} was ${rowKind(road.hexes[j])}.`;
       }
     }
   }
@@ -649,26 +656,29 @@ export function playerTokenCoordsError(mapData) {
 }
 
 // Terrain-bounds guard (QD backlog 2026-11-24): outdoor terrain is keyed
-// "q,r" hex addresses (hexMapUtils.hexKey) over the hexCols×hexRows board the
-// document derives — hexCols = gridSize × GRID_COLS_MULTIPLIER, hexRows =
-// gridSize (the same geometry centrePartyPosition and generateHexTerrain use).
-// A hand-added `terrain['39,79']` on a grid-40 doc round-tripped through the
-// whole-document PUT with a 200 (only a later Regenerate pruned it), and cells
-// outside the board can never render, paint-match, or be travelled to. Refuse
-// with the canonical "Map save rejected: …" 400 naming EVERY offending key
-// (capped, with the rest counted) and the expected bounds — one refusal, one
-// round-trip, mirroring the erasure guard's whole-list register. A key that
-// doesn't parse as two non-negative integers fails the same test: it is not
-// an address on any grid. No trustworthy grid (absent/null/non-integer
-// gridSize — the sanctioned clear the create/PUT lanes honor) skips the
-// check rather than invent bounds, the pruneRevealedToGrid asymmetry.
-// Returns the 400 message or null.
+// "col,row" hex addresses (hexMapUtils.hexKey, OFFSET coordinates) over the
+// hexCols×hexRows board the document STORES — hexCols is the doc's own column
+// count (the offset-board law, plan hex-offset-rectangular-map.md §5=C:
+// square-law docs derive it from gridSize at create; the 2:1 Faerûn overview
+// stamps its own), hexRows = gridSize. A hand-added `terrain['39,79']` on a
+// grid-40 doc round-tripped through the whole-document PUT with a 200 (only a
+// later Regenerate pruned it), and cells outside the board can never render,
+// paint-match, or be travelled to. Refuse with the canonical "Map save
+// rejected: …" 400 naming EVERY offending key (capped, with the rest counted)
+// and the expected bounds — one refusal, one round-trip, mirroring the
+// erasure guard's whole-list register. A key that doesn't parse as two
+// non-negative integers fails the same test: it is not an address on any grid.
+// No trustworthy grid (absent/null/non-integer gridSize or hexCols — the
+// sanctioned clear the create/PUT lanes honor) skips the check rather than
+// invent bounds, the pruneRevealedToGrid asymmetry. Returns the 400 message
+// or null.
 export function outdoorTerrainBoundsError(mapData) {
   const terrain = mapData?.terrain;
   if (!terrain || typeof terrain !== 'object' || Array.isArray(terrain)) return null;
   const gridSize = mapData.gridSize;
+  const hexCols = mapData.hexCols;
   if (!Number.isInteger(gridSize) || gridSize <= 0) return null;
-  const hexCols = gridSize * GRID_COLS_MULTIPLIER;
+  if (!Number.isInteger(hexCols) || hexCols <= 0) return null;
   const offending = Object.keys(terrain).filter((key) => {
     const parts = key.split(',');
     return !(parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])
@@ -677,8 +687,8 @@ export function outdoorTerrainBoundsError(mapData) {
   if (offending.length === 0) return null;
   const listed = offending.slice(0, 5).map((key) => `"${key}"`).join(', ');
   const more = offending.length > 5 ? ` (+${offending.length - 5} more)` : '';
-  return 'Map save rejected: every outdoor terrain key must be a "q,r" hex address inside '
-    + `the map's ${hexCols}×${gridSize} hex grid (q 0..${hexCols - 1}, r 0..${gridSize - 1}) — `
+  return 'Map save rejected: every outdoor terrain key must be a "col,row" hex address inside '
+    + `the map's ${hexCols}×${gridSize} hex grid (col 0..${hexCols - 1}, row 0..${gridSize - 1}) — `
     + `${listed}${more} ${offending.length === 1 ? 'is' : 'are'} outside the grid.`;
 }
 
@@ -755,8 +765,8 @@ export function dedupeWallsRows(mapData) {
 
 // pruneWallsToShrunkGrid — revealed[] sheds cells outside a shrunken grid at
 // every save; walls now do the same WHEN THE SAVE SHRINKS THE GRID (effective
-// grid < stored grid — including the 5..100 clamp, so a legacy 110 doc
-// clamped to 100 sheds its 100..109 wall tail instead of 400-locking the
+// grid < stored grid — including the 5..150 clamp, so an over-ceiling doc
+// clamped to 150 sheds its tail instead of 400-locking the
 // shrink). Rows outside the NEW grid can never render or survive the fog math,
 // so a genuine shrink prunes them; this is the ONE case where an out-of-grid
 // string is stored-adjacent instead of refused, because the refusal it would
@@ -799,32 +809,40 @@ const createDisplayName = (name, body) =>
 // Outdoor create-stamp (JT backlog 2026-11-11): an API-first create used to
 // store NO partyPosition, so an API-only rig had to follow the POST with a
 // whole-doc PUT just to place the party (the client only seeds this at
-// editor-open). Stamp the documented centre of the hexCols×hexRows grid the
-// create derives (cols = gridSize × GRID_COLS_MULTIPLIER, rows = gridSize —
-// e.g. gridSize 20 → 40×20 → {q:20,r:10}), so the party pin and the travel
-// panel have a valid origin straight from the POST. An explicit
-// body.partyPosition still wins verbatim (never overwritten); marchingOrder
-// is trip data and stays client/trip-lane — deliberately not stamped.
-const centrePartyPosition = (gridSize) => ({
-  q: Math.floor((gridSize * GRID_COLS_MULTIPLIER) / 2),
-  r: Math.floor(gridSize / 2),
+// editor-open). Stamp the documented centre of the hexCols×hexRows board
+// (OFFSET {col,row} — e.g. gridSize 20 → hexCols 17 → 17×20 → {col:8,row:10}),
+// so the party pin and the travel panel have a valid origin straight from the
+// POST. An explicit body.partyPosition still wins verbatim (never
+// overwritten); marchingOrder is trip data and stays client/trip-lane —
+// deliberately not stamped.
+const centrePartyPosition = (gridSize, hexCols) => ({
+  col: Math.floor(hexCols / 2),
+  row: Math.floor(gridSize / 2),
 });
 
 // Create-lane gridSize mirroring the PUT's sanctioned-null-clear asymmetry
 // (LLL backlog 2026-11-21): an explicit null stays null in the stored document
 // (the echo then honestly reports null), while an ABSENT key takes the
-// documented default through clampGridSize and numbers clamp to 5..100 — the
+// documented default through clampGridSize and numbers clamp to 5..150 — the
 // one shared helper for both write lanes.
 const createGridSize = (requested) =>
   requested === null ? null : clampGridSize(requested);
 
 const buildOutdoorMapData = (name, body) => {
   const gridSize = createGridSize(body.gridSize);
+  // The offset board's column count (plan hex-offset-rectangular-map.md
+  // §5=C): an explicit body value wins (the create lanes that know their own
+  // geometry — carve, AI authoring), otherwise the SQUARE law derives it from
+  // gridSize so a generated board renders square.
+  const hexCols = Number.isInteger(body.hexCols) && body.hexCols > 0
+    ? body.hexCols
+    : hexColsForSquare(gridSize ?? DEFAULT_GRID_SIZE);
   return {
     displayName: createDisplayName(name, body),
     name: toKebabCase(name.trim()),
     type: body.type ?? 'indoor',
     gridSize,
+    hexCols,
     terrain: body.terrain ?? {},
     pois: body.pois ?? [],
     // Generate-terrain seed (SD backlog 2026-11-12): the create builder is a
@@ -840,7 +858,7 @@ const buildOutdoorMapData = (name, body) => {
     panY: 0,
     // An explicit null gridSize (sanctioned clear) has no centre — stamp the
     // documented default grid's centre so the pin is always a valid origin.
-    partyPosition: body.partyPosition ?? centrePartyPosition(gridSize ?? DEFAULT_GRID_SIZE),
+    partyPosition: body.partyPosition ?? centrePartyPosition(gridSize ?? DEFAULT_GRID_SIZE, hexCols),
   };
 };
 
@@ -990,7 +1008,7 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   // Honest clamp echo on the create lane too (LLL backlog 2026-11-21, twin of
   // the PUT saveResponse): the builders clamp gridSize before the write, so
   // the body carries the STORED value + the replaced-number flag — a rig that
-  // posts 110 learns 100 without a follow-up GET. The existing {message, map}
+  // posts 160 learns 150 without a follow-up GET. The existing {message, map}
   // fields ride unchanged; gridSize/clamped are added.
   res.status(201).json({
     ...saveResponse(body, normalizedCreate.mapData, 'Map created successfully'),
@@ -1003,45 +1021,46 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
 // (public/data/world-maps/faerun-world.json): one exact-scale (6 mi/hex)
 // terrain/pois/roads/rivers source spanning the civilized world, far too
 // large for any browser to render as one board. A carve slices a named
-// preset or a custom {q, r, rows} window (cols = rows × GRID_COLS_MULTIPLIER)
-// out of the atlas and produces a NORMAL campaign outdoor map document, so
-// every existing lane (render, travel, SSE, editor, 3D) handles sections
-// without ever knowing the atlas exists. Sections overlap by preset design.
+// preset or a custom {col, row, rows} window (cols = the SQUARE law
+// hexColsForSquare(rows), plan hex-offset-rectangular-map.md §5=C) out of the
+// atlas and produces a NORMAL campaign outdoor map document, so every existing
+// lane (render, travel, SSE, editor, 3D) handles sections without ever
+// knowing the atlas exists. Sections overlap by preset design.
 
 // ESM has no __dirname (vitest shims it, Node does not — the live boot
 // crashed on it once); resolve from this module's file URL instead.
 const WORLD_MAPS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/data/world-maps');
 
-// Pure slice: re-key terrain/pois/roads/rivers from atlas coordinates into a
-// local 0-based window. Roads with fewer than two hexes inside the window are
-// dropped — RoadLayer needs ≥2 hexes to draw a path, and a one-hex stub would
-// render as nothing while still riding the doc.
+// Pure slice: re-key terrain/pois/roads/rivers from atlas OFFSET coordinates
+// into a local 0-based window. Roads with fewer than two hexes inside the
+// window are dropped — RoadLayer needs ≥2 hexes to draw a path, and a one-hex
+// stub would render as nothing while still riding the doc.
 export function carveAtlasWindow(atlas, window) {
-  const { q: q0, r: r0, cols, rows } = window;
-  const inWindow = (q, r) => q >= q0 && q < q0 + cols && r >= r0 && r < r0 + rows;
-  const localKey = (q, r) => `${q - q0},${r - r0}`;
+  const { col: col0, row: row0, cols, rows } = window;
+  const inWindow = (col, row) => col >= col0 && col < col0 + cols && row >= row0 && row < row0 + rows;
+  const localKey = (col, row) => `${col - col0},${row - row0}`;
   const parseKey = (key) => {
     const parts = key.split(',').map(Number);
     return parts.length === 2 && Number.isInteger(parts[0]) && Number.isInteger(parts[1])
-      ? { q: parts[0], r: parts[1] }
+      ? { col: parts[0], row: parts[1] }
       : null;
   };
 
   const terrain = {};
   for (const [key, id] of Object.entries(atlas.terrain ?? {})) {
     const point = parseKey(key);
-    if (point && inWindow(point.q, point.r)) terrain[localKey(point.q, point.r)] = id;
+    if (point && inWindow(point.col, point.row)) terrain[localKey(point.col, point.row)] = id;
   }
 
   const pois = (atlas.pois ?? [])
-    .filter((poi) => inWindow(poi.q, poi.r))
-    .map((poi) => ({ ...poi, q: poi.q - q0, r: poi.r - r0 }));
+    .filter((poi) => inWindow(poi.col, poi.row))
+    .map((poi) => ({ ...poi, col: poi.col - col0, row: poi.row - row0 }));
 
   const roads = (atlas.roads ?? [])
     .map((road) => {
       const hexes = (road.hexes ?? []).flatMap((key) => {
         const point = parseKey(key);
-        return point && inWindow(point.q, point.r) ? [localKey(point.q, point.r)] : [];
+        return point && inWindow(point.col, point.row) ? [localKey(point.col, point.row)] : [];
       });
       return hexes.length >= 2 ? { id: road.id, hexes } : null;
     })
@@ -1049,7 +1068,7 @@ export function carveAtlasWindow(atlas, window) {
 
   const rivers = (atlas.rivers ?? []).flatMap((key) => {
     const point = parseKey(key);
-    return point && inWindow(point.q, point.r) ? [localKey(point.q, point.r)] : [];
+    return point && inWindow(point.col, point.row) ? [localKey(point.col, point.row)] : [];
   });
 
   return { terrain, pois, roads, rivers };
@@ -1069,7 +1088,7 @@ function readWorldAtlasSource() {
   return { sections, atlas: JSON.parse(fs.readFileSync(atlasFile, 'utf-8')) };
 }
 
-// Resolve the carve window from a preset id or a custom {q, r, rows}.
+// Resolve the carve window from a preset id or a custom {col, row, rows}.
 function resolveCarveWindow(body, sections) {
   if (body.preset !== undefined) {
     const section = (sections.sections ?? []).find((s) => s.id === body.preset);
@@ -1078,13 +1097,13 @@ function resolveCarveWindow(body, sections) {
         error: `Unknown world-map section "${body.preset}" — available: ${(sections.sections ?? []).map((s) => s.id).join(', ')}`,
       };
     }
-    return { presetSection: section, window: { q: section.q, r: section.r, rows: section.rows } };
+    return { presetSection: section, window: { col: section.col, row: section.row, rows: section.rows } };
   }
-  const { q, r, rows } = body;
-  if (!Number.isInteger(q) || !Number.isInteger(r) || !Number.isInteger(rows)) {
-    return { error: 'Carving a custom window needs integer q, r and rows — or pass a preset id' };
+  const { col, row, rows } = body;
+  if (!Number.isInteger(col) || !Number.isInteger(row) || !Number.isInteger(rows)) {
+    return { error: 'Carving a custom window needs integer col, row and rows — or pass a preset id' };
   }
-  return { window: { q, r, rows } };
+  return { window: { col, row, rows } };
 }
 
 // Name gates shared with the create lane, in one plain-English refusal.
@@ -1104,17 +1123,18 @@ function carveDisplayName(body, presetSection, name) {
 }
 
 function carveWindowBoundsError(window, atlas) {
-  if (window.q < 0 || window.r < 0
-    || window.q + window.cols > atlas.hexCols || window.r + window.rows > atlas.hexRows) {
-    return `Section window (${window.q},${window.r}) of ${window.cols}×${window.rows} hexes falls outside the atlas (${atlas.hexCols}×${atlas.hexRows})`;
+  if (window.col < 0 || window.row < 0
+    || window.col + window.cols > atlas.hexCols || window.row + window.rows > atlas.hexRows) {
+    return `Section window (${window.col},${window.row}) of ${window.cols}×${window.rows} hexes falls outside the atlas (${atlas.hexCols}×${atlas.hexRows})`;
   }
   return null;
 }
 
 // POST /api/campaigns/:campaign/maps/carve — GM-only, mirrors the create
 // lane's gates (name/kebab/dupe/bounds/row-shape) and its publish. The carved
-// doc is an ordinary outdoor map: gridSize rows, cols = 2×rows, party centred,
-// zoom/pan at the create defaults so the mount auto-fit stamps the view.
+// doc is an ordinary outdoor map: gridSize rows, cols = the SQUARE law
+// hexColsForSquare(rows) (owner ruling 2026-12-08), party centred, zoom/pan
+// at the create defaults so the mount auto-fit stamps the view.
 router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
   const { campaign } = req.params;
   const body = req.body || {};
@@ -1136,9 +1156,9 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     return res.status(400).json({ error: resolved.error });
   }
 
-  const window = { ...resolved.window, cols: resolved.window.rows * GRID_COLS_MULTIPLIER };
-  if (window.rows < 5 || window.rows > 100) {
-    const rowsRangeError = `Section rows must be 5-100 (got ${window.rows}) — a carved section is a normal outdoor map and keeps the engine's grid bounds`;
+  const window = { ...resolved.window, cols: hexColsForSquare(resolved.window.rows) };
+  if (window.rows < 5 || window.rows > 150) {
+    const rowsRangeError = `Section rows must be 5-150 (got ${window.rows}) — a carved section is a normal outdoor map and keeps the engine's grid bounds`;
     auditWriteRejected(refusalAuditTarget(campaign, body.name), rowsRangeError);
     return res.status(400).json({ error: rowsRangeError });
   }
@@ -1168,6 +1188,7 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     name: toKebabCase(name.trim()),
     type: 'outdoor',
     gridSize: window.rows,
+    hexCols: window.cols,
     terrain: sliced.terrain,
     pois: sliced.pois,
     rivers: sliced.rivers,
@@ -1175,7 +1196,7 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     zoom: 1,
     panX: 0,
     panY: 0,
-    partyPosition: centrePartyPosition(window.rows),
+    partyPosition: centrePartyPosition(window.rows, window.cols),
   };
 
   const rowsError = outdoorRowsShapeError(mapData);
@@ -1215,7 +1236,7 @@ export const WORLD_OVERVIEW_MAP_FILE = 'faerun-overview.json';
 
 // The keys the world atlas owns. Every OTHER top-level key of the campaign's
 // existing document is campaign-authored state and carries through untouched.
-const WORLD_OVERVIEW_GEOGRAPHY_KEYS = ['gridSize', 'terrain', 'pois', 'rivers', 'roads'];
+const WORLD_OVERVIEW_GEOGRAPHY_KEYS = ['gridSize', 'hexCols', 'terrain', 'pois', 'rivers', 'roads'];
 
 router.post('/api/campaigns/:campaign/maps/world-map', asyncHandler((req, res) => {
   const { campaign } = req.params;
@@ -1300,7 +1321,7 @@ router.get('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
 // the PATCH-lane {applied, appliedFields, skipped} doctrine in
 // campaigns-changedata.js): the PUT clamps gridSize before writing, so the 200
 // body reports the STORED (post-clamp) document value — a client that PUTs 110
-// learns 100 without a follow-up GET, and the body never claims a value disk
+// learns 150 without a follow-up GET, and the body never claims a value disk
 // does not hold. `clamped` merely flags that a REQUESTED number was replaced.
 // A body that omitted the key echoes no gridSize at all (JSON.stringify drops
 // undefined), mirroring the never-invent rule; an explicit null echoes null.
@@ -1520,7 +1541,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   }
 
   // One canonical gridSize rule for BOTH write lanes (backlog JII 2026-11-21):
-  // create clamps 5..100 via clampGridSize, but the whole-doc save stored any
+  // create clamps 5..150 via clampGridSize, but the whole-doc save stored any
   // integer verbatim (110 lived), so the fog-iteration blow-up the create clamp
   // exists to prevent was reachable through PUT. Same helper, one rule; runs
   // BEFORE pruneRevealedToGrid so cells outside the clamped grid are pruned in
@@ -1566,7 +1587,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // Honest success echo (backlog KKK 2026-11-21, twin of the PATCH-lane
   // {applied, appliedFields, skipped} doctrine in campaigns-changedata.js):
   // the save lane clamps gridSize before writing, so the 200 body carries the
-  // STORED (post-clamp) value — a client that PUTs 110 learns 100 without a
+  // STORED (post-clamp) value — a client that PUTs 160 learns 150 without a
   // follow-up GET. A body that omitted the key echoes no gridSize at all
   // (JSON drops undefined), mirroring the never-invent rule.
   res.json(saveResponse(bodyDoc, mapData));

@@ -24,19 +24,19 @@ import { HEX_SIZE, TERRAIN_TYPES, DEFAULT_TERRAIN } from '../../config/outdoorCo
 
 const TERRAIN_FILLS = Object.fromEntries(TERRAIN_TYPES.map(t => [t.id, t.fill]));
 
-const dAt = (q, r) => {
-    const { x, y } = hexToPixel(q, r, HEX_SIZE);
+const dAt = (col, row) => {
+    const { x, y } = hexToPixel(col, row, HEX_SIZE);
     return hexToSVGPath(x, y, HEX_SIZE);
 };
 
 // `id` is the id SHOWN: a stored unknown id is represented by the DEFAULT_TERRAIN
 // base in the cell list plus a `warns` entry in the arm below.
-const fillAt = (id, q, r) => tintedTerrainFill(TERRAIN_FILLS[id], q, r);
+const fillAt = (id, col, row) => tintedTerrainFill(TERRAIN_FILLS[id], col, row);
 
 const cellsWith = (cols, rows, shownIds) => {
     const hexes = getAllHexes(cols, rows); // getAllHexes order is r-major, q-minor
     expect(shownIds, 'arm must list one shown id per grid hex').toHaveLength(hexes.length);
-    return hexes.map(({ q, r }, i) => ({ q, r, id: shownIds[i] }));
+    return hexes.map(({ col, row }, i) => ({ col, row, id: shownIds[i] }));
 };
 
 // Exact complete scene: every rendered path and marker must match an expected
@@ -44,18 +44,18 @@ const cellsWith = (cols, rows, shownIds) => {
 function expectScene(container, { cells, warns }) {
     const paths = [...container.querySelectorAll('g.terrain-layer path')];
     expect(paths).toHaveLength(cells.length);
-    cells.forEach(({ q, r, id }, i) => {
-        expect(paths[i]).toHaveAttribute('d', dAt(q, r));
-        expect(paths[i]).toHaveAttribute('fill', fillAt(id, q, r));
+    cells.forEach(({ col, row, id }, i) => {
+        expect(paths[i]).toHaveAttribute('d', dAt(col, row));
+        expect(paths[i]).toHaveAttribute('fill', fillAt(id, col, row));
     });
 
     const markers = [...container.querySelectorAll('g.terrain-layer text.terrain-unknown-warning')];
     expect(markers).toHaveLength(warns.length);
-    warns.forEach(([q, r]) => {
-        const { x, y } = hexToPixel(q, r, HEX_SIZE);
+    warns.forEach(([col, row]) => {
+        const { x, y } = hexToPixel(col, row, HEX_SIZE);
         const marker = markers.find(m =>
             m.getAttribute('x') === String(x) && m.getAttribute('y') === String(y));
-        expect(marker, `warning marker for hex ${q},${r}`).toBeTruthy();
+        expect(marker, `warning marker for hex ${col},${row}`).toBeTruthy();
         expect(marker.textContent.trim()).toBe('⚠');
         expect(marker).toHaveAttribute('text-anchor', 'middle');
         expect(marker).toHaveAttribute('dominant-baseline', 'middle');

@@ -18,10 +18,10 @@ function useEncounterGeneration({
     // (shared verbatim with the playtest staging lane since 2026-11-25); the
     // hook keeps returning it so existing HexMap wiring/tests are unchanged.
 
-    const handleStartEncounter = useCallback(async (q, r, extraPlacedItems = [], eventTitle = null) => {
-        const terrainType = terrain[hexKey(q, r)] || 'plains';
+    const handleStartEncounter = useCallback(async (col, row, extraPlacedItems = [], eventTitle = null) => {
+        const terrainType = terrain[hexKey(col, row)] || 'plains';
         const grid = 30;
-        const encounterData = generateOutdoorEncounter(terrainType, grid, marchingOrder, q, r);
+        const encounterData = generateOutdoorEncounter(terrainType, grid, marchingOrder, col, row);
 
         try {
             if (eventTitle) {
@@ -33,8 +33,8 @@ function useEncounterGeneration({
                 const { label } = await stageEventEncounterMap({
                     campaignName,
                     terrainType,
-                    q,
-                    r,
+                    col,
+                    row,
                     gridSize: grid,
                     decorItems: encounterData.placedItems,
                     monsterItems: extraPlacedItems,
@@ -55,7 +55,7 @@ function useEncounterGeneration({
             // map like "QA Hex 2" is never re-title-cased into "Qa Hex 2"
             // (backlog 2026-10-25 eve). The server still slugs this into the
             // on-disk fileName unchanged in kind.
-            const encounterName = buildEncounterMapDisplayName({ parentMapName: mapName, q, r, eventTitle, parentDisplayName });
+            const encounterName = buildEncounterMapDisplayName({ parentMapName: mapName, col, row, eventTitle, parentDisplayName });
 
             if (extraPlacedItems.length > 0) {
                 encounterData.placedItems = [...encounterData.placedItems, ...extraPlacedItems];
@@ -69,7 +69,7 @@ function useEncounterGeneration({
                 fog: [],
                 walls: [],
                 parentTerrain: terrainType,
-                parentHex: { q, r },
+                parentHex: { col, row },
                 bgFill: encounterData.bgFill,
             });
 

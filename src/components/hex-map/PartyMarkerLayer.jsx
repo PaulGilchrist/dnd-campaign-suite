@@ -6,7 +6,7 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
 
     if (!position) return null;
 
-    const center = hexToPixel(position.q, position.r, HEX_SIZE);
+    const center = hexToPixel(position.col, position.row, HEX_SIZE);
     const cx = center.x;
     const cy = center.y;
     const hexPath = hexToSVGPath(cx, cy, HEX_SIZE);
@@ -19,7 +19,7 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
         pt.y = e.clientY;
         const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
         const hex = pixelToHexSnapped(svgP.x, svgP.y, HEX_SIZE);
-        if (hex.q < 0 || hex.q >= hexCols || hex.r < 0 || hex.r >= hexRows) return null;
+        if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return null;
         return hex;
     };
 
@@ -33,7 +33,7 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
             if (!draggingRef.current) return;
             const hex = getHexFromEvent(ev);
             if (hex) {
-                onPositionChange({ q: hex.q, r: hex.r });
+                onPositionChange({ col: hex.col, row: hex.row });
             }
         };
 
@@ -50,11 +50,11 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
     const handleContextMenu = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (onContextMenu) onContextMenu(position.q, position.r);
+        if (onContextMenu) onContextMenu(position.col, position.row);
     };
 
     const handleStartEncounter = () => {
-        if (onEncounter) onEncounter(position.q, position.r);
+        if (onEncounter) onEncounter(position.col, position.row);
     };
 
     const handleAdvance = () => {

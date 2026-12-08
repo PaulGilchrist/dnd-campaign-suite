@@ -65,8 +65,8 @@ const coverCells = (items) =>
 const eventArgs = (overrides = {}) => ({
     campaignName: CN,
     terrainType: 'forest',
-    q: 11,
-    r: 10,
+    col: 11,
+    row: 10,
     gridSize: 30,
     decorItems: [{ id: 'tree-0', type: 'tree', gridX: 4, gridY: 22, visible: true }],
     monsterItems: [{ id: 'enc-monster-0', type: 'npc', name: 'Wolf', gridX: 9, gridY: 15, visible: true }],
@@ -187,7 +187,7 @@ describe('stageEventEncounterMap — create once, reuse forever', () => {
             fog: [],
             walls: [],
             parentTerrain: 'forest',
-            parentHex: { q: 11, r: 10 },
+            parentHex: { col: 11, row: 10 },
             bgFill: '#2D5E37',
         }));
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
@@ -207,8 +207,8 @@ describe('stageEventEncounterMap — create once, reuse forever', () => {
 
         const r = await stageEventEncounterMap(eventArgs({
             rng: seededRandom(12),
-            q: 8,
-            r: 3,
+            col: 8,
+            row: 3,
             monsterItems: [{ id: 'enc-monster-0', type: 'npc', name: 'Orc', gridX: 20, gridY: 20, visible: true }],
         }));
 

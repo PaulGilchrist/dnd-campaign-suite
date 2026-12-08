@@ -23,7 +23,10 @@ import path from 'path';
 import zlib from 'zlib';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { TERRAIN_TYPES } from '../src/config/outdoorConfig.js';
+import { TERRAIN_TYPES, hexColsForSquare } from '../src/config/outdoorConfig.js';
+// Offset↔axial lattice conversions come from the app's canonical module (the
+// generator emits OFFSET keys; the chain/anchor math stays axial internally).
+import { offsetToAxial, axialToOffset } from '../src/services/maps/hexMapUtils.js';
 
 const TERRAIN_FILLS = Object.fromEntries(TERRAIN_TYPES.map((t) => [t.id, t.fill]));
 
@@ -169,22 +172,40 @@ export function encodePNG(width, height, rgb) {
   ]);
 }
 
-// ─── Hex math (pointy-top axial, mirroring src hexMapUtils geometry) ────────
+// ─── Hex math (pointy-top OFFSET odd-r, mirroring src hexMapUtils geometry) ─
+// The generator EMITS offset (col,row) keys — the app's canonical coordinate
+// (plan hex-offset-rectangular-map.md): even rows sit at col·mi, odd rows at
+// (col + 0.5)·mi, so the sampled plate lands on a RECTANGLE instead of the
+// axial parallelogram's accumulating slant. The chain lerp (hexLine) and the
+// sanity-anchor distance stay AXIAL internally — cube-lerp is lattice-based
+// and orientation-agnostic — with conversion at the emit seams.
 const SQRT3 = Math.sqrt(3);
 
 // A hex whose NEIGHBOUR distance is `miPerHex` miles has circumradius
-// miPerHex / sqrt(3): x_mi = miPerHex * (q + r/2), y_mi = miPerHex * 0.866 * r.
-export function hexCenterMiles(q, r, miPerHex) {
-  return { x: miPerHex * (q + r / 2), y: miPerHex * (SQRT3 / 2) * r };
+// miPerHex / sqrt(3). OFFSET center: x_mi = miPerHex * (col + (row & 1)/2),
+// y_mi = miPerHex * 0.866 * row.
+export function hexCenterMiles(col, row, miPerHex) {
+  return { x: miPerHex * (col + (row & 1) / 2), y: miPerHex * (SQRT3 / 2) * row };
 }
 
+// Axial "q,r" key → offset "col,row" key (pure lattice relabel).
+export function axialKeyToOffsetKey(key) {
+  const [q, r] = key.split(',').map(Number);
+  const { col, row } = axialToOffset(q, r);
+  return `${col},${row}`;
+}
+
+// Pixel → nearest hex, returned as OFFSET { col, row }. The fractional-axial
+// inverse + independent rounding is the exact behavior the sanity anchors
+// passed with (≤5.6% drift); the answer is relabeled to offset at the seam so
+// the emitted lattice cells are unchanged.
 export function pixelToHex(px, py, miPerHex) {
   const miPerPx = MI_PER_PX;
   const xMi = px * miPerPx;
   const yMi = py * miPerPx;
   const r = yMi / ((SQRT3 / 2) * miPerHex);
   const q = xMi / miPerHex - r / 2;
-  return { q: Math.round(q), r: Math.round(r) };
+  return axialToOffset(Math.round(q), Math.round(r));
 }
 
 // Connected hex chain between two axial hexes (cube-lerp + round, deduped).
@@ -283,8 +304,8 @@ function dist2(a, b) {
 // ─── Rasterization ───────────────────────────────────────────────────────────
 // Nearest-cluster terrain per hex centre (3×3 pixel average to soften art
 // texture), then correction zones (plate-px polygons) override the classification.
-export function classifyTerrain(image, defs, q, r, miPerHex) {
-  const center = hexCenterMiles(q, r, miPerHex);
+export function classifyTerrain(image, defs, col, row, miPerHex) {
+  const center = hexCenterMiles(col, row, miPerHex);
   const px = Math.round(center.x / MI_PER_PX);
   const py = Math.round(center.y / MI_PER_PX);
   if (!insidePlateFrame(px, py, defs.plateFrame)) return 'water';
@@ -351,9 +372,9 @@ export function rasterizeTerrain(image, defs, miPerHex) {
   const hexRows = Math.ceil((image.height * MI_PER_PX) / ((SQRT3 / 2) * miPerHex));
   const hexCols = Math.ceil((image.width * MI_PER_PX) / miPerHex);
   const terrain = {};
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      terrain[`${q},${r}`] = classifyTerrain(image, defs, q, r, miPerHex);
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      terrain[`${col},${row}`] = classifyTerrain(image, defs, col, row, miPerHex);
     }
   }
   return { hexCols, hexRows, terrain };
@@ -441,17 +462,18 @@ function floodRimLine(terrain, line, depthMi, protectedKeys) {
 }
 
 // The four rims as scan-line builders. A scan line runs inward, perpendicular
-// to its rim, through hex NEIGHBOURS: fixed q for the north/south rims (each
-// step is +r), fixed r for the west/east rims (each step is ±q, and x moves by
-// exactly one hex because x = miPerHex × (q + r/2) at constant r). `mi` is the
-// distance from the plate's printed frame line and `alongMi` the position ALONG
-// it — the coordinate the coastline noise samples. Lines stop at maxDepthMi:
-// nothing deeper is reachable. Negative-`mi` hexes sit on the frame stock and
-// already read as open sea, so they lead every line as water.
+// to its rim, through hex NEIGHBOURS: fixed col for the north/south rims (each
+// step is +row), fixed row for the west/east rims (each step is ±col, and x
+// moves by exactly one hex because x = miPerHex × (col + (row & 1)/2) at
+// constant row). `mi` is the distance from the plate's printed frame line and
+// `alongMi` the position ALONG it — the coordinate the coastline noise samples.
+// Lines stop at maxDepthMi: nothing deeper is reachable. Negative-`mi` hexes
+// sit on the frame stock and already read as open sea, so they lead every line
+// as water.
 function rimScanLines(grid, frameMi, axis, maxDepthMi) {
   const { hexCols, hexRows, terrain, miPerHex } = grid;
-  const rowMi = (r) => miPerHex * (SQRT3 / 2) * r;
-  const colMi = (q, r) => miPerHex * (q + r / 2);
+  const rowMi = (row) => miPerHex * (SQRT3 / 2) * row;
+  const colMi = (col, row) => miPerHex * (col + (row & 1) / 2);
   const acrossRim = axis === 'north' || axis === 'south';
   const lineCount = acrossRim ? hexCols : hexRows;
   const stepCount = acrossRim ? hexRows : hexCols;
@@ -459,16 +481,16 @@ function rimScanLines(grid, frameMi, axis, maxDepthMi) {
   for (let i = 0; i < lineCount; i++) {
     const line = [];
     for (let s = 0; s < stepCount; s++) {
-      const q = acrossRim ? i : axis === 'east' ? stepCount - 1 - s : s;
-      const r = acrossRim ? (axis === 'south' ? stepCount - 1 - s : s) : i;
-      const key = `${q},${r}`;
+      const col = acrossRim ? i : axis === 'east' ? stepCount - 1 - s : s;
+      const row = acrossRim ? (axis === 'south' ? stepCount - 1 - s : s) : i;
+      const key = `${col},${row}`;
       const id = terrain[key];
       if (id === undefined) continue;
       const mi =
-        axis === 'north' ? rowMi(r) - frameMi.topMi
-        : axis === 'south' ? frameMi.bottomMi - rowMi(r)
-        : axis === 'west' ? colMi(q, r) - frameMi.leftMi
-        : frameMi.rightMi - colMi(q, r);
+        axis === 'north' ? rowMi(row) - frameMi.topMi
+        : axis === 'south' ? frameMi.bottomMi - rowMi(row)
+        : axis === 'west' ? colMi(col, row) - frameMi.leftMi
+        : frameMi.rightMi - colMi(col, row);
       if (mi > maxDepthMi) break;
       line.push({ key, id, mi });
     }
@@ -509,35 +531,23 @@ export function naturalizeRimCoasts(grid, framePx, coast, protectedKeys = new Se
 // purpose: converting in place would let each new beach count as "land" for
 // its water neighbours and cascade the conversion across the open ocean.
 export function addBeaches(terrain) {
+  // Axial neighbour deltas applied through the offset↔axial conversion: the
+  // terrain map is offset-keyed, the delta table is the axial lattice's.
   const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
   const toBeach = [];
   for (const [key, id] of Object.entries(terrain)) {
     if (id !== 'water') continue;
-    const [q, r] = key.split(',').map(Number);
+    const [col, row] = key.split(',').map(Number);
+    const { q, r } = offsetToAxial(col, row);
     let land = 0;
     for (const [dq, dr] of dirs) {
-      const neighbor = terrain[`${q + dq},${r + dr}`];
+      const neighbor = terrain[axialKeyToOffsetKey(`${q + dq},${r + dr}`)];
       if (neighbor && neighbor !== 'water') land += 1;
     }
     if (land >= 2) toBeach.push(key);
   }
   for (const key of toBeach) terrain[key] = 'beach';
   return toBeach.length;
-}
-
-// Engine invariant: HexMap derives hexCols = gridSize × 2, so every outdoor
-// doc must be 2:1. The plate's aspect (~1.34) is not — pad the east with
-// water. The plate's own east edge is already open ocean (its easternmost
-// columns are pure water), so the pad reads as uncharted eastern sea instead
-// of the renderer's default fill for missing keys.
-export function padToTwoByOne(grid) {
-  const cols = grid.hexRows * 2;
-  if (cols <= grid.hexCols) return grid;
-  const terrain = { ...grid.terrain };
-  for (let q = grid.hexCols; q < cols; q++) {
-    for (let r = 0; r < grid.hexRows; r++) terrain[`${q},${r}`] = 'water';
-  }
-  return { ...grid, terrain, hexCols: cols };
 }
 
 // ─── Roads / rivers from authored waypoints ──────────────────────────────────
@@ -551,7 +561,11 @@ export function traceChain(waypoints, markersById, miPerHex) {
     const b = resolvePoint(waypoints[i + 1], markersById);
     const ha = pixelToHex(a.x, a.y, miPerHex);
     const hb = pixelToHex(b.x, b.y, miPerHex);
-    for (const key of hexLine(ha, hb)) push(key);
+    // hexLine is the axial cube-lerp; the chain it emits is relabeled to the
+    // offset keys the doc stores (same lattice cells, neighbour-contiguous).
+    const aAxial = offsetToAxial(ha.col, ha.row);
+    const bAxial = offsetToAxial(hb.col, hb.row);
+    for (const key of hexLine(aAxial, bAxial)) push(axialKeyToOffsetKey(key));
   }
   return chain;
 }
@@ -564,23 +578,25 @@ export function resolvePoint(point, markersById) {
 }
 
 // ─── Carve-preset windows ────────────────────────────────────────────────────
-// A preset rect (plate px) becomes a 2:1 window: rows from the rect's height,
-// bumped until cols = 2×rows also span its width, centred on the rect.
-export function windowForPxRect(rect, miPerHex, maxRows = 100) {
+// A preset rect (plate px) becomes a SQUARE window (owner ruling 2026-12-08,
+// plan hex-offset-rectangular-map.md §5=C): rows from the rect's height, cols
+// = hexColsForSquare(rows) (the square-board law), centred on the rect. A rect
+// wider than the square window reports widthFits=false — the section covers
+// the rect's central span and the GM can carve a custom window for more.
+export function windowForPxRect(rect, miPerHex, maxRows = 150) {
   const [x0, y0, x1, y1] = rect;
   const widthMi = (x1 - x0) * MI_PER_PX;
   const heightMi = (y1 - y0) * MI_PER_PX;
   let rows = Math.ceil(heightMi / ((SQRT3 / 2) * miPerHex));
   rows = Math.min(maxRows, Math.max(5, rows));
-  // Ensure the width fits too; if not, the rect is too wide for 2:1 — report.
-  const cols = rows * 2;
+  const cols = hexColsForSquare(rows);
   const widthFits = widthMi <= cols * miPerHex;
   const centerX = (x0 + x1) / 2;
   const centerY = (y0 + y1) / 2;
   const centerHex = pixelToHex(centerX, centerY, miPerHex);
-  const q = Math.max(0, centerHex.q - Math.floor(cols / 2));
-  const r = Math.max(0, centerHex.r - Math.floor(rows / 2));
-  return { q, r, rows, cols, widthFits };
+  const col = Math.max(0, centerHex.col - Math.floor(cols / 2));
+  const row = Math.max(0, centerHex.row - Math.floor(rows / 2));
+  return { col, row, rows, cols, widthFits };
 }
 
 // ─── Sanity anchors ──────────────────────────────────────────────────────────
@@ -597,11 +613,15 @@ export const SANITY_ANCHORS = [
 ];
 
 export function hexDistanceMiles(aKey, bKey, miPerHex) {
-  const [aq, ar] = aKey.split(',').map(Number);
-  const [bq, br] = bKey.split(',').map(Number);
-  const dq = Math.abs(aq - bq);
-  const dr = Math.abs(ar - br);
-  const ds = Math.abs((aq + ar) - (bq + br));
+  // Stored keys are OFFSET; the distance formula is the axial lattice's —
+  // convert both endpoints before measuring (same cells, same steps).
+  const [ac, ar] = aKey.split(',').map(Number);
+  const [bc, br] = bKey.split(',').map(Number);
+  const a = offsetToAxial(ac, ar);
+  const b = offsetToAxial(bc, br);
+  const dq = Math.abs(a.q - b.q);
+  const dr = Math.abs(a.r - b.r);
+  const ds = Math.abs((a.q + a.r) - (b.q + b.r));
   const steps = (dq + dr + ds) / 2;
   return steps * miPerHex;
 }
@@ -640,8 +660,8 @@ export function buildPois(markers, hiddenIds, miPerHex) {
       id: marker.id,
       type,
       label: marker.name,
-      q: hex.q,
-      r: hex.r,
+      col: hex.col,
+      row: hex.row,
       visible: !hiddenIds.includes(marker.id),
     });
   }
@@ -667,7 +687,7 @@ function loadPng() {
 // show. Writes scripts/data/faerun/.preview.png (gitignored cache).
 function writePreview(grid, size = 4) {
   const { hexCols, hexRows, terrain } = grid;
-  const w = Math.ceil(size * SQRT3 * (hexCols + hexRows / 2 + 1));
+  const w = Math.ceil(size * SQRT3 * (hexCols + 1.5));
   const h = Math.ceil(size * (1.5 * (hexRows - 1) + 2));
   // Prime with the board's own off-map tone (not black) so the silhouette of
   // the landmass reads at a glance.
@@ -687,13 +707,13 @@ function writePreview(grid, size = 4) {
     const fr = (2 / 3) * dy;
     return Math.max(Math.abs(fq), Math.abs(fr), Math.abs(-fq - fr)) <= 0.97;
   };
-  for (let r = 0; r < hexRows; r++) {
-    for (let q = 0; q < hexCols; q++) {
-      const fill = TERRAIN_FILLS[terrain[`${q},${r}`]];
+  for (let row = 0; row < hexRows; row++) {
+    for (let col = 0; col < hexCols; col++) {
+      const fill = TERRAIN_FILLS[terrain[`${col},${row}`]];
       if (!fill) continue;
       const rgbBytes = hexToRgbBytes(fill);
-      const cx = size * SQRT3 * (q + r / 2) + size * SQRT3;
-      const cy = size * 1.5 * r + size;
+      const cx = size * SQRT3 * (col + (row & 1) / 2) + size * SQRT3;
+      const cy = size * 1.5 * row + size;
       for (let dy = -size; dy <= size; dy++) {
         for (let dx = -size; dx <= size; dx++) {
           if (insideHex(dx, dy)) put(Math.round(cx + dx), Math.round(cy + dy), rgbBytes);
@@ -743,7 +763,7 @@ function main() {
       rivers.push(...traceChain(river.waypoints, markersById, miPerHex));
     }
     const protectedKeys = new Set([
-      ...pois.map((poi) => `${poi.q},${poi.r}`),
+      ...pois.map((poi) => `${poi.col},${poi.row}`),
       ...roads.flatMap((road) => road.hexes),
     ]);
     const rim = naturalizeRimCoasts(grid, defs.plateFrame, defs.rimCoast, protectedKeys);
@@ -779,13 +799,15 @@ function main() {
   const overviewMi = defs.overview.miPerHex;
   const overviewBuilt = buildGrid(overviewMi);
   const overviewGrid = overviewBuilt.grid;
-  const overviewPadded = padToTwoByOne(overviewGrid);
   const overview = {
     displayName: defs.overview.displayName,
     name: 'faerun-overview',
     type: 'outdoor',
     gridSize: overviewGrid.hexRows,
-    terrain: overviewPadded.terrain,
+    // The overview spans exactly the plate's sampled extent (owner directive
+    // 2026-12-08: the excess east water — the old 2:1 pad — is cropped out).
+    hexCols: overviewGrid.hexCols,
+    terrain: overviewGrid.terrain,
     pois: overviewBuilt.pois,
     rivers: overviewBuilt.rivers,
     roads: overviewBuilt.roads,
@@ -793,8 +815,8 @@ function main() {
     panX: 0,
     panY: 0,
     partyPosition: {
-      q: Math.floor(overviewGrid.hexCols / 2),
-      r: Math.floor(overviewGrid.hexRows / 2),
+      col: Math.floor(overviewGrid.hexCols / 2),
+      row: Math.floor(overviewGrid.hexRows / 2),
     },
   };
 
@@ -814,9 +836,10 @@ function main() {
       id: section.id,
       name: section.name,
       displayName: section.displayName,
-      q: window.q,
-      r: window.r,
+      col: window.col,
+      row: window.row,
       rows: window.rows,
+      cols: window.cols,
       widthFits: window.widthFits,
     };
   });
@@ -837,7 +860,7 @@ function main() {
       displayName: overview.displayName,
       miPerHex: overviewMi,
       rows: overviewGrid.hexRows,
-      cols: overviewPadded.hexCols,
+      cols: overviewGrid.hexCols,
     },
     sections,
   };
@@ -856,7 +879,7 @@ function main() {
     if (!ma || !mb) { report.push(`MISSING anchor marker ${anchor.a}/${anchor.b}`); failed = true; continue; }
     const ha = pixelToHex(ma.x, ma.y, masterMi);
     const hb = pixelToHex(mb.x, mb.y, masterMi);
-    const miles = hexDistanceMiles(`${ha.q},${ha.r}`, `${hb.q},${hb.r}`, masterMi);
+    const miles = hexDistanceMiles(`${ha.col},${ha.row}`, `${hb.col},${hb.row}`, masterMi);
     const drift = Math.abs(miles - anchor.miles) / anchor.miles;
     const ok = drift <= 0.1;
     if (!ok) failed = true;
@@ -866,12 +889,12 @@ function main() {
   for (const id of Object.values(master.grid.terrain)) terrainCounts[id] = (terrainCounts[id] || 0) + 1;
 
   console.log(`atlas ${master.grid.hexCols}×${master.grid.hexRows} = ${Object.keys(master.grid.terrain).length} hexes @ ${masterMi} mi/hex (rim coast +${master.rim} · beaches +${master.beaches})`);
-  console.log(`overview ${overviewPadded.hexCols}×${overviewPadded.hexRows} = ${Object.keys(overviewPadded.terrain).length} hexes @ ${overviewMi} mi/hex (rim coast +${overviewBuilt.rim} · beaches +${overviewBuilt.beaches})`);
+  console.log(`overview ${overviewGrid.hexCols}×${overviewGrid.hexRows} = ${Object.keys(overviewGrid.terrain).length} hexes @ ${overviewMi} mi/hex (rim coast +${overviewBuilt.rim} · beaches +${overviewBuilt.beaches})`);
   console.log(`pois ${pois.length} · roads ${roads.length} · river hexes ${rivers.length} · sections ${sections.length}`);
   console.log(`terrain: ${JSON.stringify(terrainCounts)}`);
   for (const line of report) console.log(line);
   const tooWide = sections.filter((s) => !s.widthFits);
-  if (tooWide.length) console.log(`WARN sections too wide for 2:1: ${tooWide.map((s) => s.id).join(', ')}`);
+  if (tooWide.length) console.log(`WARN sections wider than their square window: ${tooWide.map((s) => s.id).join(', ')}`);
   if (failed) {
     console.error('Sanity anchors FAILED — emitted geometry drifts from canon.');
     process.exitCode = 1;

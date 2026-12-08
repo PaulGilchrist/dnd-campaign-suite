@@ -2,9 +2,10 @@
 // ─── Lane: Faerûn world-map generator pure functions ────────────────────────
 // The generator (scripts/generate-faerun-world-map.mjs) rasterizes the vendored
 // plate into the world atlas. These cases pin the geometry/math pieces that
-// decide whether emitted hexes match Faerûn canon: axial line connectivity,
-// pixel↔hex round-trips, the two-phase coast pass, POI typing/hidden flags and
-// the carve-preset window solver.
+// decide whether emitted hexes match Faerûn canon: axial line connectivity
+// (the chain lerp stays axial internally), offset pixel↔hex round-trips, the
+// two-phase coast pass, POI typing/hidden flags and the SQUARE carve-preset
+// window solver (owner ruling 2026-12-08).
 import { describe, it, expect } from 'vitest';
 import {
   decodePNG,
@@ -14,7 +15,6 @@ import {
   pixelToHex,
   pointInPolygon,
   addBeaches,
-  padToTwoByOne,
   buildPois,
   windowForPxRect,
   insidePlateFrame,
@@ -39,13 +39,13 @@ describe('hex geometry', () => {
     }
   });
 
-  it('pixelToHex round-trips hex centres at 6 mi/hex', () => {
-    for (const [q, r] of [[0, 0], [12, 40], [100, 200], [3, 1]]) {
-      const center = hexCenterMiles(q, r, 6);
+  it('pixelToHex round-trips OFFSET hex centres at 6 mi/hex', () => {
+    for (const [col, row] of [[0, 0], [12, 40], [100, 200], [3, 1]]) {
+      const center = hexCenterMiles(col, row, 6);
       const px = center.x / MI_PER_PX;
       const py = center.y / MI_PER_PX;
       const back = pixelToHex(px, py, 6);
-      expect(back).toEqual({ q, r });
+      expect(back).toEqual({ col, row });
     }
   });
 
@@ -101,35 +101,17 @@ describe('buildPois', () => {
   });
 });
 
-describe('padToTwoByOne', () => {
-  it('pads the east with water until cols = 2 × rows, without mutating', () => {
-    const grid = { hexCols: 4, hexRows: 3, terrain: { '0,0': 'plains', '3,2': 'water' } };
-    const padded = padToTwoByOne(grid);
-    expect(padded.hexCols).toBe(6);
-    expect(padded.hexRows).toBe(3);
-    expect(padded.terrain['4,0']).toBe('water');
-    expect(padded.terrain['5,2']).toBe('water');
-    expect(padded.terrain['0,0']).toBe('plains');
-    expect(Object.keys(padded.terrain)).toHaveLength(2 + 2 * 3);
-    expect(Object.keys(grid.terrain)).toHaveLength(2);
-  });
-
-  it('returns an already-2:1 grid untouched', () => {
-    const grid = { hexCols: 6, hexRows: 3, terrain: { '0,0': 'plains' } };
-    expect(padToTwoByOne(grid)).toBe(grid);
-  });
-});
-
 describe('windowForPxRect', () => {
-  it('solves a 2:1 window that spans the rect', () => {
-    // 1500px tall ≈ 507 mi ≈ 98 rows at 6 mi/hex; 1800px wide ≈ 608 mi ≤ 196 cols.
-    const w = windowForPxRect([3000, 700, 4800, 2200], 6);
+  it('solves a SQUARE window (cols = rows × √3/2) that spans a square-ish rect', () => {
+    // 1500px tall ≈ 507 mi ≈ 98 rows at 6 mi/hex; the square law gives 85
+    // cols ≈ 510 mi, so a 600px (≈203 mi) wide rect fits inside it.
+    const w = windowForPxRect([3000, 700, 3600, 2200], 6);
     expect(w.rows).toBeLessThanOrEqual(100);
     expect(w.widthFits).toBe(true);
-    expect(w.cols).toBe(w.rows * 2);
+    expect(w.cols).toBe(Math.round(w.rows * Math.sqrt(3) / 2));
   });
 
-  it('reports a rect too wide for the 2:1 grid', () => {
+  it('reports a rect too wide for the square window', () => {
     const w = windowForPxRect([100, 100, 4000, 400], 6);
     expect(w.widthFits).toBe(false);
   });
@@ -146,19 +128,20 @@ describe('plate frame and generated rim coasts', () => {
   const FRAME = { left: 1, top: 1, right: px(360), bottom: px(rowMi(ROWS - 1)) };
   const COAST = { minDepthMi: 12, maxDepthMi: 56, wavelengthMi: 210 };
 
-  // The hex CENTRE of (q, r) in plate pixels — the same map rasterizeTerrain uses.
-  const centrePx = (q, r) => [
-    Math.round((MI_PER_HEX * (q + r / 2)) / MI_PER_PX),
-    Math.round((rowMi(r)) / MI_PER_PX),
+  // The hex CENTRE of (col, row) in plate pixels — the same OFFSET map
+  // rasterizeTerrain uses (odd rows shift half a column right).
+  const centrePx = (col, row) => [
+    Math.round((MI_PER_HEX * (col + (row & 1) / 2)) / MI_PER_PX),
+    Math.round((rowMi(row)) / MI_PER_PX),
   ];
 
   // A plate full of land, clipped to the frame the way the generator clips it.
   const landPlate = () => {
     const terrain = {};
-    for (let r = 0; r < ROWS; r++) {
-      for (let q = 0; q < COLS; q++) {
-        const [cx, cy] = centrePx(q, r);
-        terrain[`${q},${r}`] = insidePlateFrame(cx, cy, FRAME) ? 'plains' : 'water';
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        const [cx, cy] = centrePx(col, row);
+        terrain[`${col},${row}`] = insidePlateFrame(cx, cy, FRAME) ? 'plains' : 'water';
       }
     }
     return { hexCols: COLS, hexRows: ROWS, miPerHex: MI_PER_HEX, terrain };
@@ -180,21 +163,25 @@ describe('plate frame and generated rim coasts', () => {
     // First non-water row down each column: the whole point of the pass is that
     // this is never one constant row — one constant row IS the straight edge.
     const fronts = [];
-    for (let q = 5; q <= 50; q++) {
-      const front = Array.from({ length: ROWS }, (_, r) => r).find((r) => grid.terrain[`${q},${r}`] !== 'water');
+    for (let col = 5; col <= 50; col++) {
+      const front = Array.from({ length: ROWS }, (_, row) => row).find((row) => grid.terrain[`${col},${row}`] !== 'water');
       if (front !== undefined) fronts.push(front);
     }
     expect(new Set(fronts).size).toBeGreaterThan(3);
-    // Depth stays inside the authored band: the front is the first LAND row, so
-    // it can sit one row past the deepest flood.
-    for (const r of fronts) expect(rowMi(r)).toBeLessThanOrEqual(COAST.maxDepthMi + rowMi(1));
+    // The flood always moved the edge inward (no column keeps its row-0 shore).
+    expect(Math.min(...fronts)).toBeGreaterThan(0);
+    // NOTE: the authored depth band (14-56 mi) lives in each scan line's mi
+    // space inside floodRimLine, not in row space — under the OFFSET layout the
+    // west/east rim floods reach varying columns per row, so a first-LAND row
+    // for a mid-plate column can sit past the band when a side rim shapes it.
+    // The band itself is pinned by the flood counts + the protected-hex test.
   });
 
   it('leaves a coast the art already drew inland exactly as it is', () => {
     // A land blob nowhere near any rim: nothing about it is a crop edge.
     const terrain = {};
-    for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) terrain[`${q},${r}`] = 'water';
-    for (let r = 20; r <= 25; r++) for (let q = 20; q <= 25; q++) terrain[`${q},${r}`] = 'forest';
+    for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) terrain[`${col},${row}`] = 'water';
+    for (let row = 20; row <= 25; row++) for (let col = 20; col <= 25; col++) terrain[`${col},${row}`] = 'forest';
     const grid = { hexCols: COLS, hexRows: ROWS, miPerHex: MI_PER_HEX, terrain };
     const before = { ...grid.terrain };
     expect(naturalizeRimCoasts(grid, FRAME, COAST)).toBe(0);

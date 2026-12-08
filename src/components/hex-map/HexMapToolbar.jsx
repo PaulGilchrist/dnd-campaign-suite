@@ -84,6 +84,7 @@ function HexMapToolbar({
     setPoiPanelOpen,
     gridSize,
     setGridSize,
+    hexCols,
     marchingOrderOpen,
     setMarchingOrderOpen,
     marchingOrder,
@@ -211,11 +212,11 @@ function HexMapToolbar({
                         <input
                             type="number"
                             min="30"
-                            max="100"
+                            max="150"
                             value={gridSize}
                             onChange={(e) => setGridSize(Number(e.target.value))}
                         />
-                        <span className="hex-map-grid-hint">{gridSize * 2}×{gridSize}</span>
+                        <span className="hex-map-grid-hint">{hexCols}×{gridSize}</span>
                     </label>
                 </div>
             )}

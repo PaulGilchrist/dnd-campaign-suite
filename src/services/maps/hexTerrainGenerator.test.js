@@ -8,7 +8,7 @@
 // Cited, not re-driven (owner lanes):
 //   hexMapUtils.test.js T1 ...... hexKey key bytes (rivers are checked as terrain-key
 //                                 MEMBERSHIP here; the old /^\d+,\d+$/ regex duplicate is purged #1170)
-//   hexMapUtils.test.js T5 ...... hexNeighbors exact six (used here only as oracle for
+//   hexMapUtils.test.js T5b ..... offsetNeighbors exact six (used here only as oracle for
 //                                 the river-chain continuity tripwire, formula not re-derived)
 // Seed sensitivity is pinned as distinct golden bytes across seeds (#1160: same-seed
 // self-compares banned; determinism re-armed via goldens #1057). No wall-clock game
@@ -27,7 +27,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { generateHexTerrain, generateRiversFromTerrain } from './hexTerrainGenerator.js';
 import { TERRAIN_TYPES } from '../../config/outdoorConfig.js';
-import { hexNeighbors } from './hexMapUtils.js';
+import { offsetNeighbors } from './hexMapUtils.js';
 
 const VALID_TERRAIN_IDS = new Set(TERRAIN_TYPES.map((t) => t.id));
 
@@ -37,13 +37,14 @@ const LEGEND = {
   mountains: 'M', swamp: 's', desert: 'd', tundra: 'T',
 };
 
-// Row-major golden grids -> the exact terrain key/value map the generator must emit.
+// Row-major golden grids -> the exact terrain key/value map the generator must
+// emit (OFFSET "col,row" keys — the square-board law makes cols = hexColsForSquare(rows)).
 function expandGrid(rows) {
   const terrain = {};
   rows.forEach((row, r) => {
-    [...row].forEach((ch, q) => {
+    [...row].forEach((ch, c) => {
       const id = Object.keys(LEGEND).find((k) => LEGEND[k] === ch);
-      terrain[`${q},${r}`] = id;
+      terrain[`${c},${r}`] = id;
     });
   });
   return terrain;
@@ -60,21 +61,21 @@ function censusOf(rows) {
   return census;
 }
 
-// Flagship: gridSize 10 (20 cols x 10 rows), seed 42.
+// Flagship: gridSize 10 (9 cols x 10 rows — the square-board law), seed 42.
 const FLAG_ROWS = [
-  'WWWWWWWWWWWWWWWWWWWW',
-  'WbbbbbbbbbbbbbbbbbbW',
-  'WbMMMMMhhhhhhhhhhhbW',
-  'WbfffffhhhhhhhhhhhbW',
-  'WbMffffhMMMMMMMMfhbW',
-  'WbMMMhfhhhhhhhhhhhbW',
-  'WbfffhhhhhhhhhhhhhbW',
-  'WbfhhhhhhhhhhhhhhhbW',
-  'WbbbbbbbbbbbbbbbbbbW',
-  'WWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWW',
+  'WbbbbbbbW',
+  'WbffMMMbW',
+  'WbfhhhfbW',
+  'WbhhhhhbW',
+  'WbhhhfhbW',
+  'WbMhhfhbW',
+  'WbMMMMhbW',
+  'WbbbbbbbW',
+  'WWWWWWWWW',
 ];
 const FLAG_TERRAIN = expandGrid(FLAG_ROWS);
-const FLAG_RIVERS = ['3,5', '3,6', '3,7', '3,8', '3,9', '2,5', '3,4', '4,4', '5,3', '2,4'];
+const FLAG_RIVERS = ['1,2', '1,3', '2,3'];
 
 describe('hexTerrainGenerator', () => {
   describe('generateHexTerrain', () => {
@@ -85,7 +86,7 @@ describe('hexTerrainGenerator', () => {
     it('generateHexTerrain({gridSize:10,seed:42}) pins the full map bytes, census, and config ids', () => {
       const result = generateHexTerrain({ gridSize: 10, seed: 42 });
       expect(result.terrain).toEqual(FLAG_TERRAIN);
-      expect(censusOf(FLAG_ROWS)).toEqual({ water: 56, beach: 48, mountains: 17, hills: 64, forest: 15 });
+      expect(censusOf(FLAG_ROWS)).toEqual({ water: 34, beach: 26, forest: 6, mountains: 8, hills: 16 });
       for (const type of Object.values(result.terrain)) {
         expect(VALID_TERRAIN_IDS.has(type)).toBe(true);
       }
@@ -105,8 +106,8 @@ describe('hexTerrainGenerator', () => {
       }
       const riverSet = new Set(result.rivers);
       const adjacencyFound = result.rivers.some((k) => {
-        const [q, r] = k.split(',').map(Number);
-        return hexNeighbors(q, r).some((n) => riverSet.has(`${n.q},${n.r}`));
+        const [col, row] = k.split(',').map(Number);
+        return offsetNeighbors(col, row).some((n) => riverSet.has(`${n.col},${n.row}`));
       });
       expect(adjacencyFound).toBe(true);
     });
@@ -117,10 +118,10 @@ describe('hexTerrainGenerator', () => {
     it.each([
       [
         7,
-        ['WWWWWWWWWW', 'WbbbbbbbbW', 'WbfMfhffbW', 'WbbbbbbbbW', 'WWWWWWWWWW'],
-        ['3,2', '3,1', '3,0', '2,2', '1,2', '0,2', '2,1', '4,2', '4,1', '8,2', '7,3', '7,4'],
+        ['WWWW', 'WbbW', 'WWbW', 'WbbW', 'WWWW'],
+        [],
       ],
-      [123, ['WWWWWWWWWW', 'WbbbbbbbbW', 'Wbhhhh.dWW', 'WbbbbbbbbW', 'WWWWWWWWWW'], []],
+      [123, ['WWWW', 'WbbW', 'WWbW', 'WWbW', 'WWWW'], []],
     ])('generateHexTerrain({gridSize:5,seed:%i}) pins distinct grid and river bytes', (seed, rows, rivers) => {
       const result = generateHexTerrain({ gridSize: 5, seed });
       expect(result.terrain).toEqual(expandGrid(rows));
@@ -130,12 +131,12 @@ describe('hexTerrainGenerator', () => {
     // T-min — degenerate honest grids (#945): every hex is an edge, so the water
     // frame covers the whole map and no river can form, for any seed.
     it.each([
-      [1, { '0,0': 'water', '1,0': 'water' }],
+      [1, { '0,0': 'water' }],
       [
         2,
         {
-          '0,0': 'water', '1,0': 'water', '2,0': 'water', '3,0': 'water',
-          '0,1': 'water', '1,1': 'water', '2,1': 'water', '3,1': 'water',
+          '0,0': 'water', '1,0': 'water',
+          '0,1': 'water', '1,1': 'water',
         },
       ],
     ])('generateHexTerrain({gridSize:%i}) is an all-water map with no rivers', (gridSize, terrain) => {
@@ -166,29 +167,32 @@ describe('hexTerrainGenerator', () => {
     // T-entropy — unseeded calls fall back to Math.random, so two runs differ.
     // Proves the fallback exists; not a clock.
     // WATCH#5 stabilization (fixcheck40 collision, probabilistic-by-construction):
-    // free draws are NOT high-cardinality — at gridSize 4 the 32-hex map quantizes
-    // through beach + lake reflood to an {water,beach} alphabet with only ~1811
-    // distinct outputs across the 100000-seed space (top pattern 16.5%), so the
-    // true inter-draw collision rate is ~3.2% (sum p_i^2), not ~1/100000 as first
-    // estimated. Fix keeps the lane's guard INTACT — both calls stay unseeded, so
-    // the Math.random fallback (hexTerrainGenerator.js:14) is still the code under
-    // test — but stubs Math.random with two DISTINCT empirical constants, one per
-    // draw (the fallback consumes exactly one call), making the seeds 11111 and
-    // 22222 byte-pinned-proven-different (differ at 5 hexes: 2,1 / 3,1 / 5,1 /
-    // 6,1 / 2,2 beach-vs-water). Zero variance by construction; test kept, not
-    // deleted, because no other lane exercises the unseeded entropy path.
+    // free draws are NOT high-cardinality — small boards quantize through beach +
+    // lake reflood to a tiny {water,beach} alphabet, so two free draws CAN collide.
+    // Fix keeps the lane's guard INTACT — both calls stay unseeded, so the
+    // Math.random fallback (hexTerrainGenerator.js) is still the code under test —
+    // but stubs Math.random with two DISTINCT empirical constants, one per draw
+    // (the fallback consumes exactly one call), making the seeds 11111 and 22222
+    // byte-pinned-proven-different (at the square-law 4-col board they differ at
+    // 3 hexes: 2,1 / 2,2 beach-vs-water and 1,3 water-vs-beach). Zero variance by
+    // construction; test kept, not deleted, because no other lane exercises the
+    // unseeded entropy path.
     it('two unseeded generateHexTerrain calls produce different maps', () => {
       const randomSpy = vi.spyOn(Math, 'random');
       try {
         randomSpy.mockReturnValue(0.11111); // -> effectiveSeed 11111
-        const r1 = generateHexTerrain({ gridSize: 4 });
+        const r1 = generateHexTerrain({ gridSize: 5 });
         randomSpy.mockReset();
         randomSpy.mockReturnValue(0.22222); // -> effectiveSeed 22222
-        const r2 = generateHexTerrain({ gridSize: 4 });
+        const r2 = generateHexTerrain({ gridSize: 5 });
         expect(r1.terrain).not.toEqual(r2.terrain);
-        // Byte-pin of the proven-difference (row-major interior, beach=B else W):
+        // Byte-pin of the proven-difference (square-law 4-col board):
         expect(r1.terrain['2,1']).toBe('beach');
         expect(r2.terrain['2,1']).toBe('water');
+        expect(r1.terrain['2,2']).toBe('beach');
+        expect(r2.terrain['2,2']).toBe('water');
+        expect(r1.terrain['1,3']).toBe('water');
+        expect(r2.terrain['1,3']).toBe('beach');
       } finally {
         randomSpy.mockRestore();
       }
@@ -201,19 +205,19 @@ describe('hexTerrainGenerator', () => {
     it('weights {hills:0.5,water:1.5} rewrite the seed-42 map bytes but leave rivers untouched', () => {
       const result = generateHexTerrain({ gridSize: 10, seed: 42, weights: { hills: 0.5, water: 1.5 } });
       const weightedRows = [
-        'WWWWWWWWWWWWWWWWWWWW',
-        'WWbbbbWWWbbbbbWbbbWW',
-        'WWMMMMMhhbhhbWhhhhbW',
-        'WbfffffhhhMhhWhhhhbW',
-        'WbMffffhMMMMMMMMfhWW',
-        'WbMMMhfhhhhhhhhMhhbW',
-        'WWfffhhhhhhhhhhhhbWW',
-        'WbfhhhhhhhhhhhhhhhWW',
-        'WbbbbbbbbWWWbbWWWWWW',
-        'WWWWWWWWWWWWWWWWWWWW',
+        'WWWWWWWWW',
+        'WWbWbbbWW',
+        'WbffMMMbW',
+        'WbfhhMfbW',
+        'WWhhhhhbW',
+        'WWbhhfhWW',
+        'WbMhhfMWW',
+        'WbMMMMWWW',
+        'WWWbbWbbW',
+        'WWWWWWWWW',
       ];
       expect(result.terrain).toEqual(expandGrid(weightedRows));
-      expect(censusOf(weightedRows)).toEqual({ water: 77, beach: 32, mountains: 19, hills: 57, forest: 15 });
+      expect(censusOf(weightedRows)).toEqual({ water: 46, beach: 16, forest: 6, mountains: 10, hills: 12 });
       expect(result.rivers).toEqual(FLAG_RIVERS);
     });
 
@@ -245,7 +249,7 @@ describe('hexTerrainGenerator', () => {
         'pffppp',
       ]);
       terrain['5,0'] = 'volcano'; // unknown id, coerced to elev 0.5
-      const rivers = generateRiversFromTerrain(terrain, 3);
+      const rivers = generateRiversFromTerrain(terrain, 6, 3);
       expect(rivers).toEqual(['2,1', '1,1', '0,1']);
     });
 
@@ -253,14 +257,15 @@ describe('hexTerrainGenerator', () => {
     // map with no mountains/hills/tundra sources (all plains = 0.50 <= 0.6) or an
     // empty map (all ids coerce to 0.50) trace nothing.
     it.each([
-      ['null terrain', null, 3],
-      ['undefined terrain', undefined, 3],
-      ['falsy gridSize 0', { '0,0': 'mountains' }, 0],
-      ['negative gridSize', { '0,0': 'mountains' }, -1],
-      ['plains-only map', expandGrid(['.....', '.....', '.....', '.....']), 2],
-      ['empty terrain', {}, 5],
-    ])('generateRiversFromTerrain returns [] for %s', (_label, terrain, gridSize) => {
-      expect(generateRiversFromTerrain(terrain, gridSize)).toEqual([]);
+      ['null terrain', null, 3, 3],
+      ['undefined terrain', undefined, 3, 3],
+      ['falsy hexCols 0', { '0,0': 'mountains' }, 0, 3],
+      ['negative hexCols', { '0,0': 'mountains' }, -1, 3],
+      ['falsy hexRows 0', { '0,0': 'mountains' }, 3, 0],
+      ['plains-only map', expandGrid(['.....', '.....', '.....', '.....']), 5, 4],
+      ['empty terrain', {}, 5, 5],
+    ])('generateRiversFromTerrain returns [] for %s', (_label, terrain, hexCols, hexRows) => {
+      expect(generateRiversFromTerrain(terrain, hexCols, hexRows)).toEqual([]);
     });
   });
 });

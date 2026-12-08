@@ -275,7 +275,7 @@ describe('starter preset', () => {
 
     // Party marker sits ON the settlement hex (§4.1-3), stamped via the doc save.
     const hexSave = mapsService.saveMapData.mock.calls.find(c => c[1] === hexName);
-    expect(hexSave[2].partyPosition).toEqual({ q: poiByName['poi-settlement'].q, r: poiByName['poi-settlement'].r });
+    expect(hexSave[2].partyPosition).toEqual({ col: poiByName['poi-settlement'].col, row: poiByName['poi-settlement'].row });
   });
 
   it('seeds three quests naming the generated settlement + dungeon', () => {
@@ -341,8 +341,8 @@ describe('regenerateAdventure', () => {
     ]);
     mapsService.loadMapData.mockResolvedValue({
       name: 'thornhollow-countryside', type: 'outdoor', pois: [
-        { id: 'poi-settlement', label: 'Thornhollow', q: 6, r: 4, visible: true },
-        { id: 'poi-dungeon', label: 'Old Keep', q: 2, r: 8, visible: true, linkedMap: 'old-keep' },
+        { id: 'poi-settlement', label: 'Thornhollow', col: 6, row: 4, visible: true },
+        { id: 'poi-dungeon', label: 'Old Keep', col: 2, row: 8, visible: true, linkedMap: 'old-keep' },
       ],
     });
     loadSettlement.mockResolvedValue({ settlement: { name: 'Thornhollow', rumors: ['Raiders from Old Keep prowl the road.', 'Good ale at the inn.'] } });

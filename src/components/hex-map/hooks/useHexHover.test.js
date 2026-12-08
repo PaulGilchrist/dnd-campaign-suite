@@ -12,7 +12,7 @@ vi.mock('../../../services/maps/hexMapUtils.js', () => ({
     pixelToHexSnapped: vi.fn(),
 }));
 
-const DEFAULT_HEX = { q: 1, r: 2 };
+const DEFAULT_HEX = { col: 1, row: 2 };
 
 // Builds a fake <svg> element whose createSVGPoint() simulates the real
 // matrixTransform pipeline. `transform` maps client coords to SVG coords
@@ -48,9 +48,9 @@ describe('useHexHover', () => {
         const { result } = setup();
 
         act(() => {
-            result.current.setHoveredHex({ q: 3, r: 5 });
+            result.current.setHoveredHex({ col: 3, row: 5 });
         });
-        expect(result.current.hoveredHex).toEqual({ q: 3, r: 5 });
+        expect(result.current.hoveredHex).toEqual({ col: 3, row: 5 });
 
         act(() => {
             result.current.setHoveredHex(null);
@@ -67,7 +67,7 @@ describe('useHexHover', () => {
         });
 
         it('snaps the transformed SVG coordinates once and returns the snapped hex', () => {
-            pixelToHexSnapped.mockReturnValue({ q: 4, r: 6 });
+            pixelToHexSnapped.mockReturnValue({ col: 4, row: 6 });
             // Non-identity transform proves the hook snaps converted SVG
             // coords (50, 50), not the raw client coords (150, 100).
             const svgRef = createSvgRef({ transform: (x, y) => ({ x: x - 100, y: y - 50 }) });
@@ -77,7 +77,7 @@ describe('useHexHover', () => {
 
             expect(pixelToHexSnapped).toHaveBeenCalledTimes(1);
             expect(pixelToHexSnapped).toHaveBeenCalledWith(50, 50, HEX_SIZE);
-            expect(hex).toEqual({ q: 4, r: 6 });
+            expect(hex).toEqual({ col: 4, row: 6 });
         });
     });
 
@@ -85,34 +85,34 @@ describe('useHexHover', () => {
         it('sets hoveredHex for hexes within bounds, including the last column and row', () => {
             const { result } = setup();
 
-            pixelToHexSnapped.mockReturnValue({ q: 4, r: 6 });
+            pixelToHexSnapped.mockReturnValue({ col: 4, row: 6 });
             act(() => {
                 result.current.handleHexHover({ clientX: 100, clientY: 100 });
             });
-            expect(result.current.hoveredHex).toEqual({ q: 4, r: 6 });
+            expect(result.current.hoveredHex).toEqual({ col: 4, row: 6 });
 
-            pixelToHexSnapped.mockReturnValue({ q: 9, r: 9 });
+            pixelToHexSnapped.mockReturnValue({ col: 9, row: 9 });
             act(() => {
                 result.current.handleHexHover({ clientX: 100, clientY: 100 });
             });
-            expect(result.current.hoveredHex).toEqual({ q: 9, r: 9 });
+            expect(result.current.hoveredHex).toEqual({ col: 9, row: 9 });
         });
 
         it('clears an active hover for any out-of-bounds hex, a missing snap result, or a detached svg', () => {
             const svgRef = createSvgRef();
             const { result } = setup({ svgRef });
 
-            pixelToHexSnapped.mockReturnValue({ q: 4, r: 6 });
+            pixelToHexSnapped.mockReturnValue({ col: 4, row: 6 });
             act(() => {
                 result.current.handleHexHover({ clientX: 100, clientY: 100 });
             });
-            expect(result.current.hoveredHex).toEqual({ q: 4, r: 6 });
+            expect(result.current.hoveredHex).toEqual({ col: 4, row: 6 });
 
             const outOfBounds = [
-                { q: -1, r: 2 },
-                { q: 2, r: -1 },
-                { q: 10, r: 2 },
-                { q: 2, r: 10 },
+                { col: -1, row: 2 },
+                { col: 2, row: -1 },
+                { col: 10, row: 2 },
+                { col: 2, row: 10 },
                 null,
             ];
             for (const hex of outOfBounds) {
@@ -137,7 +137,7 @@ describe('useHexHover', () => {
             (props) => useHexHover(props.svgRef, props.hexCols, props.hexRows),
             { initialProps: { svgRef, hexCols: 5, hexRows: 10 } }
         );
-        pixelToHexSnapped.mockReturnValue({ q: 7, r: 2 });
+        pixelToHexSnapped.mockReturnValue({ col: 7, row: 2 });
 
         act(() => {
             result.current.handleHexHover({ clientX: 100, clientY: 100 });
@@ -148,7 +148,7 @@ describe('useHexHover', () => {
         act(() => {
             result.current.handleHexHover({ clientX: 100, clientY: 100 });
         });
-        expect(result.current.hoveredHex).toEqual({ q: 7, r: 2 });
+        expect(result.current.hoveredHex).toEqual({ col: 7, row: 2 });
 
         rerender({ svgRef, hexCols: 5, hexRows: 10 });
         act(() => {

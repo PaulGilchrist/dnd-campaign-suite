@@ -57,13 +57,15 @@ const MAPS_DIR = '/mock/campaigns/test-campaign/maps';
 const HEX_FILE = `${MAPS_DIR}/wilds.json`;
 
 // Grid-40 outdoor doc shaped like the QD quirk's: effective board 80×40
-// (q 0..79, r 0..39). Terrain deliberately sparse — the server never demands
-// a fully painted grid, only in-range keys.
+// (col 0..79, row 0..39) — the doc STORES its own column count, so the guard
+// checks against hexCols × gridSize as written. Terrain deliberately sparse —
+// the server never demands a fully painted grid, only in-range keys.
 const storedOutdoor = (terrain = { '0,0': 'plains', '39,39': 'forest', '79,0': 'water' }) => ({
     displayName: 'Wilds',
     name: 'wilds',
     type: 'outdoor',
     gridSize: 40,
+    hexCols: 80,
     terrain,
     rivers: [],
     roads: [],
@@ -116,10 +118,10 @@ describe('maps outdoor terrain-bounds guard', () => {
             }));
 
             expect(res.status).toBe(400);
-            expect(res.body.error).toMatch(/^Map save rejected: every outdoor terrain key must be a "q,r" hex address/);
+            expect(res.body.error).toMatch(/^Map save rejected: every outdoor terrain key must be a "col,row" hex address/);
             expect(res.body.error).toContain('"39,79"');
             expect(res.body.error).toContain('80×40');
-            expect(res.body.error).toContain('q 0..79, r 0..39');
+            expect(res.body.error).toContain('col 0..79, row 0..39');
             expect(readStored()).toEqual(original); // zero write
             expect(publishedEvents).toHaveLength(0); // maps/map-data lanes untouched
         });
@@ -148,7 +150,7 @@ describe('maps outdoor terrain-bounds guard', () => {
             expect(res.body.error.match(/"\d+,\d+"/g)).toHaveLength(5);
         });
 
-        it('refuses keys that are not "q,r" addresses at all (malformed ≠ in-range)', async () => {
+        it('refuses keys that are not "col,row" addresses at all (malformed ≠ in-range)', async () => {
             seedHexDoc();
 
             const res = await putMap('wilds', storedOutdoor({
@@ -169,10 +171,10 @@ describe('maps outdoor terrain-bounds guard', () => {
         it('checks against the EFFECTIVE (post-clamp) grid — a clamped 4 stays 10×5 bounds', async () => {
             const original = seedHexDoc({ ...storedOutdoor({ '9,4': 'plains' }), gridSize: 5 });
 
-            const res = await putMap('wilds', { ...original, gridSize: 4, terrain: { '10,0': 'water' } });
+            const res = await putMap('wilds', { ...original, gridSize: 4, hexCols: 10, terrain: { '10,0': 'water' } });
 
             expect(res.status).toBe(400);
-            expect(res.body.error).toContain('10×5 hex grid (q 0..9, r 0..4)');
+            expect(res.body.error).toContain('10×5 hex grid (col 0..9, row 0..4)');
             expect(res.body.error).toContain('"10,0"');
         });
     });
@@ -267,18 +269,18 @@ describe('maps outdoor terrain-bounds guard', () => {
         it('400s an outdoor create carrying an out-of-range terrain key — no file written', async () => {
             mockFsState.exists.add(MAPS_DIR);
 
-            const res = await postMap({ name: 'QA Bounds', type: 'outdoor', gridSize: 40, terrain: { '39,79': 'forest' } });
+            const res = await postMap({ name: 'QA Bounds', type: 'outdoor', gridSize: 40, hexCols: 80, terrain: { '39,79': 'forest' } });
 
             expect(res.status).toBe(400);
             expect(res.body.error).toContain('"39,79"');
-            expect(res.body.error).toContain('q 0..79, r 0..39');
+            expect(res.body.error).toContain('col 0..79, row 0..39');
             expect(mockFsState.files.has(`${MAPS_DIR}/qa-bounds.json`)).toBe(false);
         });
 
         it('201s a create with in-range terrain (boundary corner included)', async () => {
             mockFsState.exists.add(MAPS_DIR);
 
-            const res = await postMap({ name: 'QA Bounds', type: 'outdoor', gridSize: 40, terrain: { '79,39': 'plains' } });
+            const res = await postMap({ name: 'QA Bounds', type: 'outdoor', gridSize: 40, hexCols: 80, terrain: { '79,39': 'plains' } });
 
             expect(res.status).toBe(201);
             expect(readStored(`${MAPS_DIR}/qa-bounds.json`).terrain).toEqual({ '79,39': 'plains' });
@@ -295,7 +297,7 @@ describe('maps outdoor terrain-bounds guard', () => {
         });
 
         it('names the single offender with singular grammar', () => {
-            const message = outdoorTerrainBoundsError({ gridSize: 40, terrain: { '39,79': 'forest' } });
+            const message = outdoorTerrainBoundsError({ gridSize: 40, hexCols: 80, terrain: { '39,79': 'forest' } });
             expect(message).toContain('"39,79" is outside the grid.');
         });
     });

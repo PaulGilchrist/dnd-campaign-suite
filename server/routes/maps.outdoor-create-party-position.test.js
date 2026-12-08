@@ -3,8 +3,9 @@
 // create of an OUTDOOR map used to store no partyPosition (the client only
 // seeds a centre at editor-open), so an API-only rig had to follow the create
 // with a whole-doc PUT just to place the party. The create now stamps the
-// documented centre of the derived hexCols×hexRows grid (cols = gridSize ×
-// GRID_COLS_MULTIPLIER, rows = gridSize — gridSize 20 → 40×20 → {q:20,r:10}),
+// documented centre of the hexCols×hexRows grid (hexCols = the square law
+// hexColsForSquare(gridSize), rows = gridSize — gridSize 20 → 17×20 →
+// {col:8,row:10}),
 // honours an explicit body.partyPosition verbatim, and leaves INDOOR docs
 // untouched (no partyPosition key at all). Mock harness mirrors
 // maps.create-display-name.test.js.
@@ -94,7 +95,7 @@ describe('maps — outdoor create stamps centre partyPosition (JT 2026-11-11)', 
         MOCK_FS.set(MAPS_DIR, []);
     });
 
-    it('outdoor create WITHOUT partyPosition stamps the grid centre (20 → 40×20 → {q:20,r:10})', async () => {
+    it('outdoor create WITHOUT partyPosition stamps the grid centre (20 → 17×20 → {col:8,row:10})', async () => {
         const app = createTestApp();
         const res = await request(app)
             .post('/api/campaigns/test-campaign/maps')
@@ -104,14 +105,14 @@ describe('maps — outdoor create stamps centre partyPosition (JT 2026-11-11)', 
         const doc = storedDoc('jt-stamp.json');
         expect(doc.type).toBe('outdoor');
         expect(doc.gridSize).toBe(20);
-        expect(doc.partyPosition).toEqual({ q: 20, r: 10 });
+        expect(doc.partyPosition).toEqual({ col: 8, row: 10 });
     });
 
     it.each([
-        [5, { q: 5, r: 2 }],
-        [15, { q: 15, r: 7 }],
-        [100, { q: 100, r: 50 }],
-    ])('centre stamp tracks the clamped gridSize (%s → hexCols 2×rows %s)', async (gridSize, centre) => {
+        [5, { col: 2, row: 2 }],
+        [15, { col: 6, row: 7 }],
+        [100, { col: 43, row: 50 }],
+    ])('centre stamp tracks the clamped gridSize (%s → square-law hexCols %s)', async (gridSize, centre) => {
         const app = createTestApp();
         const res = await request(app)
             .post('/api/campaigns/test-campaign/maps')
@@ -130,7 +131,7 @@ describe('maps — outdoor create stamps centre partyPosition (JT 2026-11-11)', 
         expect(res.status).toBe(201);
         const doc = storedDoc('jt-default.json');
         expect(doc.gridSize).toBe(20);
-        expect(doc.partyPosition).toEqual({ q: 20, r: 10 });
+        expect(doc.partyPosition).toEqual({ col: 8, row: 10 });
     });
 
     it('an explicit body.partyPosition is stored verbatim (never overwritten)', async () => {
@@ -141,11 +142,11 @@ describe('maps — outdoor create stamps centre partyPosition (JT 2026-11-11)', 
                 name: 'jt-explicit',
                 type: 'outdoor',
                 gridSize: 20,
-                partyPosition: { q: 3, r: 7 },
+                partyPosition: { col: 3, row: 7 },
             });
 
         expect(res.status).toBe(201);
-        expect(storedDoc('jt-explicit.json').partyPosition).toEqual({ q: 3, r: 7 });
+        expect(storedDoc('jt-explicit.json').partyPosition).toEqual({ col: 3, row: 7 });
     });
 
     it('null partyPosition counts as absent and gets the centre stamp', async () => {
@@ -155,7 +156,7 @@ describe('maps — outdoor create stamps centre partyPosition (JT 2026-11-11)', 
             .send({ name: 'jt-null', type: 'outdoor', gridSize: 20, partyPosition: null });
 
         expect(res.status).toBe(201);
-        expect(storedDoc('jt-null.json').partyPosition).toEqual({ q: 20, r: 10 });
+        expect(storedDoc('jt-null.json').partyPosition).toEqual({ col: 8, row: 10 });
     });
 
     it('indoor create is untouched — no partyPosition key on the doc', async () => {

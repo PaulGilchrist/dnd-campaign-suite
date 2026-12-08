@@ -3,12 +3,12 @@ import * as mapsService from '../../services/maps/mapsService.js';
 import { autoStartEncounterFromEvent } from '../../services/encounters/autoEncounterService.js';
 import { generateWeather } from '../../services/campaign/weatherService.js';
 import {
-    HEX_SIZE, GRID_COLS_MULTIPLIER,
+    HEX_SIZE,
     TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_PAN, TOOL_TRAVEL, TOOL_ROAD,
     TERRAIN_TYPES, POI_TYPES
 } from '../../config/outdoorConfig.js';
 import { hexKey, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
-import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, hexSheetBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
+import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
 import TerrainLayer from './TerrainLayer.jsx';
 import HexGridLayer from './HexGridLayer.jsx';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -58,7 +58,7 @@ import './HexMap.css';
 function HexHoverPreview({ hoveredHex, tool, rivers }) {
     if (!hoveredHex) return null;
 
-    const center = hexToPixel(hoveredHex.q, hoveredHex.r, HEX_SIZE);
+    const center = hexToPixel(hoveredHex.col, hoveredHex.row, HEX_SIZE);
     const pathD = hexToSVGPath(center.x, center.y, HEX_SIZE);
 
     if (tool === TOOL_PAINT || tool === TOOL_ERASE) {
@@ -68,7 +68,7 @@ function HexHoverPreview({ hoveredHex, tool, rivers }) {
     }
 
     if (tool === TOOL_RIVER) {
-        const hasRiver = rivers.includes(hexKey(hoveredHex.q, hoveredHex.r));
+        const hasRiver = rivers.includes(hexKey(hoveredHex.col, hoveredHex.row));
         return (
             <path d={pathD} fill={hasRiver ? 'rgba(200,50,50,0.15)' : 'rgba(60,130,210,0.2)'} stroke={hasRiver ? '#c44' : '#4A90D9'} strokeWidth={1.5} pointerEvents="none" />
         );
@@ -223,12 +223,12 @@ function applyHexViewPass({
 
 // Audit-seam terrain label shared by the three event resolutions (accept /
 // skip / reroll): the destination/event hex's authored terrain, same
-// "q,r" key + 'plains' fallback as the advance row derivation — so an
+// "col,row" key + 'plains' fallback as the advance row derivation — so an
 // event_skip/event_reroll row names its hex like event_accept/advance do
 // (bug-travel-event-skip-reroll-rows-null-terrain). File-local pure helper;
 // a null/absent pos keeps the historical null terrain.
 function hexTerrainAt(terrain, pos) {
-    const terrainKey = pos ? hexKey(pos.q, pos.r) : null;
+    const terrainKey = pos ? hexKey(pos.col, pos.row) : null;
     return terrainKey ? terrain[terrainKey] || 'plains' : null;
 }
 
@@ -287,6 +287,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const {
         loading, setMapData,
         gridSize, setGridSize,
+        hexCols,
         terrain, setTerrain,
         rivers, setRivers,
         roads, setRoads,
@@ -304,7 +305,9 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         mergeUnflushedMarchingOrder,
     } = mapLoader;
 
-    const hexCols = gridSize * GRID_COLS_MULTIPLIER;
+    // The board's column count is the DOCUMENT's own stored hexCols (offset
+    // board law, plan hex-offset-rectangular-map.md §5=C) — never derived
+    // from gridSize, so square-law docs and the 2:1 Faerûn overview coexist.
     const hexRows = gridSize;
 
     // ── Zoom/pan interaction ──
@@ -354,7 +357,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     });
 
     const handleGenerateWeather = useCallback(() => {
-        const terrainKey = partyPosition ? hexKey(partyPosition.q, partyPosition.r) : null;
+        const terrainKey = partyPosition ? hexKey(partyPosition.col, partyPosition.row) : null;
         const currentTerrain = terrainKey ? terrain[terrainKey] || 'plains' : 'plains';
         const newWeather = generateWeather(currentTerrain);
         setWeather(newWeather);
@@ -484,7 +487,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         const result = travelMgmt.advanceOneHex();
 
         if (result.moved) {
-            const terrainKey = nextHex ? hexKey(nextHex.q, nextHex.r) : null;
+            const terrainKey = nextHex ? hexKey(nextHex.col, nextHex.row) : null;
             const tileTerrain = terrainKey ? terrain[terrainKey] || 'plains' : null;
             const action = result.event ? 'advance_with_event' : (result.arrived ? 'arrived' : 'advance');
             logTravel(action, nextHex, tileTerrain, weather, { evt: result.event });
@@ -504,7 +507,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             // hex + terrain like every other travel row (pos lanes mirror
             // handleForceCamp's currentPosition || partyPosition).
             const pos = travelMgmt.currentPosition || partyPosition;
-            const posKey = pos ? hexKey(pos.q, pos.r) : null;
+            const posKey = pos ? hexKey(pos.col, pos.row) : null;
             logTravel('extreme_weather', pos, posKey ? terrain[posKey] || 'plains' : null, weather);
         }
 
@@ -612,8 +615,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         if (!validLinkedMapsRef.current.has(poi.linkedMap)) return;
         if (poiEnterCheckingRef.current) return;
         const linkedMap = poi.linkedMap;
-        const refusalPos = { q: poi.q, r: poi.r };
-        const refusalTerrain = terrain[hexKey(poi.q, poi.r)] || 'plains';
+        const refusalPos = { col: poi.col, row: poi.row };
+        const refusalTerrain = terrain[hexKey(poi.col, poi.row)] || 'plains';
         poiEnterCheckingRef.current = true;
         mapsService.loadMaps(campaignName)
             .then(result => {
@@ -668,9 +671,9 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             let mapSpawn = null;
             if (pos && evt.encounter?.monsters) {
                 const monsterItems = generateMonsterPlacements(evt.encounter.monsters, 30);
-                mapSpawn = handleStartEncounter(pos.q, pos.r, monsterItems, evt.title);
+                mapSpawn = handleStartEncounter(pos.col, pos.row, monsterItems, evt.title);
             } else if (pos) {
-                mapSpawn = handleStartEncounter(pos.q, pos.r, [], evt.title);
+                mapSpawn = handleStartEncounter(pos.col, pos.row, [], evt.title);
             }
             // L5 §10.2: with enforcement.autoEncounters on, the accepted
             // combat event also starts the initiative tracker (engine rolls)
@@ -747,8 +750,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // they only flip the local hint flag so the panel explains the dead click.
     const handleTravelHexClick = useCallback((hex) => {
         if (!partyPosition || !hex) return;
-        if (hex.q < 0 || hex.q >= hexCols || hex.r < 0 || hex.r >= hexRows) return;
-        if (hex.q === partyPosition.q && hex.r === partyPosition.r) {
+        if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
+        if (hex.col === partyPosition.col && hex.row === partyPosition.row) {
             if (travelMgmt.isTravelActive) setOwnHexHint(true);
             return;
         }
@@ -767,16 +770,16 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
 
         const hex = getHexFromEvent(e);
         if (!hex) return;
-        if (hex.q < 0 || hex.q >= hexCols || hex.r < 0 || hex.r >= hexRows) return;
+        if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
 
         const poiType = POI_TYPES.find(t => t.id === dragData);
         if (!poiType) return;
 
-        if (pois.some(p => p.q === hex.q && p.r === hex.r)) return;
+        if (pois.some(p => p.col === hex.col && p.row === hex.row)) return;
 
         setPois(prev => [...prev, {
             id: `poi-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
-            type: poiType.id, q: hex.q, r: hex.r,
+            type: poiType.id, col: hex.col, row: hex.row,
             visible: true, label: poiType.name,
         }]);
     }, [pois, getHexFromEvent, hexCols, hexRows, setPois]);
@@ -815,6 +818,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 zoom={zoom}
                 poiPanelOpen={poiPanelOpen} setPoiPanelOpen={setPoiPanelOpen}
                 gridSize={gridSize} setGridSize={setGridSize}
+                hexCols={hexCols}
                 marchingOrderOpen={marchingOpen} setMarchingOrderOpen={setMarchingOpen}
                 marchingOrder={marchingOrder}
                 travelActive={travelPanelOpen}
@@ -908,14 +912,6 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             <TowerSVG id="poi-tower" />
                         </defs>
 
-                        {/* Water sheet behind the terrain — see
-                            hexSheetBounds (hexViewMath.js) for the law. */}
-                        <rect
-                            className="hex-map-sheet"
-                            {...hexSheetBounds(hexCols, hexRows)}
-                            vectorEffect="non-scaling-stroke"
-                        />
-
                         <TerrainLayer hexCols={hexCols} hexRows={hexRows} terrain={terrain} />
                         <RiverLayer rivers={rivers} hexCols={hexCols} hexRows={hexRows} />
                         <HexGridLayer hexCols={hexCols} hexRows={hexRows} />
@@ -940,8 +936,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             onPositionChange={setPartyPosition}
                             svgRef={svgRef}
                             onEncounter={handleStartEncounter}
-                            contextMenuOpen={partyContextMenu !== null && partyContextMenu.q === (partyPosition?.q) && partyContextMenu.r === (partyPosition?.r)}
-                            onContextMenu={(q, r) => setPartyContextMenu({ q, r })}
+                            contextMenuOpen={partyContextMenu !== null && partyContextMenu.col === (partyPosition?.col) && partyContextMenu.row === (partyPosition?.row)}
+                            onContextMenu={(col, row) => setPartyContextMenu({ col, row })}
                             travelMode={travelMgmt.travelMode}
                             onAdvance={handleAdvance}
                             onCancelTravel={travelMgmt.cancelTravel}

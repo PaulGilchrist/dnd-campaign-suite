@@ -20,7 +20,7 @@ const DOC = {
         { id: 'torch-0-2-4', type: 'torch', gridX: 2, gridY: 4 },
         { id: 'npc-1', name: 'Goblin', type: 'monster', gridX: 3, gridY: 4 },
     ],
-    pois: [{ id: 'poi-0', label: 'Arch', q: 5, r: 6 }],
+    pois: [{ id: 'poi-0', label: 'Arch', col: 5, row: 6 }],
 };
 
 describe('buildDressMarkers', () => {
@@ -37,7 +37,7 @@ describe('buildDressMarkers', () => {
         expect(m).toMatchObject({ kind: 'remove', x: 3, y: 4, label: 'remove Goblin at 3,4', valid: true });
     });
 
-    it('resolves hex POI rows through q,r addressing', () => {
+    it('resolves hex POI rows through col,row addressing', () => {
         const [m] = buildDressMarkers([{ op: 'remove', target: 'poi', id: 'poi-0' }], DOC);
         expect(m).toMatchObject({ kind: 'remove', x: 5, y: 6, label: 'remove Arch at 5,6' });
     });

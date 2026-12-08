@@ -32,7 +32,7 @@ import { HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
 // for real.
 vi.mock('../../../config/outdoorConfig.js', () => ({
     DEFAULT_GRID_SIZE: 10,
-    GRID_COLS_MULTIPLIER: 2,
+    hexColsForSquare: (rows) => Math.max(1, Math.round(rows * Math.sqrt(3) / 2)),
     MIN_ZOOM: 2,
     DEFAULT_TERRAIN: 'plains',
     HEX_SIZE: 30,
@@ -64,7 +64,7 @@ const characters = [{ name: 'Thorin' }];
 // loader's settle-at-mount clamp puts it): a mount of this doc normalizes to
 // itself, so any write observed below is earned by the STAMP or a real edit,
 // never by view settling.
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(24, 12), 3, 40, 60);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(10, 12), 3, 40, 60);
 
 const settledDoc = (stamps = {}) => ({
     type: 'outdoor',
@@ -74,11 +74,12 @@ const settledDoc = (stamps = {}) => ({
     roads: [],
     pois: [],
     gridSize: 12,
+    hexCols: 10,
     zoom: 3,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: [],
-    partyPosition: { q: 7, r: 3 },
+    partyPosition: { col: 7, row: 3 },
     weather: null,
     travelState: null,
     ...stamps,
@@ -120,13 +121,13 @@ describe('useMapLoader - mount-fit stamp (fitVersion law)', () => {
         const { result } = await renderLoadedMap(settledDoc({ fitVersion: HEX_FIT_VERSION }));
 
         act(() => {
-            result.current.setTravelStateRef({ travelMode: 'planning', path: [{ q: 8, r: 4 }] });
+            result.current.setTravelStateRef({ travelMode: 'planning', path: [{ col: 8, row: 4 }] });
         });
         await settleAutosave();
 
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         const body = mapsService.saveMapData.mock.calls[0][2];
-        expect(body.travelState).toEqual({ travelMode: 'planning', path: [{ q: 8, r: 4 }] });
+        expect(body.travelState).toEqual({ travelMode: 'planning', path: [{ col: 8, row: 4 }] });
         expect(body.fitVersion).toBe(HEX_FIT_VERSION);
     });
 
