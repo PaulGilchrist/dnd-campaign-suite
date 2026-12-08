@@ -15,7 +15,7 @@
 // unless that pointerId is captured (faithful capture-tracking element).
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import useZoomPan from './useZoomPan.js';
+import useZoomPan, { resolveIndoorStoredView } from './useZoomPan.js';
 
 // Pinned literals — the exact contract of useZoomPan. Do not import from config.
 const MIN_ZOOM = 0.25;
@@ -401,5 +401,148 @@ describe('useZoomPan keyboard lane', () => {
     expect(result.current.zoom).toBe(1);
     expect(result.current.panX).toBe(0);
     expect(result.current.panY).toBe(0);
+  });
+});
+
+// ── Stored-view lane (owner ruling 2026-12-07, backlog run BS) ──
+// Adopt-on-mount + persist-on-gesture parity with the outdoor hex lane: the
+// doc's FLAT top-level trio (maps.js:450 flat-view law) initializes the
+// camera once per map; committed gestures flow out through onViewCommit (the
+// caller wires it to setMapData → the existing debounced whole-doc PUT).
+// Mount-without-gesture never commits (authored-key law). resolveIndoorStoredView
+// is pinned both directly and through the hook for the four acceptance legs:
+// adopt, fit-fallback, clamp, persist-on-gesture.
+describe('useZoomPan stored-view lane', () => {
+  it('resolveIndoorStoredView: verbatim adoption, fit fallback for absent/invalid, MIN/MAX clamp', () => {
+    // Battle-arena baseline trio rides through byte-verbatim.
+    expect(resolveIndoorStoredView({ zoom: 2, panX: 0, panY: 0 }))
+      .toEqual({ zoom: 2, panX: 0, panY: 0 });
+    expect(resolveIndoorStoredView({ zoom: 0.5, panX: -120.25, panY: 37.5 }))
+      .toEqual({ zoom: 0.5, panX: -120.25, panY: 37.5 });
+    // Absent trio / absent keys / invalid values → the exact default fit view.
+    expect(resolveIndoorStoredView(null)).toEqual({ zoom: 1, panX: 0, panY: 0 });
+    expect(resolveIndoorStoredView({})).toEqual({ zoom: 1, panX: 0, panY: 0 });
+    expect(resolveIndoorStoredView({ zoom: '2', panX: NaN, panY: null }))
+      .toEqual({ zoom: 1, panX: 0, panY: 0 });
+    expect(resolveIndoorStoredView({ zoom: Infinity, panX: undefined, panY: '5' }))
+      .toEqual({ zoom: 1, panX: 0, panY: 0 });
+    // Criterion 6: adopted zoom is clamped into the config bounds — a doc
+    // with zoom 99 must land on the SAME ceiling the = lane saturates at.
+    expect(resolveIndoorStoredView({ zoom: 99 }).zoom).toBe(MAX_ZOOM);
+    expect(resolveIndoorStoredView({ zoom: 0.01 }).zoom).toBe(MIN_ZOOM);
+    expect(resolveIndoorStoredView({ zoom: -3 }).zoom).toBe(MIN_ZOOM);
+  });
+
+  it('adopts the doc trio on mount (battle-arena bytes) and re-adopts only on a map switch', () => {
+    const { result, rerender } = renderHook(
+      ({ storedView, viewKey }) => useZoomPan({ current: null }, { storedView, viewKey }),
+      { initialProps: { storedView: null, viewKey: 'battle-arena' } },
+    );
+    // Loading: no doc yet — the default view stands until the bytes land.
+    expect(result.current.zoom).toBe(1);
+    // Doc load: trio adopted verbatim (SVG_SIZE 800 / zoom 2 → viewBox 400).
+    rerender({ storedView: { zoom: 2, panX: 0, panY: 0 }, viewKey: 'battle-arena' });
+    expect(result.current.zoom).toBe(2);
+    // Mid-session doc churn (own-write echo / foreign PUT): mount-only law —
+    // the camera never follows the trio after this map adopted.
+    rerender({ storedView: { zoom: 3, panX: 50, panY: 60 }, viewKey: 'battle-arena' });
+    expect(result.current.zoom).toBe(2);
+    expect(result.current.panX).toBe(0);
+    // Map switch: the new doc's trio is adopted.
+    rerender({ storedView: { zoom: 1.5, panX: -20, panY: -30 }, viewKey: 'other-map' });
+    expect(result.current.zoom).toBe(1.5);
+    expect(result.current.panX).toBe(-20);
+    expect(result.current.panY).toBe(-30);
+  });
+
+  it('fit fallback: a doc without the trio mounts at exactly the old default view', () => {
+    const { result } = renderHook(() => useZoomPan({ current: null },
+      { storedView: {}, viewKey: 'fresh-doc' }));
+    expect(result.current.zoom).toBe(1);
+    expect(result.current.panX).toBe(0);
+    expect(result.current.panY).toBe(0);
+  });
+
+  it('mount never commits: adoption and doc churn drive zero onViewCommit calls', () => {
+    const onViewCommit = vi.fn();
+    const { rerender } = renderHook(
+      ({ storedView }) => useZoomPan({ current: null },
+        { storedView, viewKey: 'battle-arena', onViewCommit }),
+      { initialProps: { storedView: { zoom: 2, panX: 0, panY: 0 } } },
+    );
+    rerender({ storedView: { zoom: 2, panX: 0, panY: 0 } });
+    rerender({ storedView: { zoom: 4, panX: 10, panY: 10 } });
+    expect(onViewCommit).not.toHaveBeenCalled();
+  });
+
+  it('every gesture lane commits the settled bytes through onViewCommit', () => {
+    const onViewCommit = vi.fn();
+    const svgRef = { current: makeSvg() };
+    const { result } = renderHook(() => useZoomPan(svgRef,
+      { storedView: { zoom: 2, panX: 0, panY: 0 }, viewKey: 'm', onViewCommit }));
+    // Adoption alone stays quiet (the mount-never-writes precondition).
+    expect(onViewCommit).not.toHaveBeenCalled();
+
+    // Wheel zoom (metaKey trackpad lane): committed bytes are the live view.
+    act(() => { result.current.handleWheel(wheelEvent(-30)); });
+    expect(onViewCommit).toHaveBeenCalledTimes(1);
+    expect(onViewCommit).toHaveBeenLastCalledWith(result.current.zoom, result.current.panX, result.current.panY);
+    expect(result.current.zoom).toBeCloseTo(2 * 1.05, 10);
+
+    // Toolbar button step.
+    act(() => { result.current.zoomIn(); });
+    expect(onViewCommit).toHaveBeenCalledTimes(2);
+    expect(onViewCommit).toHaveBeenLastCalledWith(result.current.zoom, result.current.panX, result.current.panY);
+    expect(result.current.zoom).toBeCloseTo(2 * 1.05 * 1.25, 10);
+
+    // Drag pan.
+    act(() => { result.current.handlePanStart({ button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault: vi.fn() }, result.current.panX, result.current.panY); });
+    act(() => { result.current.handlePanMove({ clientX: 110, clientY: 110, preventDefault: vi.fn() }); });
+    const panCommitted = onViewCommit.mock.calls.length;
+    expect(panCommitted).toBeGreaterThan(2);
+    expect(result.current.panX).toBeLessThan(0); // the drag actually moved the view
+    expect(onViewCommit).toHaveBeenLastCalledWith(result.current.zoom, result.current.panX, result.current.panY);
+    act(() => { result.current.handlePanEnd({ pointerId: 1 }); });
+    expect(onViewCommit).toHaveBeenCalledTimes(panCommitted); // end alone is inert
+
+    // R / resetView persists the home view (superseding the stored trio).
+    act(() => { result.current.resetView(); });
+    expect(onViewCommit).toHaveBeenLastCalledWith(1, 0, 0);
+  });
+
+  it('held-key frames commit through the same seam', () => {
+    const onViewCommit = vi.fn();
+    const { result } = renderHook(() => useZoomPan(keyboardSvg(), {
+      keyboardEnabled: true,
+      storedView: { zoom: 1, panX: 0, panY: 0 },
+      viewKey: 'm',
+      onViewCommit,
+    }));
+    frame({ forward: 1, strafe: 0, zoom: 0, shift: false, dt: 0.1 });
+    expect(onViewCommit).toHaveBeenCalledTimes(1);
+    expect(onViewCommit).toHaveBeenLastCalledWith(1, 0, result.current.panY);
+    // R through the keyboard lane persists the home view too.
+    act(() => { keyLane.opts.onAction('reset'); });
+    expect(onViewCommit).toHaveBeenLastCalledWith(1, 0, 0);
+  });
+
+  it('a map switch mid-session re-arms gesture tracking against the NEW doc', () => {
+    const onViewCommit = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ storedView, viewKey }) => useZoomPan({ current: null }, { storedView, viewKey, onViewCommit }),
+      { initialProps: { storedView: { zoom: 2, panX: 0, panY: 0 }, viewKey: 'map-a' } },
+    );
+    act(() => { result.current.zoomIn(); }); // gesture on map A
+    expect(onViewCommit).toHaveBeenCalledTimes(1);
+    // Switch to map B: adoption settles B's bytes WITHOUT committing them
+    // back (the gesture flag cleared — mount-never-writes per map).
+    onViewCommit.mockClear();
+    rerender({ storedView: { zoom: 3, panX: 0, panY: 0 }, viewKey: 'map-b' });
+    expect(result.current.zoom).toBe(3);
+    expect(onViewCommit).not.toHaveBeenCalled();
+    // A gesture on map B commits map B's bytes.
+    act(() => { result.current.zoomOut(); });
+    expect(onViewCommit).toHaveBeenCalledTimes(1);
+    expect(onViewCommit).toHaveBeenLastCalledWith(3 * 0.8, 0, 0);
   });
 });

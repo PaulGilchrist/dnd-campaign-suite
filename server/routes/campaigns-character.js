@@ -5,7 +5,7 @@ import { processImageUpload, deleteCharacterImage } from '../utils/imageUtils.js
 import { publish, removeChangeDataKey } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { campaignDir, campaignImagesDir } from '../utils/campaignPaths.js';
-import { normalizeCharacterName, characterFileName } from '../utils/characterName.js';
+import { normalizeCharacterName, characterFileName, characterFileDeletePointer } from '../utils/characterName.js';
 import { conflictErrorBody } from '../utils/jsonEntityCrud.js';
 
 const router = express.Router();
@@ -375,7 +375,12 @@ router.delete('/api/campaigns/:campaign/:file', asyncHandler((req, res, next) =>
     const filePath = path.join(dir, file);
 
     if (!fs.existsSync(filePath)) {
-        return res.status(404).json({ error: 'Character file not found' });
+        // Display-name form ("BS Upload Newbie.json") can never match the
+        // underscored on-disk file — the 404 copy names the real filename
+        // (run BS backlog 2026-12-07). Bare copy kept for unlike names.
+        return res.status(404).json({
+            error: 'Character file not found' + characterFileDeletePointer(campaign, file),
+        });
     }
 
     // Read the character to get the imagePath for image cleanup
