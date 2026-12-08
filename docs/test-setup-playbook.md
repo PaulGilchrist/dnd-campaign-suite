@@ -16,10 +16,16 @@ sections below and the raw log frozen into `docs/test-setup-playbook-archive-202
 - When a detail you need is missing here, grep the archive before re-deriving it live.
 - Detailed cut history lives in `docs/test-setup-playbook-archive-2026-12.md` — full pre-compaction
   snapshots at the 2026-12-04 and 2026-12-08 freeze points; grep it, do not re-derive live.
-- Keep this file under ~650 KB (`wc -c`). If the whole file outgrows that, condense — don't split by date.
-  Line count is NOT the metric: condense by cutting provenance sagas (superseded-face narratives, bug
-  chronicles, run-letter attributions, duplicate law statements), never currently-valid locators/copy
+- Size: ~650 KB (`wc -c`) is a SOFT target, not a hard cap — the PURPOSE criterion above is primary
+  (owner ruling 2026-12-08: the purpose-criterion condensation landed at ~768 KB because the remaining
+  mass is dense live law a future session needs; never cut protected content to hit a byte number).
+  If the file outgrows the target, condense by the purpose test — don't split by date.
+  Line count is NOT the metric: condense by cutting data that does not help a future session (witness
+  batteries, closed-bug investigation scaffolding, discovery narratives, superseded-face retellings,
+  run-letter attributions, duplicate law statements), never currently-valid locators/copy
   bytes/rig recipes; splitting mega-bullets into short anchored bullets may legitimately RAISE line count.
+  Condensation tooling + workflow (freeze-first, token-loss harness, staged waves):
+  `scripts/playbook-condense/` — README first.
 - `(§NNN)` refs inside the ARCHIVE file cite the pre-cleanup line numbering and do not resolve there;
   grep for the claim's text instead, and do not create new numbered refs in either file.
 
