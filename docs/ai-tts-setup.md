@@ -32,6 +32,20 @@ OpenAI-compatible TTS client.
 git clone https://github.com/remsky/Kokoro-FastAPI.git
 cd Kokoro-FastAPI
 
+# Check out the pinned commit (see the pin table below) so your install matches the
+# verified hashes; upgrading to a newer commit is a deliberate act — re-verify and
+# update the table.
+git checkout b59f648ba180460f7768c523d277d3c3c9c5a3a9   # v0.10.1-rc1
+
+# 0. macOS only: `pyopenjtalk` is source-only (C++), so the build needs working C++
+# standard-library headers. Check them first:
+printf '#include <fstream>\nint main(){return 0;}\n' > /tmp/hdrtest.cpp \
+  && clang++ -fsyntax-only /tmp/hdrtest.cpp \
+  && echo "HEADERS OK" || echo "HEADERS BROKEN"
+# If BROKEN (incomplete Command Line Tools — see Troubleshooting), apply the no-sudo
+# workaround BEFORE the sync (or fix the CLT properly instead):
+export CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+
 # 1. Environment (locked, deterministic; on macOS this resolves the MPS-capable torch build)
 uv sync --frozen --extra cpu
 
@@ -79,17 +93,17 @@ safeguards** (`docker/scripts/download_model.py`):
 - Existing on-disk weights are re-validated on every start; upstream `config.json`
   drift logs a warning.
 
-Record of what is installed here (update on every deliberate upgrade):
+Pin table — every machine installing from this guide checks out and verifies against
+these exact values. They change only on a deliberate upgrade (see Updating), followed
+by the re-verification checks below:
 
 | Item | Value |
 |---|---|
-| Repo clone | `/Users/paulgilchrist/Source/Kokoro-FastAPI` |
-| Repo commit | `b59f648ba180460f7768c523d277d3c3c9c5a3a9` (2026-11-26) |
+| Repo commit (check out before installing) | `b59f648ba180460f7768c523d277d3c3c9c5a3a9` (2026-11-26) |
 | Service version | `0.10.1-rc1` (repo `VERSION`) |
 | Model commit (HF) | `41e5892b9d8b43e56fc560f892312a328a410973` |
-| `kokoro-v1_0.pth` SHA-256 | `496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4` (verified by the download script) |
+| `kokoro-v1_0.pth` SHA-256 | `496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4` (the download script verifies it; `shasum -a 256 api/src/models/v1_0/kokoro-v1_0.pth` shows it too) |
 | Default voice | `af_heart` |
-| Installed & verified | 2026-12-07 — native uv (MPS env), loopback bind `127.0.0.1:8880`; `/v1/audio/voices` 200 with `af_heart`; cold synthesis 1.6 s, warm 0.87 s (HTTP 200 `audio/wav`, PCM 16-bit mono 24 kHz) |
 
 ## Verify it works
 
@@ -127,12 +141,15 @@ implementation plan (that file IS disposable; this guide is not).
 
 ```bash
 cd Kokoro-FastAPI
-git pull
-uv sync --frozen --extra cpu     # re-sync the venv against the updated lock
+git fetch
+git checkout <new-pinned-commit>   # you are on a detached HEAD at the old pin
+uv sync --frozen --extra cpu       # re-sync the venv against the updated lock
 # weights re-validate automatically on next start; re-download only if invalidated
 ```
 
-Re-verify with the health checks above after every update, and update the pin table.
+Re-verify with the health checks above after every update, then update the pin table
+(commit, `VERSION`, and — if the pinned model commit changed — the re-downloaded
+weights' SHA-256).
 
 ## Troubleshooting
 
@@ -151,7 +168,10 @@ Re-verify with the health checks above after every update, and update the pin ta
   live in `SDKs/MacOSX.sdk/usr/include/c++/v1`, which isn't in the search path.
   `pyopenjtalk` is source-only on PyPI (no wheels; the prebuilt `pyopenjtalk-plus`
   fork publishes wheels under a different dist name that can't satisfy the lock),
-  so the C++ build is unavoidable on macOS. Fix (either):
+  so the C++ build is unavoidable on macOS. **Common on fresh macOS machines that have only the
+   Command Line Tools, no full Xcode** (encountered during the first install of
+   this guide) — the Install section's step 0 detects it and applies the
+   workaround up front. Fix (either):
   - Reinstall the CLT properly: `sudo rm -rf /Library/Developer/CommandLineTools
     && xcode-select --install`, or
   - Build-time workaround (no sudo):
@@ -165,6 +185,6 @@ Re-verify with the health checks above after every update, and update the pin ta
 2026-12-07: flatter prosody, GPL engine, per-voice dataset licenses, project seeking
 maintainers.
 
-**Docker route** (not used on the owner's machine — owner chose native 2026-12-07):
+**Docker route** (this guide documents the native install — owner decision 2026-12-07):
 `docker run --name kokoro-tts --restart unless-stopped -d -p 8880:8880
 ghcr.io/remsky/kokoro-fastapi-cpu:latest` — same API, same pin table discipline.
