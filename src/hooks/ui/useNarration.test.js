@@ -15,6 +15,12 @@ vi.mock('../../services/ai/aiClient.js', () => ({
     askAiNarrate: vi.fn(),
     getAiStatus: vi.fn(),
 }));
+// The campaign aiConfig read (the derived narration budget's source): the
+// AiRefineButton.test pattern — tests drive the stored config directly.
+const runtime = vi.hoisted(() => ({ aiConfig: null }));
+vi.mock('../runtime/useRuntimeState.js', () => ({
+    useRuntimeValue: () => runtime.aiConfig,
+}));
 // Phase 2: the engine legs are mocked (prefs stay REAL — readTtsPrefs/writeTtsPrefs
 // ride the localStorage the setup mocks). Per-test overrides decide whether
 // Kokoro is up; the beforeEach default is engine-DOWN so the Phase 1 tests
@@ -77,6 +83,7 @@ describe('useNarration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.clear();
+        runtime.aiConfig = null;
         stubSpeech();
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         askAiNarrate.mockResolvedValue({ ok: true, text: 'AI line.' });
@@ -159,9 +166,20 @@ describe('useNarration', () => {
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('ai'));
         expect(askAiNarrate).toHaveBeenCalledTimes(1);
-        expect(askAiNarrate).toHaveBeenCalledWith({ campaignName: CAMPAIGN, event: { type: 'round', round: 1 } });
+        expect(askAiNarrate).toHaveBeenCalledWith({ campaignName: CAMPAIGN, event: { type: 'round', round: 1 }, aiConfig: null });
         expect(getAiStatus).toHaveBeenCalledWith(CAMPAIGN);
         await vi.waitFor(() => expect(result.current.aiReady).toBe(true));
+    });
+
+    it('the campaign aiConfig threads into every narrate call (derived timeout budget, run BU)', async () => {
+        runtime.aiConfig = { mode: 'suggest', provider: 'openai', endpoint: 'http://localhost:8000/v1', model: 'x', timeoutMs: 8000 };
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(askAiNarrate).toHaveBeenCalledTimes(2)); // warm-up + event
+        for (const call of askAiNarrate.mock.calls) {
+            expect(call[0].aiConfig).toEqual(runtime.aiConfig);
+        }
     });
 
     it('AI mode: a dead endpoint (nested reachable.reachable:false) reads aiReady false (run BT down-face regression)', async () => {
@@ -381,6 +399,7 @@ describe('useNarration', () => {
         expect(askAiNarrate).toHaveBeenCalledWith({
             campaignName: CAMPAIGN,
             event: { type: 'damage', targetName: 'Thorin', amount: 8 },
+            aiConfig: null,
         });
     });
 

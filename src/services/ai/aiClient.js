@@ -7,6 +7,8 @@
  * the SAME lanes a human click walks (Principle 3).
  */
 
+import { narrationTimeoutMs } from './narrationTimeout.js';
+
 export async function getAiStatus(campaignName) {
     const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/status`)
     if (!res.ok) throw new Error(`ai status returned ${res.status}`)
@@ -53,14 +55,18 @@ export async function askNpcDirector({ campaignName, creatureName }) {
  * answers EVERY origin (the §12 localhost-authority exception is documented
  * in server/routes/campaigns-ai-narrate.js); the abort bound below is the
  * client half of the two-sided timeout law (allowed no-timers category:
- * network fetch timeout).
+ * network fetch timeout). The budget is NOT a blind constant: pass the
+ * campaign's aiConfig and the abort derives from it via the shared
+ * narrationTimeoutMs() (src/services/ai/narrationTimeout.js) — the SAME
+ * formula the server's model call uses, so a slow-but-healthy (cold) model
+ * never aborts client-side before the campaign's own budget (run BU 2026-12-08).
  * @returns {Promise<{ok:boolean, text?:string, code?:string, error?:string}>}
  */
-export async function askAiNarrate({ campaignName, event, timeoutMs = 4000 }) {
+export async function askAiNarrate({ campaignName, event, aiConfig = null }) {
     const controller = new AbortController()
     // Bounds the narration REQUEST only (a failed request, never a game
     // decision) — the narrator falls back to its template line on abort.
-    const timeout = setTimeout(() => controller.abort(), timeoutMs) // fetch timeout
+    const timeout = setTimeout(() => controller.abort(), narrationTimeoutMs(aiConfig)) // fetch timeout
     try {
         const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/narrate`, {
             method: 'POST',

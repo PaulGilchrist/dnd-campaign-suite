@@ -16,6 +16,7 @@ import { needsHumanRuling } from './schemas.js';
 import { lookupMonsterActions } from './monsterActions.js';
 import { buildStorySoFar } from './storyMemory.js';
 import { buildRecapTranscript } from './recapContext.js';
+import { narrationTimeoutMs } from '../../../src/services/ai/narrationTimeout.js';
 
 export const AI_MODES = new Set(['off', 'suggest', 'autopilot']);
 
@@ -258,20 +259,21 @@ export async function askSessionRecap({ campaign, session, aiConfig }) {
  * referee/director/world funnels:
  *  - NO audit row — narration is ephemeral (spoken once, stored nowhere);
  *    the other roles log because their proposals ride applied lanes.
- *  - NO retry — the client aborts at ~4s and speaks its template sentence,
- *    so a second server-side attempt would only orphan generation.
+ *  - NO retry — the client aborts on the SHARED narration budget (derived
+ *    from this same campaign aiConfig — src/services/ai/narrationTimeout.js)
+ *    and speaks its template sentence, so a second server-side attempt would
+ *    only orphan generation.
  *  - Bounded server timeout (the client's abort is the primary bound; this
  *    prevents a hung model outliving the moment it was asked for).
  * Returns { ok, text? } or { ok:false, code: 'AI_OFF'|'AI_ERROR'|'AI_EMPTY', error? }.
  */
-const NARRATION_TIMEOUT_MS = 20_000;
-
 export async function askNarrator({ event, aiConfig }) {
     if (!aiConfigLive(aiConfig)) return { ok: false, code: 'AI_OFF' };
     const messages = buildNarratorMessages({ event });
-    const cfgTimeout = Number.isFinite(aiConfig.timeoutMs) && aiConfig.timeoutMs > 0
-        ? Math.min(aiConfig.timeoutMs, NARRATION_TIMEOUT_MS)
-        : NARRATION_TIMEOUT_MS;
+    // One canonical budget shared with the client's fetch abort (run BU
+    // 2026-12-08: the old split — server min(cfg, 20 s) vs the client's blind
+    // 4 s — made a cold-but-healthy model abort client-side).
+    const cfgTimeout = narrationTimeoutMs(aiConfig);
     let content;
     try {
         // jsonMode:false — narration is plain prose, never a JSON envelope

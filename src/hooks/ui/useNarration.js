@@ -13,7 +13,8 @@
 //  - LIVE-FRAMES-ONLY: the first combatSummary frame after (re)subscribe
 //    seeds last-seen state silently — enabling mid-combat never replays it.
 //  - No game-state timers: the AI bound is an AbortController fetch timeout
-//    inside askAiNarrate and the synthesis bound inside synthesizeSpeech
+//    inside askAiNarrate (derived from the campaign aiConfig via the shared
+//    narrationTimeoutMs) and the synthesis bound inside synthesizeSpeech
 //    (allowed category); the warm-up + engine probe are one-shots fired
 //    inside the enabling click (user gesture — it also satisfies the browser
 //    autoplay policy for speechSynthesis AND Web Audio).
@@ -26,6 +27,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { askAiNarrate, getAiStatus } from '../../services/ai/aiClient.js';
+import { useRuntimeValue } from '../runtime/useRuntimeState.js';
 import {
     readTtsPrefs,
     synthesizeSpeech,
@@ -139,15 +141,25 @@ export default function useNarration(campaignName) {
     // synthesis — never a polling timer).
     const [ttsReady, setTtsReady] = useState(null);
     const modeRef = useRef(mode);
+    // The campaign's AI config from the runtime store (read-only, the
+    // AiDressButton/AiRefineButton precedent): it carries `timeoutMs`, so the
+    // narration abort budget matches the campaign's own model budget instead
+    // of a blind constant (run BU 2026-12-08 — shared narrationTimeoutMs).
+    const aiConfig = useRuntimeValue('campaign', 'aiConfig', campaignName);
+    const aiConfigRef = useRef(aiConfig);
 
     useEffect(() => {
         modeRef.current = mode;
     }, [mode]);
 
+    useEffect(() => {
+        aiConfigRef.current = aiConfig;
+    }, [aiConfig]);
+
     const queue = useMemo(() => createNarrationQueue({
         resolveLine: async (event) => {
             if (modeRef.current === 'ai') {
-                const result = await askAiNarrate({ campaignName, event });
+                const result = await askAiNarrate({ campaignName, event, aiConfig: aiConfigRef.current });
                 if (result.ok && typeof result.text === 'string') {
                     const clean = sanitizeAiLine(result.text);
                     if (clean) return clean;
@@ -240,7 +252,7 @@ export default function useNarration(campaignName) {
             // preloads the model (owner: "slow if not pre-loaded, very quick
             // once loaded"). The sentence is discarded; a failure only logs —
             // events fall back to templates until the model answers.
-            askAiNarrate({ campaignName, event: { type: 'round', round: 1 } }).then((result) => {
+            askAiNarrate({ campaignName, event: { type: 'round', round: 1 }, aiConfig: aiConfigRef.current }).then((result) => {
                 if (!result.ok) console.error('[narration] warm-up:', result.code, result.error);
             });
             // The status route's `reachable` is the nested probe OBJECT
