@@ -9,10 +9,79 @@ import useHeldKeys from '../../../hooks/ui/useHeldKeys';
 const KEY_PAN_PX_PER_SEC = 900;
 const KEY_ZOOM_RATE = 0.9;
 
-function useZoomPan(svgRef, { keyboardEnabled = false } = {}) {
+// Adopt-on-mount view resolution (owner ruling 2026-12-07, backlog run BS):
+// the doc's FLAT top-level trio zoom/panX/panY (the maps.js:450 flat-view law,
+// same as the outdoor hex lane's stored view) initializes the camera. Absent
+// or non-finite values fall back to the default fit view (zoom 1, pan 0,0 —
+// zero behavior change for docs without keys); the zoom is clamped into the
+// existing MIN_ZOOM/MAX_ZOOM config bounds so a poisoned doc can never blow
+// past the ceiling the button/wheel lanes saturate at. Pure + exported so the
+// mount contract is pinned directly in tests.
+export function resolveIndoorStoredView(storedView) {
+    const finite = (value, fallback) =>
+        (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+    const { zoom, panX, panY } = storedView || {};
+    return {
+        zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, finite(zoom, 1))),
+        panX: finite(panX, 0),
+        panY: finite(panY, 0),
+    };
+}
+
+function useZoomPan(svgRef, {
+    keyboardEnabled = false,
+    storedView = null,
+    viewKey = null,
+    onViewCommit = null,
+} = {}) {
     const [zoom, setZoom] = useState(1);
     const [panX, setPanX] = useState(0);
     const [panY, setPanY] = useState(0);
+
+    // ── Stored-view lane (adopt-on-mount + persist-on-gesture) ──
+    // Mirrors the outdoor twin (hex-map useZoomPan + useMapLoader): the loader
+    // settles the doc's stored bytes once per map, gestures commit through the
+    // caller's save seam. storedView is the doc trio (null until the document
+    // loads), viewKey (the map name) re-arms adoption on a map switch, and
+    // onViewCommit routes the confirmed bytes into the indoor autosave PUT
+    // lane (setMapData → debounced whole-doc PUT; flushSave's localhost gate
+    // keeps visitor gestures local — the visitor adoption is read-only).
+    // gestureRef arms ONLY inside the gesture handlers below: mounting,
+    // dwelling and exiting without a camera gesture never dirties the doc
+    // (the outdoor authored-key law, criterion: mount never writes).
+    const gestureRef = useRef(false);
+    const adoptedKeyRef = useRef(null);
+    const storedViewRef = useRef(storedView);
+    storedViewRef.current = storedView;
+    const onViewCommitRef = useRef(onViewCommit);
+    onViewCommitRef.current = onViewCommit;
+
+    // Deps are the trio PRIMITIVES: Map.jsx rebuilds the storedView object
+    // identity every render, but re-running this effect is a guarded no-op
+    // after the one-shot adoption anyway.
+    const storedZoom = storedView ? storedView.zoom : undefined;
+    const storedPanX = storedView ? storedView.panX : undefined;
+    const storedPanY = storedView ? storedView.panY : undefined;
+
+    useEffect(() => {
+        const stored = storedViewRef.current;
+        if (!stored || adoptedKeyRef.current === viewKey) return;
+        adoptedKeyRef.current = viewKey;
+        // Adoption is read-only: a map switch mid-session must not carry the
+        // previous map's gesture flag onto the freshly adopted view bytes.
+        gestureRef.current = false;
+        const view = resolveIndoorStoredView(stored);
+        setZoom(view.zoom);
+        setPanX(view.panX);
+        setPanY(view.panY);
+    }, [storedZoom, storedPanX, storedPanY, viewKey]);
+
+    useEffect(() => {
+        if (!gestureRef.current || !storedViewRef.current || !onViewCommitRef.current) return;
+        onViewCommitRef.current(zoom, panX, panY);
+    }, [zoom, panX, panY]);
+
+    const markGesture = useCallback(() => { gestureRef.current = true; }, []);
 
     const zoomValueRef = useRef(1);
     const panXValueRef = useRef(0);
@@ -32,18 +101,21 @@ function useZoomPan(svgRef, { keyboardEnabled = false } = {}) {
     }, [svgRef]);
 
     const zoomIn = useCallback(() => {
+        markGesture();
         setZoom(prev => Math.min(MAX_ZOOM, prev * 1.25));
-    }, []);
+    }, [markGesture]);
 
     const zoomOut = useCallback(() => {
+        markGesture();
         setZoom(prev => Math.max(MIN_ZOOM, prev * 0.8));
-    }, []);
+    }, [markGesture]);
 
     const resetView = useCallback(() => {
+        markGesture();
         setZoom(1);
         setPanX(0);
         setPanY(0);
-    }, []);
+    }, [markGesture]);
 
     // ── Keyboard camera lane (trackpad game-day, owner 2026-11-25) ──
     // One onFrame per held animation frame. Pan converts CSS-px/s through the
@@ -53,22 +125,24 @@ function useZoomPan(svgRef, { keyboardEnabled = false } = {}) {
     // lane still anchors the cursor and the toolbar buttons are untouched.
     const keyPanStep = useCallback((forward, strafe, shift, dt, scale) => {
         const step = KEY_PAN_PX_PER_SEC * (shift ? 2 : 1) * dt * scale;
+        markGesture();
         setPanX((p) => p + strafe * step);
         setPanY((p) => p - forward * step);
-    }, []);
+    }, [markGesture]);
 
     const keyZoomStep = useCallback((zoomDir, dt, viewW, viewH) => {
         const currentZoom = zoomValueRef.current;
         const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
             currentZoom * Math.exp(zoomDir * KEY_ZOOM_RATE * dt)));
         if (next === currentZoom) return;
+        markGesture();
         setZoom(next);
         if (!viewW || !viewH) return;
         const cx = panXValueRef.current + viewW / 2;
         const cy = panYValueRef.current + viewH / 2;
         setPanX(cx - (viewW * currentZoom / next) / 2);
         setPanY(cy - (viewH * currentZoom / next) / 2);
-    }, []);
+    }, [markGesture]);
 
     const handleKeyFrame = useCallback(({ forward, strafe, zoom: zoomDir, shift, dt }) => {
         const svg = svgRef.current;
@@ -132,9 +206,10 @@ function useZoomPan(svgRef, { keyboardEnabled = false } = {}) {
         if (!svgPt) return;
         const dx = svgPt.x - panning.startX;
         const dy = svgPt.y - panning.startY;
+        markGesture();
         setPanX(panning.startPanX - dx);
         setPanY(panning.startPanY - dy);
-    }, [panning, clientToSVG]);
+    }, [panning, clientToSVG, markGesture]);
 
     const handlePanEnd = useCallback((e) => {
         if (!panning) return; // failed down never captured — bailing strands nothing
@@ -168,13 +243,14 @@ function useZoomPan(svgRef, { keyboardEnabled = false } = {}) {
         // held pan bytes (e.g. -19.9 -> -19.900000000000006) even at factor 1.
         // preventDefault already ran above, so default handling is unchanged.
         if (factor === 1) return;
+        markGesture();
         const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom * factor));
         const newPanX = svgPt.x - (svgPt.x - currentPanX) * (currentZoom / newZoom);
         const newPanY = svgPt.y - (svgPt.y - currentPanY) * (currentZoom / newZoom);
         setZoom(newZoom);
         setPanX(newPanX);
         setPanY(newPanY);
-    }, [clientToSVG]);
+    }, [clientToSVG, markGesture]);
 
     useEffect(() => { zoomValueRef.current = zoom; }, [zoom]);
     useEffect(() => { panXValueRef.current = panX; }, [panX]);

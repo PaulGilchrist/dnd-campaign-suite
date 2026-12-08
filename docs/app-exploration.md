@@ -197,7 +197,7 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-07 (run BS): stored indoor view keys may be write-only relics** — the battle-arena doc carries baseline `zoom:2`/`panX:0`/`panY:0` yet the indoor 2D mount opens fit (`viewBox 0 0 800 800`) and the keyboard/wheel lanes never read or write those fields (md5-stable through a full clamp-ceiling ride). If per-map persisted zoom/pan is intended, mount adoption is missing; if it isn't, the fields invite stale-state confusion (the outdoor hex lane DOES carry them — see the Refresh World Map authored-key law). Decide the expectation, then either adopt-on-mount or stop persisting the indoor trio. Likely files: `src/components/map/hooks/useZoomPan.js`, `src/components/map/Map.jsx` (mount init), outdoor twin `src/components/hex-map/hooks/useZoomPan.js`. Non-blocking.
+
 
 
 

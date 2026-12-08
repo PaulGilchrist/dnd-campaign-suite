@@ -225,6 +225,11 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         onTokensEvicted: showMapNotice,
     });
 
+    // Adopt-on-mount trio (owner ruling 2026-12-07, backlog run BS): the doc's
+    // flat zoom/panX/panY initialize the 2D camera; committed gestures ride
+    // back down through setMapData → the EXISTING debounced whole-doc PUT
+    // lane (GM-origin only — flushSave drops every visitor write). The inline
+    // callback identity is irrelevant: the hook reads it through a ref.
     const {
         zoom, panX, panY,
         zoomIn, zoomOut, resetView,
@@ -233,7 +238,18 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         panning, handlePanStart, handlePanMove, handlePanEnd,
         handleWheel,
         clientToSVG,
-    } = useZoomPan(svgRef, { keyboardEnabled: viewMode !== '3d' });
+    } = useZoomPan(svgRef, {
+        keyboardEnabled: viewMode !== '3d',
+        storedView: mapData
+            ? { zoom: mapData.zoom, panX: mapData.panX, panY: mapData.panY }
+            : null,
+        viewKey: mapName,
+        onViewCommit: (nextZoom, nextPanX, nextPanY) => setMapData(prev => (
+            !prev || (prev.zoom === nextZoom && prev.panX === nextPanX && prev.panY === nextPanY)
+                ? prev
+                : { ...prev, zoom: nextZoom, panX: nextPanX, panY: nextPanY }
+        )),
+    });
 
     // Item/token removal staging (backlog 2026-11-01 AZ2): the named confirm
     // is the in-app DeleteFromMapModal tier — a delete request STAGES as a
