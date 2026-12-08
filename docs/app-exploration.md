@@ -220,8 +220,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run BX): `Record XP only` sentinel-award XP-bucket-write intent is unconfirmed.** The sentinel loot CTA `Record XP only` writes `PATCH /<char> {value:{xp:3}}` to EVERY PC's char bucket (change-data) on confirm, alongside the single `encounter|loot_awarded` audit row — but BW's loot row recorded the REAL award as "XP is audit-row-only (zero char-bucket writes)." Whether the sentinel lane is INTENDED to persist XP into character progression (the CTA name "Record XP" suggests yes) or stay audit-only like the real award is ambiguous, and the two lanes reading differently is a consistency question. Not a confirmed bug (expectation ambiguous, change-data-only so no pin risk). Likely location: the loot-award handler in `src/components/initiative/useLootHandlers.js` / `src/services/encounters/autoRewardService.js` — confirm whether the XP-bucket write is deliberate for the sentinel path and, if so, whether the REAL award should mirror it (or the doc should stop calling XP "audit-row-only"). Suggested approach: read the award handler's XP branch + the BW loot-row intent note; if the divergence is unintended, unify (either both persist XP or both are audit-only) — do NOT paper over with a compat branch.
-
 
 
 

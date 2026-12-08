@@ -19,16 +19,18 @@ import { PLAYTEST_KEY } from '../../services/automation/common/campaignKeys.js'
 //
 // Sentinel-only relabel (backlog 2026-12-07 BL): a draft whose only line is
 // the generator's 'No loot for these monsters' sentinel has no goods to
-// award — pressing through the two-step honestly lands just the XP audit
-// row + draft DELETE (zero currency/inventory writes, XP audit-only law).
-// The CTA therefore says `Record XP only` there, with an honest confirm
-// note, instead of promising a loot award. Write behavior is untouched;
-// real-loot drafts keep the `Award Loot` copy verbatim. Same wrapper-
-// resolves-copy doctrine as the playtest gate above.
+// award — pressing through the two-step runs the SAME shared award handler
+// as a real haul (no sentinel branch in useLootHandlers): the per-PC `xp`
+// bucket writes land, plus one `encounter|loot_awarded` audit row and the
+// draft DELETE (zero currency/inventory writes). The CTA therefore says
+// `Record XP only` there, with an honest confirm note, instead of promising
+// a loot award. Write behavior is untouched; real-loot drafts keep the
+// `Award Loot` copy verbatim. Same wrapper-resolves-copy doctrine as the
+// playtest gate above.
 const XP_ONLY_LABEL = 'Record XP only'
 const XP_ONLY_AWARDING_LABEL = 'Recording...'
-const XP_ONLY_TITLE = 'Record an XP audit row — this draft has no goods to award'
-const XP_ONLY_CONFIRM_NOTE = 'XP audit record only — no goods move'
+const XP_ONLY_TITLE = 'Award the encounter XP to every character — this draft has no goods to award'
+const XP_ONLY_CONFIRM_NOTE = 'Adds XP to every character — no goods move'
 
 // A draft is sentinel-only when every non-empty line of the effective draft
 // text (the textarea value, or the generated entries when it is untouched —

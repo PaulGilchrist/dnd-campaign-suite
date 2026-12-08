@@ -1,11 +1,12 @@
 // @maintained-by-ai 2026-12-07
 // Sentinel-only relabel (backlog 2026-12-07 run BL): a loot draft whose only
-// line is the 'No loot for these monsters' sentinel has nothing to award —
-// pressing through the two-step lands just the XP audit row + draft DELETE.
-// The footer CTA must honestly read `Record XP only` there, with an honest
-// confirm note, while real-loot drafts keep the `Award Loot` copy verbatim.
-// Copy/affordance pins only — the award WRITE laws live in
-// useLootHandlers.test.jsx and are untouched.
+// line is the 'No loot for these monsters' sentinel has no goods to award —
+// pressing through the two-step runs the SAME shared award handler as a real
+// haul: one loot_awarded audit row + per-character xp bucket writes + draft
+// DELETE. The footer CTA must honestly read `Record XP only` there, with a
+// confirm note saying XP is added to every character, while real-loot drafts
+// keep the `Award Loot` copy verbatim. Copy/affordance pins only — the award
+// WRITE laws live in useLootHandlers.test.jsx and are untouched.
 import { render, screen, fireEvent } from '@testing-library/react';
 import InitiativeLoot from './InitiativeLoot.jsx';
 
@@ -40,19 +41,19 @@ describe('sentinel-only draft — honest XP-only CTA copy', () => {
         const cta = screen.getByRole('button', { name: /Record XP only/i });
         expect(cta).toBeEnabled();
         expect(screen.queryByRole('button', { name: /Award Loot/i })).toBeNull();
-        expect(cta).toHaveAttribute('title', 'Record an XP audit row — this draft has no goods to award');
+        expect(cta).toHaveAttribute('title', 'Award the encounter XP to every character — this draft has no goods to award');
     });
 
     it('draft with entries but untouched (empty) textarea still discriminates via lootEntries', () => {
         render(<InitiativeLoot {...baseProps('', [SENTINEL])} showAwardLoot />);
         expect(screen.getByRole('button', { name: /Record XP only/i })).toBeInTheDocument();
-        expect(screen.getByText(/XP audit record only — no goods move/)).toBeInTheDocument();
+        expect(screen.getByText(/Adds XP to every character — no goods move/)).toBeInTheDocument();
     });
 
     it('armed confirm row: XP-only label + honest confirm note, no currency chips', () => {
         render(<InitiativeLoot {...sentinelProps()} showAwardLoot />);
         expect(screen.getByRole('button', { name: /Record XP only/i })).toBeInTheDocument();
-        expect(screen.getByText(/XP audit record only — no goods move/)).toBeInTheDocument();
+        expect(screen.getByText(/Adds XP to every character — no goods move/)).toBeInTheDocument();
         expect(screen.queryByText(/to party inventory/)).toBeNull();
         expect(screen.queryByRole('button', { name: /Award Loot/i })).toBeNull();
     });
@@ -85,7 +86,7 @@ describe('real-loot draft — Award Loot copy byte-identical (no regression)', (
         render(<InitiativeLoot {...props} />);
         expect(screen.getByRole('button', { name: /Award Loot/i })).toBeInTheDocument();
         expect(screen.getByText(/\+70 pp to party inventory/)).toBeInTheDocument();
-        expect(screen.queryByText(/XP audit record only/)).toBeNull();
+        expect(screen.queryByText(/Adds XP to every character/)).toBeNull();
     });
 
     it('in-flight real-loot award keeps the legacy Awarding... label', () => {
