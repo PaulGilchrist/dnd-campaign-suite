@@ -146,7 +146,11 @@ export function narrateSeamsFromCombatSummary(prev, next) {
     const prevActive = prev && typeof prev.activeCreatureName === 'string' ? prev.activeCreatureName.trim() : '';
     const nextActive = typeof next.activeCreatureName === 'string' ? next.activeCreatureName.trim() : '';
     if (nextActive && nextActive !== prevActive) {
-        events.push({ type: 'turn', creatureName: nextActive, round: nextRound ?? prevRound ?? 1 });
+        // NO round leg on the turn event (owner listen 2026-12-07): the round
+        // seam owns round announcements — a turn event carrying the round
+        // number made the model weave "Round two begins" into EVERY turn line
+        // of that round.
+        events.push({ type: 'turn', creatureName: nextActive });
     }
     return events;
 }

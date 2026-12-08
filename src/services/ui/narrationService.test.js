@@ -129,7 +129,7 @@ describe('narrateSeamsFromCombatSummary', () => {
             { round: 1, activeCreatureName: 'Orc', creatures: [creature('Orc')] },
         )).toEqual([
             { type: 'round', round: 1 },
-            { type: 'turn', creatureName: 'Orc', round: 1 },
+            { type: 'turn', creatureName: 'Orc' },
         ]);
     });
 
@@ -137,7 +137,19 @@ describe('narrateSeamsFromCombatSummary', () => {
         expect(narrateSeamsFromCombatSummary(
             { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin'), creature('Orc')] },
             { round: 2, activeCreatureName: 'Orc', creatures: [creature('Goblin'), creature('Orc')] },
-        )).toEqual([{ type: 'turn', creatureName: 'Orc', round: 2 }]);
+        )).toEqual([{ type: 'turn', creatureName: 'Orc' }]);
+    });
+
+    it('the turn seam NEVER carries a round leg (owner listen 2026-12-07 — the round seam owns round announcements)', () => {
+        const seams = narrateSeamsFromCombatSummary(
+            { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] },
+            { round: 3, activeCreatureName: 'Orc', creatures: [creature('Goblin'), creature('Orc')] },
+        );
+        expect(seams).toEqual([
+            { type: 'round', round: 3 },
+            { type: 'turn', creatureName: 'Orc' },
+        ]);
+        expect(seams.find(s => s.type === 'turn')).not.toHaveProperty('round');
     });
 
     it('a null/empty active name never narrates a turn', () => {

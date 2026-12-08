@@ -46,9 +46,12 @@ function roundEvent(raw) {
 }
 
 function turnEvent(raw) {
+    // NO round leg (owner listen 2026-12-07): the round seam owns round
+    // announcements — a turn event carrying the round number made the model
+    // weave "Round two begins" into every turn line of that round. A round
+    // field on an incoming event is dropped by normalization, never echoed.
     const creatureName = nameField(raw.creatureName);
-    const round = numberField(raw.round);
-    return creatureName && round !== null && round > 0 ? { type: 'turn', creatureName, round } : null;
+    return creatureName ? { type: 'turn', creatureName } : null;
 }
 
 function damageEvent(raw) {

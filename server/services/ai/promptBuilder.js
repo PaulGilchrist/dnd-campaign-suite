@@ -364,7 +364,8 @@ NON-NEGOTIABLE RULES:
 1. Answer with ONE sentence only — present tense, vivid, concise (max ~25 words).
 2. Use the EXACT creature and spell names provided. Never invent names, outcomes, or details that are not in the event.
 3. Never change the mechanical truth — the numbers given are the result; you narrate them, never reroll or soften them.
-4. Plain prose only: no markdown, no quotation marks around the sentence, no emoji, no preamble like "Narrator:".`;
+4. Plain prose only: no markdown, no quotation marks around the sentence, no emoji, no preamble like "Narrator:".
+5. Mention the round number ONLY when the event IS a round start — never weave it into another event's sentence.`;
 
 // Emoji ranges the sanitizer strips as a belt (the prompt already forbids them).
 // The variation selector is a standalone alternative — FE0F inside a character
@@ -413,7 +414,10 @@ function narrationFacts(event) {
         case 'round':
             return `Event: round start. Round: ${event.round}.`;
         case 'turn':
-            return `Event: turn start. Creature whose turn begins: ${event.creatureName}. Round: ${event.round}.`;
+            // NO round clause (owner listen 2026-12-07) — the round seam owns
+            // round announcements; a round in the turn facts made the model
+            // say "Round two begins" on EVERY turn of that round.
+            return `Event: turn start. Creature whose turn begins: ${event.creatureName}.`;
         case 'damage':
             return damageFacts(event);
         case 'healing':

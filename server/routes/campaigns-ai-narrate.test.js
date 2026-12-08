@@ -178,6 +178,22 @@ describe('POST /ai/narrate — the ephemeral law + sanitizing', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
+    it('a turn event carries NO round leg — the prompt never sees a round on a turn (owner listen 2026-12-07)', async () => {
+        setStore(CFG);
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'The orc steps forward.' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        // The client's current shape (no round) validates…
+        let res = await post(createTestApp(), { event: { type: 'turn', creatureName: 'Goblin' } });
+        expect(res.status).toBe(200);
+        // …and a round field on an incoming turn event is DROPPED by
+        // normalization — it never reaches the model prompt.
+        res = await post(createTestApp(), { event: { type: 'turn', creatureName: 'Goblin', round: 2 } });
+        expect(res.status).toBe(200);
+        const userMessage = JSON.parse(fetchFn.mock.calls.at(-1)[1].body).messages.find((m) => m.role === 'user').content;
+        expect(userMessage).toContain('Creature whose turn begins: Goblin');
+        expect(userMessage).not.toContain('Round');
+    });
+
     it('every event type reaches the model with its facts (prompt carries the validated fields)', async () => {
         setStore(CFG);
         const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'A moment of grace.' } }) }));
