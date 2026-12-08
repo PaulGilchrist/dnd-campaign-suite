@@ -236,7 +236,6 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         gridCenterX, gridCenterY,
         getGridFromEvent,
         panning, handlePanStart, handlePanMove, handlePanEnd,
-        handleWheel,
         clientToSVG,
     } = useZoomPan(svgRef, {
         keyboardEnabled: viewMode !== '3d',
@@ -796,7 +795,6 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 onPointerMove={handleToolPointerMove}
                 onPointerUp={handleToolPointerUp}
                 onPointerLeave={handleToolPointerLeave}
-                onWheel={handleWheel}
                 onContextMenu={(e) => e.preventDefault()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={handleDrop}

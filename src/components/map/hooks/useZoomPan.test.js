@@ -546,3 +546,81 @@ describe('useZoomPan stored-view lane', () => {
     expect(onViewCommit).toHaveBeenLastCalledWith(3 * 0.8, 0, 0);
   });
 });
+
+// ── Non-passive window wheel listener (bug-indoor-map-meta-wheel-passive-preventdefault) ──
+// The old React `onWheel={handleWheel}` wiring (Map.jsx) ran inside React's
+// PASSIVE root wheel delegation: every metaKey wheel tick logged
+// "Unable to preventDefault inside passive event listener invocation." and the
+// browser's own Cmd+wheel page zoom was never suppressed. The hex twin
+// (hex-map/hooks/useZoomPan.js) proved the fix — a native window listener
+// registered { passive: false } behind an svg.contains Node-guard. These pins
+// own: the registration options + cleanup, preventDefault holding through the
+// REAL listener, the plain-wheel inert/un-prevented lane, and the silent
+// non-Node-target guard (mirrors the hex `window listener:` test).
+describe('useZoomPan non-passive wheel listener', () => {
+  it('registers wheel on window with { passive: false } and removes the same handler on unmount', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const { unmount } = renderHook(() => useZoomPan({ current: null }));
+    const reg = add.mock.calls.find(([type]) => type === 'wheel');
+    expect(reg).toBeTruthy();
+    expect(reg[2]).toEqual({ passive: false });
+    unmount();
+    const off = remove.mock.calls.find(([type]) => type === 'wheel');
+    expect(off).toBeTruthy();
+    expect(off[1]).toBe(reg[1]); // exact handler identity released — no leak
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('metaKey wheel over the svg: preventDefault HOLDS through the real listener and the zoom fires; plain wheel stays un-prevented and inert; window-target dispatch is a silent no-op', () => {
+    const nodeTarget = document.createElement('div');
+    document.body.appendChild(nodeTarget);
+    const svg = makeSvg();
+    // Faithful to the real DOM signature: Node targets only.
+    svg.contains = (t) => {
+      if (!(t instanceof Node)) {
+        throw new TypeError("Failed to execute 'contains' on 'Node': parameter 1 is not of type 'Node'.");
+      }
+      return t === nodeTarget;
+    };
+    const { result } = renderHook(() => useZoomPan({ current: svg }));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const uncaught = [];
+    const onError = (e) => uncaught.push(e.message);
+    window.addEventListener('error', onError);
+
+    // Window-target dispatch (a synthetic-harness-only shape — real wheel
+    // targets are always Nodes): the guard drops it BEFORE contains, so zero
+    // TypeErrors, nothing prevented, nothing zoomed.
+    const ghost = new WheelEvent('wheel', { deltaY: -30, metaKey: true, cancelable: true });
+    act(() => { window.dispatchEvent(ghost); });
+    expect(ghost.defaultPrevented).toBe(false);
+    expect(result.current.zoom).toBe(1);
+    expect(uncaught).toEqual([]);
+
+    // metaKey wheel on a Node inside the svg: preventDefault holds (pre-fix
+    // RED: passive-listener intervention per tick) and -30 crosses the strict
+    // ±20 accumulator threshold → exactly one 1.05 step.
+    const metaWheel = new WheelEvent('wheel', {
+      deltaY: -30, metaKey: true, clientX: 100, clientY: 100,
+      bubbles: true, cancelable: true,
+    });
+    act(() => { nodeTarget.dispatchEvent(metaWheel); });
+    expect(metaWheel.defaultPrevented).toBe(true);
+    expect(result.current.zoom).toBe(1.05);
+
+    // Plain wheel over the board stays fully inert and NOT prevented: the
+    // metaKey gate returns before preventDefault, so the page scrolls normally.
+    const plain = new WheelEvent('wheel', {
+      deltaY: -30, clientX: 100, clientY: 100, bubbles: true, cancelable: true,
+    });
+    act(() => { nodeTarget.dispatchEvent(plain); });
+    expect(plain.defaultPrevented).toBe(false);
+    expect(result.current.zoom).toBe(1.05);
+
+    window.removeEventListener('error', onError);
+    consoleError.mockRestore();
+    nodeTarget.remove();
+  });
+});

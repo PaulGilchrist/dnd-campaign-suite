@@ -252,6 +252,31 @@ function useZoomPan(svgRef, {
         setPanY(newPanY);
     }, [clientToSVG, markGesture]);
 
+    // The listener lives on `window` (not the svg's React onWheel) so it can
+    // be non-passive — preventDefault inside handleWheel is what stops the
+    // browser's own Cmd+wheel page zoom. React's root wheel listener is
+    // passive, where a preventDefault is ignored and logs a console
+    // intervention (the hex twin hex-map/hooks/useZoomPan.js documents and
+    // solves the identical hazard). The window scope also sidesteps a mount
+    // race: the <svg> may not exist yet when this effect runs, so the guard
+    // checks the live ref per event. The metaKey gate inside handleWheel is
+    // unchanged — a plain wheel still returns before preventDefault and
+    // scrolls the page normally.
+    useEffect(() => {
+        const onNativeWheel = (e) => {
+            const svg = svgRef.current;
+            if (!svg) return;
+            // `contains` throws a TypeError on non-Node targets — only a
+            // synthetic harness dispatch can target `window` (every real wheel
+            // gesture targets a Node), so ignore those events as the silent
+            // no-ops they already pretend to be.
+            if (!(e.target instanceof Node) || !svg.contains(e.target)) return;
+            handleWheel(e);
+        };
+        window.addEventListener('wheel', onNativeWheel, { passive: false });
+        return () => window.removeEventListener('wheel', onNativeWheel);
+    }, [svgRef, handleWheel]);
+
     useEffect(() => { zoomValueRef.current = zoom; }, [zoom]);
     useEffect(() => { panXValueRef.current = panX; }, [panX]);
     useEffect(() => { panYValueRef.current = panY; }, [panY]);

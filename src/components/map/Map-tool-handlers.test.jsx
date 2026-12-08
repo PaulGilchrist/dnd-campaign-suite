@@ -3,8 +3,9 @@
 // OWNED here: Map.jsx's SVG + toolbar dispatchers. Click tool button →
 // active-tool byte → EXACTLY ONE tool handler receives the pointerdown with
 // the container's live state args once, the other tool handlers zero;
-// unconditional spell/ruler fan-out; pointermove/up/leave/wheel fan-out
-// with exact bytes; native contextmenu/dragover preventDefault + drop
+// unconditional spell/ruler fan-out; pointermove/up/leave fan-out
+// with exact bytes (wheel is owned by the hook's non-passive window listener,
+// see useZoomPan.test.js); native contextmenu/dragover preventDefault + drop
 // wiring (#906 owns drop payload consumption); SSE combined-handler
 // routing byte — exact-payload mapSSE + spellOverlaySSE dispatch once each
 // (Map.test.jsx cites this lane as its owner for that byte);
@@ -424,7 +425,7 @@ describe('Map container - tool routing on pointerdown', () => {
         expect(handlers.rulerPointerDown).toHaveBeenCalledTimes(1);
     });
 
-    it('pointermove fans out to every tool handler with live container args; wheel routes to zoom', async () => {
+    it('pointermove fans out to every tool handler with live container args; the svg no longer owns a React wheel prop', async () => {
         const { container } = await act(async () => renderMap());
         const svg = container.querySelector('svg');
         fireEvent.pointerMove(svg, { button: 0 });
@@ -439,8 +440,13 @@ describe('Map container - tool routing on pointerdown', () => {
             MOVE, null, null, mockState.overlays, handlers.getGrid, handlers.clientToSVG, handlers.updateOverlay);
         expect(handlers.rulerPointerMove).toHaveBeenCalledWith(MOVE, false, null, null, handlers.getGrid);
 
+        // Wheel lane migrated to the hook's own non-passive WINDOW listener
+        // (bug-indoor-map-meta-wheel-passive-preventdefault): the React
+        // onWheel prop path is gone — a wheel over the svg must NOT reach the
+        // hook through Map.jsx wiring (the mocked hook registers no listener,
+        // so a call here would mean the prop path came back).
         fireEvent.wheel(svg, { deltaY: -100 });
-        expect(handlers.wheel).toHaveBeenCalledTimes(1);
+        expect(handlers.wheel).not.toHaveBeenCalled();
     });
 
     it('pointerup flushes the save and ends every tool lane with live args', async () => {
