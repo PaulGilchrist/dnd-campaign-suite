@@ -50,6 +50,7 @@ import Log from './components/log/Log.jsx';
 import Chronicle from './components/chronicle/Chronicle.jsx';
 import GMScreen from './components/gm-screen/GMScreen.jsx';
 import MusicPlayer from './components/music/MusicPlayer.jsx';
+import { NarrationProvider } from './components/narration/NarrationProvider.jsx';
 import CampaignAdmin from './components/campaign-admin/CampaignAdmin.jsx';
 import SavePromptModal from './components/common/SavePromptModal.jsx';
 import DeathSavePromptModal from './components/common/DeathSavePromptModal.jsx';
@@ -1372,6 +1373,16 @@ function App() {
           onSaveHiddenViews={saveHiddenViews}
           onHelpClick={() => setHelpOpen(true)}
            />
+        {/* Combat narration host (owner decision 2026-12-07): the audio lane
+            outlives EVERY view — the MusicPlayer persistence law below applies
+            to sound ("the view outlet unmounts views on switch, which used to
+            destroy the player and cut audio"): the provider mounts the
+            narration hook ONCE per campaign session, so damage rolled from a
+            monster card, a character sheet, or any other view still speaks.
+            The header button (NarrationControl) is a pure context consumer.
+            Mounted OUTSIDE the ErrorBoundary so a crash in another view
+            cannot kill narration — mirror of the MusicPlayer law. */}
+        <NarrationProvider campaignName={campaignName}>
         <ErrorBoundary resetKey={`${campaignName}|${activeView}`}>
         {/* onNavigate forwards the step's optional intent + target name (see the
             wave step in FirstSessionChecklist) — 'load' auto-opens the builder's
@@ -1474,6 +1485,7 @@ function App() {
           hiddenViews={hiddenViews}
         />
         </ErrorBoundary>
+        </NarrationProvider>
         {/* Persistent music player: mounted once per campaign and kept alive
             across view navigation (the view outlet above unmounts views on
             switch, which used to destroy the player and cut audio). The

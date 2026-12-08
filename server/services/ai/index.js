@@ -11,7 +11,7 @@
  * leaks to the browser.
  */
 import { chat, probe, isLocalEndpoint } from './providers/localProvider.js';
-import { buildRefereeMessages, parseRulingAnswer, buildDirectorMessages, parseIntentAnswer, buildWorldMessages, parseWorldAnswer, buildRecapMessages, parseRecapAnswer } from './promptBuilder.js';
+import { buildRefereeMessages, parseRulingAnswer, buildDirectorMessages, parseIntentAnswer, buildWorldMessages, parseWorldAnswer, buildRecapMessages, parseRecapAnswer, buildNarratorMessages, parseNarratorAnswer } from './promptBuilder.js';
 import { needsHumanRuling } from './schemas.js';
 import { lookupMonsterActions } from './monsterActions.js';
 import { buildStorySoFar } from './storyMemory.js';
@@ -250,6 +250,39 @@ export async function askSessionRecap({ campaign, session, aiConfig }) {
         code: 'AI_NEEDS_HUMAN',
         error: `The recap model never answered with a usable story (${lastError}) — nothing was posted`,
     };
+}
+
+/**
+ * Combat narration (combat-narration Phase 1, owner decision 2026-12-07) —
+ * one spoken sentence for one combat event. Deliberately leaner than the
+ * referee/director/world funnels:
+ *  - NO audit row — narration is ephemeral (spoken once, stored nowhere);
+ *    the other roles log because their proposals ride applied lanes.
+ *  - NO retry — the client aborts at ~4s and speaks its template sentence,
+ *    so a second server-side attempt would only orphan generation.
+ *  - Bounded server timeout (the client's abort is the primary bound; this
+ *    prevents a hung model outliving the moment it was asked for).
+ * Returns { ok, text? } or { ok:false, code: 'AI_OFF'|'AI_ERROR'|'AI_EMPTY', error? }.
+ */
+const NARRATION_TIMEOUT_MS = 20_000;
+
+export async function askNarrator({ event, aiConfig }) {
+    if (!aiConfigLive(aiConfig)) return { ok: false, code: 'AI_OFF' };
+    const messages = buildNarratorMessages({ event });
+    const cfgTimeout = Number.isFinite(aiConfig.timeoutMs) && aiConfig.timeoutMs > 0
+        ? Math.min(aiConfig.timeoutMs, NARRATION_TIMEOUT_MS)
+        : NARRATION_TIMEOUT_MS;
+    let content;
+    try {
+        // jsonMode:false — narration is plain prose, never a JSON envelope
+        // (matters on the ollama dialect, which would force format:'json').
+        content = await chat({ ...chatOpts(aiConfig), jsonMode: false, timeoutMs: cfgTimeout, messages });
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: `${e.code || 'ERROR'}: ${String(e.message || e).slice(0, 160)}` };
+    }
+    const result = parseNarratorAnswer(content);
+    if (result.ok) return { ok: true, text: result.text };
+    return { ok: false, code: 'AI_EMPTY', error: result.errors.join('; ') };
 }
 
 async function worldAudit(log, campaign, proposal, attempts) {

@@ -44,6 +44,40 @@ export async function askNpcDirector({ campaignName, creatureName }) {
     return data
 }
 
+/**
+ * Combat narration (owner decision 2026-12-07) — ONE spoken sentence for one
+ * validated combat event, for the initiative tracker's per-client narration.
+ * Ephemeral generation: the narrator hook falls back to its deterministic
+ * template line on ANY failure (code AI_OFF/AI_ERROR/throw/timeout) — the
+ * table never stalls on the model. Unlike askNpcDirector/askReferee this lane
+ * answers EVERY origin (the §12 localhost-authority exception is documented
+ * in server/routes/campaigns-ai-narrate.js); the abort bound below is the
+ * client half of the two-sided timeout law (allowed no-timers category:
+ * network fetch timeout).
+ * @returns {Promise<{ok:boolean, text?:string, code?:string, error?:string}>}
+ */
+export async function askAiNarrate({ campaignName, event, timeoutMs = 4000 }) {
+    const controller = new AbortController()
+    // Bounds the narration REQUEST only (a failed request, never a game
+    // decision) — the narrator falls back to its template line on abort.
+    const timeout = setTimeout(() => controller.abort(), timeoutMs) // fetch timeout
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/narrate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event }),
+            signal: controller.signal,
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: e.name === 'AbortError' ? 'narration timed out' : String(e.message || e) }
+    } finally {
+        clearTimeout(timeout)
+    }
+}
+
 /** §9.4 — ask the AI world keeper for campaign-consistent content (proposal only). */
 export async function askWorldKeeper({ campaignName, kind, focus = null }) {
     const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/world`, {

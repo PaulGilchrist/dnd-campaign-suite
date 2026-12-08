@@ -346,3 +346,131 @@ export function parseRecapAnswer(content) {
     if (text.length > RECAP_MAX_TEXT) return { ok: false, errors: [`recap.text must be ≤${RECAP_MAX_TEXT} chars`] };
     return { ok: true, text };
 }
+
+// ── Combat narration (combat-narration Phase 1, owner decision 2026-12-07) ──
+// Ephemeral spoken flavor for the initiative tracker's narration lane. Unlike
+// the referee/director/world roles this produces NO applied proposal and NO
+// audit row — the sentence is spoken once and stored nowhere — and it answers
+// in PLAIN TEXT (no JSON envelope): one spoken sentence is the most robust
+// shape for the reasoning-model lane (the playbook's empty-content warning is
+// worst under extraction protocols), and sanitizeNarrationLine is the
+// fail-closed validator — anything unusable falls back to the client's
+// template sentence, never a silent or mangled line.
+const NARRATION_MAX_CHARS = 220;
+
+const NARRATION_SYSTEM = `You are the narrator of a D&D combat tracker. You receive ONE combat event and speak it aloud at the table.
+
+NON-NEGOTIABLE RULES:
+1. Answer with ONE sentence only — present tense, vivid, concise (max ~25 words).
+2. Use the EXACT creature and spell names provided. Never invent names, outcomes, or details that are not in the event.
+3. Never change the mechanical truth — the numbers given are the result; you narrate them, never reroll or soften them.
+4. Plain prose only: no markdown, no quotation marks around the sentence, no emoji, no preamble like "Narrator:".`;
+
+// Emoji ranges the sanitizer strips as a belt (the prompt already forbids them).
+// The variation selector is a standalone alternative — FE0F inside a character
+// class trips no-misleading-character-class. Mirrored client-side in
+// src/services/ui/narrationService.js.
+const NARRATION_EMOJI = /[\u{1F300}-\u{1FAFF}]|[\u{2600}-\u{27BF}]|\u{FE0F}/gu;
+
+function deathSaveResultPhrase(event) {
+    if (event.result === 'stable') return 'stabilized — three death save successes';
+    if (event.result === 'dead') return 'perished — three death save failures';
+    if (event.result === 'removed') return 'the dying condition removed';
+    if (event.roll != null) {
+        if (event.isNatural20) return `natural 20 on the save (rolled ${event.roll}) — stabilized`;
+        if (event.isNatural1) return `natural 1 on the save (rolled ${event.roll}) — double failure`;
+        return `${event.success ? 'success' : 'failure'} (rolled ${event.roll})`;
+    }
+    return event.success ? 'success' : 'failure';
+}
+
+function damageFacts(event) {
+    const source = event.sourceName ? ` Source: ${event.sourceName}.` : '';
+    const hp = event.currentHp != null && event.maxHp != null ? ` The target now has ${event.currentHp} of ${event.maxHp} hit points.` : '';
+    // 0-HP vocabulary is TYPE-SPLIT (ZA 2026-11-23, mirrored from
+    // logService.hpThresholdClause): monsters are defeated, players fall
+    // unconscious — the narrator never mixes the vocabularies.
+    const down = event.threshold === 'dead' || event.currentHp === 0 || event.isUnconscious === true;
+    let threshold = '';
+    if (event.threshold === 'bloodied') {
+        threshold = ' The target is bloodied.';
+    } else if (down) {
+        threshold = event.isPlayer
+            ? ' The target has fallen unconscious at 0 hit points.'
+            : ' The target is down at 0 hit points — defeated.';
+    }
+    let absorbed = '';
+    if (event.fullyAbsorbed) {
+        absorbed = " All of it was absorbed by temporary HP — the target's hit points did not change.";
+    } else if (event.tempHpAbsorbed) {
+        absorbed = ` ${event.tempHpAbsorbed} of it was absorbed by temporary HP.`;
+    }
+    return `Event: damage. Target: ${event.targetName}. Amount: ${event.amount} damage.${source}${threshold}${absorbed}${hp}`;
+}
+
+function narrationFacts(event) {
+    switch (event.type) {
+        case 'round':
+            return `Event: round start. Round: ${event.round}.`;
+        case 'turn':
+            return `Event: turn start. Creature whose turn begins: ${event.creatureName}. Round: ${event.round}.`;
+        case 'damage':
+            return damageFacts(event);
+        case 'healing':
+            return event.temporary
+                ? `Event: temporary HP gained. Target: ${event.targetName}. Amount: ${event.amount} temporary hit points.${event.sourceName ? ` Source: ${event.sourceName}.` : ''}`
+                : `Event: healing. Target: ${event.targetName}. Amount: ${event.amount} hit points recovered.${event.sourceName ? ` Source: ${event.sourceName}.` : ''}`;
+        case 'spell':
+            return `Event: spell cast. Caster: ${event.casterName}. Spell: ${event.spellName}.${event.targetName ? ` Target: ${event.targetName}.` : ''}`;
+        case 'deathSave':
+            return `Event: death saving throw. Creature: ${event.creatureName}. Result: ${deathSaveResultPhrase(event)}.`;
+        case 'encounter':
+            return `Event: encounter ${event.action}.${event.encounterName ? ` Encounter: ${event.encounterName}.` : ''}`;
+        default:
+            return null; // the route validator never lets an unknown type through — honest null, never a guess
+    }
+}
+
+/**
+ * Build chat messages for one combat narration request. The event must
+ * already be validated + normalized by the route (campaigns-ai-narrate.js).
+ * @param {{ event: object }} args
+ */
+export function buildNarratorMessages({ event }) {
+    const facts = narrationFacts(event);
+    return [
+        { role: 'system', content: NARRATION_SYSTEM },
+        { role: 'user', content: facts ?? `Event: ${JSON.stringify(event).slice(0, 400)}` },
+    ];
+}
+
+/**
+ * Sanitize a raw model answer into one speakable line, or null when unusable
+ * (empty, fence-only, or a ramble past the cap — the client's template
+ * sentence speaks instead). Mirrored client-side in
+ * src/services/ui/narrationService.js (server cannot import from src/).
+ */
+export function sanitizeNarrationLine(raw) {
+    if (typeof raw !== 'string') return null;
+    const text = raw
+        .replace(/```[a-zA-Z0-9_-]*\n?/g, ' ')   // code-fence markers (inner prose stays)
+        .replace(/[*_`#>]/g, ' ')                 // markdown emphasis/heading/quote markers
+        .replace(NARRATION_EMOJI, '')             // emoji belt
+        .replace(/\s+/g, ' ')
+        .trim()
+        // Anchored strips run AFTER the collapse — a fence/markdown replacement
+        // leaves leading whitespace that would otherwise defeat the ^ anchors.
+        .replace(/^narrator\s*:\s*/i, '')         // preamble label
+        .replace(/^["'“”]+|["'“”]+$/g, '')        // wrapping quotes
+        .trim();
+    if (!text) return null;
+    if (text.length > NARRATION_MAX_CHARS) return null; // fail closed to the template, never a truncated ramble
+    return text;
+}
+
+/** Parse a narration answer: one clean spoken line or an honest refusal. */
+export function parseNarratorAnswer(content) {
+    const text = sanitizeNarrationLine(content);
+    if (!text) return { ok: false, errors: ['narration line empty or unusable after sanitizing'] };
+    return { ok: true, text };
+}

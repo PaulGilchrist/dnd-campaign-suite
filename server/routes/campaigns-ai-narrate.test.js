@@ -1,0 +1,206 @@
+// Combat narration lane (combat-narration Phase 1, owner decision 2026-12-07) —
+// the aiConfig hard gate, the any-origin exception, event validation, honest
+// degradation ({ok:false} never stalls the table), and the ephemeral law
+// (ZERO log writes — narration is spoken once and stored nowhere).
+import { request } from '../test-utils/localhostSupertest.js';
+import express from 'express';
+
+vi.mock('../utils/changeData.js', () => ({
+    warnIfNewTopLevelKey: vi.fn(),
+    characterChangeData: new Map(),
+    publish: vi.fn(),
+}));
+// services/ai/index.js pulls storyMemory/recapContext, which read the log
+// slice through log.js — the mock must supply every named export the real
+// module offers here, or the import boundary throws (campaigns-ai.test.js law).
+vi.mock('./log.js', () => ({
+    addEntry: vi.fn(() => ({})),
+    loadLog: vi.fn(() => []),
+    activeSessionName: vi.fn(() => null),
+}));
+
+import { characterChangeData } from '../utils/changeData.js';
+import { addEntry } from './log.js';
+import campaignsAiNarrate from './campaigns-ai-narrate.js';
+
+function createTestApp() {
+    const app = express();
+    app.use(express.json());
+    app.use(campaignsAiNarrate);
+    return app;
+}
+
+const CFG = { endpoint: 'http://localhost:11434', model: 'llama3.1:8b', mode: 'suggest' };
+const NARRATE_URL = '/api/campaigns/test-campaign/ai/narrate';
+
+function setStore(aiConfig) {
+    characterChangeData.set('test-campaign', { aiConfig });
+}
+
+// ollama-dialect answer shape (endpoint carries no /v1 → inferProvider 'ollama').
+function stubModel(content) {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content } }) })));
+}
+
+function post(app, body, headers = {}) {
+    let test = request(app).post(NARRATE_URL);
+    for (const [name, value] of Object.entries(headers)) test = test.set(name, value);
+    return test.send(body);
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    characterChangeData.set('test-campaign', {});
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('POST /ai/narrate — the aiConfig hard gate', () => {
+    it('unconfigured ⇒ 403, zero provider traffic', async () => {
+        const fetchFn = vi.fn();
+        vi.stubGlobal('fetch', fetchFn);
+        const res = await post(createTestApp(), { event: { type: 'round', round: 1 } });
+        expect(res.status).toBe(403);
+        expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it("mode 'off' ⇒ 403 (a player can never summon the model on an AI-off campaign)", async () => {
+        setStore({ ...CFG, mode: 'off' });
+        const res = await post(createTestApp(), { event: { type: 'round', round: 1 } });
+        expect(res.status).toBe(403);
+    });
+});
+
+describe('POST /ai/narrate — the any-origin exception (owner 2026-12-07)', () => {
+    it('non-localhost Host header still gets 200 — narration is a per-client listening choice', async () => {
+        setStore(CFG);
+        stubModel('Round 2 begins.');
+        const res = await post(createTestApp(), { event: { type: 'round', round: 2 } }, { Host: '192.168.0.44:5173' });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ ok: true, text: 'Round 2 begins.' });
+    });
+
+    it('localhost origin behaves identically', async () => {
+        setStore(CFG);
+        stubModel("The goblin's turn.");
+        const res = await post(createTestApp(), { event: { type: 'turn', creatureName: 'Goblin', round: 1 } });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ ok: true, text: "The goblin's turn." });
+    });
+});
+
+describe('POST /ai/narrate — event validation', () => {
+    beforeEach(() => { setStore(CFG); stubModel('unused'); });
+
+    it('missing body ⇒ 400 naming the valid types', async () => {
+        const res = await post(createTestApp(), {});
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain('round, turn, damage, healing, spell, deathSave, encounter');
+    });
+
+    it('unknown type ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'telepathy' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('damage without targetName/amount ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'damage', amount: 7 } });
+        expect(res.status).toBe(400);
+    });
+
+    it('negative damage amount ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'damage', targetName: 'Goblin', amount: -3 } });
+        expect(res.status).toBe(400);
+    });
+
+    it('oversized name (>120 chars) ⇒ 400 — never silently truncated', async () => {
+        const res = await post(createTestApp(), { event: { type: 'turn', creatureName: 'x'.repeat(121), round: 1 } });
+        expect(res.status).toBe(400);
+    });
+
+    it('deathSave with no outcome signal ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'deathSave', creatureName: 'Thorin' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('encounter with an action outside started/completed ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'encounter', action: 'joined' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('unknown extra fields are dropped while the canonical legs ride the prompt', async () => {
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'The shield drinks the blow.' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        const res = await post(createTestApp(), {
+            event: { type: 'damage', targetName: 'ElderPaladin', amount: 0, tempHpAbsorbed: 8, fullyAbsorbed: true, isPlayer: true, injected: 'evil' },
+        });
+        expect(res.status).toBe(200);
+        const sentBody = JSON.parse(fetchFn.mock.calls[0][1].body);
+        const userMessage = sentBody.messages.find((m) => m.role === 'user').content;
+        expect(userMessage).toContain('absorbed by temporary HP');
+        expect(JSON.stringify(sentBody.messages)).not.toContain('evil');
+    });
+});
+
+describe('POST /ai/narrate — honest degradation', () => {
+    it('model down ⇒ 200 {ok:false, code:AI_ERROR} (the client speaks its template)', async () => {
+        setStore(CFG);
+        vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
+        const res = await post(createTestApp(), { event: { type: 'round', round: 1 } });
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ ok: false, code: 'AI_ERROR' });
+    });
+
+    it('empty model content ⇒ AI_ERROR', async () => {
+        setStore(CFG);
+        stubModel('   ');
+        const res = await post(createTestApp(), { event: { type: 'round', round: 1 } });
+        expect(res.body).toMatchObject({ ok: false, code: 'AI_ERROR' });
+    });
+
+    it('ramble past the 220-char cap ⇒ AI_EMPTY (fail closed to the template, never a truncated line)', async () => {
+        setStore(CFG);
+        stubModel('word '.repeat(60));
+        const res = await post(createTestApp(), { event: { type: 'round', round: 1 } });
+        expect(res.body).toMatchObject({ ok: false, code: 'AI_EMPTY' });
+    });
+});
+
+describe('POST /ai/narrate — the ephemeral law + sanitizing', () => {
+    it('sanitizes markdown-wrapped answers and writes ZERO log rows', async () => {
+        setStore(CFG);
+        stubModel('**The goblin** shrieks as your shield drinks the blow — 7 damage!');
+        const res = await post(createTestApp(), {
+            event: { type: 'damage', targetName: 'Goblin', amount: 7, sourceName: 'ElderPaladin', threshold: 'bloodied' },
+        });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ ok: true, text: 'The goblin shrieks as your shield drinks the blow — 7 damage!' });
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('every event type reaches the model with its facts (prompt carries the validated fields)', async () => {
+        setStore(CFG);
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'A moment of grace.' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        const events = [
+            { type: 'round', round: 2 },
+            { type: 'turn', creatureName: 'Goblin', round: 2 },
+            { type: 'damage', targetName: 'Thorin', amount: 12, threshold: 'dead', currentHp: 0, maxHp: 12 },
+            { type: 'damage', targetName: 'ElderPaladin', amount: 0, tempHpAbsorbed: 8, fullyAbsorbed: true, isPlayer: true },
+            { type: 'damage', targetName: 'Goblin', amount: 5, tempHpAbsorbed: 3, threshold: 'bloodied' },
+            { type: 'healing', targetName: 'Thorin', amount: 5 },
+            { type: 'healing', targetName: 'Thorin', amount: 5, temporary: true },
+            { type: 'spell', casterName: 'Gandalf', spellName: 'Fire Bolt', targetName: 'Goblin' },
+            { type: 'deathSave', creatureName: 'Thorin', success: false, roll: 6 },
+            { type: 'deathSave', creatureName: 'Thorin', result: 'stable' },
+            { type: 'encounter', action: 'started', encounterName: 'Orc Ambush' },
+            { type: 'encounter', action: 'completed' },
+        ];
+        for (const event of events) {
+            const res = await post(createTestApp(), { event });
+            expect(res.status).toBe(200);
+            expect(res.body.ok).toBe(true);
+        }
+        expect(fetchFn).toHaveBeenCalledTimes(events.length);
+    });
+});

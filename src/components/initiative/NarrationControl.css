@@ -1,0 +1,35 @@
+/* Combat narration control (Phase 1, owner decision 2026-12-07) — the
+   initiative-header cycle button. Tokens mirror the in-tracker
+   .tv-toggle-button (Initiative.css:1246) for app consistency; the active
+   gold matches the tv-toggle-on treatment. .narration-ai-down is the honest
+   AI-unreachable face: still active, but error-toned — template lines will
+   speak (the tooltip names it). Scoped to .initiative; no !important. */
+
+.initiative .narration-control {
+    padding: 8px 14px;
+    font-size: 0.9em;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    color: var(--color-text);
+    background-color: var(--background-color-button-secondary);
+    border: 1px solid var(--border-color, #444);
+    transition: background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.initiative .narration-control:hover {
+    background-color: var(--background-color-button-secondary-hover);
+}
+
+.initiative .narration-control.narration-mode-os,
+.initiative .narration-control.narration-mode-ai {
+    color: #ffcc00;
+    border-color: #ffcc00;
+    box-shadow: 0 0 8px rgba(255, 204, 0, 0.35);
+}
+
+.initiative .narration-control.narration-ai-down {
+    color: var(--color-error);
+    border-color: var(--color-error);
+    box-shadow: none;
+}

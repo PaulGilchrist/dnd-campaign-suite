@@ -48,6 +48,7 @@ import PartyPresenceButton from './PartyPresenceButton.jsx'
 import FriendlyFireConfirmModal from './FriendlyFireConfirmModal.jsx'
 import ClearCombatConfirmModal from './ClearCombatConfirmModal.jsx'
 import TvToggleButton from './TvToggleButton.jsx'
+import NarrationControl from './NarrationControl.jsx'
 import TvNextUpStrip from './TvNextUpStrip.jsx'
 import TvRollPanel from './TvRollPanel.jsx'
 import TvMusicTransport from './TvMusicTransport.jsx'
@@ -1123,6 +1124,18 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
                  <h4>Initiative (round {combatSummary.round})</h4>
                  {tvMode && <TvMusicTransport campaignName={campaignName} isLocalhost={isLocalhost} />}
                  <TvToggleButton tvMode={tvMode} onToggle={toggleTvMode} />
+                 {/* Combat narration (owner decision 2026-12-07): per-client
+                     listening choice — renders for EVERY origin (GM and LAN
+                     visitors), deliberately OUTSIDE the isLocalhost gate that
+                     wraps GmTrackerToolbar below. TV-ON hides it with the rest
+                     of the tracker OPERATION cluster (owner decision
+                     2026-11-23 display-only tier — the header whitelist face
+                     pinned by Initiative.tv.test.jsx); the AUDIO itself is
+                     app-level (NarrationProvider above the view outlet) and
+                     keeps speaking in TV mode and across view switches.
+                     Default off; the mode is a per-client UI pref, never game
+                     state. Pure context consumer — no props. */}
+                 {!tvMode && <NarrationControl />}
              </div>
              {/* GM Copilot monster tip (Phase 1) — GM screens only, never the
                  TV layer (both gates live inside the hoisted helper, keeping
