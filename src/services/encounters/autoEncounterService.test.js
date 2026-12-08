@@ -142,6 +142,15 @@ describe('autoEncounters armed', () => {
             [{ index: 'goblin', name: 'Goblin', armor_class: 15, hit_points: 7, initiative: 2, qty: 2 }],
             CHARACTERS,
             CN,
+            // Encounter-seam opener (owner ruling 2026-12-08): the accept rides
+            // its started row into the replace's atomic companion — event
+            // title as the encounter name, `N× Name` roster labels.
+            {
+                type: 'encounter',
+                action: 'started',
+                encounterName: 'Ambush on the road',
+                monsters: ['2x Goblin'],
+            },
         );
         // Phase move (contract owned by sessionService #1021; here just the seam).
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'sessionState',
@@ -235,6 +244,8 @@ describe('autoEncounters armed', () => {
         expect(r).toEqual({ started: true });
         expect(loadEncounterToInitiative).toHaveBeenCalledWith(
             [{ index: 'wolf', name: 'Wolf', armor_class: 13, hit_points: 11, qty: 1 }], [], CN,
+            // Title-less event ⇒ the honest 'Auto-encounter' fallback name.
+            { type: 'encounter', action: 'started', encounterName: 'Auto-encounter', monsters: ['1x Wolf'] },
         );
         expect(err).toHaveBeenCalledWith('[autoEncounter] unknown monster index/name: ghost — skipped');
         const auto = logs.find((l) => l.automationType === 'auto_encounter_started');

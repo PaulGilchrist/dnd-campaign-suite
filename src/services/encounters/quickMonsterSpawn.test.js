@@ -138,13 +138,24 @@ describe('quickSpawnMonster — spawn through the shared encounter-join lane', (
   it('logs one EB-shaped encounter/joined row (N× Name roster) after per-creature initiative rows', async () => {
     await quickSpawnMonster(GOBLIN, 5, [], 'test-campaign');
 
-    const joined = loggedEntry(e => e.type === 'encounter');
+    const joined = loggedEntry(e => e.action === 'joined');
     expect(joined).toEqual({
       type: 'encounter',
       action: 'joined',
       encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
       monsters: ['5x Goblin'],
     });
+    // Encounter-seam opener (owner ruling 2026-12-08): the foes-free pre-read
+    // board means this spawn OPENS the seam — a started row with the same
+    // disclosure shape rides the companion just before the joined row.
+    const started = loggedEntry(e => e.action === 'started');
+    expect(started).toEqual({
+      type: 'encounter',
+      action: 'started',
+      encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
+      monsters: ['5x Goblin'],
+    });
+    expect(loggedEntry(e => e.type === 'encounter')).toBe(started);
     // Initiative disclosure: exactly one roll row per spawned instance — all
     // trio rows ride the ONE board POST companion (no per-row POSTs exist).
     const companion = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[3].logEntries;

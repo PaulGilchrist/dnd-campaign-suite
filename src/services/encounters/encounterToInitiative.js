@@ -8,6 +8,7 @@ import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from './combatData.
 import { resolveMonsterIRV } from '../npcs/monsterIrvUtils.js';
 import { monsterSpeedToFeet } from '../combat/turnState.js';
 import { clearAllPendingOas } from '../combat/pendingOpportunityAttacks.js';
+import { isBareNpcPlaceholder } from '../combat/npcPlaceholder.js';
 
 export function getMonsterSaveBonuses(monster) {
   const map = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
@@ -108,6 +109,28 @@ function buildPartyFanOutEntry(combatSummary, characters) {
         characterName: 'Party',
         description: `Party joined initiative (${memberCount} members) — the saved PC party is seeded onto the tracker with the encounter.`,
         timestamp: Date.now(),
+    };
+}
+
+// Encounter seam opener (owner ruling 2026-12-08, bug-encounter-seam-never-
+// stamped-in-live-play): the first real foes joining a foe-free board OPEN the
+// narrative encounter seam — the Log trophy chrome (LogEncounterEntry), the
+// Chronicle beats (chronicleService STORY_ENCOUNTER_ACTIONS) and the narrator
+// (narrationService encounterDescriptor) all render/speak `encounter|started`
+// rows and previously had NO live producer. The row mirrors the producer's
+// `joined` disclosure shape (encounterName + `N× Name` labels — the renderer's
+// showMonsters leg) and rides the SAME board-write companion, so it commits
+// atomically with the board it opens. A reinforcements join onto a board that
+// already carries foes does NOT re-open the seam: one started row per
+// encounter. The foe classifier is the CLEAR BANK'S OWN law (confirmClear in
+// createCreatureHandlers.js): bare "+NPC" placeholders are bookkeeping slots,
+// monsters and summons count.
+function buildEncounterStartedEntry(joinLogEntry) {
+    return {
+        type: 'encounter',
+        action: 'started',
+        encounterName: joinLogEntry.encounterName,
+        monsters: joinLogEntry.monsters,
     };
 }
 
@@ -235,7 +258,12 @@ async function commitReplacedBoard(combatSummary, stampedEntries, campaignName, 
     setCombatSummaryCacheIfCurrent(combatSummary, campaignName);
 }
 
-export async function loadEncounterToInitiative(selectedMonsters, characters, campaignName) {
+// `encounterLogEntry` (optional): the producer's seam row for a WHOLE-BOARD
+// new combat (auto-encounter passes its `encounter/started` opener — an
+// initiative re-roll IS a new encounter, so unlike a reinforcements join it
+// always opens the seam). Like the join lane's rows it rides the board write's
+// companion and commits atomically with the replaced board.
+export async function loadEncounterToInitiative(selectedMonsters, characters, campaignName, encounterLogEntry = null) {
     const { creatures, npcRollResults } = await expandMonstersToCreatures(selectedMonsters, characters, campaignName);
     creatures.sort((a, b) => b.initiative - a.initiative);
 
@@ -248,6 +276,7 @@ export async function loadEncounterToInitiative(selectedMonsters, characters, ca
     // the historical byte contract.)
     const logEntries = npcRollResults
         .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
+    if (encounterLogEntry) logEntries.unshift(encounterLogEntry);
     // The companion rides a direct POST (not logService.addEntry), so it pays
     // the same stampAuditText funnel the per-row lane applied (log POST
     // schema-gate law: every direct /log-shaped writer stamps its own rows).
@@ -390,6 +419,10 @@ async function joinMonstersAttempt(selectedMonsters, characters, campaignName, j
     // their audit trios onto one last-write-wins board
     // (bug-two-tab-quick-spawn-lost-update-audit-divergence).
     const baseVersion = Number(combatSummary.boardVersion) || 0;
+    // Seam-open gate (see buildEncounterStartedEntry): evaluated on the
+    // PRE-join board — reinforcements onto a live encounter never re-open it.
+    const boardHadFoes = combatSummary.creatures.some(
+        c => c.type === 'npc' && !isBareNpcPlaceholder(c));
 
     const npcRollResults = [];
 
@@ -479,7 +512,10 @@ async function joinMonstersAttempt(selectedMonsters, characters, campaignName, j
         .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
     const partyEntry = buildPartyFanOutEntry(combatSummary, characters);
     if (partyEntry) logEntries.push(partyEntry);
-    if (joinLogEntry) logEntries.push(joinLogEntry);
+    if (joinLogEntry) {
+        if (!boardHadFoes) logEntries.push(buildEncounterStartedEntry(joinLogEntry));
+        logEntries.push(joinLogEntry);
+    }
     // The companion rides a direct POST (not logService.addEntry), so it pays
     // the same stampAuditText funnel the per-row lane applied (log POST
     // schema-gate law: every direct /log-shaped writer stamps its own rows).

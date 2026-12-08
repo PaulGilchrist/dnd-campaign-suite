@@ -49,6 +49,21 @@ async function hydrateRoster(groups) {
     return selected;
 }
 
+// Encounter seam opener (owner ruling 2026-12-08, bug-encounter-seam-never-
+// stamped-in-live-play): an auto-encounter is a whole-board new combat — the
+// initiative re-roll IS the seam — so the accept opens the narrative seam
+// with the event title as the encounter name. The row rides the replace's
+// atomic logEntries companion (loadEncounterToInitiative). Hoisted builder,
+// matching the module's refusal-gate precedent.
+function buildAutoEncounterStartedEntry(event, selected) {
+    return {
+        type: 'encounter',
+        action: 'started',
+        encounterName: event.title || 'Auto-encounter',
+        monsters: selected.map((m) => `${m.qty}x ${m.name}`),
+    };
+}
+
 export async function autoStartEncounterFromEvent({ campaignName, event, characters = [], battleMapName = null }) {
     if (!campaignName || !event) return { started: false, reason: 'no campaign/event' };
     const flags = resolveEnforcement(getRuntimeValue('campaign', 'enforcement', campaignName));
@@ -59,7 +74,8 @@ export async function autoStartEncounterFromEvent({ campaignName, event, charact
     const selected = await hydrateRoster(groups);
     if (selected.length === 0) return { started: false, reason: 'no hydratable monsters' };
 
-    const { combatSummary } = await loadEncounterToInitiative(selected, characters, campaignName);
+    const { combatSummary } = await loadEncounterToInitiative(
+        selected, characters, campaignName, buildAutoEncounterStartedEntry(event, selected));
     await setSessionPhase({
         campaignName,
         phase: 'encounter',

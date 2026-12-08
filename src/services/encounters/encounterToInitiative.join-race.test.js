@@ -107,7 +107,12 @@ describe('addMonstersToInitiative — two-tab simultaneous join race (bug-two-ta
     // 2 joined rows. The rejected attempt's trio (rolled init 11) never landed.
     expect(server.log.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
     expect(server.log.filter((e) => e.type === 'automation')).toHaveLength(2);
-    expect(server.log.filter((e) => e.type === 'encounter')).toHaveLength(2);
+    // Encounter rows: 2 joined + exactly ONE started — both racers computed
+    // their gate off the foe-free board, but the loser's first trio 409'd with
+    // nothing committed, and its retry onto the foed board never re-opens the
+    // seam (seam-open gate, owner ruling 2026-12-08).
+    expect(server.log.filter((e) => e.type === 'encounter')).toHaveLength(3);
+    expect(server.log.filter((e) => e.action === 'started')).toHaveLength(1);
     // INVARIANT: every initiative roll row matches a SURVIVING board row — no
     // chronicle row for a creature the board never kept.
     const survivingInitiatives = new Set(

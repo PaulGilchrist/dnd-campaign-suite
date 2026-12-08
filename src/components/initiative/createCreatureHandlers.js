@@ -2,7 +2,7 @@ import { cloneDeep } from 'lodash'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { getAllyList } from '../../hooks/useAllySelection.js'
 import storage from '../../services/ui/storage.js'
-import { addEntry } from '../../services/ui/logService.js'
+import { addEntry, getLog } from '../../services/ui/logService.js'
 import { clearDeathSavePrompt, sendDeathSavePrompt } from '../../services/combat/conditions/savePromptService.js'
 import utils from '../../services/ui/utils.js'
 import { clearCombat, setInitiative, renameNpc, setTarget, removeNpc, addNpc, mergeCombatSummaryWithCharacters } from '../../services/encounters/initiativeService.js'
@@ -11,6 +11,7 @@ import { applyPresenceChanges, isCreaturePresent } from '../../services/combat/c
 import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js'
 import { setSessionPhase } from '../../services/combat/sessionService.js'
 import { autoAwardCombatRewards } from '../../services/items/autoRewardService.js'
+import { resolveLootEncounterName } from '../../services/items/lootGenerator.js'
 import { maybeGrantThiefsReflexesSecondTurn } from '../../services/combat/thiefsReflexesService.js'
 import { vanishSummonAtZeroHp } from '../../services/combat/summons/summonedCreatureService.js'
 import { breakHypnoticPatternOnDamage } from '../../services/rules/features/hypnoticPatternService.js'
@@ -210,6 +211,74 @@ function logBoardEviction(campaignName, latchesEvicted, foesEvicted) {
 }
 
 /**
+ * Encounter-completed seam (owner ruling 2026-12-08, bug-encounter-seam-never-
+ * stamped-in-live-play): the Clear victory ceremony CLOSES the narrative seam
+ * the join lane opened, so the Chronicle composes an "Encounter Completed"
+ * beat, the Log renders its trophy leg (LogEncounterEntry 'completed') and the
+ * narrator speaks the seam. It fires ONLY for a celebrated clear over a board
+ * that carried real foes — the same IMP-1 attack-evidence gate as the banner
+ * (a silent prep tidy mints zero seam rows). The row carries the SAME honest
+ * bank the banner reads (rounds/foes/defeated/survivors/partySize/wipe, keys
+ * mirroring the lastCombatResult stamp) and an xpPerChar ONLY where rewards
+ * actually paid out during this board generation: the Clear-seam auto-reward
+ * lane hands its result to the caller, while the manual loot panel has already
+ * written its `loot_awarded` row — the scan takes the newest award stamped
+ * after the generation floor (the previous clear's stamp, or this encounter's
+ * `started` row whenever it is fresher), so a weeks-old award never rides
+ * tonight's close. encounterName follows the loot-ledger name law
+ * (resolveLootEncounterName): the board's saved-encounter stamp or the
+ * generic 'Combat' label. Fire-and-forget post-ack, same shape as
+ * logBoardEviction.
+ */
+async function logEncounterCompleted({ campaignName, closingSummary, bank, previousStamp, autoReward }) {
+    let xpPerChar = autoReward && autoReward.awarded ? autoReward.xpPerChar : null
+    if (xpPerChar == null) {
+        let log
+        try {
+            log = await getLog(campaignName)
+        } catch (e) {
+            console.error('[confirmClear:encounter-completed] loot-award scan failed:', e)
+        }
+        if (Array.isArray(log)) {
+            const stampOf = (e) => Number(e?.timestamp) || 0
+            const floor = Math.max(
+                Number(previousStamp?.stamp) || 0,
+                ...log.filter((e) => e?.type === 'encounter' && e?.action === 'started').map(stampOf),
+            )
+            const awarded = log.filter(
+                (e) => e?.type === 'encounter' && e?.action === 'loot_awarded' && stampOf(e) > floor)
+            if (awarded.length > 0) {
+                xpPerChar = awarded.reduce((a, b) => (stampOf(b) >= stampOf(a) ? b : a)).xpPerChar
+            }
+        }
+    }
+    return addEntry(campaignName, {
+        type: 'encounter',
+        action: 'completed',
+        encounterName: resolveLootEncounterName(closingSummary),
+        xpPerChar: Number.isFinite(xpPerChar) ? xpPerChar : 0,
+        ...bank,
+    })
+}
+
+// Seam-close wiring for confirmClear (hoisted to keep the clear ceremony under
+// the complexity ceiling — same-family precedent as the builders above): chain
+// the completed row AFTER the auto-reward lane so an at-clear payout's
+// xpPerChar rides the row; a reward FAILURE logs loudly but never swallows
+// the seam close. Non-celebrated clears and foes-free tidies keep the
+// historical silent lane (zero seam rows).
+function closeEncounterSeam(closingRewards, celebrated, foeCount, seamArgs) {
+    if (!celebrated || foeCount === 0) {
+        closingRewards.catch((e) => { console.error('[handleClear:auto-rewards]', e) })
+        return
+    }
+    closingRewards
+        .catch((e) => { console.error('[handleClear:auto-rewards]', e); return null })
+        .then((reward) => logEncounterCompleted({ ...seamArgs, autoReward: reward })
+            .catch((e) => { console.error('[handleClear:encounter-completed]', e) }))
+}
+
+/**
  * Creates creature operation handlers for the initiative component.
  */
 export function createCreatureHandlers({
@@ -356,14 +425,19 @@ export function createCreatureHandlers({
         const previousStamp = getRuntimeValue('campaign', 'lastCombatResult')
         const celebrated = !!attackEvidence
             && attackEvidence !== (previousStamp?.attackEvidence ?? null)
-        setRuntimeValue('campaign', 'lastCombatResult', {
-            stamp: Date.now(),
+        // The honest closing bank — ONE object feeds both the banner's
+        // lastCombatResult stamp and the encounter|completed seam row below.
+        const bank = {
             rounds: closingSummary.round ?? 1,
             foes: foeRows.length,
             defeated: defeatedFoes,
             survivors,
             partySize: playerRows.length,
             wipe: playerRows.length > 0 && survivors === 0,
+        }
+        setRuntimeValue('campaign', 'lastCombatResult', {
+            stamp: Date.now(),
+            ...bank,
             celebrated,
             attackEvidence,
         }, campaignName)
@@ -419,9 +493,15 @@ export function createCreatureHandlers({
         clearAllPendingOas(campaignName)
         // L5 §10.3: with enforcement.autoRewards on, the closed encounter
         // awards loot + split XP through normal character management.
-        // Off ⇒ zero writes (the loot panel stays the only lane).
-        autoAwardCombatRewards({ campaignName, combatSummary: closingSummary, characters })
-            .catch((e) => { console.error('[handleClear:auto-rewards]', e) })
+        // Off ⇒ zero writes (the loot panel stays the only lane). The
+        // encounter-completed seam chains onto this lane (see
+        // closeEncounterSeam — owner ruling 2026-12-08).
+        closeEncounterSeam(
+            autoAwardCombatRewards({ campaignName, combatSummary: closingSummary, characters }),
+            celebrated,
+            foeRows.length,
+            { campaignName, closingSummary, bank, previousStamp },
+        )
     }
 
     const handleInitiativeChange = function handleInitiativeChange(creatureName, value) {

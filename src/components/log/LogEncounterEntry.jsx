@@ -11,10 +11,20 @@ import { formatTimestamp } from './log-utils.js';
 //                   producers suppress the duplicate lootItems list when the
 //                   sibling type:'loot' row already owns the per-line record;
 //                   legacy rows WITH lootItems still render below. Rewards leg.
-//   'started'     legacy/test vocabulary — no live src producer found in this census
-//                   (log-test-utils.jsx enc() default); leg bytes preserved byte-exact.
-//   'completed'   legacy/test vocabulary — no live src producer found; owns the
-//                   trophy/xp/loot end leg; fa-trophy stays reserved for completion.
+//   'started'       Encounter-seam opener (owner ruling 2026-12-08, wired by
+//                   bug-encounter-seam-never-stamped-in-live-play):
+//                   encounterToInitiative.js joinMonstersAttempt stamps it as
+//                   the FIRST foes join a foe-free board (Quick spawn / EB
+//                   Join; reinforcements never re-open the seam) and
+//                   loadEncounterToInitiative carries the auto-encounter
+//                   accept's opener (autoEncounterService). Payload mirrors
+//                   'joined': encounterName + monsters roster.
+//   'completed'     Encounter-seam closer: createCreatureHandlers.js
+//                   confirmClear stamps it on a celebrated clear over a board
+//                   that carried real foes; payload carries encounterName,
+//                   the honest closing bank (rounds/foes/defeated/survivors/
+//                   partySize/wipe) and xpPerChar where rewards paid out.
+//                   Owns the trophy/xp end leg; fa-trophy stays reserved.
 // Producer payloads also duplicate onto type:'loot' (LogLootEntry.jsx owns those rows;
 // 'fa-coins' + 'Loot & XP Awarded' is that component's family voice — mirrored here
 // for the encounter-typed award leg).
