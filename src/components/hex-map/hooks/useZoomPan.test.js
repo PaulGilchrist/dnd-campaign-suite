@@ -295,6 +295,15 @@ describe('useZoomPan', () => {
             act(() => { result.current.handleWheel(wheelEvent(-3, { deltaMode: 1 })); });
             expect(hostRef.zoom).toBeCloseTo(3 * Math.exp(50 * WHEEL_ZOOM_RATE) * Math.exp(3 * WHEEL_LINE_PX * WHEEL_ZOOM_RATE), 10);
 
+            // Percent mode (deltaMode 2) is spec-legal but NO shipping browser
+            // emits it, so it rides raw px un-normalized — the handler's else
+            // branch makes it bit-identical to a pixel delta of the same size.
+            act(() => { result.current.handleWheel(wheelEvent(-100, { deltaMode: 2 })); });
+            expect(hostRef.zoom).toBeCloseTo(
+                3 * Math.exp(50 * WHEEL_ZOOM_RATE) * Math.exp(3 * WHEEL_LINE_PX * WHEEL_ZOOM_RATE) * Math.exp(100 * WHEEL_ZOOM_RATE),
+                10,
+            );
+
             // Repeated large out-gestures saturate at MIN_ZOOM (real config
             // value, reached from 3 in a handful of ×500-px gestures).
             for (let i = 0; i < 20; i++) {
@@ -349,6 +358,72 @@ describe('useZoomPan', () => {
                 act(() => { result.current.handleWheel(wheelEvent(-500)); });
             }
             expect(hostRef.zoom).toBe(MAX_ZOOM);
+        });
+
+        it('window listener: silently ignores non-Node targets and forwards Node targets at the exact deltaMode laws', () => {
+            // The hook mounts a real non-passive WINDOW wheel listener. A
+            // synthetic harness can dispatch a WheelEvent whose target is
+            // `window` itself — a real gesture never does (wheel targets are
+            // always Nodes). The guard must drop those events as silent
+            // no-ops: `svg.contains(window)` used to throw
+            // "TypeError: Failed to execute 'contains' on 'Node'" per event.
+            const nodeTarget = document.createElement('div');
+            document.body.appendChild(nodeTarget);
+            const svgRef = {
+                current: {
+                    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 300 }),
+                    viewBox: { baseVal: { x: 0, y: 0, width: 600, height: 300 } },
+                    // Faithful to the real DOM signature: Node targets only.
+                    contains: (t) => {
+                        if (!(t instanceof Node)) {
+                            throw new TypeError("Failed to execute 'contains' on 'Node': parameter 1 is not of type 'Node'.");
+                        }
+                        return t === nodeTarget;
+                    },
+                },
+            };
+            const { hostRef } = setup({ svgRef, initialZoom: 2 });
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const uncaught = [];
+            const onError = (e) => uncaught.push(e.message);
+            window.addEventListener('error', onError);
+
+            // Battery of window-target dispatches across every deltaMode:
+            // zero TypeErrors reported, and the view is untouched.
+            for (const deltaMode of [0, 1, 2, 0, 1]) {
+                act(() => {
+                    window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, deltaMode, cancelable: true }));
+                });
+            }
+            expect(hostRef.zoom).toBe(2);
+            expect(uncaught).toEqual([]);
+            expect(consoleError).not.toHaveBeenCalled();
+
+            // Node-target gestures still reach the handler at the exact laws:
+            // deltaMode 0, deltaY -100 → ×e^0.2.
+            const nodeWheel = (init) => act(() => {
+                nodeTarget.dispatchEvent(new WheelEvent('wheel', {
+                    clientX: 100, clientY: 100, bubbles: true, cancelable: true, ...init,
+                }));
+            });
+            nodeWheel({ deltaY: -100 });
+            expect(hostRef.zoom).toBeCloseTo(2 * Math.exp(100 * WHEEL_ZOOM_RATE), 10);
+            // deltaMode 1, deltaY -3 → ×e^(3×33×0.002) compounding on it.
+            nodeWheel({ deltaY: -3, deltaMode: 1 });
+            expect(hostRef.zoom).toBeCloseTo(
+                2 * Math.exp(100 * WHEEL_ZOOM_RATE) * Math.exp(3 * WHEEL_LINE_PX * WHEEL_ZOOM_RATE),
+                10,
+            );
+            // deltaMode 2 passthrough through the real listener too: raw px.
+            nodeWheel({ deltaY: -100, deltaMode: 2 });
+            expect(hostRef.zoom).toBeCloseTo(
+                2 * Math.exp(100 * WHEEL_ZOOM_RATE) * Math.exp(3 * WHEEL_LINE_PX * WHEEL_ZOOM_RATE) * Math.exp(100 * WHEEL_ZOOM_RATE),
+                10,
+            );
+
+            window.removeEventListener('error', onError);
+            consoleError.mockRestore();
+            nodeTarget.remove();
         });
     });
 });

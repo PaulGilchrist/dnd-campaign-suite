@@ -210,7 +210,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run BV) — hex `onNativeWheel` crashes on non-Node event targets; percent-deltas unhandled**: `src/components/hex-map/hooks/useZoomPan.js:240` runs `svg.contains(e.target)` unguarded — a `WheelEvent` dispatched with `window` as target (synthetic harness/test input) throws `TypeError: Failed to execute 'contains' on 'Node'` per event and silently no-ops the zoom (unreachable via real gestures, so hardening, not a user bug). Guard: `if (!(e.target instanceof Node)) return;`. Sibling nit in the same handler (`:201`): `deltaMode === 1` normalizes via `WHEEL_LINE_PX = 33` (live-verified exact), but `deltaMode === 2` (DOM_DELTA_PERCENT, spec-legal) rides raw as px — either normalize (`* ~3 px/%`) or add a one-line comment pinning that no shipping browser emits percent mode. `src/components/hex-map/hooks/useZoomPan.js`.
 
 
 

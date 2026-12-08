@@ -198,6 +198,7 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
         // below — React's root wheel listener is passive, where a
         // preventDefault is ignored (and logs a console intervention).
         e.preventDefault();
+        // deltaMode 2 (percent) rides raw px: no shipping browser emits DOM_DELTA_PERCENT, so there is nothing to normalize.
         const dy = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
         const currentZoom = zoomValueRef.current;
         const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
@@ -229,7 +230,12 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
     useEffect(() => {
         const onNativeWheel = (e) => {
             const svg = svgRef.current;
-            if (!svg || !svg.contains(e.target)) return;
+            if (!svg) return;
+            // `contains` throws a TypeError on non-Node targets — only a
+            // synthetic harness dispatch can target window (every real wheel
+            // gesture targets a Node), so ignore those events as the silent
+            // no-ops they already pretend to be.
+            if (!(e.target instanceof Node) || !svg.contains(e.target)) return;
             handleWheel(e);
         };
         window.addEventListener('wheel', onNativeWheel, { passive: false });
