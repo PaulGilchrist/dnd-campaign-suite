@@ -1197,7 +1197,10 @@ function attachPopupHpFallbacks(popupData, target, targetMaxHp) {
     popupData.targetMaxHp = popupData.targetMaxHp || targetMaxHp;
 }
 
-function writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp }) {
+// Run BT 2026-12-08 backlog: a known attacker stamps `sourceName` so the Log
+// line and narration name who hit whom ('AasimarTest takes 14 damage from
+// Goblin'); source-less lanes omit the field (mirrors the damage_refused shape).
+function writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp, sourceName }) {
     const hpEntry = {
         type: 'hp_change',
         targetName: target?.name,
@@ -1209,6 +1212,7 @@ function writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxH
         damageBreakdown,
     };
     if (threshold) hpEntry.threshold = threshold;
+    if (sourceName) hpEntry.sourceName = sourceName;
     // Temp-HP absorb disclosure (2026-11-30 backlog): delta is the honest
     // real-HP movement; the eaten leg rides the stamp so the row reads
     // '8 damage — absorbed by temp HP (25→17)', never '(103/103 HP)' damage.
@@ -1327,7 +1331,7 @@ export function createPlainDamageHandler(deps) {
 
         const damageBreakdown = buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage, reducedTotal);
 
-        writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp });
+        writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp, sourceName: attackerName || characterName });
 
         applyResult = await resolveDeathStrike({ applyResult, context, combatSummary, target, characters, campaignName, characterName, adjustedTotal, formula, rolls, modifier, damageType, setPopupHtml, logEntry });
 

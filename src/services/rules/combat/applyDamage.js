@@ -1049,13 +1049,13 @@ function resolveTargetDamageOutcome({ creature, combatSummary, characters, isPla
 }
 
 // Persist the (possibly mutated) combat summary, broadcast, and log the HP change.
-function persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, oldHp, newHp, suppressHpLog, tempHpAbsorb, campaignName }) {
+function persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, oldHp, newHp, suppressHpLog, tempHpAbsorb, attackerName, campaignName }) {
   if (combatSummaryChanged || existingAttack) {
     storage.set('combatSummary', combatSummary, campaignName);
   }
   window.dispatchEvent(new CustomEvent('combat-summary-updated'));
   if (!suppressHpLog) {
-    logDamageApplication(creature, oldHp, newHp, campaignName, tempHpAbsorb);
+    logDamageApplication({ creature, oldHp, newHp, campaignName, tempHpAbsorb, sourceName: attackerName });
   }
 }
 
@@ -1073,8 +1073,9 @@ function stampLastAttack(hit, campaignName) {
 }
 
 // HP application split: players track damage-taking options distinctly from creatures.
-// attackerName rides through ONLY for the refusal-row copy (a named attacker keeps
-// the damage_refused disclosure honest); the happy lanes never read it.
+// attackerName feeds the refusal-row copy (a named attacker keeps the damage_refused
+// disclosure honest) and the hp_change sourceName stamp (run BT 2026-12-08 backlog, mirrors the
+// SP-127 targetName sweep f5559bf97).
 function applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName }) {
   if (isPlayer) {
     return applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName });
@@ -1205,7 +1206,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
     combatSummaryChanged = true;
   }
 
-  persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, oldHp, newHp, suppressHpLog, tempHpAbsorb, campaignName });
+  persistAndLogDamageOutcome({ combatSummary, combatSummaryChanged, existingAttack, creature, oldHp, newHp, suppressHpLog, tempHpAbsorb, attackerName, campaignName });
 
   // LANE GZ: Armor of Agathys reactive Cold rider (melee attack hit against
   // the holder — fires even when this instance's damage was fully absorbed,
@@ -1370,7 +1371,11 @@ function resolveHpThreshold(oldHp, newHp, maxHp) {
 // tempHpAbsorbed/tempHpBefore/tempHpAfter so every reader (describeHpChange audit
 // text, HpChangeEntry face, chronicle) discloses the absorb instead of either
 // silence (full absorb) or damage copy against untouched HP.
-function logDamageApplication(creature, oldHp, newHp, campaignName, tempHpAbsorb) {
+// Run BT 2026-12-08 backlog: a known attacker stamps `sourceName` so the Log
+// line reads 'X takes 14 damage from Goblin' and narration speaks the same —
+// mirror of the SP-127 targetName sweep (f5559bf97). Truly source-less lanes
+// (GM overrides, ticks) OMIT the field — never null/'' noise.
+function logDamageApplication({ creature, oldHp, newHp, campaignName, tempHpAbsorb, sourceName }) {
   const maxHp = creature.type === 'player'
     ? (getRuntimeValue(creature.name, 'hitPoints') ?? newHp)
     : creature.maxHp;
@@ -1391,6 +1396,7 @@ function logDamageApplication(creature, oldHp, newHp, campaignName, tempHpAbsorb
     isUnconscious: isDead,
    };
   if (threshold) entry.threshold = threshold;
+  if (sourceName) entry.sourceName = sourceName;
   if (tempHpAbsorb) {
     entry.tempHpAbsorbed = tempHpAbsorb.absorbed;
     entry.tempHpBefore = tempHpAbsorb.before;

@@ -314,7 +314,9 @@ function computeSaveDamageOutcome({ applyResult, secondaryResult, isIntercepted,
     return { totalDamageDealt, hpLost, tempHpAbsorb, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer };
 }
 
-function postSaveHpChange({ pendingTargetName, campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb }) {
+// Run BT 2026-12-08 backlog: sourceName stamp on damage rows (see
+// handlePlainDamage.writePlainHpResults); an unknown attacker omits the field.
+function postSaveHpChange({ pendingTargetName, campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb, sourceName }) {
     if (hpLost <= 0 && !tempHpAbsorb) return;
     const hpEntry = {
         type: 'hp_change',
@@ -327,6 +329,7 @@ function postSaveHpChange({ pendingTargetName, campaignName, hpLost, hpAfterDama
         damageBreakdown,
     };
     if (threshold) hpEntry.threshold = threshold;
+    if (sourceName) hpEntry.sourceName = sourceName;
     // Temp-HP absorb disclosure (2026-11-30 backlog): a fully THP-eaten save
     // hit keeps delta 0 (HP untouched) and discloses the absorb instead.
     if (tempHpAbsorb) {
@@ -556,7 +559,7 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
 
     const damageBreakdown = buildSaveDamageBreakdown(applyResult, pending, appliedDamage, finalDamage, secondaryResult);
 
-    postSaveHpChange({ pendingTargetName, campaignName: pending.campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb });
+    postSaveHpChange({ pendingTargetName, campaignName: pending.campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb, sourceName: attacker });
 
     syncPlayerHpRuntime({ pendingTargetName, campaignName: pending.campaignName, newHp, oldHp, isUnconscious });
 

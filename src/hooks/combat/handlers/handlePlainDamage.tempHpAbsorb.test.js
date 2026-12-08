@@ -134,6 +134,8 @@ describe('Plain damage — temp-HP absorb disclosure', () => {
         expect(hpEntry()).toEqual({
             type: 'hp_change', targetName: 'HexWarlock', delta: 0, currentHp: 103, maxHp: 103,
             isHealing: false, isUnconscious: false, isPlayer: true,
+            // The plain-damage lane stamps the acting attacker.
+            sourceName: 'Goblin',
             damageBreakdown: [{ damageType: 'slashing', amount: 8, resisted: false, status: null }],
             tempHpAbsorbed: 8, tempHpBefore: 25, tempHpAfter: 17,
         });

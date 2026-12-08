@@ -493,7 +493,9 @@ function buildSaveLogData({ characterName, name, modifier, formula, target, save
     };
 }
 
-function writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, newHp, oldHp, isDead, maxHp, threshold, damageBreakdown, tempHpAbsorb }) {
+// Run BT 2026-12-08 backlog: sourceName stamp on damage rows (see
+// handlePlainDamage.writePlainHpResults); source-less lanes omit the field.
+function writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, newHp, oldHp, isDead, maxHp, threshold, damageBreakdown, tempHpAbsorb, sourceName }) {
     if (totalDamageDealt > 0) {
         const hpEntry = {
             type: 'hp_change',
@@ -506,6 +508,7 @@ function writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, ne
             damageBreakdown,
         };
         if (threshold) hpEntry.threshold = threshold;
+        if (sourceName) hpEntry.sourceName = sourceName;
         // Temp-HP absorb disclosure (2026-11-30 backlog): delta is the honest
         // real-HP movement, the eaten leg rides the stamp.
         if (tempHpAbsorb) {
@@ -622,7 +625,7 @@ function logEvasionRoll({ target, hasOwnEvasion, saveResult, saveType, saveDc, d
     });
 }
 
-function writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, secondaryFinalDamage, damageType, primaryFinalDamage, campaignName }) {
+function writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, secondaryFinalDamage, damageType, primaryFinalDamage, campaignName, sourceName }) {
     const totalDamageDealt = (primaryApplyResult?.finalDamage ?? 0) + secondaryFinalDamage;
     const newHp = primaryApplyResult?.newHp ?? target.currentHp;
     // The secondary applies BEFORE the primary here — merge frames in apply order.
@@ -640,7 +643,7 @@ function writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, se
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
 
-    writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, oldHp, newHp, isDead, maxHp, threshold, damageBreakdown, tempHpAbsorb });
+    writeDamageResults({ campaignName, target, totalDamageDealt, hpLost, oldHp, newHp, isDead, maxHp, threshold, damageBreakdown, tempHpAbsorb, sourceName });
     return { newHp };
 }
 
@@ -725,7 +728,8 @@ export function createNpcSaveDamageHandler(deps) {
         assignSecondaryFields(logEntryData, secondaryResult, SECONDARY_LOG_SUFFIXES);
         logEntry(logEntryData);
 
-        const { newHp } = writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, secondaryFinalDamage, damageType, primaryFinalDamage, campaignName });
+        // Source mirrors the applyDamageToTarget attribution above.
+        const { newHp } = writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, secondaryFinalDamage, damageType, primaryFinalDamage, campaignName, sourceName: characterName });
 
         await applyNpcFailedSaveLegs({ saveResult, context, target, targetCharacter, combatSummary, characterName, campaignName, name });
 
