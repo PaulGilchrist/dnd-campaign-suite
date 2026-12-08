@@ -202,7 +202,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run BT) — tracker `Clear` appears not to retire in-flight narration lines (the `creatures:[]` cancel branch was never witnessed firing on this producer).** Initiative `Clear` evicts monsters but the board comes back RE-BAKED with the 15 PC rows (final cs holds 15 creatures; audit row `Combat board cleared: 1 monster evicted.`): witnessed a 5-line hp_change burst speak ALL five lines after `Yes, Clear Board` with zero queue interruption — consistent with the clear's combatSummary write never presenting a `creatures.length === 0` frame to the narration seam. Contrast: the log-clear null-frame DOES cancel mid-burst (2/6 spoke, verified same session), and mode-off fires `speechSynthesis.cancel()`. Fix options: cancel on the existing `automation|Combat board cleared:` log row (simplest — already rides the log lane the hook reads) or have the hook treat the victory/`lastCombatResult` seam as a retire point. Non-blocking UX polish; confirm the cs write shape in the Clear handler before fixing.
 
 
 

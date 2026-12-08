@@ -10,6 +10,7 @@ import {
     buildTemplateSentence,
     sanitizeAiLine,
     createNarrationQueue,
+    isBoardClearLogEntry,
 } from './narrationService.js';
 
 describe('narrationService — modes', () => {
@@ -110,6 +111,59 @@ describe('narrateEventFromLogEntry — spell / death_save / encounter / others',
         ]) {
             expect(narrateEventFromLogEntry(entry)).toBeNull();
         }
+    });
+});
+
+describe('isBoardClearLogEntry — the board-wipe retire predicate', () => {
+    // The three real producers, verbatim shapes (createCreatureHandlers.js:201,
+    // oncePerTurn.js:250, zoneDurationClock.js:167) — ALL retire honestly.
+    it('matches all three board-wipe audit rows (eviction / latch sweep / clock sweep)', () => {
+        expect(isBoardClearLogEntry({
+            type: 'automation',
+            automationType: 'new_combat_board_clear',
+            characterName: 'Campaign',
+            description: 'Combat board cleared: 1 monster evicted.',
+        })).toBe(true);
+        expect(isBoardClearLogEntry({
+            type: 'automation',
+            automationType: 'new_combat_latch_reset',
+            characterName: 'Campaign',
+            description: 'Combat board cleared: 3 once-per-turn latches from the previous combat evicted.',
+        })).toBe(true);
+        expect(isBoardClearLogEntry({
+            type: 'automation',
+            automationType: 'enforcement_clock_expired',
+            characterName: 'Campaign',
+            description: 'Combat board cleared: 2 combat-scoped effects ended (enforcement: zones).',
+        })).toBe(true);
+    });
+
+    it('a non-clear automation row NEVER matches (silent pass-through, no retire)', () => {
+        expect(isBoardClearLogEntry({
+            type: 'automation',
+            automationType: 'attack_of_opportunity',
+            characterName: 'Goblin',
+            description: 'Goblin takes an opportunity attack.',
+        })).toBe(false);
+        // Copy containing the phrase NOT at the start is not a board-clear row.
+        expect(isBoardClearLogEntry({
+            type: 'automation',
+            description: 'Zones note: Combat board cleared: yesterday.',
+        })).toBe(false);
+    });
+
+    it('other log types with a board-clear-shaped description NEVER match', () => {
+        expect(isBoardClearLogEntry({
+            type: 'note',
+            message: 'Combat board cleared: 1 monster evicted.',
+        })).toBe(false);
+        expect(isBoardClearLogEntry({
+            type: 'automation',
+            description: 42,
+        })).toBe(false);
+        expect(isBoardClearLogEntry(null)).toBe(false);
+        expect(isBoardClearLogEntry(undefined)).toBe(false);
+        expect(isBoardClearLogEntry('Combat board cleared: 1 monster evicted.')).toBe(false);
     });
 });
 

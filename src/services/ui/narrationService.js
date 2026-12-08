@@ -105,6 +105,23 @@ function encounterDescriptor(entry) {
 }
 
 /**
+ * Is this log entry one of the board-wipe audit rows? All three producers
+ * (createCreatureHandlers monster eviction, oncePerTurn latch sweep,
+ * zoneDurationClock clock sweep) fire ONLY at board-wipe seams and share the
+ * copy family `Combat board cleared: …` on an `automation` row — prefix-
+ * matching all three honestly. The narration queue treats one as a retire
+ * point: the initiative Clear ceremony re-bakes the 15-PC skeleton board, so
+ * the combatSummary seam never presents a `creatures.length === 0` frame and
+ * the audit row is the only cancel signal the log lane carries (run BT law).
+ */
+export function isBoardClearLogEntry(entry) {
+    return !!entry && typeof entry === 'object'
+        && entry.type === 'automation'
+        && typeof entry.description === 'string'
+        && entry.description.startsWith('Combat board cleared:');
+}
+
+/**
  * One campaign-log entry → the canonical narration event descriptor, or null
  * for entries outside the owner-chosen combat set (rolls, conditions, notes,
  * encounter 'joined'/'loot_awarded' plumbing legs — the chronicle doctrine's

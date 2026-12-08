@@ -40,6 +40,7 @@ import {
     narrateSeamsFromCombatSummary,
     buildTemplateSentence,
     sanitizeAiLine,
+    isBoardClearLogEntry,
 } from '../../services/ui/narrationService.js';
 
 const MODE_STORAGE_KEY = 'narration-mode';
@@ -73,9 +74,17 @@ function speakWithOsVoice(text) {
 }
 
 // log-* frames: one entry → at most one descriptor. data null = the log was
-// cleared — the table reset, pending narration retires.
+// cleared — the table reset, pending narration retires. A `Combat board
+// cleared:` audit row (any of the three board-wipe producers) is a retire
+// point too: the initiative Clear re-bakes the 15-PC skeleton, so the
+// combatSummary seam never shows an empty board — this row is the cancel
+// signal the log lane carries (run BT law). The row itself stays silent.
 function narrateLogFrame(event, queue) {
     if (event.data === null) {
+        queue.cancelAll();
+        return;
+    }
+    if (isBoardClearLogEntry(event.data)) {
         queue.cancelAll();
         return;
     }

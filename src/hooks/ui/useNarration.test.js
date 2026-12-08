@@ -267,6 +267,49 @@ describe('useNarration', () => {
         expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
     });
 
+    it('a `Combat board cleared:` automation row mid-burst retires the queue (run BT fix)', async () => {
+        // The initiative Clear ceremony re-bakes the 15-PC skeleton board, so
+        // the combatSummary seam never presents creatures:[] — the audit row
+        // is the retire signal (parity with the log-clear null-frame above).
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => {
+            for (let i = 1; i <= 5; i++) {
+                handler()({ key: `log-${CAMPAIGN}-hp-${i}`, data: { type: 'hp_change', targetName: `Hero${i}`, delta: -3 } });
+            }
+            handler()({
+                key: `log-${CAMPAIGN}-clear`,
+                data: {
+                    type: 'automation',
+                    automationType: 'new_combat_board_clear',
+                    characterName: 'Campaign',
+                    description: 'Combat board cleared: 1 monster evicted.',
+                },
+            });
+        });
+        await act(async () => { await Promise.resolve(); });
+        // Fewer than all 5 burst lines speak (the in-flight one may finish —
+        // parity with the log-clear class), and the audit row itself is silent.
+        expect(window.speechSynthesis.speak.mock.calls.length).toBeLessThan(5);
+        expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)
+            .some(t => t.includes('Combat board cleared'))).toBe(false);
+    });
+
+    it('a non-clear automation row is silent and does NOT retire the queue', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        act(() => handler()({
+            key: `log-${CAMPAIGN}-2`,
+            data: { type: 'automation', automationType: 'attack_of_opportunity', characterName: 'Goblin', description: 'Goblin takes an opportunity attack.' },
+        }));
+        act(() => handler()({ key: `log-${CAMPAIGN}-3`, data: { type: 'spell', characterName: 'Gandalf', spellName: 'Shield' } }));
+        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
+            'Thorin takes 8 damage.',
+            'Gandalf casts Shield.',
+        ]));
+    });
+
     it('a campaign swap cancels the previous campaign’s in-flight line', async () => {
         const resolvers = [];
         askAiNarrate.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
