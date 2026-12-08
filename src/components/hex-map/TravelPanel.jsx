@@ -83,11 +83,14 @@ function TravelExtremeWeatherBanner({ weather, travelBlocked, onForceCamp }) {
 }
 
 // Forced-march penalty lands on the DAILY BUDGET only (JU-ratified: per-hex
-// cost and "Next hex" time stay base; the budget shrinks floor(base×budgetMod×
-// (5/6)^stacks)). The percent comes from getExhaustionMultiplierPercent — the
-// same (5/6)^stacks math the budget uses — so this row and `travel-dailyBudget`
-// tell one story. Never phrase it as a speed cut (retired per-hex helper
-// backlog 2026-11-11 JU).
+// cost and "Next hex" time stay base). Each press shrinks the DAY's stored
+// `travel-dailyBudget` one ×5/6 floor step off the value the arm/camp/pace
+// seam baked (floor(dayBudget × 5/6) per stack) — it never re-bakes the day's
+// budget from the current weather (same-day trips share the pool;
+// bug-forced-march-budget-dedupe-zero-penalty). The percent comes from
+// getExhaustionMultiplierPercent — the (5/6)^stacks law the presses walk —
+// so this row and `travel-dailyBudget` tell one story. Never phrase it as a
+// speed cut (retired per-hex helper backlog 2026-11-11 JU).
 function TravelForcedMarchStatus({ forcedMarchHours, exhaustionMultiplier }) {
   if (!(forcedMarchHours > 0)) return null;
   return (

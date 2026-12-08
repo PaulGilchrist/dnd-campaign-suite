@@ -62,6 +62,12 @@ const COMPLETED_TRIP_KEYS = ['travel-destination', 'travel-path', 'travel-pathIn
 // (no further march can add what it advertises) — the display gate below
 // swaps it for this honest refusal wording until the party rests below max.
 const FM_MAX_EXHAUSTION_MESSAGE = 'Cannot forced march — a party member has reached maximum exhaustion.';
+// Zero-budget refusal (bug-forced-march-budget-dedupe-zero-penalty): the 5/6
+// penalty can only shrink a POSITIVE budget — at 0 the write would collide
+// with the stored byte, dedupe, and the press would tax the whole party for
+// zero extra walking behind a lying "reduced to N%" panel. Refuse instead
+// (same refusal shape as the max-exhaustion gate above).
+const FM_ZERO_BUDGET_MESSAGE = 'Cannot forced march — the day\'s travel budget is already spent to zero.';
 const FM_SUCCESS_COPY_PREFIX = 'Forced march — 1 exhaustion added';
 
 const buildPublishSnapshot = (s) => {
@@ -355,16 +361,21 @@ export default function useTravelManagement({
     setHorseback(prev => !prev);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Takes the forced-march hours EXPLICITLY: every call site writes
-  // travel-forcedMarchHours in the same tick it writes the budget, and the
-  // closure value is always the pre-write one (stale-closure bug — FM paid an
-  // un-penalized budget, Camp resurrected yesterday's penalty). Callers pass
-  // the post-write hours: forcedMarch → hours + 1, forceCamp/changePace → 0.
-  const effectiveBudgetForPace = useCallback((paceId, w, hours) => {
+  // Day-bake helper: one day's budget at a pace under a weather —
+  // floor(daily hexes × budgetMod). ONLY the bake seams call it (arm /
+  // forceCamp / changePace): the day's budget is baked at those seams and
+  // NEVER re-derived mid-day (same-day trips share the pool; the forced
+  // march penalizes the STORED bake — see forcedMarch). Takes the post-regen
+  // weather EXPLICITLY (same idiom as the FM-hours param was): the
+  // weather-regen seams (camp / manual re-roll / weatherChange event) roll a
+  // new weather and re-derive economics in the SAME tick, and the closure
+  // `weather` is always the pre-roll one — the budget landed one weather
+  // generation out of date. Callers pass the fresh roll; pace-chip toggles
+  // pass nothing and legitimately ride the current closure weather.
+  const effectiveBudgetForPace = useCallback((paceId, w) => {
     const base = getDailyHexBudget(paceId);
     const mod = w?.budgetMod ?? 1;
-    const weatherAdjusted = Math.floor(base * mod);
-    return applyExhaustionSpeedPenaltyToBudget(weatherAdjusted, hours);
+    return Math.floor(base * mod);
   }, []);
 
   // Move-COST domain (budget units), NOT hours: accruedCost pairs with
@@ -467,8 +478,8 @@ export default function useTravelManagement({
   // bug-hex-first-roll-unseeded-budget) one render behind the batch — half the
   // press still a solo POST; folding it in makes arm/plan/cancel uniformly
   // one-batch and the arm census quiet end to end. Value law UNCHANGED: the
-  // SAME effectiveBudgetForPace helper the pace/camp/FM seams use
-  // (weather-modded base, exhaustion hours 0). It takes the FIRST-TRAVEL
+  // SAME effectiveBudgetForPace helper the pace/camp bake seams use
+  // (weather-modded base). It takes the FIRST-TRAVEL
   // auto-roll EXPLICITLY (same idiom as forceCamp's weatherOverride): the
   // press rolls weather through HexMap's setWeather, which is invisible to
   // this tick's weather closure — passing the roll keeps the stamp on the
@@ -498,7 +509,7 @@ export default function useTravelManagement({
     };
     if (!hasRuntimeValue('campaign', 'travel-dailyBudget')) {
       arm['travel-dailyBudget'] = effectiveBudgetForPace(
-        travelPace, rolledWeather ?? weather, 0);
+        travelPace, rolledWeather ?? weather);
     }
     setRuntimeObject('campaign', arm, campaignName);
   }, [campaignName, travelPace, weather, effectiveBudgetForPace]);
@@ -581,7 +592,7 @@ export default function useTravelManagement({
   // toggles pass nothing and legitimately ride the current closure weather.
   const changePace = useCallback((paceId, weatherOverride) => {
     setTravelPace(paceId);
-    setDailyBudget(effectiveBudgetForPace(paceId, weatherOverride ?? weather, 0));
+    setDailyBudget(effectiveBudgetForPace(paceId, weatherOverride ?? weather));
     setDayExhausted(false);
     setForcedMarchHours(0);
   }, [effectiveBudgetForPace, weather]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -672,7 +683,7 @@ export default function useTravelManagement({
   const forceCamp = useCallback((weatherOverride) => {
     setAccruedCost(0);
     setDayExhausted(false);
-    setDailyBudget(effectiveBudgetForPace(travelPace, weatherOverride ?? weather, 0));
+    setDailyBudget(effectiveBudgetForPace(travelPace, weatherOverride ?? weather));
     setRerollsRemaining(3);
     setPendingEvent(null);
     setForcedMarchHours(0);
@@ -701,20 +712,41 @@ export default function useTravelManagement({
     });
   }, [characters, campaignName]);
 
+  // Penalizes THE DAY's stored budget one 5/6 step (bug-forced-march-budget-
+  // dedupe-zero-penalty): the day's travel-dailyBudget is baked at the arm/
+  // camp/pace seams and intentionally never re-baked mid-day (same-day trips
+  // share the pool), while weather re-rolls per trip. Recomputing from the
+  // CURRENT weather's base (floor(paceBase × budgetMod(now) × (5/6)^hours))
+  // both silently cancelled the day's arm-weather bake and could COLLIDE
+  // with the stored byte — the same-value write dedupes in useSyncedState,
+  // so zero POST fired, the enforced budget stayed un-penalized, and the
+  // whole party paid +1 exhaustion for a panel-advertised "83%" that never
+  // bound. One 5/6 floor step off the day's current budget always strictly
+  // shrinks a positive integer budget (no collision, no dedupe), stacks the
+  // law against the day's own bake, and keeps the budget-row/panel story
+  // truthful on every press. FM is the ONLY mid-day budget writer.
   const forcedMarch = useCallback(() => {
     if (partyHasMaxExhaustion()) {
       setLastMessage(FM_MAX_EXHAUSTION_MESSAGE);
       return false;
     }
+    // resolveInitialTravelState parks the lazy getter in the synced value
+    // until a bake lands — resolve it like buildPublishSnapshot does before
+    // doing penalty arithmetic on the day's budget.
+    const dayBudget = typeof dailyBudget === 'function' ? dailyBudget() : dailyBudget;
+    const penalizedBudget = applyExhaustionSpeedPenaltyToBudget(dayBudget, 1);
+    if (penalizedBudget === dayBudget) {
+      setLastMessage(FM_ZERO_BUDGET_MESSAGE);
+      return false;
+    }
     addExhaustionToAll();
-    const nextHours = forcedMarchHours + 1;
-    setForcedMarchHours(nextHours);
+    setForcedMarchHours(forcedMarchHours + 1);
     setDayExhausted(false);
     setAccruedCost(0);
-    setDailyBudget(effectiveBudgetForPace(travelPace, weather, nextHours));
-    setLastMessage(`Forced march — 1 exhaustion added to all party members. Daily budget reduced to ${getExhaustionMultiplierPercent(nextHours)}%.`);
+    setDailyBudget(penalizedBudget);
+    setLastMessage(`Forced march — 1 exhaustion added to all party members. Daily budget reduced to ${getExhaustionMultiplierPercent(forcedMarchHours + 1)}%.`);
     return true;
-  }, [partyHasMaxExhaustion, addExhaustionToAll, effectiveBudgetForPace, travelPace, weather, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [partyHasMaxExhaustion, addExhaustionToAll, dailyBudget, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentPosition = safePath.length > 0 && safePathIndex < safePath.length
     ? safePath[safePathIndex]

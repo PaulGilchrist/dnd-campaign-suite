@@ -120,7 +120,7 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
     expect(result.current.lastMessage).toContain('Daily budget reduced to 83%');
   });
 
-  it('second Forced March stacks the penalty (hours 1 → 2, budget floor(4×(5/6)²)=2)', () => {
+  it('second Forced March stacks the penalty on the day budget (hours 1 → 2, budget floor(3×5/6)=2)', () => {
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
       campaignName: 'test-campaign-fm-budget-2',
@@ -130,7 +130,7 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
     act(() => { result.current.forcedMarch(); });
 
     expect(result.current.forcedMarchHours).toBe(2);
-    expect(result.current.dailyBudget).toBe(2); // floor(4 × 25/36) = 2
+    expect(result.current.dailyBudget).toBe(2); // floor(3 × 5/6) off the day's penalized budget
     expect(result.current.lastMessage).toContain('Daily budget reduced to 69%');
   });
 

@@ -21,7 +21,9 @@ vi.mock('../../services/campaign/travelService.js', () => ({
     { id: 'fast', name: 'Fast' },
   ],
   EXHAUSTION_LEVELS: 6,
-  applyExhaustionSpeedPenaltyToBudget: vi.fn((budget) => budget),
+  applyExhaustionSpeedPenaltyToBudget: vi.fn((budget, stacks) => (
+    stacks <= 0 ? budget : Math.floor(Math.pow(5 / 6, stacks) * budget)
+  )),
   getExhaustionMultiplierPercent: vi.fn((hours) => Math.round(Math.pow(5 / 6, hours) * 100)),
 }));
 
@@ -140,7 +142,9 @@ describe('useTravelManagement', () => {
     calculatePath.mockReturnValue([...defaultPath]);
     getDailyHexBudget.mockReturnValue(6);
     getHexMoveCostWithRoad.mockReturnValue(1);
-    applyExhaustionSpeedPenaltyToBudget.mockImplementation((b) => b);
+    applyExhaustionSpeedPenaltyToBudget.mockImplementation((b, stacks) => (
+      stacks <= 0 ? b : Math.floor(Math.pow(5 / 6, stacks) * b)
+    ));
     getExhaustionMultiplierPercent.mockImplementation((h) => Math.round(Math.pow(5 / 6, h) * 100));
     shouldTriggerEvent.mockReturnValue(false);
     generateRandomEvent.mockReturnValue({ type: 'encounter', title: 'Random Event' });
