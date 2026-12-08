@@ -885,7 +885,11 @@ const buildIndoorMapData = (name, body) => dedupeWallsRows({
 // race). Mirror the DELETE/rename/activate/desc gate at the handler head.
 router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const { campaign } = req.params;
-  const body = req.body;
+  // Body guard mirrors the carve sibling (:1116) and the whole-doc PUT lane:
+  // a POST with no body (Express leaves req.body undefined) must fall through
+  // to the named `Map name is required` 400 + write_rejected row, never crash
+  // with a raw TypeError 500 (bug-maps-create-no-body-500).
+  const body = req.body || {};
   // Refusal-audit law (bug-carve-create-refusals-unaudited): every refused
   // write on this lane stamps exactly ONE write_rejected row, mirroring the
   // whole-doc PUT lane (refuseMapPutUnlessAuthorized) — never a success.
