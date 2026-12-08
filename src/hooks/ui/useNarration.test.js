@@ -1,9 +1,10 @@
-// Combat narration hook (Phase 1, owner decision 2026-12-07) — mode
+// Combat narration hook (Phase 1+2, owner decisions 2026-12-07) — mode
 // persistence, SSE fan-in routing, LIVE-FRAMES-ONLY seeding, the AI→template
-// fallback chain, the warm-up fired inside the enabling click, and the cancel
+// fallback chain, the warm-up fired inside the enabling click, the Phase 2
+// voice leg (Kokoro engine up/down × mixed-voice order), and the cancel
 // semantics (mode-off / board-clear / log-clear). speechSynthesis is stubbed
-// (jsdom ships none); sseClient + aiClient are mocked so the hook is tested
-// against the contracts, not the network.
+// (jsdom ships none); sseClient, aiClient, and the ttsEngine synth/play legs
+// are mocked so the hook is tested against the contracts, not the network.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -14,9 +15,24 @@ vi.mock('../../services/ai/aiClient.js', () => ({
     askAiNarrate: vi.fn(),
     getAiStatus: vi.fn(),
 }));
+// Phase 2: the engine legs are mocked (prefs stay REAL — readTtsPrefs/writeTtsPrefs
+// ride the localStorage the setup mocks). Per-test overrides decide whether
+// Kokoro is up; the beforeEach default is engine-DOWN so the Phase 1 tests
+// ride the unchanged OS-voice fallback leg.
+vi.mock('../../services/ui/ttsEngine.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        synthesizeSpeech: vi.fn(),
+        playWav: vi.fn(),
+        stopCurrentSpeech: vi.fn(),
+        primeAudioContext: vi.fn(),
+    };
+});
 
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { askAiNarrate, getAiStatus } from '../../services/ai/aiClient.js';
+import { synthesizeSpeech, playWav, stopCurrentSpeech, primeAudioContext } from '../../services/ui/ttsEngine.js';
 import useNarration from './useNarration.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -65,6 +81,10 @@ describe('useNarration', () => {
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         askAiNarrate.mockResolvedValue({ ok: true, text: 'AI line.' });
         getAiStatus.mockResolvedValue({ configured: true, reachable: true });
+        // Phase 2 default: engine DOWN — the AI-mode lines ride the OS-voice
+        // fallback (the Phase 1 behavior the existing tests pin).
+        synthesizeSpeech.mockResolvedValue({ ok: false, code: 'TTS_ERROR', error: 'engine down' });
+        playWav.mockResolvedValue(false);
     });
     afterEach(() => {
         errorSpy.mockRestore();
@@ -267,5 +287,114 @@ describe('useNarration', () => {
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('ai'));
         await vi.waitFor(() => expect(result.current.aiReady).toBe(false));
+    });
+
+    // ── Phase 2: the Kokoro voice leg ──────────────────────────────────────
+
+    it('the enabling click primes Web Audio + fires exactly one engine probe ("ok", discarded)', async () => {
+        synthesizeSpeech.mockResolvedValue({ ok: true, buffer: new ArrayBuffer(8) });
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        expect(primeAudioContext).toHaveBeenCalledTimes(1);
+        expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+        expect(synthesizeSpeech).toHaveBeenCalledWith(expect.objectContaining({ text: 'ok' }));
+        await vi.waitFor(() => expect(result.current.ttsReady).toBe(true));
+        expect(playWav).not.toHaveBeenCalled(); // the probe buffer is never spoken
+    });
+
+    it('engine DOWN probe ⇒ ttsReady false + a logged probe failure (never silent)', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        await vi.waitFor(() => expect(result.current.ttsReady).toBe(false));
+        expect(errorSpy).toHaveBeenCalledWith('[narration] Kokoro probe:', 'engine down');
+    });
+
+    it('AI mode + engine up: the resolved line speaks through Kokoro — the OS voice stays untouched', async () => {
+        const buffer = new ArrayBuffer(8);
+        synthesizeSpeech
+            .mockResolvedValueOnce({ ok: true, buffer: new ArrayBuffer(4) }) // probe — discarded
+            .mockResolvedValue({ ok: true, buffer });
+        playWav.mockResolvedValue(true);
+        askAiNarrate.mockResolvedValue({ ok: true, text: 'Thorin staggers under the blow!' });
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(playWav).toHaveBeenCalledWith(buffer));
+        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+        // The words lane still rode Phase 1's narrate route.
+        expect(askAiNarrate).toHaveBeenCalledWith({
+            campaignName: CAMPAIGN,
+            event: { type: 'damage', targetName: 'Thorin', amount: 8 },
+        });
+    });
+
+    it('AI mode + engine down: the OS voice speaks the SAME resolved AI line + honest console.error', async () => {
+        askAiNarrate.mockResolvedValue({ ok: true, text: 'Thorin staggers under the blow!' });
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
+            'Thorin staggers under the blow!',
+        ]));
+        expect(playWav).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith('[narration] Kokoro engine unavailable — OS voice speaks:', 'engine down');
+        await vi.waitFor(() => expect(result.current.ttsReady).toBe(false));
+    });
+
+    it('a decode failure (playWav false) still speaks the line through the OS voice', async () => {
+        const buffer = new ArrayBuffer(8);
+        synthesizeSpeech
+            .mockResolvedValueOnce({ ok: true, buffer: new ArrayBuffer(4) })
+            .mockResolvedValue({ ok: true, buffer });
+        playWav.mockResolvedValue(false);
+        askAiNarrate.mockResolvedValue({ ok: true, text: 'AI line.' });
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual(['AI line.']));
+        expect(playWav).toHaveBeenCalledWith(buffer);
+    });
+
+    it('OS TTS mode NEVER touches the engine — even with it up (zero Kokoro traffic)', async () => {
+        synthesizeSpeech.mockResolvedValue({ ok: true, buffer: new ArrayBuffer(8) });
+        playWav.mockResolvedValue(true);
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
+            'Thorin takes 8 damage.',
+        ]));
+        expect(synthesizeSpeech).not.toHaveBeenCalled();
+        expect(playWav).not.toHaveBeenCalled();
+    });
+
+    it('mixed voices keep board order: a Kokoro line completes before the next OS-voice line starts', async () => {
+        const order = [];
+        synthesizeSpeech
+            .mockResolvedValueOnce({ ok: true, buffer: new ArrayBuffer(4) }) // probe — discarded
+            .mockResolvedValueOnce({ ok: true, buffer: new ArrayBuffer(8) }) // event 1 — Kokoro
+            .mockResolvedValue({ ok: false, code: 'TTS_ERROR', error: 'engine down' }); // event 2+ — OS
+        playWav.mockImplementation(async () => { order.push('kokoro'); return true; });
+        const origSpeak = window.speechSynthesis.speak.getMockImplementation();
+        window.speechSynthesis.speak.mockImplementation((u) => { order.push(`os:${u.text}`); return origSpeak(u); });
+        askAiNarrate
+            .mockResolvedValueOnce({ ok: true, text: 'warm.' })
+            .mockResolvedValueOnce({ ok: true, text: 'First line.' })
+            .mockResolvedValue({ ok: true, text: 'Second line.' });
+
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(order).toEqual(['kokoro']));
+        act(() => handler()({ key: `log-${CAMPAIGN}-2`, data: { type: 'spell', characterName: 'Gandalf', spellName: 'Shield' } }));
+        await vi.waitFor(() => expect(order).toEqual(['kokoro', 'os:Second line.']));
+    });
+
+    it('mode-off stops BOTH voice lanes (engine buffer + OS queue)', () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => result.current.setNarrationMode('off'));
+        expect(stopCurrentSpeech).toHaveBeenCalled();
+        expect(window.speechSynthesis.cancel).toHaveBeenCalled();
     });
 });

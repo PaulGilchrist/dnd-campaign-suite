@@ -22,6 +22,7 @@ import campaignsAiNarrate from './server/routes/campaigns-ai-narrate.js';
 import aiDesignerRoutes from './server/routes/ai-designer.js';
 import aiKeyRoutes from './server/routes/ai-key.js';
 import aiModelRoutes from './server/routes/ai-models.js';
+import ttsRoutes from './server/routes/tts.js';
 import campaignsChangedata from './server/routes/campaigns-changedata.js';
 import campaignsStarterSeed from './server/routes/campaigns-starter-seed.js';
 import campaignsMeta from './server/routes/campaigns-meta.js';
@@ -271,6 +272,11 @@ app.use(aiDesignerRoutes);
 app.use(aiKeyRoutes);
 // AI model discovery for the admin config dropdown (localhost-only)
 app.use(aiModelRoutes);
+// TTS speech proxy (combat-narration Phase 2) — any-origin per-client
+// listening utility; localhost/RFC1918 endpoint validation is the safety
+// rail (documented in the route file). BEFORE campaignsChangedata per the
+// route-order law.
+app.use(ttsRoutes);
 
 // Starter-campaign seed document (data/starter-seed.json) — BEFORE
 // campaignsChangedata so the generic :campaign/:key wildcard can never

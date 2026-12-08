@@ -1,10 +1,13 @@
-// NarrationControl (Phase 1) — presentation only: the three-state cycle
+// NarrationControl (Phase 1+2) — presentation only: the three-state cycle
 // (off → os → ai → off), the icon/aria/title face per mode, the honest
-// AI-unreachable down-face, and the INERT DEFAULT (a bare render outside a
-// NarrationProvider — e.g. Initiative unit tests — shows an OFF button that
-// does nothing; the audio lane only exists where a provider mounts). The
-// hook contract behind the provider is mocked; useNarration.test.js owns it.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// AI-unreachable down-face, the Phase 2 engine face in the AI-mode title,
+// the AI-only gear popover (endpoint/voice prefs — persisted on Save, no
+// validation fetches on keystrokes), and the INERT DEFAULT (a bare render
+// outside a NarrationProvider — e.g. Initiative unit tests — shows an OFF
+// button that does nothing; the audio lane only exists where a provider
+// mounts). The hook contract behind the provider is mocked; useNarration.test
+// .js and ttsEngine.test.js own the behavior behind the fields.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 vi.mock('../../hooks/ui/useNarration.js', () => ({ default: vi.fn() }));
@@ -13,19 +16,35 @@ import useNarration from '../../hooks/ui/useNarration.js';
 import { NarrationProvider } from '../narration/NarrationProvider.jsx';
 import NarrationControl from './NarrationControl.jsx';
 
+const GEAR_LABEL = 'Narration voice settings';
+
+// The mode button is the one carrying aria-pressed; the gear carries
+// aria-expanded — a stable discriminator when AI mode renders both.
 function renderWith(mode, extra = {}) {
     const setNarrationMode = vi.fn();
     useNarration.mockReturnValue({ mode, setNarrationMode, aiReady: null, ...extra });
-    render(
+    const rendered = render(
         <NarrationProvider campaignName='test-campaign'>
             <NarrationControl />
         </NarrationProvider>
     );
-    return { button: screen.getByRole('button'), setNarrationMode };
+    const buttons = screen.getAllByRole('button');
+    return {
+        buttons,
+        button: buttons.find((b) => b.hasAttribute('aria-pressed')),
+        gear: buttons.find((b) => b.getAttribute('aria-label') === GEAR_LABEL) || null,
+        setNarrationMode,
+        unmount: rendered.unmount,
+    };
 }
 
 beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
 });
 
 describe('NarrationControl — inert default (no provider)', () => {
@@ -91,5 +110,83 @@ describe('NarrationControl — under a provider', () => {
     it('no-print: the control stays out of printed sheets (header-button precedent)', () => {
         const { button } = renderWith('off');
         expect(button.className).toContain('no-print');
+    });
+});
+
+describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)', () => {
+    it('the gear renders ONLY in AI TTS mode', () => {
+        const ai = renderWith('ai');
+        expect(ai.gear).toBeTruthy();
+        ai.unmount(); // one render at a time — `screen` queries the whole document
+        const os = renderWith('os');
+        expect(os.gear).toBeNull();
+        os.unmount();
+        const off = renderWith('off');
+        expect(off.gear).toBeNull();
+    });
+
+    it('ttsReady false ⇒ the title says the OS voice will speak (engine unreachable)', () => {
+        const { button } = renderWith('ai', { aiReady: true, ttsReady: false });
+        expect(button.title).toContain('Kokoro engine unreachable');
+        expect(button.title).toContain('OS voice will speak');
+    });
+
+    it('ttsReady true ⇒ the title says the Kokoro voice is ready', () => {
+        const { button } = renderWith('ai', { aiReady: true, ttsReady: true });
+        expect(button.title).toContain('Kokoro voice ready');
+    });
+
+    it('the words-lane down-face wins the title when BOTH are down', () => {
+        const { button } = renderWith('ai', { aiReady: false, ttsReady: false });
+        expect(button.title).toContain('AI unreachable');
+        expect(button.title).not.toContain('Kokoro');
+    });
+
+    it('opening the gear prefills the stored prefs; Save persists and closes', () => {
+        localStorage.setItem('tts-endpoint', 'http://192.168.1.9:8880/v1');
+        localStorage.setItem('tts-voice', 'bm_george');
+        const { gear } = renderWith('ai');
+        fireEvent.click(gear);
+        expect(screen.getByLabelText('Engine endpoint')).toHaveValue('http://192.168.1.9:8880/v1');
+        expect(screen.getByLabelText('Voice')).toHaveValue('bm_george');
+        fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://localhost:9000/v1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(localStorage.getItem('tts-endpoint')).toBe('http://localhost:9000/v1');
+        expect(localStorage.getItem('tts-voice')).toBe('bm_george');
+        expect(screen.queryByLabelText('Engine endpoint')).toBeNull(); // closed after save
+    });
+
+    it('opening with nothing stored prefills the engine defaults', () => {
+        const { gear } = renderWith('ai');
+        fireEvent.click(gear);
+        expect(screen.getByLabelText('Engine endpoint')).toHaveValue('http://localhost:8880/v1');
+        expect(screen.getByLabelText('Voice')).toHaveValue('af_heart');
+    });
+
+    it('keystrokes never fire a validation fetch (the engine answers honestly at synthesis time)', () => {
+        const fetchSpy = vi.fn();
+        vi.stubGlobal('fetch', fetchSpy);
+        const { gear } = renderWith('ai');
+        fireEvent.click(gear);
+        fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://evil.example.com/v1' } });
+        fireEvent.change(screen.getByLabelText('Voice'), { target: { value: 'x' } });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('Cancel closes without persisting anything', () => {
+        const { gear } = renderWith('ai');
+        fireEvent.click(gear);
+        fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://localhost:9000/v1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByLabelText('Engine endpoint')).toBeNull();
+        expect(localStorage.getItem('tts-endpoint')).toBeNull();
+    });
+
+    it('the gear toggles shut on a second click', () => {
+        const { gear } = renderWith('ai');
+        fireEvent.click(gear);
+        expect(screen.getByLabelText('Engine endpoint')).toBeTruthy();
+        fireEvent.click(gear);
+        expect(screen.queryByLabelText('Engine endpoint')).toBeNull();
     });
 });

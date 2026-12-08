@@ -11,7 +11,7 @@
 
 import { createContext, useContext } from 'react';
 
-const INERT_NARRATION = { mode: 'off', setNarrationMode: () => {}, aiReady: null };
+const INERT_NARRATION = { mode: 'off', setNarrationMode: () => {}, aiReady: null, ttsReady: null };
 
 export const NarrationContext = createContext(INERT_NARRATION);
 

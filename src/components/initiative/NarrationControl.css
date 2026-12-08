@@ -33,3 +33,71 @@
     border-color: var(--color-error);
     box-shadow: none;
 }
+
+/* Phase 2 — the wrap positions the AI-mode gear popover under the cluster;
+   the gear reuses the .narration-control token face (slightly tighter). */
+.initiative .narration-control-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.initiative .narration-settings-gear {
+    padding: 8px 10px;
+}
+
+.initiative .narration-settings-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 260px;
+    padding: 12px;
+    background-color: var(--background-color-panel, #232323);
+    border: 1px solid var(--border-color, #444);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.initiative .narration-settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.85em;
+    color: var(--color-text);
+}
+
+.initiative .narration-settings-field input {
+    padding: 6px 8px;
+    font-size: 1em;
+    color: var(--color-text);
+    background-color: var(--background-color-input, #2a2a2a);
+    border: 1px solid var(--border-color, #444);
+    border-radius: 4px;
+}
+
+.initiative .narration-settings-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.initiative .narration-settings-save,
+.initiative .narration-settings-cancel {
+    padding: 6px 12px;
+    font-size: 0.85em;
+    border-radius: 6px;
+    cursor: pointer;
+    color: var(--color-text);
+    background-color: var(--background-color-button-secondary);
+    border: 1px solid var(--border-color, #444);
+}
+
+.initiative .narration-settings-save:hover,
+.initiative .narration-settings-cancel:hover {
+    background-color: var(--background-color-button-secondary-hover);
+}

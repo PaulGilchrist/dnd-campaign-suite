@@ -1,7 +1,10 @@
-// Combat narration hook (Phase 1, owner decision 2026-12-07) — owns the
+// Combat narration hook (Phase 1+2, owner decisions 2026-12-07) — owns the
 // per-client narration mode, the shared-SSE event fan-in, the AI-lane call
-// with its template fallback, and the OS-voice output. Pure logic lives in
-// src/services/ui/narrationService.js; the control UI is
+// with its template fallback, and the voice output: OS TTS mode speaks
+// templates through speechSynthesis; AI TTS mode speaks AI/template lines
+// through the Kokoro engine (ttsEngine) with a per-line OS-voice degradation.
+// Pure logic lives in src/services/ui/narrationService.js; the voice engine
+// in src/services/ui/ttsEngine.js; the control UI is
 // src/components/initiative/NarrationControl.jsx.
 //
 // Laws honored here:
@@ -10,16 +13,26 @@
 //  - LIVE-FRAMES-ONLY: the first combatSummary frame after (re)subscribe
 //    seeds last-seen state silently — enabling mid-combat never replays it.
 //  - No game-state timers: the AI bound is an AbortController fetch timeout
-//    inside askAiNarrate (allowed category); the warm-up is a one-shot fired
+//    inside askAiNarrate and the synthesis bound inside synthesizeSpeech
+//    (allowed category); the warm-up + engine probe are one-shots fired
 //    inside the enabling click (user gesture — it also satisfies the browser
-//    autoplay policy for speechSynthesis).
+//    autoplay policy for speechSynthesis AND Web Audio).
 //  - The mode is a per-client UI pref (localStorage, theme/initiative-tv
 //    precedent) — NOT game state; nothing here is written to the runtime
 //    store or mirrored to other clients.
+//  - OS TTS mode never touches the TTS engine (zero Kokoro traffic — the
+//    mode stays deterministic; pinned by tests).
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { askAiNarrate, getAiStatus } from '../../services/ai/aiClient.js';
+import {
+    readTtsPrefs,
+    synthesizeSpeech,
+    playWav,
+    stopCurrentSpeech,
+    primeAudioContext,
+} from '../../services/ui/ttsEngine.js';
 import {
     NARRATION_MODES,
     createNarrationQueue,
@@ -112,6 +125,10 @@ export default function useNarration(campaignName) {
     const [mode, setMode] = useState(readStoredMode);
     // null = not checked this session; true/false = last getAiStatus verdict.
     const [aiReady, setAiReady] = useState(null);
+    // Phase 2 engine face: null = not probed this session; true/false = last
+    // Kokoro verdict (probed on the enabling click + refreshed after every
+    // synthesis — never a polling timer).
+    const [ttsReady, setTtsReady] = useState(null);
     const modeRef = useRef(mode);
 
     useEffect(() => {
@@ -132,7 +149,29 @@ export default function useNarration(campaignName) {
             }
             return buildTemplateSentence(event);
         },
-        speakLine: speakWithOsVoice,
+        // Phase 2 voice leg: AI TTS mode speaks through the Kokoro engine when
+        // it is up; ANY failure degrades to the OS voice PER LINE (the engine
+        // voice and the OS voice speak the SAME resolved text — the words
+        // lane never changes with the voice). OS TTS mode never touches the
+        // engine. The queue awaits this promise, so order == board order
+        // across mixed voices.
+        speakLine: async (text) => {
+            if (modeRef.current === 'ai') {
+                const result = await synthesizeSpeech({ ...readTtsPrefs(), text });
+                if (result.ok) {
+                    const played = await playWav(result.buffer);
+                    if (played) {
+                        setTtsReady(true);
+                        return;
+                    }
+                    // playWav already logged the decode failure — fall through.
+                } else {
+                    console.error('[narration] Kokoro engine unavailable — OS voice speaks:', result.error || result.code);
+                    setTtsReady(false);
+                }
+            }
+            return speakWithOsVoice(text);
+        },
         // campaignName is an INTENTIONAL dependency: the queue belongs to one
         // campaign — swapping campaigns replaces it (the teardown effect below
         // cancels the old queue, so pending lines never cross over). View
@@ -140,9 +179,11 @@ export default function useNarration(campaignName) {
         // campaign above the view outlet (App.jsx persistence law).
     }), [campaignName]);
 
-    // Queue teardown on campaign swap / unmount: silence + drop pending.
+    // Queue teardown on campaign swap / unmount: silence + drop pending
+    // (both voice lanes — the Kokoro buffer AND any queued OS utterance).
     useEffect(() => () => {
         queue.cancelAll();
+        stopCurrentSpeech();
         if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
     }, [queue]);
 
@@ -168,10 +209,24 @@ export default function useNarration(campaignName) {
         setMode(next);
         if (next === 'off') {
             queue.cancelAll();
+            stopCurrentSpeech();
             if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
             return;
         }
         if (next === 'ai') {
+            // Web Audio's autoplay gate: this click IS the gesture that lets
+            // the page create/resume the AudioContext.
+            primeAudioContext();
+            // One-shot ENGINE probe (no timers — mirrors the model warm-up):
+            // synthesizes a throwaway sentence to drive the control's honest
+            // engine face. The buffer is discarded, never spoken; a failure
+            // only logs — events fall back to the OS voice until the engine
+            // answers.
+            const prefs = readTtsPrefs();
+            synthesizeSpeech({ ...prefs, text: 'ok' }).then((result) => {
+                setTtsReady(!!result.ok);
+                if (!result.ok) console.error('[narration] Kokoro probe:', result.error || result.code);
+            });
             // Warm-up: one throwaway completion fired INSIDE this click gesture
             // preloads the model (owner: "slow if not pre-loaded, very quick
             // once loaded"). The sentence is discarded; a failure only logs —
@@ -185,5 +240,5 @@ export default function useNarration(campaignName) {
         }
     }, [campaignName, queue]);
 
-    return { mode, setNarrationMode, aiReady };
+    return { mode, setNarrationMode, aiReady, ttsReady };
 }
