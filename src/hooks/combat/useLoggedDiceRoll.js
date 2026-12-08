@@ -37,7 +37,17 @@ export default function useLoggedDiceRoll(characterName, campaignName, options =
       if (autoDamageRollRef.current && e.detail?.autoDamage) {
         if (e.detail.autoDamage.source !== autoDamageSourceRef.current) return;
         if (e.detail.hit === false) return;
-        autoDamageRollRef.current(e.detail.autoDamage, e.detail.isCrit);
+        // DONE-PRESS COMMIT ATTRIBUTION (bug-thin-bucket-player-damage-silently-lost):
+        // the commit is async and used to fire-and-forget — an engine refusal
+        // (applyPlayerHpDamage's last-resort data-hole throw) surfaced only as an
+        // anonymous unhandled rejection while the popup had already closed, i.e.
+        // silently to the table. The engine choke now records a damage_refused
+        // log row BEFORE throwing; this catch keeps the console line attributed
+        // to the committing character instead of uncaught.
+        Promise.resolve(autoDamageRollRef.current(e.detail.autoDamage, e.detail.isCrit))
+          .catch((err) => {
+            console.error(`[useLoggedDiceRoll] ${characterName} Done-press damage commit refused (a damage_refused log row was recorded):`, err);
+          });
       }
     };
     window.addEventListener('dice-roll-done', handler);
