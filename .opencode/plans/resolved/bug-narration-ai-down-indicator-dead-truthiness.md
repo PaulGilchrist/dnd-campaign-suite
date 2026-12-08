@@ -26,3 +26,21 @@ Read the nested flag: `setAiReady(!!(status.configured && status.reachable && st
 
 ## Severity
 Minor UX issue — no state or audio damage (fallback works); but the one affordance telling a GM why their AI narration is flat prose never appears, exactly when it should.
+
+## Resolution
+FIXED 2026-12-08 (fix subagent run). The diagnosis was confirmed verbatim: live repro seeded `aiConfig` endpoint `http://localhost:9/v1` (status route answered `reachable:{reachable:false,reason:"fetch failed"}`), cycled `button.narration-control` to AI TTS, and censused the lying face — class `no-print narration-control narration-mode-ai` (no `narration-ai-down`), title `Narration on — AI narration. Click for narration off.`, while a posted `hp_change` row honestly template-spoke with one `[narration] AI line unavailable — template speaks: AI_ERROR` console error.
+
+Root cause exactly as filed: `src/hooks/ui/useNarration.js` coerced the route's nested probe object truthy. Fix (hook side, route untouched — the nested shape is the canonical contract, `server/routes/campaigns-ai.js` only sets `reachable` when configured and `AiConfigRow.jsx`'s `AiStatusBadge` already reads `status.reachable?.reachable`):
+
+- `src/hooks/ui/useNarration.js` — `setAiReady(!!(status.configured && status.reachable?.reachable))` (the sibling AiStatusBadge read), with a comment recording the shape law.
+- `src/hooks/ui/useNarration.test.js` — migrated the beforeEach mock from the boolean the route never sends to the REAL route shape (`reachable:{reachable:true,models,dialect}`), and added a regression test pinning the dead-endpoint face (`reachable:{reachable:false,reason:'fetch failed'}` → `aiReady === false`). Negative-proved: reverting the hook one-liner makes the new test fail; restored, whole file passes.
+- Dual-ruleset/other-consumers check: every other `getAiStatus` consumer (`AiDesignerSection.jsx`, `SessionPlannerModal.jsx`, `AiRefereeSection.jsx`) reads only `configured`/the nested object correctly — no sibling needed the fix.
+
+Live re-verification (test-campaign, localhost:5173):
+1. Dead endpoint `:9` cycled to AI TTS → class `no-print narration-control narration-mode-ai narration-ai-down`, title/aria VERBATIM `Narration on — AI narration — AI unreachable, template lines will speak. Click for narration off.`
+2. Ready face: re-seeded `http://localhost:8000/v1` (live omlx rig, status `reachable:{reachable:true,…}` — census note: rig serves `Qwen3.8-Flash-Next-oQ4e-mtp`/`Qwen4-35B-A3B-oQ8e-mtp`, the pinned oQ4e id still absent per run BT) → re-cycled → plain `narration-mode-ai`, no down class, title `Narration on — AI narration. …`
+3. Adjacent sanity: with the live rig an `hp_change` row spoke the AI-styled line (`SanityProbe takes 3 damage, leaving it at 9 of 12 hit points.`) — narration lane intact.
+
+Tests/lint: `npx vitest run src/hooks/ui/useNarration.test.js` 18/18; `npx vitest run src/hooks/ui src/components/initiative/NarrationControl.test.jsx` 11 files / 97 tests passed; `npm run lint` zero warnings.
+
+Hygiene: closed browser BEFORE the final clears; Admin `Clear Change Data` + `Clear Campaign Log` confirmed via their modals (`Yes, Clear Change Data` / `Yes, Clear Log`); GET-verified change-data `{}`, log `[]`, `ai/status` back to `{configured:false,mode:'off'}` (seeded aiConfig cleared with the change-data wipe). No characters/monsters created.

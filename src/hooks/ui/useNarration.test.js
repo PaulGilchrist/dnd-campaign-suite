@@ -64,7 +64,9 @@ describe('useNarration', () => {
         stubSpeech();
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         askAiNarrate.mockResolvedValue({ ok: true, text: 'AI line.' });
-        getAiStatus.mockResolvedValue({ configured: true, reachable: true });
+        // REAL /ai/status shape: `reachable` is the nested probe object
+        // (server/routes/campaigns-ai.js), never a boolean.
+        getAiStatus.mockResolvedValue({ configured: true, mode: 'suggest', endpoint: 'http://localhost:8000/v1', model: 'x', reachable: { reachable: true, models: ['x'], dialect: 'openai' } });
     });
     afterEach(() => {
         errorSpy.mockRestore();
@@ -140,6 +142,17 @@ describe('useNarration', () => {
         expect(askAiNarrate).toHaveBeenCalledWith({ campaignName: CAMPAIGN, event: { type: 'round', round: 1 } });
         expect(getAiStatus).toHaveBeenCalledWith(CAMPAIGN);
         await vi.waitFor(() => expect(result.current.aiReady).toBe(true));
+    });
+
+    it('AI mode: a dead endpoint (nested reachable.reachable:false) reads aiReady false (run BT down-face regression)', async () => {
+        // The real GET /:c/ai/status answers `reachable` as the probe OBJECT
+        // ({reachable:false, reason:'fetch failed'}) — truthy as a whole, so
+        // the hook must read the nested flag (useNarration.js, AiStatusBadge
+        // pattern). Pinning the boolean shape here is what hid the bug.
+        getAiStatus.mockResolvedValue({ configured: true, mode: 'suggest', endpoint: 'http://localhost:9/v1', model: 'capture-mock', reachable: { reachable: false, reason: 'fetch failed' } });
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        await vi.waitFor(() => expect(result.current.aiReady).toBe(false));
     });
 
     it('AI mode: a good model answer speaks (sanitized), the template stays silent', async () => {
