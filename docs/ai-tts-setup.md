@@ -71,6 +71,13 @@ uv run --no-sync uvicorn api.src.main:app --host 127.0.0.1 --port 8880
   default — override with `HOST=127.0.0.1 ./start-gpu_mac.sh`). Binding loopback is
   recommended: the app reaches the engine server-side from the same machine, so there
   is no need to expose it on the LAN.
+- **To serve OTHER machines** (a visitor pointing the TTS endpoint at this machine's
+  LAN IP, which the proxy's rail allows): start the engine with `--host 0.0.0.0` —
+  a loopback-bound engine (`127.0.0.1`, the uvicorn command above) honestly returns a
+  502 for a LAN-IP endpoint, because the `/api/tts/speech` proxy runs **on the GM
+  server** and fetches the endpoint from there, not from the visitor's browser —
+  and a loopback-bound engine is not listening on the LAN interface, so that
+  fetch is refused. This is not an app defect — it is the engine's bind posture.
 - **First synthesis loads the model** — first call is slower, subsequent calls are
   seconds-class.
 - **If MPS misbehaves**, run on CPU instead: omit the `USE_GPU`/`DEVICE_TYPE`/
