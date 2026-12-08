@@ -14,7 +14,14 @@ The map-rename and map-description PUT handlers in `server/routes/maps.js` destr
 Named client-error 400s (e.g. the lanes' existing "name required"/validation copy) — never a 500, never a raw `TypeError` leak. Match the guard pattern already landed on the create lane and the carve sibling (`const body = req.body || {};`). Note: these two lanes carry NO `write_rejected` refusal-audit law (unlike create/whole-doc PUT) — decide whether the minimal fix is just the `|| {}` guard, or whether these lanes should also join the audit family (owner ruling if the latter).
 
 ### Actual behavior
-Code-read: a no-body PUT reaches the unguarded destructure and throws before any validation. Live repro pending (the fixer that found this did not ride it live).
+Code-read: a no-body PUT reaches the unguarded destructure and throws before any validation.
+
+**LIVE-CONFIRMED 2026-12-08 (run BY, HEAD `5d9a48642`, dev pair :80, raw `net.Socket` no-body probe with `Content-Type: application/json` + half-close):**
+- `PUT /api/campaigns/test-campaign/maps/battle-arena/rename` → **500** `{"error":"Cannot destructure property 'newName' of 'req.body' as it is undefined."}`
+- `PUT /api/campaigns/test-campaign/maps/battle-arena/description` → **500** `{"error":"Cannot destructure property 'description' of 'req.body' as it is undefined."}`
+- Control same session: `POST /api/campaigns/test-campaign/maps` (no body) → clean **400** `{"error":"Map name is required"}` — the `1318b2ddf` create-lane guard verified live, proving the sibling lanes' 500s are the unguarded-holding gap, not the probe rig.
+
+Zero state written (the crash precedes any write). Note the line numbers below shifted with the hex-offset conversion commit (`d271f4cd3`): the unguarded destructures now sit at `:1727` (rename) and `:1884` (description).
 
 ### Likely location
 **Confident (code-read).** `server/routes/maps.js`:
