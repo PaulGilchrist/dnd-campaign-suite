@@ -98,11 +98,12 @@ describe('(a) statically-ownable keys: non-owner buckets carry ZERO of them', ()
       ).toBe(true);
     }
     // The genuinely-owned fighter keys ride the 2024 disk ladder at the
-    // character's live level (5): second_wind 3, action surges 1 (resolver
-    // rule level >= 2 → 1), superiority_dice 4.
-    expect(fighterBucket.secondWindUses).toEqual({ current: 3, max: 3 });
-    expect(fighterBucket.actionSurgeUses).toEqual({ current: 1, max: 1 });
-    expect(fighterBucket.superiorityDice).toEqual({ current: 4, max: 4 });
+    // character's live level (18, re-pinned 2026-12-08 after the sandbox
+    // rollback restored the L18 Battle Master): second_wind 4 (2024 ladder
+    // 17+), action surges 2 (resolver rule 17+ → 2), superiority_dice 6.
+    expect(fighterBucket.secondWindUses).toEqual({ current: 4, max: 4 });
+    expect(fighterBucket.actionSurgeUses).toEqual({ current: 2, max: 2 });
+    expect(fighterBucket.superiorityDice).toEqual({ current: 6, max: 6 });
   });
 
   it('ElderPaladin owner leg: layOnHandsPool + paladin keys ride; foreign-class keys are ABSENT', () => {

@@ -16,7 +16,7 @@ describe('buildStoryBible', () => {
     const bible = buildStoryBible('test-campaign', { root: TEST_CAMPAIGN_ROOT });
 
     it('knows the party from the character files', () => {
-        expect(bible.partyLevels.size).toBe(12); // party baseline (see party.test.js): 12 = one character per class (2026-12-07 owner ruling)
+        expect(bible.partyLevels.size).toBe(15); // party baseline (see party.test.js): 15 = live post-rollback roster (2026-12-08 re-pin)
         expect(bible.party.every(p => p.class)).toBe(true);
     });
 

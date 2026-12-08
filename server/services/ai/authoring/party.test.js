@@ -12,14 +12,17 @@ describe('readParty / partyLevelRange (test-campaign fixtures)', () => {
 
     it('reads every character file with class identity', () => {
         // Campaign baseline: every root *.json is a character file (readParty
-        // skips none). 12 since the 2026-12-07 owner ruling: one character per
-        // class (six duplicate-class members trimmed cold-disk); the pin sits
-        // here, re-run it when the roster moves.
+        // skips none). 15 since the 2026-12-08 re-pin: the sandbox rollback
+        // superseded the same-day 2026-12-07 one-per-class trim (12) — the
+        // restored roster carries the dedicated fixture characters
+        // (FixtureFighter5e 5e-era, FixtureLandDruid zone-immunity rig,
+        // HexWarlock spell-prep lanes); the pin sits here, re-run it when the
+        // roster moves.
         const charFiles = fs.readdirSync(TEST_CAMPAIGN_ROOT).filter(f => f.endsWith('.json'));
         expect(party.length).toBe(charFiles.length);
-        expect(party.length).toBe(12);
+        expect(party.length).toBe(15);
         const ranger = party.find(p => p.name === 'FeyRanger');
-        expect(ranger).toMatchObject({ level: 14, class: 'Ranger', subclass: 'Fey Wanderer' });
+        expect(ranger).toMatchObject({ level: 17, class: 'Ranger', subclass: 'Gloom Stalker' });
         expect(party.every(p => typeof p.level === 'number' && p.level >= 1)).toBe(true);
     });
 
