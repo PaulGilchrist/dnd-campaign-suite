@@ -262,8 +262,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CJ) — `xpMode` empty-string vs `'milestone'` data-shape drift on fixtures.** `AasimarTest` and `War_Cleric` carry `xpMode: ""` while every other test-campaign fixture carries `xpMode: "milestone"`. `LevelUpCelebration`/`CharacterLevelWatcher` tolerate this via `(runtimeXpMode ?? character.xpMode ?? 'milestone') === 'experience'` (the `??` only fires on null/undefined, so `""` reads as falsy-but-present and still resolves to non-experience = milestone behaviour), so nothing breaks today — but it is a latent two-shapes-for-one-concept inconsistency: any future `xpMode === 'milestone'` equality check would miss the `""` chars while the app's own `?? 'milestone'` default treats them the same. Cold-migrate the two `""` values to `"milestone"` (or `null`) so the persisted shape is canonical for the no-legacy policy. Low priority (data hygiene, not a live defect).
-
 
 
 
