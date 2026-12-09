@@ -1,32 +1,34 @@
 // @maintained-by-ai 2026-11-28
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import TerrainLayer from './TerrainLayer.jsx';
+import TerrainLayer, { TERRAIN_SEAM_OVERLAP } from './TerrainLayer.jsx';
 import { getAllHexes, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 import { tintedTerrainFill } from '../../services/maps/hexColors.js';
 import { HEX_SIZE, TERRAIN_TYPES, DEFAULT_TERRAIN } from '../../config/outdoorConfig.js';
 
 // Oracle discipline: ZERO module mocks. Expected bytes are DERIVED verbatim from the
-// real helpers this layer authors against: hexToPixel + hexToSVGPath at HEX_SIZE for
-// geometry, and the shared hexColors tint applied to the TERRAIN_TYPES swatch the
-// layer must show. The id→swatch table is built programmatically from the config on
-// disk, so parity with the data source is automatic (swatch SELECT is owned by
-// HexMapToolbar #2222; render parity lives here). Internals owned elsewhere:
-// converter internals → hexMapUtils.test.js, grid geometry → HexGridLayer #791,
-// terrain paint STATE → the terrain hook, prop forwarding → HexMap.test.jsx (which
-// stubs this component, as do all HexMap.* siblings — this file is the only place
-// TerrainLayer's rendered output is proved). Unlike the river/road siblings this
-// layer has no console-error lane: unknown ids fail soft to default fill + a ⚠
-// badge, so there are no spies to restore.
+// real helpers this layer authors against: hexToPixel + hexToSVGPath at the layer's
+// TERRAIN_SEAM_OVERLAP draw size for geometry, and the shared hexColors tint applied
+// to the TERRAIN_TYPES swatch the layer must show. The id→swatch table is built
+// programmatically from the config on disk, so parity with the data source is
+// automatic (swatch SELECT is owned by HexMapToolbar #2222; render parity lives
+// here). Internals owned elsewhere: converter internals → hexMapUtils.test.js, grid
+// geometry → HexGridLayer #791, terrain paint STATE → the terrain hook, prop
+// forwarding → HexMap.test.jsx (which stubs this component, as do all HexMap.*
+// siblings — this file is the only place TerrainLayer's rendered output is proved).
+// Unlike the river/road siblings this layer has no console-error lane: unknown ids
+// fail soft to default fill + a ⚠ badge, so there are no spies to restore.
 //
 // Hosted in a real <svg> (as the app does): bare <g>/<path>/<text> in a div makes
 // React log "unrecognized tag" noise.
 
 const TERRAIN_FILLS = Object.fromEntries(TERRAIN_TYPES.map(t => [t.id, t.fill]));
 
+// The fill tiles are drawn oversized about the nominal centre (AA seam fix —
+// see TerrainLayer's TERRAIN_SEAM_OVERLAP comment); centres stay nominal.
 const dAt = (col, row) => {
     const { x, y } = hexToPixel(col, row, HEX_SIZE);
-    return hexToSVGPath(x, y, HEX_SIZE);
+    return hexToSVGPath(x, y, HEX_SIZE * TERRAIN_SEAM_OVERLAP);
 };
 
 // `id` is the id SHOWN: a stored unknown id is represented by the DEFAULT_TERRAIN
@@ -83,6 +85,28 @@ describe('TerrainLayer', () => {
         // hexColors has no test file of its own yet; if this literal drifts, every
         // derived fill below moves with it — pin it once to catch silent changes.
         expect(fillAt(DEFAULT_TERRAIN, 0, 0)).toBe('rgb(186,206,157)');
+    });
+
+    it('draws each fill tile oversized about its nominal centre so neighbouring tiles overlap (AA seam fix)', () => {
+        const { container } = render(host({ hexCols: 3, hexRows: 2, terrain: {} }));
+        const paths = [...container.querySelectorAll('g.terrain-layer path')];
+        const cornersOf = p => p.getAttribute('d')
+            .replace(/[MZL]/g, ' ').trim().split(/\s+/)
+            .map(s => s.split(',').map(Number));
+
+        // Every corner sits at the overlap circumradius from the NOMINAL centre
+        // (centres never move — only the tile size).
+        const { x: cx, y: cy } = hexToPixel(0, 0, HEX_SIZE);
+        for (const [x, y] of cornersOf(paths[0])) {
+            expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(HEX_SIZE * TERRAIN_SEAM_OVERLAP, 6);
+        }
+
+        // The mechanism the fix buys: nominal-size neighbours TOUCH exactly (one
+        // shared edge — where the rasterizer's coverage deficit showed); oversized
+        // ones OVERLAP, and overlapping opaque fills have no coverage deficit.
+        const max00 = Math.max(...cornersOf(paths[0]).map(([x]) => x));
+        const min10 = Math.min(...cornersOf(paths[1]).map(([x]) => x));
+        expect(max00).toBeGreaterThan(min10);
     });
 
     it.each([
