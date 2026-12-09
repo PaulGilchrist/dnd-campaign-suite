@@ -13,9 +13,10 @@
  *    getLanguageLimits, getFightingStyleLimits, getSpellLimits,
  *    getPreSelected*), so the draft is legal by the wizard's own terms.
  *  - Everything stays editable: the draft is just a starting formData state.
- *  - Authored fallbacks (ability templates, 5e equipment) live in
- *    src/config/quickBuildDefaults.js; 2024 equipment/gold parse the real
- *    starting_equipment strings from public/data/2024/classes.json.
+ *  - Authored fallbacks (2024 backgrounds, 5e equipment) live in
+ *    src/config/quickBuildDefaults.js; ability scores derive from the
+ *    src/config/abilityAdvice.js priority order; 2024 equipment/gold parse
+ *    the real starting_equipment strings from public/data/2024/classes.json.
  */
 import cloneDeep from 'lodash/cloneDeep';
 import {
@@ -37,14 +38,16 @@ import { getPreSelectedResistances } from './resistancesValidation.js';
 import { getPreSelectedFeats } from './featValidation.js';
 import { getSpellLimits } from '../rules/spells/spellLimits.js';
 import {
-  QUICK_BUILD_ABILITY_TEMPLATES,
-  QUICK_BUILD_PRIMARY_ABILITY,
   QUICK_BUILD_BACKGROUNDS_2024,
   QUICK_BUILD_GENERIC_BACKGROUND_2024,
   QUICK_BUILD_FIGHTING_STYLE_PRIORITY,
   QUICK_BUILD_STARTING_EQUIPMENT_5E,
   QUICK_BUILD_EQUIPMENT_NAME_FIXES,
 } from '../../config/quickBuildDefaults.js';
+import {
+  QUICK_BUILD_SCORE_LADDER,
+  getAbilityAdvice,
+} from '../../config/abilityAdvice.js';
 
 const ABILITY_ORDER = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'];
 
@@ -90,19 +93,23 @@ function parseBackgroundAbilityNames(abilityScoresStr) {
 
 async function buildAbilities(draft) {
   const ruleset = draft.rules;
-  const className = draft.class.name;
-  const template = QUICK_BUILD_ABILITY_TEMPLATES[className]?.[ruleset];
-  if (!template) {
-    console.error(`[quickBuildService] No ability template for ${ruleset} ${className} — leaving scores untouched`);
+  const advice = getAbilityAdvice(draft.class.name);
+  if (!advice) {
+    console.error(`[quickBuildService] No ability advice for ${draft.class.name} — leaving scores untouched`);
     return;
   }
+  // One source of truth: the class's priority order mapped onto the point-buy
+  // ladder (15/14/13/12/10/8 = exactly 27 points, always legal).
+  const scoreByAbility = Object.fromEntries(
+    advice.priority.map((name, rank) => [name, QUICK_BUILD_SCORE_LADDER[rank]])
+  );
   const racial = await computeRacialIncreases(draft.race, ruleset);
   const previous = draft.abilities || [];
-  draft.abilities = ABILITY_ORDER.map((name, index) => {
+  draft.abilities = ABILITY_ORDER.map((name) => {
     const existing = previous.find(a => a.name === name) || {};
     return {
       name,
-      baseScore: template[index],
+      baseScore: scoreByAbility[name],
       featIncrease: existing.featIncrease || 0,
       backgroundIncrease: existing.backgroundIncrease || 0,
       miscIncrease: existing.miscIncrease || 0,
@@ -139,7 +146,7 @@ async function topUpSkills(selected, draft) {
   const limits = await getSkillLimits(draft, await loadFeatData(draft.rules));
   const allowed = typeof limits.allowed === 'number' ? limits.allowed : selected.length;
   if (selected.length >= allowed) return selected.slice(0, allowed);
-  const primary = QUICK_BUILD_PRIMARY_ABILITY[draft.class.name];
+  const primary = getAbilityAdvice(draft.class.name)?.priority[0];
   const abilitySkills = (await loadSkills()).filter(s => s.ability === primary).map(s => s.name);
   pushWithin(selected, abilitySkills, allowed - selected.length);
   pushWithin(selected, ALL_SKILL_NAMES, allowed - selected.length);
@@ -160,7 +167,7 @@ async function buildSkills(draft) {
   const expertise = await getExpertiseLimits({ ...draft, skillProficiencies: draft.skillProficiencies }, allFeats);
   if (expertise.allowed && expertise.count > 0) {
     const restricted = (expertise.classExpertiseSkillLists || []).flat();
-    const primary = QUICK_BUILD_PRIMARY_ABILITY[draft.class.name];
+    const primary = getAbilityAdvice(draft.class.name)?.priority[0];
     const abilitySkills = (await loadSkills()).filter(s => s.ability === primary).map(s => s.name);
     let candidates = draft.skillProficiencies.slice();
     if (restricted.length > 0) {
