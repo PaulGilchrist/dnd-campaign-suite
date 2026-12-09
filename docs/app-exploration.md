@@ -256,7 +256,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CI) — Stale travel refusal sentence lingers after the state that caused it resolves.** After two zero-budget FM refusals (`Cannot forced march — the day's travel budget is already spent to zero.` rides `travel-lastMessage`), a pace change that re-bakes budget to 2 leaves the refusal sentence rendered in the panel's message row next to an ENABLED, now-affordable Forced March button — the message lane (`TravelHeaderMessage`/panel message row) has no invalidation when `travel-dailyBudget` rises above zero. Cosmetic; cheap fix = clear/neutralize the refusal `lastMessage` in `changePace` (and any budget-re-bake producer) like the arrival-sentence stale gate already does for trip bytes. (`src/hooks/management/useTravelManagement.js`, `src/components/hex-map/TravelPanel.jsx`)
 
 
 

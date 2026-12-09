@@ -20,7 +20,7 @@ import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject } f
 import { offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
-import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 
 const MODES = {
   INACTIVE: 'inactive',
@@ -65,8 +65,9 @@ const FM_MAX_EXHAUSTION_MESSAGE = 'Cannot forced march — a party member has re
 // penalty can only shrink a POSITIVE budget — at 0 the write would collide
 // with the stored byte, dedupe, and the press would tax the whole party for
 // zero extra walking behind a lying "reduced to N%" panel. Refuse instead
-// (same refusal shape as the max-exhaustion gate above).
-const FM_ZERO_BUDGET_MESSAGE = 'Cannot forced march — the day\'s travel budget is already spent to zero.';
+// (same refusal shape as the max-exhaustion gate above). The copy lives in
+// travelSession.js — the panel's stale-refusal row gate reads the SAME byte
+// (FM_ZERO_BUDGET_MESSAGE imported above; arrival-copy precedent).
 const FM_SUCCESS_COPY_PREFIX = 'Forced march — 1 exhaustion added';
 
 const buildPublishSnapshot = (s) => {

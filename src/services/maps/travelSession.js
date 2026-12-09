@@ -79,6 +79,21 @@ export const TRIP_ARRIVAL_MESSAGE = 'The party has arrived at their destination.
 export const TRIP_ARRIVAL_TOAST_MESSAGE = 'Arrived at destination — travel complete';
 
 /**
+ * Zero-budget forced-march refusal copy (bug-forced-march-budget-dedupe-zero-
+ * penalty). The PRODUCER (useTravelManagement's forcedMarch() refusal branch,
+ * which writes it into travel-lastMessage) and the CONSUMER (TravelPanel's
+ * stale-refusal message-row gate) must byte-match — the same shared-copy-
+ * module law as TRIP_ARRIVAL_MESSAGE above, and exporting copy from a
+ * component file would trip react-refresh. The panel gate identifies the
+ * refusal precisely: when a budget re-bake (pace change, Camp) lifts
+ * travel-dailyBudget above zero the causing condition no longer holds, so
+ * the line stops rendering (the stored byte survives — suppression is
+ * render-side, like the stale-arrival gate).
+ */
+export const FM_ZERO_BUDGET_MESSAGE =
+    'Cannot forced march — the day\'s travel budget is already spent to zero.';
+
+/**
  * Visitor-origin combat-accept refusal copy (bug-visitor-travel-event-accept-
  * half-applies): a combat event's Accept consequences (battle-map spawn, the
  * initiative-board replace, the turn pointer, the session phase) ride GM-only

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TRAVEL_PACES, formatTravelTime, getHexTravelTime } from '../../services/campaign/travelService.js';
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
-import { TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+import { TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import { hexKey } from '../../services/maps/hexMapUtils.js';
 
 // Stale-arrival prose gate (improve 2026-12-05 run-AY quiet arming):
@@ -15,6 +15,25 @@ import { hexKey } from '../../services/maps/hexMapUtils.js';
 // complexity cap.
 const staleArrivalEcho = (path, lastMessage) =>
   (path?.length ?? 0) === 0 && lastMessage === TRIP_ARRIVAL_MESSAGE;
+
+// Stale zero-budget FM refusal gate (improve 2026-12-09 run CI): the FM
+// refusal sentence rides travel-lastMessage, but the condition that produced
+// it (budget spent to zero) is a BUDGET byte the panel already renders — so
+// when a re-bake producer lifts travel-dailyBudget above 0 (a pace-chip
+// press per the 7ae51b5bb re-bake law, or Camp, which writes its own fresh
+// sentence anyway), the refusal sentence is stale prose beside an ENABLED,
+// now-affordable Forced March button. Gate it render-side exactly like the
+// stale-arrival line above: suppress the ROW, never rewrite the stored byte.
+// The keying is "budget no longer zero", not "budget changed" — a re-bake
+// that legitimately lands at 0 (extreme weather) keeps the honest sentence
+// (criterion: the causing condition still holds). A LIVE refusal (press FM
+// at budget 0) still renders verbatim: the press never raises the budget.
+// resolve the possibly-parked lazy getter like TravelForcedMarchStatus does.
+const staleZeroBudgetRefusal = (dailyBudget, lastMessage) => {
+  if (lastMessage !== FM_ZERO_BUDGET_MESSAGE) return false;
+  const budget = typeof dailyBudget === 'function' ? dailyBudget() : dailyBudget;
+  return typeof budget === 'number' && budget > 0;
+};
 
 // Exhausted-banner question gate (backlog 2026-10-30-AN): at party-max
 // exhaustion the Forced March button is natively disabled, so the two-choice
@@ -214,11 +233,13 @@ function TravelOwnHexHint({ visible }) {
   );
 }
 
-// Header message lane (stale-arrival gate + attribution row hoisted out of
-// TravelPanel to keep the main render under the complexity cap — sibling
-// pattern to TravelOwnHexHint above).
-function TravelHeaderMessage({ path, lastMessage }) {
-  if (!lastMessage || staleArrivalEcho(path, lastMessage)) return null;
+// Header message lane (stale-arrival gate + stale zero-budget refusal gate +
+// attribution row hoisted out of TravelPanel to keep the main render under
+// the complexity cap — sibling pattern to TravelOwnHexHint above).
+function TravelHeaderMessage({ path, lastMessage, dailyBudget }) {
+  if (!lastMessage
+    || staleArrivalEcho(path, lastMessage)
+    || staleZeroBudgetRefusal(dailyBudget, lastMessage)) return null;
   return <span className="travel-panel-message">{lastMessage}</span>;
 }
 
@@ -398,7 +419,7 @@ function TravelPanel({
         <span className="travel-panel-title">
           <i className="fa-solid fa-route"></i> Travel Mode
         </span>
-        <TravelHeaderMessage path={path} lastMessage={lastMessage} />
+        <TravelHeaderMessage path={path} lastMessage={lastMessage} dailyBudget={dailyBudget} />
         <button className="travel-panel-close" onClick={onCancel} title="Cancel travel">
           <i className="fa-solid fa-xmark"></i>
         </button>
