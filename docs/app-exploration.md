@@ -243,8 +243,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CE) — local-track draft rows are indistinguishable when the same filename is picked twice**: uploading the same file twice in one editor draft renders two `music-editor-local-tracks` rows with identical titles (`ce-ambience`, `ce-ambience`) and no affordance tells them apart except `Remove <title>` on each (which names the same string twice). Suggest a title collision suffix (` (2)`) at draft-row seed time, or reject a re-pick of an already-staged src. Files: `src/components/music/MusicPlayer.jsx` (`handleAudioUpload`/`localTracks` seed), `server/routes/campaign-audio.js` (`titleFromFileName` caps 100, no collision handling — the src is unique, the title is not).
-
 
 
 

@@ -250,6 +250,68 @@ describe('MusicPlayer local-audio editor lane', () => {
     expect(screen.queryByText('Cancel')).toBeNull(); // editor closed
   });
 
+  it('a re-pick of the same filename seeds collision-suffixed titles (run-CE 2026-12-09)', async () => {
+    const stub = stubServers();
+    renderPlayer();
+    openEditor();
+    clearSeededRows();
+
+    // Same file picked three times: identical server titles, distinct srcs.
+    const dupReply = (n) => ({
+      status: 200,
+      body: { src: `audio/amb-170000000000${n}-dup00${n}.mp3`, title: 'ce-ambience' },
+    });
+    postReplies = [dupReply(1), dupReply(2), dupReply(3),
+      { status: 200, body: { src: 'audio/amb-1700000000099-other.mp3', title: 'Rain Over Lake' } }];
+
+    const pick = () => fireEvent.change(screen.getByLabelText('Upload local audio file'), {
+      target: { files: [audioFile('ce-ambience.mp3')] }
+    });
+    pick();
+    await waitFor(() => expect(localList()).toHaveLength(1));
+    pick();
+    await waitFor(() => expect(localList()).toHaveLength(2));
+    pick();
+    await waitFor(() => expect(localList()).toHaveLength(3));
+
+    // The toast names the SEEDED row — suffixed title included.
+    await waitFor(() => expect(document.querySelector('.music-toast'))
+      .toHaveTextContent('Uploaded ce-ambience (3) — press Save to add it'));
+
+    expect(localList().map(li => li.querySelector('.music-editor-local-title').textContent))
+      .toEqual(['ce-ambience', 'ce-ambience (2)', 'ce-ambience (3)']);
+    // Remove affordances are disambiguated by the same suffixed titles.
+    expect(screen.getByLabelText('Remove ce-ambience')).toBeTruthy();
+    expect(screen.getByLabelText('Remove ce-ambience (2)')).toBeTruthy();
+    expect(screen.getByLabelText('Remove ce-ambience (3)')).toBeTruthy();
+
+    // A DIFFERENT filename is untouched by the collision lane.
+    fireEvent.change(screen.getByLabelText('Upload local audio file'), {
+      target: { files: [audioFile('Rain Over Lake.mp3')] }
+    });
+    await waitFor(() => expect(localList()).toHaveLength(4));
+    expect(localList()[3].querySelector('.music-editor-local-title').textContent)
+      .toBe('Rain Over Lake');
+
+    // Removing a staged row never renumbers its siblings.
+    fireEvent.click(screen.getByLabelText('Remove ce-ambience'));
+    expect(localList().map(li => li.querySelector('.music-editor-local-title').textContent))
+      .toEqual(['ce-ambience (2)', 'ce-ambience (3)', 'Rain Over Lake']);
+    await waitFor(() => expect(deletes).toEqual(['amb-1700000000001-dup001.mp3']));
+
+    // Save persists the suffixed titles verbatim; srcs stay unique per upload.
+    // (Clear the textarea's seeded starter YouTube rows first — clearSeededRows
+    // only unseeds LOCAL rows, the upload lane under test.)
+    fireEvent.change(textarea(), { target: { value: '' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(stub.posts.length).toBe(1));
+    expect(stub.posts[0].overrides.town).toEqual([
+      { kind: 'local', src: 'audio/amb-1700000000002-dup002.mp3', title: 'ce-ambience (2)' },
+      { kind: 'local', src: 'audio/amb-1700000000003-dup003.mp3', title: 'ce-ambience (3)' },
+      { kind: 'local', src: 'audio/amb-1700000000099-other.mp3', title: 'Rain Over Lake' },
+    ]);
+  });
+
   it('seeding a mood shows ONLY its local rows and YouTube rows (no cross-mood bleed)', async () => {
     stubServers({
       overrides: {

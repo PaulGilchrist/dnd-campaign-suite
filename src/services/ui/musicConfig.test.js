@@ -26,7 +26,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import * as musicConfig from './musicConfig.js';
-import { MOODS, DEFAULT_VOLUME, getMood, getTracksForMood, extractVideoId, buildMoodList, makeCategoryKey, CATEGORY_ICONS, DEFAULT_CUSTOM_ICON } from './musicConfig.js';
+import { MOODS, DEFAULT_VOLUME, getMood, getTracksForMood, extractVideoId, buildMoodList, makeCategoryKey, dedupeTitle, CATEGORY_ICONS, DEFAULT_CUSTOM_ICON } from './musicConfig.js';
 
 const ID = 'q9yaKpYS9qc'; // real town-track id, also the fixture for URL parsing
 
@@ -35,15 +35,17 @@ describe('musicConfig export surface', () => {
     // all consumed by MusicPlayer.jsx / tests — census: zero dead exports
     // (2026-11-07: +buildMoodList/+makeCategoryKey/+CATEGORY_ICONS/
     // +DEFAULT_CUSTOM_ICON for campaign-specific categories)
+    // (2026-12-09 run-CE: +dedupeTitle for upload title collisions)
     expect(Object.keys(musicConfig).sort()).toEqual([
       'CATEGORY_ICONS', 'DEFAULT_CUSTOM_ICON', 'DEFAULT_VOLUME', 'MOODS',
-      'buildMoodList', 'extractVideoId', 'getMood', 'getTracksForMood', 'makeCategoryKey'
+      'buildMoodList', 'dedupeTitle', 'extractVideoId', 'getMood', 'getTracksForMood', 'makeCategoryKey'
     ]);
     expect(getMood.length).toBe(1);
     expect(getTracksForMood.length).toBe(2);
     expect(extractVideoId.length).toBe(1);
     expect(buildMoodList.length).toBe(1);
     expect(makeCategoryKey.length).toBe(1); // existingKeys default arg → declared arity 1
+    expect(dedupeTitle.length).toBe(1); // takenTitles default arg → declared arity 1
     // DEFAULT_VOLUME seeds MusicPlayer's DEFAULT_MUSIC.volume and the range
     // slider's initial position — the player test derives it, so pin it here.
     expect(DEFAULT_VOLUME).toBe(0.6);
@@ -385,5 +387,30 @@ describe('makeCategoryKey — slug + custom- prefix + collision suffixes', () =>
     }
     expect(makeCategoryKey('   ')).toBeNull();
     expect(makeCategoryKey('!!!')).toBeNull();
+  });
+});
+
+describe('dedupeTitle — seed-time collision suffixes (run-CE 2026-12-09)', () => {
+  it('a free title passes through untouched — different filenames never gain a suffix', () => {
+    expect(dedupeTitle('ce-ambience', [])).toBe('ce-ambience');
+    expect(dedupeTitle('ce-ambience', ['tavern-noise'])).toBe('ce-ambience');
+  });
+
+  it('a taken title gains  (2), the next collision  (3), …', () => {
+    expect(dedupeTitle('ce-ambience', ['ce-ambience'])).toBe('ce-ambience (2)');
+    expect(dedupeTitle('ce-ambience', ['ce-ambience', 'ce-ambience (2)'])).toBe('ce-ambience (3)');
+    expect(dedupeTitle('ce-ambience', ['ce-ambience', 'ce-ambience (2)', 'ce-ambience (3)']))
+      .toBe('ce-ambience (4)');
+  });
+
+  it('fills the lowest free slot only around a still-taken sibling — existing titles are never renumbered', () => {
+    // Base removed but (2) still staged: a fresh base title is free, so it
+    // stays plain; and with the base taken but (2) gone, (2) is the answer.
+    expect(dedupeTitle('ce-ambience', ['ce-ambience (2)'])).toBe('ce-ambience');
+    expect(dedupeTitle('ce-ambience', ['ce-ambience', 'ce-ambience (3)'])).toBe('ce-ambience (2)');
+  });
+
+  it('treats a missing taken-set as empty', () => {
+    expect(dedupeTitle('audio')).toBe('audio');
   });
 });

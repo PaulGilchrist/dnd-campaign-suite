@@ -180,6 +180,25 @@ export function makeCategoryKey(label, existingKeys = []) {
 }
 
 /**
+ * Collision-safe draft row title (run-CE backlog 2026-12-09): the server
+ * derives a raw filename title (unique src, non-unique title), so uploading
+ * the same file twice into one draft seeds two rows reading identically.
+ * Seed time only: a taken title gains ' (2)', ' (3)', … — the same suffix
+ * ladder makeCategoryKey uses, in the display-facing paren form. A free
+ * title passes through untouched, and since nothing ever renumbers stored
+ * rows, removing a row cannot churn its siblings' titles.
+ */
+export function dedupeTitle(title, takenTitles = []) {
+  const taken = new Set(takenTitles);
+  if (!taken.has(title)) return title;
+  let suffix = 2;
+  while (taken.has(`${title} (${suffix})`)) {
+    suffix += 1;
+  }
+  return `${title} (${suffix})`;
+}
+
+/**
  * Tracks for a mood — saved overrides (keyed by mood) take precedence over the
  * starter catalogue.
  */
