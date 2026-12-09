@@ -369,7 +369,47 @@ describe('HexMap travel', () => {
                 },
             },
             {
+                // Banner-row terrain parity (owner ruling 2026-12-08): the
+                // day_exhausted row stamps the party's current hex + that
+                // hex's terrain like the camp/forced-march/event twins; it
+                // stays null-honest only with a genuinely position-less day.
                 label: 'day_exhausted when the party cannot move and the day is spent',
+                advanceResult: { moved: false },
+                dayExhausted: true,
+                mapOverrides: {
+                    partyPosition: { col: 10, row: 5 },
+                    terrain: { '10,5': 'desert' },
+                    weather: { label: 'Clear', icon: 'sun' },
+                },
+                expected: {
+                    action: 'day_exhausted',
+                    hex: { col: 10, row: 5 }, terrain: 'desert',
+                    weather: 'Clear', weatherIcon: 'sun',
+                    eventType: null, eventTitle: null,
+                },
+            },
+            {
+                // The hook's in-trip currentPosition wins over the raw map
+                // party position, and an API-created map's empty terrain dict
+                // plays the hex as 'plains' (engine fallback).
+                label: 'day_exhausted prefers currentPosition and falls back to plains',
+                advanceResult: { moved: false },
+                dayExhausted: true,
+                currentPosition: { col: 13, row: 4 },
+                mapOverrides: {
+                    partyPosition: { col: 10, row: 5 },
+                    terrain: {},
+                    weather: { label: 'Clear', icon: 'sun' },
+                },
+                expected: {
+                    action: 'day_exhausted',
+                    hex: { col: 13, row: 4 }, terrain: 'plains',
+                    weather: 'Clear', weatherIcon: 'sun',
+                    eventType: null, eventTitle: null,
+                },
+            },
+            {
+                label: 'day_exhausted stays null-honest when there is genuinely no position',
                 advanceResult: { moved: false },
                 dayExhausted: true,
                 mapOverrides: { weather: { label: 'Clear', icon: 'sun' } },
@@ -387,10 +427,14 @@ describe('HexMap travel', () => {
                 // The Storm label/icon must ride the day_exhausted row even when
                 // blocking weather is present (the extreme_weather branch never
                 // runs; its row bytes are owned by HexMap.extreme-weather.test.jsx).
-                mapOverrides: { weather: { condition: 'storm', moveCostMod: null, label: 'Storm', icon: 'storm' } },
+                mapOverrides: {
+                    partyPosition: { col: 12, row: 6 },
+                    terrain: { '12,6': 'forest' },
+                    weather: { condition: 'storm', moveCostMod: null, label: 'Storm', icon: 'storm' },
+                },
                 expected: {
                     action: 'day_exhausted',
-                    hex: null, terrain: null,
+                    hex: { col: 12, row: 6 }, terrain: 'forest',
                     weather: 'Storm', weatherIcon: 'storm',
                     eventType: null, eventTitle: null,
                 },

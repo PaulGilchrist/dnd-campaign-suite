@@ -221,12 +221,14 @@ function applyHexViewPass({
     if (clamped.y !== panY) setPanY(clamped.y);
 }
 
-// Audit-seam terrain label shared by the three event resolutions (accept /
-// skip / reroll): the destination/event hex's authored terrain, same
-// "col,row" key + 'plains' fallback as the advance row derivation — so an
-// event_skip/event_reroll row names its hex like event_accept/advance do
-// (bug-travel-event-skip-reroll-rows-null-terrain). File-local pure helper;
-// a null/absent pos keeps the historical null terrain.
+// Audit-seam terrain label shared by every current-hex travel row (the three
+// event resolutions accept / skip / reroll and the camp / day_exhausted /
+// forced_march / extreme_weather banner rows): the party's current hex's
+// authored terrain, same "col,row" key + 'plains' fallback as the advance row
+// derivation — so these rows name their hex like event_accept/advance do
+// (bug-travel-event-skip-reroll-rows-null-terrain; banner-row terrain parity
+// owner ruling 2026-12-08). File-local pure helper; a null/absent pos keeps
+// the historical null terrain.
 function hexTerrainAt(terrain, pos) {
     const terrainKey = pos ? hexKey(pos.col, pos.row) : null;
     return terrainKey ? terrain[terrainKey] || 'plains' : null;
@@ -465,8 +467,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         const newWeather = handleGenerateWeather();
         travelMgmt.forceCamp(newWeather);
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('camp', pos, null, weather);
-    }, [travelMgmt, handleGenerateWeather, partyPosition, weather, logTravel]);
+        logTravel('camp', pos, hexTerrainAt(terrain, pos), weather);
+    }, [travelMgmt, handleGenerateWeather, partyPosition, terrain, weather, logTravel]);
 
     const handleReRollWeather = useCallback(() => {
         const previousWeather = weather;
@@ -500,16 +502,19 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 localArrivalRef.current = true;
                 showMapToast(TRIP_ARRIVAL_TOAST_MESSAGE);
             }
-        } else if (travelMgmt.dayExhausted) {
-            logTravel('day_exhausted', null, null, weather);
-        } else if (weather?.moveCostMod === null) {
-            // The party stands still but the row must carry WHERE (bug
-            // 2026-10-27-G: hex/terrain were null): log the party's current
-            // hex + terrain like every other travel row (pos lanes mirror
-            // handleForceCamp's currentPosition || partyPosition).
+        } else {
+            // Both blocked-day banner rows carry WHERE the party stands (bug
+            // 2026-10-27-G for extreme_weather; banner-row terrain parity
+            // owner ruling 2026-12-08 for day_exhausted): one pos/terrain
+            // derivation, the same currentPosition || partyPosition lane and
+            // hexTerrainAt seam the event_skip/event_reroll twins use.
             const pos = travelMgmt.currentPosition || partyPosition;
-            const posKey = pos ? hexKey(pos.col, pos.row) : null;
-            logTravel('extreme_weather', pos, posKey ? terrain[posKey] || 'plains' : null, weather);
+            const tileTerrain = hexTerrainAt(terrain, pos);
+            if (travelMgmt.dayExhausted) {
+                logTravel('day_exhausted', pos, tileTerrain, weather);
+            } else if (weather?.moveCostMod === null) {
+                logTravel('extreme_weather', pos, tileTerrain, weather);
+            }
         }
 
         return result;
@@ -743,8 +748,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         const marched = travelMgmt.forcedMarch();
         if (!marched) return;
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('forced_march', pos, null, weather);
-    }, [travelMgmt, partyPosition, weather, logTravel]);
+        logTravel('forced_march', pos, hexTerrainAt(terrain, pos), weather);
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
     // ── Travel destination selection (SVG click) ──
     // Own-hex clicks stay a machine-lane no-op (zero change-data/log writes);

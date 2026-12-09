@@ -235,8 +235,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run CA) — travel banner-row audit terrain parity:** the `camp`, `forced_march` and `day_exhausted` log rows stamp `hex` (current position) but hardcode `terrain:null` (`HexMap.jsx` logTravel callsites :468/:504/:746 pass a literal null), while every dialog-route sibling (`advance`/`advance_with_event`/`event_skip`/`event_reroll`/`event_accept*`/`extreme_weather`) carries the hex terrain verbatim since `0bc0d4ead` — witnessed live on a desert day: `advance_with_event terrain:"desert"` next to `forced_march terrain:null` at the same hex. Expectation is ambiguous (the fixer scoped `0bc0d4ead` to skip/reroll), so this is parity polish, not a bug: either stamp `hexTerrainAt(terrain, pos)` at the three banner callsites like the skip/reroll twins, or DROP the `hex` field on those rows so they stop half-attributing position. One-line-per-callsite change if the owner rules for stamping.
-
 
 
 

@@ -275,17 +275,22 @@ describe('HexMap event & command wiring', () => {
         // forcedMarch() returns true on a successful march (its false-refusal
         // side — zero log rows — is owned by HexMap.forced-march-refusal.test
         // .jsx); forceCamp returns nothing and handleForceCamp ignores it.
+        // Banner-row terrain parity (owner ruling 2026-12-08): both rows stamp
+        // the current hex's REAL terrain via the hexTerrainAt seam (unknown
+        // in-bounds hex plays 'plains', mirroring the engine); a genuinely
+        // position-less day stays null-honest on hex AND terrain.
         it.each([
-            { label: 'camps at the travel position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: { col: 15, row: 8 }, fallbackPos: { col: 10, row: 5 }, weather: 'Clear', regeneratesWeather: true },
-            { label: 'forced-marches at the travel position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: { col: 15, row: 8 }, fallbackPos: { col: 10, row: 5 }, weather: 'Storm', regeneratesWeather: false, handlerReturn: true },
-            { label: 'camps at the party hex when travel has no position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: null, fallbackPos: { col: 20, row: 12 }, weather: 'Storm', regeneratesWeather: true },
-            { label: 'forced-marches at the party hex when travel has no position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: null, fallbackPos: { col: 20, row: 12 }, weather: 'Rain', regeneratesWeather: false, handlerReturn: true },
-        ])('$label: dispatches the handler and logs once', ({ handler, action, btnTestId, currentPosition, fallbackPos, weather, regeneratesWeather, handlerReturn }) => {
+            { label: 'camps at the travel position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: { col: 15, row: 8 }, fallbackPos: { col: 10, row: 5 }, terrain: { '15,8': 'desert', '10,5': 'forest' }, expectedTerrain: 'desert', weather: 'Clear', regeneratesWeather: true },
+            { label: 'forced-marches at the travel position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: { col: 15, row: 8 }, fallbackPos: { col: 10, row: 5 }, terrain: { '15,8': 'swamp', '10,5': 'forest' }, expectedTerrain: 'swamp', weather: 'Storm', regeneratesWeather: false, handlerReturn: true },
+            { label: 'camps at the party hex when travel has no position', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: null, fallbackPos: { col: 20, row: 12 }, terrain: { '20,12': 'mountains' }, expectedTerrain: 'mountains', weather: 'Storm', regeneratesWeather: true },
+            { label: 'forced-marches at the party hex when travel has no position', handler: 'forcedMarch', action: 'forced_march', btnTestId: 'btn-forced-march', currentPosition: null, fallbackPos: { col: 20, row: 12 }, terrain: {}, expectedTerrain: 'plains', weather: 'Rain', regeneratesWeather: false, handlerReturn: true },
+            { label: 'camps null-honest on hex and terrain with no position at all', handler: 'forceCamp', action: 'camp', btnTestId: 'btn-camp', currentPosition: null, fallbackPos: null, terrain: { '10,5': 'forest' }, expectedTerrain: null, weather: 'Clear', regeneratesWeather: true },
+        ])('$label: dispatches the handler and logs once', ({ handler, action, btnTestId, currentPosition, fallbackPos, terrain, expectedTerrain, weather, regeneratesWeather, handlerReturn }) => {
             const addEntry = vi.fn();
             const tm = makeTravelMgmt({ isTravelActive: true, [handler]: vi.fn(() => handlerReturn), currentPosition });
             useTravelManagement.mockReturnValue(tm);
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
-            useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: fallbackPos, weather: { label: weather } }));
+            useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: fallbackPos, terrain, weather: { label: weather } }));
             render(<HexMap campaignName="test" mapName="test-map" />);
             fireEvent.click(screen.getByTestId(btnTestId));
             expect(tm[handler]).toHaveBeenCalledTimes(1);
@@ -299,7 +304,7 @@ describe('HexMap event & command wiring', () => {
             }
             expect(addEntry).toHaveBeenCalledWith({
                 type: 'travel', action, hex: currentPosition || fallbackPos,
-                terrain: null, weather, weatherIcon: null, eventType: null, eventTitle: null,
+                terrain: expectedTerrain, weather, weatherIcon: null, eventType: null, eventTitle: null,
             });
             if (regeneratesWeather) {
                 expect(generateWeather).toHaveBeenCalledTimes(1);
