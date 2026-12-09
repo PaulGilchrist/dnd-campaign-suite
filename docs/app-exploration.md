@@ -251,7 +251,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CH) — ST-twin away tooltip promises the anchor even when it cannot land:** the away-state `.away-toggle-btn` title is a static template `Rejoin <ST> … (initiative re-anchors to <holder>'s second-turn slot)` — witnessed live while the holder's initiative was BLANK, where the landing honestly falls to end-of-round (audit copy correctly says `(end of the round)`). The tooltip should reflect `secondTurnAnchorInitiative` null-ness (holder absent/blank ⇒ promise end-of-round wording instead), mirroring how the audit row already branches. Likely `CreatureCard.jsx` title lane (the predicate already exists in `src/services/combat/creaturePresence.js` — expose the anchor computation for the tooltip read).
 
 
 

@@ -155,6 +155,7 @@ function applyPresenceChanges(combatSummary, presenceByName) {
 export {
     isCreaturePresent,
     computeEndOfRoundInitiative,
+    secondTurnAnchorInitiative,
     sortCreaturesForBoard,
     applyPresenceChanges,
     clearInitiativeArrival,

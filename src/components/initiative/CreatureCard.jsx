@@ -30,6 +30,7 @@ import { revertPolymorph } from '../../services/automation/handlers/spells/polym
 import { revertAnimalShapes } from '../../services/automation/handlers/spells/animalShapesService.js'
 import { revertShapechange } from '../../services/automation/handlers/spells/shapechangeService.js'
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
+import { secondTurnAnchorInitiative } from '../../services/combat/creaturePresence.js'
 import { resolveSpeedFeet } from '../../services/combat/turnState.js'
 import TargetSelect from './TargetSelect.jsx'
 import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
@@ -85,15 +86,19 @@ function NpcRemoveButton({ creature, isLocalhost, onRemoveNpc, tvMode }) {
 // or rejoins them at the end-of-round initiative slot. Tracker authorship is
 // localhost-gated like initiative stamping (bug-player-clients-can-hijack-
 // initiative family); the write + audit lane lives in createCreatureHandlers.
-function AwayToggle({ creature, isLocalhost, onToggleAway, tvMode }) {
+function AwayToggle({ creature, allCreatures, isLocalhost, onToggleAway, tvMode }) {
     if (creature.type !== 'player' || !isLocalhost || tvMode || !onToggleAway) return null
     const away = creature.away === true
-    // Honest slot copy (FV 2026-11-09 backlog): second-turn twins rejoin by
-    // re-anchoring to the holder's second-turn slot (holder initiative − 10 —
-    // secondTurnAnchorInitiative in creaturePresence.js), NOT the end-of-round
-    // slot. Without a holderName the anchor can't resolve, so the twin falls
-    // through to the end-of-round law and the default copy stays honest.
-    const rejoinTitle = (isSecondTurnEntry(creature) && creature.holderName)
+    // Honest slot copy (FV 2026-11-09 backlog, run-CH honesty fix 2026-12-09):
+    // second-turn twins rejoin by re-anchoring to the holder's second-turn slot
+    // (holder initiative − 10), so the tooltip says so ONLY while that anchor
+    // actually resolves — read the SAME computation the rejoin handler uses
+    // (secondTurnAnchorInitiative in creaturePresence.js). Holder row absent or
+    // its initiative blank/non-numeric ⇒ the landing falls through to the
+    // end-of-round law and the tooltip must promise that instead (mirrors the
+    // audit branch in createCreatureHandlers.js). Live: allCreatures rides the
+    // SSE-adopted combatSummary, so the title flips as the holder rolls.
+    const rejoinTitle = (secondTurnAnchorInitiative(creature, allCreatures || []) !== null)
         ? `Rejoin ${creature.name} to the encounter (initiative re-anchors to ${creature.holderName}'s second-turn slot)`
         : `Rejoin ${creature.name} to the encounter (initiative lands at the end of the round)`
     return (
@@ -836,7 +841,7 @@ function CreatureCard({
         <div className={`creature-card ${creature.type} ${isActive ? 'active' : ''} ${downedClass} ${isAway ? 'creature-away' : ''}`}>
             <HpFeedback creatureName={creature.name} hpEvent={hpEvent} onDone={onHpFeedbackDone} />
             <NpcRemoveButton creature={creature} isLocalhost={isLocalhost} onRemoveNpc={onRemoveNpc} tvMode={tvMode} />
-            <AwayToggle creature={creature} isLocalhost={isLocalhost} onToggleAway={onToggleAway} tvMode={tvMode} />
+            <AwayToggle creature={creature} allCreatures={allCreatures} isLocalhost={isLocalhost} onToggleAway={onToggleAway} tvMode={tvMode} />
             <CardAvatar creature={creature} isLocalhost={isLocalhost} isPlayerSummoned={isPlayerSummoned} npcImage={npcImage} campaignName={campaignName} characters={characters} onViewCharacter={onViewCharacter} onNpcClick={onNpcClick} />
             <CardName creature={creature} campaignNpcs={campaignNpcs} onNameChange={onNameChange} isLocalhost={isLocalhost} tvMode={tvMode} />
             {isAway && (

@@ -185,14 +185,22 @@ describe('rejoin button title faces', () => {
     // secondTurnAnchorInitiative in creaturePresence.js), so the Rejoin
     // tooltip must NOT claim the end-of-round slot for them — matching the
     // honest audit copy in createCreatureHandlers.js.
-    it('second-turn twin: title names the holder re-anchor, no end-of-round claim', () => {
-        props.creature = base({
-            name: 'EvasiveFighter (Second Turn)',
-            away: true,
-            initiative: '',
-            secondTurn: true,
-            holderName: 'EvasiveFighter',
-        });
+    // Run-CH honesty fix 2026-12-09: the title branches on the SAME anchor
+    // computation the rejoin handler uses — the holder's CURRENT initiative on
+    // the board decides, not just the presence of a holderName.
+    const twin = (over = {}) => base({
+        name: 'EvasiveFighter (Second Turn)',
+        away: true,
+        initiative: '',
+        secondTurn: true,
+        holderName: 'EvasiveFighter',
+        ...over,
+    });
+    const holder = (initiative) => base({ name: 'EvasiveFighter', initiative });
+
+    it('second-turn twin with holder rolled: title names the holder re-anchor, no end-of-round claim', () => {
+        props.creature = twin();
+        props.allCreatures = [holder(15), twin()];
         render(<CreatureCard {...props} />);
         const btn = screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative');
         expect(btn.title).not.toContain('end of the round');
@@ -201,8 +209,38 @@ describe('rejoin button title faces', () => {
         );
     });
 
+    it('second-turn twin, holder initiative blank: title honestly promises end of the round', () => {
+        props.creature = twin();
+        props.allCreatures = [holder(''), twin()];
+        render(<CreatureCard {...props} />);
+        expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
+            .toBe('Rejoin EvasiveFighter (Second Turn) to the encounter (initiative lands at the end of the round)');
+    });
+
+    it('second-turn twin, holder row absent from the board: end-of-round copy', () => {
+        props.creature = twin();
+        props.allCreatures = [base({ name: 'Bob' }), twin()];
+        render(<CreatureCard {...props} />);
+        expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
+            .toBe('Rejoin EvasiveFighter (Second Turn) to the encounter (initiative lands at the end of the round)');
+    });
+
+    it('title flips live as the holder rolls (SSE-adopted board re-render)', () => {
+        props.creature = twin();
+        props.allCreatures = [holder(''), twin()];
+        const { rerender } = render(<CreatureCard {...props} />);
+        expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
+            .toContain('end of the round');
+        // Holder stamps initiative → board re-renders with the rolled row.
+        props.allCreatures = [holder(12), twin()];
+        rerender(<CreatureCard {...props} />);
+        expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
+            .toBe("Rejoin EvasiveFighter (Second Turn) to the encounter (initiative re-anchors to EvasiveFighter's second-turn slot)");
+    });
+
     it('normal away row: title byte-identical to the end-of-round copy', () => {
         props.creature = base({ away: true, initiative: '' });
+        props.allCreatures = [base({ name: 'Bob', initiative: 8 })];
         render(<CreatureCard {...props} />);
         expect(screen.getByLabelText('Rejoin Alice to initiative').title)
             .toBe('Rejoin Alice to the encounter (initiative lands at the end of the round)');
@@ -218,6 +256,15 @@ describe('rejoin button title faces', () => {
         render(<CreatureCard {...props} />);
         expect(screen.getByLabelText('Rejoin Ghost (Second Turn) to initiative').title)
             .toBe('Rejoin Ghost (Second Turn) to the encounter (initiative lands at the end of the round)');
+    });
+
+    it('away twin face only: present twin and non-player rows keep their faces', () => {
+        // The re-anchor branch is the away face; the Mark-away face is unchanged.
+        props.creature = twin({ away: false, initiative: '5' });
+        props.allCreatures = [holder(15), props.creature];
+        render(<CreatureCard {...props} />);
+        expect(screen.getByLabelText('Mark EvasiveFighter (Second Turn) away from initiative').title)
+            .toBe('Mark EvasiveFighter (Second Turn) away from the encounter (split party)');
     });
 });
 
