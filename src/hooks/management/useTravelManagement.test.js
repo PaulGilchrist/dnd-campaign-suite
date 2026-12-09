@@ -295,11 +295,12 @@ describe('useTravelManagement', () => {
     });
   });
 
-  it('changePace moves to the new pace budget at the NEW pace and clears the day penalties', () => {
-    // Mount parked on a penalized day (FM hours 2, exhausted). Pre-fix
-    // stale-closure lane is the forced-march-budget sibling's; here the pin is
-    // the observable bundle: pace adopted, budget re-derived through the
-    // service at the NEW pace id, hours/exhaustion reset alongside it.
+  it('changePace moves to the new pace budget at the NEW pace and KEEPS the day penalties', () => {
+    // Mount parked on a penalized day (FM hours 2, exhausted). Owner law
+    // 2026-12-09: pace changes neither add nor clear the stacks — the bake is
+    // the NEW pace base × (5/6)^hours through the shared primitive (fast 8 →
+    // floor(8 × 25/36) = 5). Exhaustion-day flag still resets with the press;
+    // only Camp clears the hours (the FM-day sibling suite pins that law).
     getDailyHexBudget.mockImplementation((pace) => (pace === 'fast' ? 8 : 6));
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
@@ -311,9 +312,9 @@ describe('useTravelManagement', () => {
 
     expect(getDailyHexBudget).toHaveBeenCalledWith('fast');
     expect(result.current.travelPace).toBe('fast');
-    expect(result.current.dailyBudget).toBe(8);
+    expect(result.current.dailyBudget).toBe(5);
     expect(result.current.dayExhausted).toBe(false);
-    expect(result.current.forcedMarchHours).toBe(0);
+    expect(result.current.forcedMarchHours).toBe(2);
   });
 
   describe('horseback', () => {

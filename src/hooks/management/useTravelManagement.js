@@ -589,12 +589,25 @@ export default function useTravelManagement({
   // the closure `weather` is always the pre-roll one — the budget landed one
   // weather generation out of date. Callers pass the fresh roll; pace-chip
   // toggles pass nothing and legitimately ride the current closure weather.
+  // EXHAUSTED-BANNER LAW (owner ruling 2026-12-09): a pace change neither adds
+  // nor clears the forced-march stacks — only Camp clears them and only FM
+  // presses add them. The old lane zeroed travel-forcedMarchHours here, an
+  // escape hatch: one chip press mid-exhaustion wiped the day's ×(5/6)^stacks
+  // budget penalty (per-char exhaustion persisted, the day-debt did not). The
+  // re-bake therefore penalizes the NEW pace×weather base by the STORED stacks
+  // through the SAME primitive forcedMarch() steps one press at a time —
+  // applyExhaustionSpeedPenaltyToBudget(base, hours) — so changing pace can
+  // dodge nothing. If the leaner budget cannot afford the next hex, the
+  // mount-derivation effect above re-arms dayExhausted and the exhausted
+  // banner renders exactly as before.
   const changePace = useCallback((paceId, weatherOverride) => {
     setTravelPace(paceId);
-    setDailyBudget(effectiveBudgetForPace(paceId, weatherOverride ?? weather));
+    setDailyBudget(applyExhaustionSpeedPenaltyToBudget(
+      effectiveBudgetForPace(paceId, weatherOverride ?? weather),
+      forcedMarchHours,
+    ));
     setDayExhausted(false);
-    setForcedMarchHours(0);
-  }, [effectiveBudgetForPace, weather]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [effectiveBudgetForPace, weather, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Park travel for a spawned event: remember the mode it interrupts (skip
   // resumes it — mid-route events restore TRAVELING) without pushing the
