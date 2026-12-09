@@ -24,7 +24,18 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
     };
 
     const handlePointerDown = (e) => {
-        if (e.button === 2 || disabled) return;
+        // The RIGHT button MUST stopPropagation before returning: the svg root
+        // calls setPointerCapture in its onPointerDown (pan/paint lanes), and
+        // pointer capture retargets the ensuing contextmenu away from this
+        // path — a real right-click never reached onContextMenu, so the party
+        // menu was unreachable for real mice (bug 2026-12-09). Same law as the
+        // POILayer hit rects (POILayer.jsx "enterable rect MUST stopPropagation
+        // on pointerdown"). The contextmenu itself opens the menu below.
+        if (e.button === 2) {
+            e.stopPropagation();
+            return;
+        }
+        if (disabled) return;
         e.preventDefault();
         e.stopPropagation();
         draggingRef.current = true;
