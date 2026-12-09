@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TRAVEL_PACES, formatTravelTime, getHexTravelTime } from '../../services/campaign/travelService.js';
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
 import { TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+import { hexKey } from '../../services/maps/hexMapUtils.js';
 
 // Stale-arrival prose gate (improve 2026-12-05 run-AY quiet arming):
 // travel-lastMessage survives arrival BY DESIGN (the arrival toast + the
@@ -380,8 +381,14 @@ function TravelPanel({
   const advanceDisabled = dayExhausted || pathIndex >= path.length || !!pendingEvent || partyHasMaxExhaustion;
   const travelBlocked = extremeWeatherBlocked(weather, dayExhausted);
 
+  // Path points are {col,row} OFFSET bytes (travel-path since d271f4cd3) — the
+  // lookup must ride the same keys as every other travel-lane consumer
+  // (budget accrual, A*, log stamping); the 'plains' fallback matches the doc's
+  // own DEFAULT_TERRAIN rendering default for genuinely unknown entries
+  // (bug-travel-panel-next-hex-time-always-plains: an axial .q/.r key here was
+  // all-undefined and made this stat lie with the plains time on every terrain).
   const currentHex = path[pathIndex];
-  const currentTerrain = currentHex ? terrain[`${currentHex.q},${currentHex.r}`] || 'plains' : null;
+  const currentTerrain = currentHex ? terrain[hexKey(currentHex.col, currentHex.row)] || 'plains' : null;
   const currentTravelTime = currentTerrain ? getHexTravelTime(currentTerrain, travelPace, horseback) : null;
   const activeFrequency = lookupFrequency(eventFrequency);
 

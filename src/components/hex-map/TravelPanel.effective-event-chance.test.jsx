@@ -13,9 +13,9 @@ import TravelPanel from './TravelPanel.jsx';
 import { effectiveEventChance } from '../../services/campaign/randomEventService.js';
 
 const PATH = [
-  { q: 0, r: 0 },
-  { q: 1, r: 0 },
-  { q: 2, r: 0 },
+  { col: 0, row: 0 },
+  { col: 1, row: 0 },
+  { col: 2, row: 0 },
 ];
 
 // Real rain/weatherService row shapes (encounterMod is the live roll input).

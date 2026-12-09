@@ -19,8 +19,8 @@ import TravelPanel from './TravelPanel.jsx';
 import { TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
 
 const PATH = [
-  { q: 0, r: 0 },
-  { q: 1, r: 0 },
+  { col: 0, row: 0 },
+  { col: 1, row: 0 },
 ];
 
 const makeProps = (overrides = {}) => ({

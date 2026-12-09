@@ -15,9 +15,9 @@ import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 
 const PATH = [
-  { q: 0, r: 0 },
-  { q: 1, r: 0 },
-  { q: 2, r: 0 },
+  { col: 0, row: 0 },
+  { col: 1, row: 0 },
+  { col: 2, row: 0 },
 ];
 
 const WEATHER = { icon: 'cloud-rain', label: 'Light Rain', description: 'Visibility reduced' };

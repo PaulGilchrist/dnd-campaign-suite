@@ -15,10 +15,10 @@ import TravelPanel from './TravelPanel.jsx';
 import { TRAVEL_PACES } from '../../services/campaign/travelService.js';
 
 const PATH = [
-  { q: 0, r: 0 },
-  { q: 1, r: 0 },
-  { q: 2, r: 0 },
-  { q: 3, r: 0 },
+  { col: 0, row: 0 },
+  { col: 1, row: 0 },
+  { col: 2, row: 0 },
+  { col: 3, row: 0 },
 ];
 
 const makeProps = (overrides = {}) => ({

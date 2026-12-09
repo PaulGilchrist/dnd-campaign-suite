@@ -421,7 +421,7 @@ describe('HexMap travel', () => {
 
 /**
  * Renders HexMap with an active travel session and a two-hex path
- * ({q:10,r:5} → {q:11,r:5}), so a move lands on 11,5. Returns `{ tm, addEntry }`.
+ * ({col:10,row:5} → {col:11,row:5}), so a move lands on 11,5. Returns `{ tm, addEntry }`.
  */
 function renderWithActiveTravel({ mapOverrides = {}, ...tmOverrides }) {
     const tm = makeTravelMgmt({

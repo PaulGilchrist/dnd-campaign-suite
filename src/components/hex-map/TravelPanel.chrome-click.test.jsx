@@ -82,7 +82,7 @@ describe('TravelPanel chrome-click feedback', () => {
 
     it('stays silent for interactive controls — and they still perform their action', () => {
         const { props } = renderPanel({
-            path: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+            path: [{ col: 0, row: 0 }, { col: 1, row: 0 }],
             eventFrequency: 'none',
         });
         const control = (selector) => {
@@ -109,7 +109,7 @@ describe('TravelPanel chrome-click feedback', () => {
     it('stays silent when chrome is clicked outside planning (awaitingDestination false)', () => {
         const { props } = renderPanel({
             awaitingDestination: false,
-            path: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+            path: [{ col: 0, row: 0 }, { col: 1, row: 0 }],
             pathIndex: 1,
         });
         pointerUpOn(screen.getByText('Travel Mode'));
