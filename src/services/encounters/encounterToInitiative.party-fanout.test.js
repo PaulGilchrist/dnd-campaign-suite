@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-09
 // Improvement 2026-11-03 CL: EB join PC-party fan-out is undocumented UI-wise.
 // Joining a monster via the Encounter Builder seeds ALL saved PCs onto the
 // initiative board (type:player entries, party-alive model) with no log row.
@@ -10,6 +10,10 @@
 // board-commits-with-zero-log-rows): a board write the server never accepted
 // lands neither board nor rows. Mock setup mirrors sibling
 // encounterToInitiative.join-write-failure.test.js.
+// Disclosure parity (backlog 2026-12-08 run CD): the whole-board REPLACE lane
+// (loadEncounterToInitiative — auto-encounter accept / saved-encounter load)
+// seeds the same full party onto the tracker, so it mints the same row via the
+// same builder — one per committed replace, mirroring its started row.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -36,7 +40,7 @@ vi.mock('./combatData.js', () => ({
   setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
 
-import { addMonstersToInitiative } from './encounterToInitiative.js';
+import { addMonstersToInitiative, loadEncounterToInitiative } from './encounterToInitiative.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
 import { addEntry } from '../ui/logService.js';
@@ -156,6 +160,79 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
 
     // No separate per-row POST exists to land on its own; the rows rode the
     // single request the server never accepted.
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+});
+
+// ── Disclosure parity (backlog 2026-12-08 run CD): the whole-board replace ──
+// The auto-encounter accept (and saved-encounter load) replaces the board and
+// seeds the same saved PC party a join does, so loadEncounterToInitiative must
+// mint the SAME party row through the SAME builder, riding the replace's own
+// companion. The replace is a NEW combat per commit — unlike the join lane's
+// foe-gated single seam-open, every accepted replace re-mints its party row,
+// mirroring its started row.
+describe('loadEncounterToInitiative — replace-lane party disclosure (accept parity)', () => {
+  // The started opener autoEncounterService passes on Accept.
+  const SEAM = {
+    type: 'encounter', action: 'started', encounterName: 'Ambush on the road',
+    monsters: ['2x Goblin'],
+  };
+
+  it('an accept-shaped replace mints exactly ONE party row via the join-lane builder, alongside the existing rows', async () => {
+    await loadEncounterToInitiative(
+      [{ name: 'Goblin', qty: 2, armor_class: 15 }], party(), 'TestCampaign', SEAM);
+
+    const rows = lastJoinRows();
+    const partyRows = rows.filter((e) => e.type === 'automation');
+    expect(partyRows).toHaveLength(1);
+    expect(partyRows[0]).toMatchObject({
+      type: 'automation',
+      automationType: 'party_joined_initiative',
+      characterName: 'Party',
+      description: 'Party joined initiative (2 members) — the saved PC party is seeded onto the tracker with the encounter.',
+    });
+    expect(partyRows[0].timestamp).toEqual(expect.any(Number));
+    // Existing accept law preserved: the started opener still rides FIRST and
+    // one roll row per NPC still commits inside the SAME single POST.
+    expect(rows[0]).toEqual(expect.objectContaining({
+      type: 'encounter', action: 'started', encounterName: 'Ambush on the road',
+    }));
+    expect(rows.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  it('a second accept onto a foe-bearing board re-mints its own party row — mirroring its second started row (replace = new combat)', async () => {
+    await loadEncounterToInitiative(
+      [{ name: 'Goblin', qty: 1, armor_class: 15 }], party(), 'TestCampaign', SEAM);
+    await loadEncounterToInitiative(
+      [{ name: 'Ogre', qty: 1, armor_class: 11 }], party(), 'TestCampaign',
+      { ...SEAM, encounterName: 'Ambush on the road', monsters: ['1x Ogre'] });
+
+    const writes = storage.set.mock.calls.filter(([key]) => key === 'combatSummary');
+    expect(writes).toHaveLength(2);
+    for (const write of writes) {
+      const rows = write[3].logEntries;
+      expect(rows.filter((e) => e.action === 'started')).toHaveLength(1);
+      expect(rows.filter((e) => e.type === 'automation')).toHaveLength(1);
+    }
+  });
+
+  it('zero-member suppression: replace with no saved party → no party row (roll + started rows unchanged)', async () => {
+    await loadEncounterToInitiative(
+      [{ name: 'Goblin', qty: 1, armor_class: 15 }], [], 'TestCampaign', SEAM);
+
+    expect(fanOutRows()).toHaveLength(0);
+    const rows = lastJoinRows();
+    expect(rows).toHaveLength(2); // started opener + one roll row
+  });
+
+  it('a replace the server refused (transport false) throws — the party row rode the never-accepted POST', async () => {
+    storage.set.mockResolvedValue(false);
+
+    await expect(loadEncounterToInitiative(
+      [{ name: 'Goblin', qty: 1, armor_class: 15 }], party(), 'TestCampaign', SEAM,
+    )).rejects.toThrow('combatSummary board write failed');
+
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

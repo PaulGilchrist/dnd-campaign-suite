@@ -271,12 +271,19 @@ export async function loadEncounterToInitiative(selectedMonsters, characters, ca
 
     // Roll rows ride the board write's companion (see the builder header): the
     // server commits board + rows in one tick, so this lane can no longer log
-    // rolls for a board the server never accepted either. (This lane keeps
-    // roll rows only — the party disclosure belongs to the join lane, matching
-    // the historical byte contract.)
+    // rolls for a board the server never accepted either. Disclosure parity
+    // (backlog 2026-12-08 run CD): the whole-board replace seeds the saved PC
+    // party onto the tracker exactly like a join, so the SAME party-fan-out
+    // row the join lanes mint rides this companion too — the three
+    // encounter|started producers now disclose identically. Unlike the join
+    // lane's single seam-open gate, the replace is a NEW combat every time, so
+    // every accepted replace mints its own party row, mirroring its started
+    // row. Zero saved party on the committed board ⇒ no row (builder law).
     const logEntries = npcRollResults
         .map(({ name, rollResult }) => buildRollEntry(name, rollResult));
     if (encounterLogEntry) logEntries.unshift(encounterLogEntry);
+    const partyEntry = buildPartyFanOutEntry(combatSummary, characters);
+    if (partyEntry) logEntries.push(partyEntry);
     // The companion rides a direct POST (not logService.addEntry), so it pays
     // the same stampAuditText funnel the per-row lane applied (log POST
     // schema-gate law: every direct /log-shaped writer stamps its own rows).

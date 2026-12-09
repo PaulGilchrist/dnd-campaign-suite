@@ -138,7 +138,7 @@ describe('addMonstersToInitiative — the trio commits INSIDE the board write', 
 });
 
 describe('loadEncounterToInitiative — the fresh-load lane rides the same companion', () => {
-  it('roll rows commit inside the ONE board POST, not as pre-ack per-row POSTs (roll rows only — the party disclosure belongs to the join lane)', async () => {
+  it('roll rows + the party disclosure commit inside the ONE board POST, not as pre-ack per-row POSTs (disclosure parity, backlog 2026-12-08 run CD)', async () => {
     await loadEncounterToInitiative(
       [{ ...GOBLIN, qty: 2 }], [{ name: 'Alice' }], CAMPAIGN);
 
@@ -146,7 +146,11 @@ describe('loadEncounterToInitiative — the fresh-load lane rides the same compa
     expect(call).toBeTruthy();
     const entries = call[3].logEntries;
     expect(entries.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
-    expect(entries.some((e) => e.type === 'automation')).toBe(false);
+    // The replace seeds the saved PC party like a join — the SAME
+    // party_joined_initiative row the join lanes mint rides this companion.
+    expect(entries.filter((e) => e.type === 'automation')).toHaveLength(1);
+    expect(entries.find((e) => e.type === 'automation').description)
+      .toContain('Party joined initiative (1 members)');
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

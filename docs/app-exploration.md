@@ -236,8 +236,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run CD) — auto-encounter seam join-disclosure asymmetry:** the three `encounter|started` producers mint different disclosure sets — QMS/EB joins emit `roll` + `Party joined initiative (N members)` + `joined` + `started` (4+ rows), while the auto-encounter accept emits `roll` + `started` + `event_accept` + `session_phase` + `auto_encounter_started` with **no `party_joined_initiative` row**, even though its whole-board replace seeds the full 15-PC party onto the tracker the same way (`autoEncounterService.js` passes only the started entry to `loadEncounterToInitiative`, which already owns `buildPartyJoinedEntry` for the join lanes). Log/Chronicle render either shape honestly — this is a disclosure-parity polish item: either emit the party-joined row on the replace companion or document the asymmetry in the seam row so future QA doesn't chase it.
-
 
 
 
