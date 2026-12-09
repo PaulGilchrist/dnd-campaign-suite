@@ -4,8 +4,10 @@
 // .sp-overlay modal gains a center-cube control; choosing a center pre-checks
 // the inside set, disables + marks the provably-outside rows, keeps the
 // tokenless rows manually selectable, and the confirm count stays honest.
-// Without a map or without any candidate token the modal must render the
-// byte-identical free roster pick (zero helper UI). The pure math is pinned
+// Without a map or without any candidate token the modal keeps the free
+// roster pick but gains a one-line .secondary-target-note explaining why the
+// spatial helper is unavailable (backlog 2026-12-09 run CJ); non-area
+// consumers render nothing new. The pure math is pinned
 // in services/maps/areaMembership.test.js — these tests keep the REAL math
 // (importOriginal spread) over a fixture document.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -107,6 +109,8 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
     it('renders the center-cube control listing token-holding candidates', async () => {
         render(<CreatureSelectionModal {...makeProps()} />);
         await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
+        // Armed face: the un-armed explainer never renders next to the helper.
+        expect(screen.queryByTestId('area-helper-unavailable-note')).toBeNull();
         const options = [...screen.getByTestId('area-center-select').querySelectorAll('option')];
         expect(options.map(o => o.textContent)).toEqual([
             '— no cube placed (free pick) —',
@@ -171,12 +175,17 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
         expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).toBeInTheDocument();
     });
 
-    it('fallback: no active map renders the free roster pick with zero helper UI', async () => {
+    it('fallback: no active map keeps the free pick and explains the missing helper', async () => {
         mockLoadActiveIndoorMap.mockResolvedValue(null);
         render(<CreatureSelectionModal {...makeProps()} />);
         await waitFor(() => expect(screen.getByText('Wizard')).toBeInTheDocument());
         expect(screen.queryByTestId('area-center-select')).toBeNull();
-        expect(document.querySelector('.secondary-target-note')).toBeNull();
+        await waitFor(() => expect(screen.getByTestId('area-helper-unavailable-note')).toBeInTheDocument());
+        const note = screen.getByTestId('area-helper-unavailable-note');
+        expect(note).toHaveClass('secondary-target-note');
+        expect(note.textContent.trim()).toBe(
+            'Position creature tokens on an active indoor map to center the Forcecage cube.'
+        );
         expect(document.querySelector('.secondary-target-dist')).toBeNull();
         // Free multi-select untouched: FarFoe is checkable.
         await act(async () => { fireEvent.click(rowNamed('FarFoe')); });
@@ -184,10 +193,10 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
         expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).not.toBeDisabled();
     });
 
-    it('fallback: active map with no token-holding candidate keeps the free pick', async () => {
+    it('fallback: active map with no token-holding candidate keeps the free pick and shows the note', async () => {
         mockLoadActiveIndoorMap.mockResolvedValue({ type: 'indoor', gridSize: 5, players: [], placedItems: [] });
         render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(mockLoadActiveIndoorMap).toHaveBeenCalledWith('test-campaign'));
+        await waitFor(() => expect(screen.getByTestId('area-helper-unavailable-note')).toBeInTheDocument());
         expect(screen.queryByTestId('area-center-select')).toBeNull();
         expect(document.querySelector('.secondary-target-dist')).toBeNull();
         await act(async () => { fireEvent.click(rowNamed('GhostPC')); });
@@ -199,6 +208,9 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
         await waitFor(() => expect(screen.getByText('Wizard')).toBeInTheDocument());
         expect(mockLoadActiveIndoorMap).not.toHaveBeenCalled();
         expect(screen.queryByTestId('area-center-select')).toBeNull();
+        // Non-area spell pickers (e.g. Globe of Invulnerability) never see the
+        // un-armed explainer either.
+        expect(screen.queryByTestId('area-helper-unavailable-note')).toBeNull();
     });
 
     // Fresh-fetch law (backlog 2026-12-01 run E): the mount-time load is only
