@@ -111,8 +111,12 @@ function MusicTransportControls({ mood, playing, onTogglePlay, onStop }) {
 }
 
 // Create-category form (improve 2026-11-07): name + preset icon picker.
-// Pure presentational — all state/handlers owned by MusicPlayer.
-function MusicCategoryForm({ label, icon, error, onLabelChange, onIconChange, onSubmit, onCancel }) {
+// Pure presentational — all state/handlers owned by MusicPlayer. The `disabled`
+// gate on Create (run CE 2026-12-09 validation-consistency) mirrors the sibling
+// creators (NPC editor blank-name Save, PartyInventory canSave): the CTA stays
+// inert until the label is valid; the derived flag comes from the parent's
+// single makeCategoryKey call, never a duplicated predicate here.
+function MusicCategoryForm({ label, icon, error, disabled, onLabelChange, onIconChange, onSubmit, onCancel }) {
   return (
     <div className="music-editor music-category-form">
       <label htmlFor="music-category-label">Category name</label>
@@ -142,7 +146,7 @@ function MusicCategoryForm({ label, icon, error, onLabelChange, onIconChange, on
       </div>
       {error && <div className="music-editor-error">{error}</div>}
       <div className="music-editor-actions">
-        <button className="ct-btn ct-btn-primary" onClick={onSubmit}>Create</button>
+        <button className="ct-btn ct-btn-primary" onClick={onSubmit} disabled={disabled}>Create</button>
         <button className="ct-btn" onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -743,10 +747,24 @@ function MusicPlayer({ campaignName, visible = true }) {
   const [newCategoryIcon, setNewCategoryIcon] = useState(DEFAULT_CUSTOM_ICON);
   const [categoryError, setCategoryError] = useState(null);
 
+  // Disabled-CTA gate (run CE 2026-12-09, validation-consistency): Create
+  // stays disabled until the label resolves through the SAME makeCategoryKey
+  // call the submit path below reads — one derivation, no duplicated regex
+  // (PartyInventory canSave / NPC-editor Save idiom). makeCategoryKey returns
+  // null exactly when the label holds no letters or numbers (blank,
+  // whitespace-only, or pure punctuation), so the disabled face and the
+  // press-time refusal can never disagree. Collision suffixes (-2/-3) are
+  // never null, so the gate tracks validity only. The input's Enter-key path
+  // still funnels through submitNewCategory, keeping the inline
+  // .music-editor-error copy honest for anything that bypasses the button.
+  const newCategoryKey = useMemo(
+    () => makeCategoryKey(newCategoryLabel, moods.map(m => m.key)),
+    [newCategoryLabel, moods]
+  );
+
   const submitNewCategory = useCallback(async () => {
     const label = newCategoryLabel.trim();
-    const key = makeCategoryKey(label, moods.map(m => m.key));
-    if (!key) {
+    if (!newCategoryKey) {
       setCategoryError('Category name must include letters or numbers');
       return;
     }
@@ -770,7 +788,7 @@ function MusicPlayer({ campaignName, visible = true }) {
       setCategoryError(`A category named "${existing.label}" already exists.`);
       return;
     }
-    const customCategories = { ...music.customCategories, [key]: { label, icon: newCategoryIcon } };
+    const customCategories = { ...music.customCategories, [newCategoryKey]: { label, icon: newCategoryIcon } };
     // PATCH { customCategories } only — a new category starts with an empty
     // track list (no overrides entry), so transport fields are untouched.
     const saved = await saveMusicCategories(campaignName, customCategories);
@@ -787,10 +805,10 @@ function MusicPlayer({ campaignName, visible = true }) {
     addEntry({
       type: 'music',
       action: 'add_category',
-      mood: key,
+      mood: newCategoryKey,
       message: `Added music category ${label}`
     });
-  }, [newCategoryLabel, newCategoryIcon, moods, music.customCategories, campaignName, showToast, addEntry]);
+  }, [newCategoryLabel, newCategoryKey, newCategoryIcon, moods, music.customCategories, campaignName, showToast, addEntry]);
 
   const cancelNewCategory = useCallback(() => {
     setAddingCategory(false);
@@ -910,6 +928,7 @@ function MusicPlayer({ campaignName, visible = true }) {
             label={newCategoryLabel}
             icon={newCategoryIcon}
             error={categoryError}
+            disabled={!newCategoryKey}
             onLabelChange={(value) => { setNewCategoryLabel(value); setCategoryError(null); }}
             onIconChange={setNewCategoryIcon}
             onSubmit={submitNewCategory}

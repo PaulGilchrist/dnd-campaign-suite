@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-07: 2026-11-07
+// @maintained-by-ai 2026-11-07: 2026-12-09
 // Lane: campaign-specific music categories (improve 2026-11-07). DJs (GM or
 // delegated player) can create custom categories that start EMPTY and gain
 // YouTube tracks via the existing editor; custom categories (and only they —
@@ -112,12 +112,69 @@ describe('MusicPlayer campaign-specific categories', () => {
       );
     });
 
+    // Disabled-CTA gate (run CE 2026-12-09, validation-consistency): Create
+    // renders disabled until the label carries at least one letter/number —
+    // the SAME makeCategoryKey predicate the press-time check reads, so the
+    // gate and the inline refusal can never disagree. The Enter-key submit in
+    // the input bypasses the button, keeping the .music-editor-error lane
+    // reachable and honest (zero writes either way).
+    describe('Create stays disabled until the label is valid', () => {
+      const createBtn = () => screen.getByText('Create');
+
+      it('opens with Create disabled on the blank draft', () => {
+        mount();
+        openCreateForm();
+        expect(createBtn()).toBeDisabled();
+      });
+
+      it.each(['   ', '!!!', ' - '])('keeps Create disabled for the invalid label %o', (typed) => {
+        mount();
+        openCreateForm();
+        fireEvent.change(screen.getByLabelText('Category name'), { target: { value: typed } });
+        expect(createBtn()).toBeDisabled();
+      });
+
+      it('enables Create once the label carries a letter or number, including embedded symbols', () => {
+        mount();
+        openCreateForm();
+        const input = screen.getByLabelText('Category name');
+
+        fireEvent.change(input, { target: { value: 'C' } });
+        expect(createBtn()).toBeEnabled();
+
+        fireEvent.change(input, { target: { value: '!!!' } });
+        expect(createBtn()).toBeDisabled();
+
+        fireEvent.change(input, { target: { value: 'Boss Fight 2' } });
+        expect(createBtn()).toBeEnabled();
+      });
+
+      it('Enter-key submit with an invalid label hits the press-time refusal: inline copy, zero writes', async () => {
+        const { posts, server } = mount();
+        openCreateForm();
+        const input = screen.getByLabelText('Category name');
+        expect(createBtn()).toBeDisabled();
+
+        fireEvent.change(input, { target: { value: '!!!' } });
+        expect(createBtn()).toBeDisabled();
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(await screen.findByText('Category name must include letters or numbers')).toBeInTheDocument();
+        expect(categoryForm()).not.toBeNull();
+        expect(posts.filter(p => 'customCategories' in p)).toHaveLength(0);
+        expect(server().customCategories).toEqual({});
+      });
+    });
+
     it('rejects a label that slugs to nothing and keeps the form open', async () => {
       const { posts } = mount();
 
       openCreateForm();
       fireEvent.change(screen.getByLabelText('Category name'), { target: { value: '!!' } });
-      fireEvent.click(screen.getByText('Create'));
+      // The button is now gated disabled (validation-consistency); the Enter
+      // key still routes through the same press-time check.
+      expect(screen.getByText('Create')).toBeDisabled();
+      fireEvent.keyDown(screen.getByLabelText('Category name'), { key: 'Enter' });
 
       expect(await screen.findByText('Category name must include letters or numbers')).toBeInTheDocument();
       expect(categoryForm()).not.toBeNull();
