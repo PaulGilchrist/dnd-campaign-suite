@@ -267,6 +267,20 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
     firstInvalidStep,
    } = useWizardNavigation(isEditing ? 2 : 1, formData, racesData, { classSubtypes, ruleset, allFeats: feats, existingNames });
 
+  // Inline validation errors belong to the step that raised them (a blocked
+  // Next/Submit calls setErrors while staying put). Navigating to another
+  // step retires them, so a stale message — and the sidebar red circle
+  // mirrored from it below — can never strand on a step that never failed.
+  useEffect(() => {
+    resetErrors();
+  }, [currentStep, resetErrors]);
+
+  // Sidebar error mirror (wizard-sidebar-error-affordance): the step whose
+  // inline validator messages are on screen paints its circle red. Derived
+  // from the SAME `errors` set the step renderers print — updateField nulls
+  // a fixed field, so the circle clears exactly when the message does.
+  const pendingErrorStep = Object.values(errors).some(Boolean) ? currentStep : null;
+
   // Quick build prefills (declared after navigation so currentStep exists):
   // 2024 gates step 5 on a background before the class is known, so the walk
   // prefills the class-less resolution of the service's ONE background
@@ -696,6 +710,7 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
               isSaveEnabled={saveGateEnabled}
               firstInvalidStep={firstInvalidStep}
               saveCauseTitle={saveCauseTitle}
+              errorStep={pendingErrorStep}
               onSave={handleSubmit}
             />
             <div className="wizard-content">

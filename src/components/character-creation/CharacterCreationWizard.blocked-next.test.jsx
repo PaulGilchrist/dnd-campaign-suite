@@ -130,4 +130,46 @@ describe('CharacterCreationWizard - blocked Next feedback', () => {
     fireEvent.click(nextButton());
     expect(await screen.findByText('Step 6: Class')).toBeInTheDocument();
   });
+
+  // Sidebar mirror (wizard-sidebar-error-affordance): the red circle rides
+  // the SAME errors set the inline message renders from — it appears only
+  // once a blocked Next has surfaced the message, marks exactly that step,
+  // and clears when the field is fixed.
+  it('mirrors a pending Background error onto that step circle, marks no other step, and clears on recovery', async () => {
+    renderEditWizard2024();
+    await screen.findByDisplayValue('QAFighter24');
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+
+    // Untouched steps never light up.
+    expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
+
+    const backgroundTab = () => screen.getByRole('button', { name: /Background/ });
+    const circleOfBackground = () =>
+      backgroundTab().querySelector('.sidebar-tab-number');
+
+    fireEvent.click(backgroundTab());
+    // Merely arriving on an invalid step (settled face: disabled Next) is NOT
+    // a pending error — the circle stays plain until the message mounts.
+    expect(circleOfBackground()).not.toHaveClass('sidebar-tab-number-error');
+
+    // Blocked Next mounts the inline error: the circle goes red, and it is
+    // the ONLY red circle in the sidebar.
+    fireEvent.click(nextButton());
+    await screen.findByText(BACKGROUND_REQUIRED_ERROR);
+    expect(circleOfBackground()).toHaveClass('sidebar-tab-number-error');
+    expect(document.querySelectorAll('.sidebar-tab-number-error')).toHaveLength(1);
+
+    // Recovery: fixing the field clears the inline message and the circle
+    // together, and Next proceeds normally with no red left anywhere.
+    fireEvent.change(document.querySelector('.wizard-step-background select'), {
+      target: { value: 'Soldier' },
+    });
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+    expect(document.querySelector('.wizard-step-background .error-message')).toBeNull();
+    expect(circleOfBackground()).not.toHaveClass('sidebar-tab-number-error');
+
+    fireEvent.click(nextButton());
+    expect(await screen.findByText('Step 6: Class')).toBeInTheDocument();
+    expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
+  });
 });

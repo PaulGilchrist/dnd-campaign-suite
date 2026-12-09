@@ -72,6 +72,36 @@ describe('WizardSidebar', () => {
     expect(tabByTitle('Basic Information')).not.toHaveClass('active');
   });
 
+  // Pending-error mirror (wizard-sidebar-error-affordance): only the step the
+  // wizard flags as failing gets the red circle class; every other circle —
+  // and the whole sidebar when nothing is pending — stays plain.
+  describe('error-step circle (errorStep)', () => {
+    const circleOf = (title) => tabByTitle(title).querySelector('.sidebar-tab-number');
+
+    it('paints only the flagged step circle with the error class', () => {
+      renderSidebar({ ruleset: '2024', currentStep: 5, errorStep: 5 });
+      expect(circleOf('Background')).toHaveClass('sidebar-tab-number-error');
+      expect(circleOf('Class')).not.toHaveClass('sidebar-tab-number-error');
+      expect(circleOf('Basic Information')).not.toHaveClass('sidebar-tab-number-error');
+    });
+
+    it('paints no circle when no step is pending (null/absent errorStep)', () => {
+      const { unmount } = renderSidebar({ ruleset: '2024', currentStep: 5 });
+      expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
+      unmount();
+
+      renderSidebar({ ruleset: '2024', currentStep: 5, errorStep: null });
+      expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
+    });
+
+    it('ignores a step number outside the visible flow', () => {
+      // Stale-5e face: Background (canonical 5) is not rendered, so a pending
+      // error on it must not light any circle.
+      renderSidebar({ ruleset: '5e', currentStep: 4, errorStep: 5 });
+      expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
+    });
+  });
+
   it('clicking an enabled tab navigates to its canonical step number', () => {
     const props = createProps();
     render(<WizardSidebar {...props} />);

@@ -20,8 +20,12 @@ import { getVisibleSteps, getLadderCauseTitle } from '../../config/steps-config.
  *   disabled Save button (ladder or caps belt), computed once by the wizard
  *   via getSaveCauseTitle so both save controls always agree. Falls back to
  *   the ladder cause when not provided.
+ * @param {number|null} [props.errorStep] - Canonical number of the step whose
+ *   inline validation errors are pending on screen (null when none). That
+ *   tab's circle paints red so a blocked step is visible in the sidebar too
+ *   (wizard-sidebar-error-affordance).
  */
-export default function WizardSidebar({ currentStep, ruleset, getStepEnabled, goToStep, isSaveEnabled, onSave, firstInvalidStep, saveCauseTitle }) {
+export default function WizardSidebar({ currentStep, ruleset, getStepEnabled, goToStep, isSaveEnabled, onSave, firstInvalidStep, saveCauseTitle, errorStep }) {
   const visibleSteps = getVisibleSteps({ ruleset });
 
   // Cause-naming idiom (mirrors the NPC list's disabled Add-to-Initiative
@@ -43,6 +47,7 @@ export default function WizardSidebar({ currentStep, ruleset, getStepEnabled, go
       {visibleSteps.map(stepConfig => {
         const isActive = stepConfig.step === currentStep;
         const isEnabled = getStepEnabled(stepConfig.step);
+        const hasError = stepConfig.step === errorStep;
         return (
           <button
             key={stepConfig.step}
@@ -51,7 +56,7 @@ export default function WizardSidebar({ currentStep, ruleset, getStepEnabled, go
             disabled={!isEnabled}
             title={!isEnabled ? ladderCause : undefined}
           >
-            <span className="sidebar-tab-number">{stepConfig.displayNumber}</span>
+            <span className={`sidebar-tab-number ${hasError ? 'sidebar-tab-number-error' : ''}`}>{stepConfig.displayNumber}</span>
             <span className="sidebar-tab-title">{stepConfig.title}</span>
           </button>
         );
