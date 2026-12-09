@@ -274,8 +274,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CL): the new ability advice says “put the +2 on X” while the 2024 background assignment defaults every pick to +1** — on a 2024 Acolyte Wizard draft the three `.bg` selects read +1/+1/+1 (3 points) and the advice note instructs `Background: put the +2 on Intelligence…`; the default distribution never matches the 2024 canonical +2/+1/+1 (4 points) until the user notices both rows. `defaultBackgroundAssignments` (WizardStepAbilities lane) should seed the highest class-priority background ability at +2 and the others at +1 — one-source-of-truth alignment with `abilityAdvice.js`, still fully user-overridable.
-
 
 
 

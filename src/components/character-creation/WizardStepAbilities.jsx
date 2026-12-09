@@ -3,7 +3,7 @@ import './WizardStepAbilities.css';
 import { loadAbilityScores, loadValidationRules, fetchBackgroundData } from '../../services/ui/dataLoader.js';
 import { computeAllFeatBuffs } from '../../services/character/featBuffService.js';
 import { computeRaceBuffs } from '../../services/character/raceBuffService.js';
-import { getAbilityAdvice, getAbilityTier } from '../../config/abilityAdvice.js';
+import { getAbilityAdvice, getAbilityTier, rankByClassPriority, defaultBackgroundAssignments } from '../../config/abilityAdvice.js';
 
 function parseBackgroundAbilityScores(abilityScoresStr) {
   if (!abilityScoresStr) return [];
@@ -14,12 +14,6 @@ function parseBackgroundAbilityScores(abilityScoresStr) {
 
 function withDefault(value, fallback) {
   return value === undefined ? fallback : value;
-}
-
-function defaultBackgroundAssignments(names) {
-  const defaults = {};
-  names.forEach(name => { defaults[name] = 1; });
-  return defaults;
 }
 
 function BackgroundAbilityPanel({ background, choices, getIncrease, onIncreaseChange, warnings }) {
@@ -322,14 +316,16 @@ function WizardStepAbilities({
       .filter(Boolean);
   }, [advice, racialAbilityIncreases]);
 
-  // 2024: races grant no ASI — backgrounds do (+2/+1 across three listed
-  // abilities). Recommend the +2 target: the most useful of the three.
+  // 2024: races grant no ASI — backgrounds do (3-point pool across three
+  // listed abilities: +2/+1 or +1/+1/+1). Recommend the +2 target: the
+  // most useful of the three — ranked by the same helper that seeds the
+  // default, so note and default can never disagree.
   const backgroundAdviceNote = useMemo(() => {
     if (!advice || formData.rules !== '2024' || effectiveBackgroundAbilityChoices.length === 0) return null;
-    const best = [...effectiveBackgroundAbilityChoices]
-      .sort((a, b) => advice.priority.indexOf(a) - advice.priority.indexOf(b))[0];
-    return `Background: put the +2 on ${best} — the most useful of your three background abilities (+1 to the others).`;
-  }, [advice, formData.rules, effectiveBackgroundAbilityChoices]);
+    const ranked = rankByClassPriority(className, effectiveBackgroundAbilityChoices);
+    const [best, second] = ranked;
+    return `Background: put the +2 on ${best} (the most useful of your three background abilities) and +1 on ${second}; or add +1 to all three instead.`;
+  }, [advice, className, formData.rules, effectiveBackgroundAbilityChoices]);
 
   useEffect(() => {
     const loadNames = async () => {
@@ -379,10 +375,10 @@ function WizardStepAbilities({
               const parsed = JSON.parse(stored);
               setLocalBackgroundAbilityAssignments(parsed);
             } catch (_e) {
-              setLocalBackgroundAbilityAssignments(defaultBackgroundAssignments(names));
+              setLocalBackgroundAbilityAssignments(defaultBackgroundAssignments(formData.class?.name, names));
             }
           } else {
-            setLocalBackgroundAbilityAssignments(defaultBackgroundAssignments(names));
+            setLocalBackgroundAbilityAssignments(defaultBackgroundAssignments(formData.class?.name, names));
           }
         } else {
           setLocalBackgroundAbilityChoices([]);

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { fetchBackgroundData } from '../../services/ui/dataLoader.js';
+import { defaultBackgroundAssignments } from '../../config/abilityAdvice.js';
 
 function parseBackgroundAbilityScores(abilityScoresStr) {
   if (!abilityScoresStr) return [];
@@ -34,15 +35,6 @@ function setPreSelectedBgAbilities(formData, abilitiesMap) {
   }
 }
 
-function getDefaultBgAbilityAssignments(bgAbilityNames) {
-  if (!bgAbilityNames || bgAbilityNames.length === 0) return {};
-  const defaults = {};
-  bgAbilityNames.forEach(name => {
-    defaults[name] = 1;
-  });
-  return defaults;
-}
-
 function useWizardBackgroundAbility(formData, setFormData) {
   const [backgroundAbilityNames, setBackgroundAbilityNames] = useState([]);
   const [backgroundAbilityAssignments, setBackgroundAbilityAssignments] = useState({});
@@ -63,7 +55,7 @@ function useWizardBackgroundAbility(formData, setFormData) {
           if (stored) {
             setBackgroundAbilityAssignments(stored);
           } else {
-            setBackgroundAbilityAssignments(getDefaultBgAbilityAssignments(names));
+            setBackgroundAbilityAssignments(defaultBackgroundAssignments(formData.class?.name, names));
           }
         } else {
           setBackgroundAbilityNames([]);
