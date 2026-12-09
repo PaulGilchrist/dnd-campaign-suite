@@ -3,8 +3,9 @@
  * CreatureTargetPopups — toggleBuff re-cast disclosure (owner ruling 2026-12-03).
  *
  * The Globe of Invulnerability / Antimagic Field confirm lanes pay the spell
- * slot at the confirm press (useAreaEffectHandlers.payConfirmSlot fires BEFORE
- * executeHandler), and each handler's wasActive branch only ENDS the standing
+ * slot at the confirm press (shared useConfirmableFlow.createConfirmHandler
+ * seam fires BEFORE executeHandler), and each handler's wasActive branch only
+ * ENDS the standing
  * effect. The picker is therefore the last pre-pay face: while the caster's
  * buff is active it must carry the shared RECAST_TOGGLE_OFF_DISCLOSURE copy
  * (buffToggle.recastToggleOffDisclosure) BEFORE any resource is spent — no

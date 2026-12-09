@@ -21,7 +21,10 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
   const simpleHandlers = useSimpleSpellHandlers({ createConfirmHandler, createSkipHandler, playerStats, campaignName, setPopupHtml, getPending, cfClearPending, onExecute, characters })
   const twoStageHandlers = useTwoStageHandlers({ playerStats, campaignName, cfClearPending, getPending, setPopupHtml })
   const customHandlers = useCustomHandlers({ playerStats, campaignName, cfClearPending, getPending, setPopupHtml, characters })
-  const areaHandlers = useAreaEffectHandlers({ createSkipHandler, playerStats, campaignName, cfClearPending, getPending, setPopupHtml })
+  // Run CK 2026-12-09: the Globe/AMF/Forcecage confirms ride createConfirmHandler
+  // (payment, SP-005 refusal face, one canonical spell row) — getPending/
+  // cfClearPending are no longer theirs to thread.
+  const areaHandlers = useAreaEffectHandlers({ createConfirmHandler, createSkipHandler, playerStats, campaignName, setPopupHtml })
   const complexHandlers = useComplexSpellHandlers({ createConfirmHandler, playerStats, campaignName, cfClearPending, getPending, cfSetPending, setPopupHtml, onExecute })
 
   // Destructure all handlers from factories

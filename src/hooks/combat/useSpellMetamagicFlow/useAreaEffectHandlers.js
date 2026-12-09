@@ -1,74 +1,27 @@
 import React from 'react'
-import { addEntry } from '../../../services/ui/logService.js'
 import { executeHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
-import { isFreeCastAuthorized, prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
-import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from '../useConfirmableFlow.js'
 import { triggerForcecage } from '../../../services/rules/features/forcecageService.js'
 
-// Bug (2026-12-01, forcecage/globe/antimagic free casts): these raw confirm
-// lanes bypassed payment entirely. Gates arm pendings UNPAID (spellGates.js
-// makePending never spends), so — like every paying sibling lane
-// (useConfirmableFlow.createConfirmHandler:132-154 and the
-// handleTruePolymorphPathSelect block in useComplexSpellHandlers.js) — the
-// confirm handler must consume the slot before executing. Respects the
-// cantrip short-circuit, the free-cast authorization gate, and the upcast
-// effective level.
-// Bug (2026-12-09, globe/amf/forcecage confirm free-casts a drained slot): this
-// seam DISCARDED the prepareSpellCast result, so a slot drained by a concurrent
-// own-character writer while the picker dwelled (consumeBaseSlot honestly spends
-// nothing and returns false at zero) still committed the FULL leveled cast for
-// free. It now answers the SP-005 unpaid gate exactly like the sibling lanes:
-// the refusal string is RETURNED (pending stays armed, the picker stays open on
-// its `picker-unpaid-refusal` face) or null when payment/free-cast settled.
-async function payConfirmSlot(pending, playerStats, campaignName) {
-  if (!pending.spell || pending.spell.level === 0) return null
-  const upcastLevel = pending.spell.upcastLevel
-  const isUpcast = upcastLevel != null && upcastLevel !== pending.spell.level
-  const gateLevel = isUpcast ? upcastLevel : (pending.spell.level ?? pending.spellLevel ?? 0)
-  const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, pending.spellName, gateLevel, playerStats, campaignName)
-  const preparedResult = await prepareSpellCast(pending.spell, {}, {
-    playerName: playerStats.name,
-    playerStats,
-    campaignName,
-    isUpcast,
-    upcastLevel,
-    freeCastAuthorized,
-  })
-  // Genuinely free lanes (freeCastUsed, quick ritual, psionic) short-circuit
-  // inside resolveUnpaidConfirmRefusal — the concentration-recast toggle-off and
-  // every other authorized free cast still proceeds unpaid-by-design.
-  return resolveUnpaidConfirmRefusal(preparedResult.metaCtx, gateLevel, pending.spellName)
-}
+// Bug history (2026-12-01 free casts / 2026-12-09 drained-slot free cast): these
+// three area lanes once paid inline via a bespoke payConfirmSlot and stamped
+// their OWN type:'spell' row. Consolidated 2026-12-09 (run CK maintainability
+// remainder) onto the ONE shared confirm seam (useConfirmableFlow
+// .createConfirmHandler — the same consumer pattern as
+// useComplexSpellHandlers.handleAnimalShapesTargetConfirm): the SP-005
+// unpaid-refusal face (picker stays open, pending stays armed, one
+// `<spell>_refused` audit row, zero slot bytes), the single-canonical-row law
+// (paid level via paidSpellLevel, CLA-086) and the slot payment all come from
+// the seam — nothing here duplicates it. The genuinely-free lanes
+// (freeCastUsed/quickRitualUsed/_psionicUsed) still short-circuit unpaid-by-
+// design inside resolveUnpaidConfirmRefusal, cantrip-shaped pendings still pay
+// nothing, and Skip stays the unpaid-zero-write lane (createSkipHandler).
+export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler, playerStats, campaignName, setPopupHtml }) {
+  // The area pickers stamp the CHOSEN roster subset (the confirm result), not
+  // the armed full candidate list — the pre-consolidation row bytes.
+  const pickedTargets = (pending, result) => result || []
 
-export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaignName, cfClearPending, getPending, setPopupHtml }) {
-  const handleGlobeConfirm = React.useCallback(async (result) => {
-    const pending = getPending('globe')
-    if (!pending) return
-
-    // SP-005: an unpaid leveled cast REFUSES here — one `<spell>_refused` audit
-    // row, no spell row, no effect rows, zero slot bytes. Pending is deliberately
-    // NOT cleared, so the picker stays open on its `picker-unpaid-refusal` face
-    // for re-selection or Skip (the unpaid-skip law keeps that zero-write).
-    const refusal = await payConfirmSlot(pending, playerStats, campaignName)
-    if (refusal) {
-      addUnpaidCastRefusalRow(campaignName, playerStats.name, pending.spellName, refusal)
-      return refusal
-    }
-
-    cfClearPending('globe')
-
-    addEntry(campaignName, {
-      type: 'spell',
-      characterName: playerStats.name,
-      targetName: result?.[0] || null,
-      targets: result || [],
-      spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
-      castingTime: pending.castingTime,
-      timestamp: Date.now(),
-    }).catch((e) => { console.error("[useAreaEffectHandlers:log-error]", e); })
-
+  const handleGlobeConfirm = createConfirmHandler('globe', async (pending, result) => {
     const action = {
       name: pending.spellName,
       spell: pending.spell,
@@ -80,34 +33,9 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
     }
-  }, [playerStats, campaignName, cfClearPending, getPending, setPopupHtml])
+  }, pickedTargets)
 
-  const handleForcecageConfirm = React.useCallback(async (result) => {
-    const pending = getPending('forcecage')
-    if (!pending) return
-
-    // SP-005: unpaid leveled cast refuses before any spend — the Ruby Dust
-    // material is NOT consumed either (nothing was paid for).
-    const refusal = await payConfirmSlot(pending, playerStats, campaignName)
-    if (refusal) {
-      addUnpaidCastRefusalRow(campaignName, playerStats.name, pending.spellName, refusal)
-      return refusal
-    }
-
-    cfClearPending('forcecage')
-    await consumeMaterial(playerStats, 'Ruby Dust (1,500 gp)', campaignName)
-
-    addEntry(campaignName, {
-      type: 'spell',
-      characterName: playerStats.name,
-      targetName: result?.[0] || null,
-      targets: result || [],
-      spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
-      castingTime: pending.castingTime,
-      timestamp: Date.now(),
-    }).catch((e) => { console.error("[useAreaEffectHandlers:log-error]", e); })
-
+  const handleForcecageConfirm = createConfirmHandler('forcecage', async (pending, result) => {
     // The #1365 ruleset branch owns the Forcecage diskRow envelope SOLELY in
     // forcecageService.js — this lane previously hardcoded the 2024 block
     // ('Concentration, up to 1 hour', concentration true, ruleset '2024')
@@ -124,32 +52,15 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
     }
-  }, [playerStats, campaignName, cfClearPending, getPending, setPopupHtml])
+  }, pickedTargets, {
+    // The Ruby Dust material is consumed once payment settled (an unpaid
+    // refusal never reaches this hook — nothing was paid for) and BEFORE the
+    // canonical spell row, keeping the pre-consolidation material_consumed →
+    // spell ledger row order byte-identical.
+    beforeCastLog: () => consumeMaterial(playerStats, 'Ruby Dust (1,500 gp)', campaignName),
+  })
 
-  const handleAntimagicFieldConfirm = React.useCallback(async (result) => {
-    const pending = getPending('antimagicField')
-    if (!pending) return
-
-    // SP-005: unpaid leveled cast refuses — see handleGlobeConfirm.
-    const refusal = await payConfirmSlot(pending, playerStats, campaignName)
-    if (refusal) {
-      addUnpaidCastRefusalRow(campaignName, playerStats.name, pending.spellName, refusal)
-      return refusal
-    }
-
-    cfClearPending('antimagicField')
-
-    addEntry(campaignName, {
-      type: 'spell',
-      characterName: playerStats.name,
-      targetName: result?.[0] || null,
-      targets: result || [],
-      spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
-      castingTime: pending.castingTime,
-      timestamp: Date.now(),
-    }).catch((e) => { console.error("[useAreaEffectHandlers:log-error]", e); })
-
+  const handleAntimagicFieldConfirm = createConfirmHandler('antimagicField', async (pending, result) => {
     const action = {
       name: pending.spellName,
       spell: pending.spell,
@@ -161,7 +72,7 @@ export function useAreaEffectHandlers({ createSkipHandler, playerStats, campaign
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
     }
-  }, [playerStats, campaignName, cfClearPending, getPending, setPopupHtml])
+  }, pickedTargets)
 
   const handleStinkingCloudConfirm = React.useCallback(async (pending, result) => {
     const action = {

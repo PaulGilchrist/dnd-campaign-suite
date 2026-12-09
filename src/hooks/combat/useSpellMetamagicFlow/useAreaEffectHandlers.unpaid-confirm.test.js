@@ -1,23 +1,28 @@
 // @maintained-by-ai 2026-12-09
-// SP-005 unpaid-commit gate on the THREE raw area-effect confirm seams
+// SP-005 unpaid-commit gate on the THREE area-effect confirm lanes
 // (bug-globe-amf-forcecage-confirm-free-casts-drained-slot, 2026-12-09): the
-// 2026-12-01 payment fix made these lanes pay at confirm via payConfirmSlot but
-// DISCARDED the prepareSpellCast result, so a slot drained by a concurrent
-// own-character writer while the picker dwelled (consumeBaseSlot honestly spends
-// nothing and reports slotConsumed:false at zero) still committed the FULL
-// leveled cast — spell row, effect rows, activeBuffs, clock — for free. They now
-// mirror the shipped sibling seams (useConfirmableFlow.createConfirmHandler,
-// handleTruePolymorphPathSelect): an honest slotConsumed:false REFUSES — one
-// automation refusal row, zero slot bytes, no spell row, no execution, and
-// pending stays ARMED so the picker stays open for re-selection/Skip (the refusal
-// string is RETURNED for the modal's `picker-unpaid-refusal` face). Control legs:
-// the paid twin spends exactly one slot and executes.
+// 2026-12-01 payment fix made these lanes pay at confirm via a bespoke
+// payConfirmSlot but DISCARDED the prepareSpellCast result, so a slot drained by
+// a concurrent own-character writer while the picker dwelled (consumeBaseSlot
+// honestly spends nothing and reports slotConsumed:false at zero) still committed
+// the FULL leveled cast — spell row, effect rows, activeBuffs, clock — for free.
+// The fix mirrored the shipped sibling seams; the run-CK consolidation remainder
+// then MOVED the three lanes onto the ONE shared seam — they are now built by
+// useConfirmableFlow.createConfirmHandler. THIS file therefore renders the REAL
+// seam (useConfirmableFlow) feeding the REAL handlers and pins the refusal face
+// END-TO-END from the seam itself: an honest slotConsumed:false REFUSES — the
+// refusal string is RETURNED (the picker's `picker-unpaid-refusal` transport),
+// one automation refusal row, zero slot bytes, no spell row, no execution, and
+// pending stays ARMED so the picker stays open for re-selection/Skip. Control
+// legs: the paid twin spends exactly one slot, stamps the ONE canonical spell row
+// (seam shape: picked targets + paid level), executes, and dismisses the pending.
 // Sibling file `useAreaEffectHandlers.slot-payment.test.js` owns the payment CALL
 // shape (it stubs prepareSpellCast with an unstamped metaCtx → never refuses);
 // THIS file owns the unpaid REFUSAL branch against the REAL service.
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { useConfirmableFlow } from '../useConfirmableFlow.js'
 import { useAreaEffectHandlers } from './useAreaEffectHandlers.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
@@ -114,7 +119,8 @@ const LANES = [
 
 function renderLane(row, playerStats = makePlayerStats()) {
   const spell = SPELL_ROWS[row.spellName]
-  const pending = {
+  // Arm the pending exactly like spellGates.makePending + the gate extras.
+  const pendingData = {
     spell,
     spellName: spell.name,
     spellLevel: spell.level,
@@ -122,21 +128,26 @@ function renderLane(row, playerStats = makePlayerStats()) {
     range: spell.range,
     creatureTargets: ['AasimarTest'],
   }
-  let cleared = false
-  const cfClearPending = vi.fn(() => { cleared = true })
-  const getPending = (type) => (type === row.pending && !cleared ? pending : null)
   const setPopupHtml = vi.fn()
-  const { result } = renderHook(() =>
-    useAreaEffectHandlers({
-      createSkipHandler: () => vi.fn(),
+  // THE CONSOLIDATION PIN: the handlers are BUILT BY the real shared seam
+  // (useConfirmableFlow.createConfirmHandler) — the refusal face below is the
+  // seam's, not a lane-local copy.
+  const { result } = renderHook(() => {
+    const { setPending, getPending, createConfirmHandler, createSkipHandler } =
+      useConfirmableFlow(playerStats, CAMPAIGN)
+    const area = useAreaEffectHandlers({
+      createConfirmHandler,
+      createSkipHandler,
       playerStats,
       campaignName: CAMPAIGN,
-      cfClearPending,
-      getPending,
       setPopupHtml,
     })
-  )
-  return { result, cfClearPending, setPopupHtml }
+    return { ...area, setPending, getPending }
+  })
+  act(() => {
+    result.current.setPending(row.pending, pendingData)
+  })
+  return { result, setPopupHtml }
 }
 
 function makePlayerStats() {
@@ -162,7 +173,7 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
     it(`${row.spellName}: a mid-dwell drain to 0 refuses — no execution, zero slot bytes, one automation row, pending stays armed`, async () => {
       store[row.slotKey] = 0 // concurrent own-character writer drains the last slot mid-dwell
 
-      const { result, cfClearPending, setPopupHtml } = renderLane(row)
+      const { result, setPopupHtml } = renderLane(row)
       let refusal
       await act(async () => {
         refusal = await result.current[row.handler](['AasimarTest'])
@@ -174,7 +185,8 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
       // Nothing executes and no popup follows.
       expect(row.executes()).not.toHaveBeenCalled()
       expect(setPopupHtml).not.toHaveBeenCalled()
-      // Forcecage's Ruby Dust material is NOT consumed on a refused cast either.
+      // Forcecage's Ruby Dust material is NOT consumed on a refused cast either
+      // (the seam's beforeCastLog hook never runs on a refusal).
       expect(consumeMaterial).not.toHaveBeenCalled()
       // Zero slot bytes.
       expect(slotWrites()).toHaveLength(0)
@@ -190,14 +202,14 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
         name: row.spellName,
         description: `${CASTER} — No spell slot available at level ${SPELL_ROWS[row.spellName].level} — ${row.spellName} refused.`,
       }))
-      // Picker stays OPEN: pending is NOT cleared (re-selection/Skip face).
-      expect(cfClearPending).not.toHaveBeenCalled()
+      // Picker stays OPEN: the seam leaves the pending ARMED (re-selection/Skip face).
+      expect(result.current.getPending(row.pending)).not.toBeNull()
     })
 
-    it(`${row.spellName}: paid twin spends exactly one slot, executes, clears pending, logs no refusal`, async () => {
+    it(`${row.spellName}: paid twin spends exactly one slot, stamps one canonical row, executes, clears pending, logs no refusal`, async () => {
       store[row.slotKey] = 2
 
-      const { result, cfClearPending } = renderLane(row)
+      const { result, setPopupHtml } = renderLane(row)
       let refusal
       await act(async () => {
         refusal = await result.current[row.handler](['AasimarTest'])
@@ -206,9 +218,31 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
       expect(refusal).toBeUndefined()
       expect(slotWrites()).toEqual([[CASTER, row.slotKey, 1, CAMPAIGN]])
       expect(row.executes()).toHaveBeenCalledTimes(1)
-      expect(cfClearPending).toHaveBeenCalledWith(row.pending)
+      expect(setPopupHtml).not.toHaveBeenCalled() // execute stub resolves null
+      // The seam dismisses the chooser via its own state (no lane-local clear).
+      expect(result.current.getPending(row.pending)).toBeNull()
       expect(refusalRows()).toHaveLength(0)
+      // ONE canonical spell row, seam shape: picker-chosen targets + paid level.
       expect(spellRows()).toHaveLength(1)
+      expect(spellRows()[0][1]).toEqual(expect.objectContaining({
+        type: 'spell',
+        characterName: CASTER,
+        targetName: 'AasimarTest',
+        targets: ['AasimarTest'],
+        spellName: row.spellName,
+        spellLevel: SPELL_ROWS[row.spellName].level,
+        castingTime: SPELL_ROWS[row.spellName].casting_time,
+      }))
+      if (row.spellName === 'Forcecage') {
+        // Ruby Dust rides the seam's beforeCastLog: consumed once payment
+        // settled and BEFORE the canonical spell row (pre-consolidation order).
+        expect(consumeMaterial).toHaveBeenCalledTimes(1)
+        expect(consumeMaterial.mock.calls[0].slice(1)).toEqual(['Ruby Dust (1,500 gp)', CAMPAIGN])
+        const spellOrder = addEntry.mock.invocationCallOrder[
+          addEntry.mock.calls.findIndex(([, e]) => e.type === 'spell')
+        ]
+        expect(consumeMaterial.mock.invocationCallOrder[0]).toBeLessThan(spellOrder)
+      }
     })
   }
 })

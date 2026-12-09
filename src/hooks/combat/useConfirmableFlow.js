@@ -129,6 +129,13 @@ function confirmLaneStampMode(options) {
   return 'pre';
 }
 
+// beforeCastLog (see createConfirmHandler docblock, run CK 2026-12-09): awaited
+// pre-canonical-row step. Its `if` lives in this leaf so the confirm handler's
+// documented branch budget (confirmLaneStampMode comment) stays untouched.
+async function runBeforeCastLog(options, pending, result) {
+  if (options.beforeCastLog) await options.beforeCastLog(pending, result);
+}
+
 export function useConfirmableFlow(playerStats, campaignName) {
   const [pendingOps, setPendingOps] = useState({});
   const pendingOpsRef = useRef(pendingOps);
@@ -158,6 +165,12 @@ export function useConfirmableFlow(playerStats, campaignName) {
   // UNflagged: logGenericSpellCast early-returns for it (:277), so the seam
   // row is that lane's ONLY row. A mid-execution block (Globe/AMF refusal)
   // also writes no spell row — the gate-refused-phantom-cast-row family law.
+  // options.beforeCastLog (Globe/AMF/Forcecage area-lane consolidation,
+  // 2026-12-09 run CK): an AWAITED step running after payment settled and the
+  // chooser dismissed but BEFORE the canonical 'pre' cast row stamps — the
+  // Forcecage lane consumed its Ruby Dust material (material_consumed row)
+  // ahead of the spell row pre-consolidation; this injection keeps that ledger
+  // row order byte-identical on the seam.
   const createConfirmHandler = useCallback((type, applyFn, getTargets, options = {}) => {
     return async (result) => {
       const pending = pendingOpsRef.current[type];
@@ -221,6 +234,9 @@ export function useConfirmableFlow(playerStats, campaignName) {
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useConfirmableFlow:log-error]", e); });
       const stampMode = confirmLaneStampMode(options);
+      // beforeCastLog (see createConfirmHandler docblock): awaited pre-row step
+      // — the Forcecage lane's material consumption keeps its ledger position.
+      await runBeforeCastLog(options, pending, result);
       if (stampMode === 'pre') stampCastRow();
 
       // applyFn is present on every deferCastLog lane (revivify spec); the

@@ -268,7 +268,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CK) — `useAreaEffectHandlers.js` Globe/AMF/Forcecage confirm lanes share a root cause with the filed bug but also a secondary disclosure gap.** `payConfirmSlot` (`:16`) discards the `prepareSpellCast` result (the filed free-cast bug), but even once the unpaid check is added, these three lanes stamp their OWN `spell` row inline (`addEntry` in each handler) rather than routing through the shared `createConfirmHandler` seam — so any unpaid-refusal + "Nothing was spent" copy must be duplicated into three places. Consider consolidating the three raw handlers onto `createConfirmHandler` (which already carries the SP-005 refusal transport the picker renders) so the refusal face, the single-canonical-row law, and the disclosure all come from one seam. Improvement (maintainability) layered on the filed bug's fix. Files: `src/hooks/combat/useSpellMetamagicFlow/useAreaEffectHandlers.js`.
 
 
 

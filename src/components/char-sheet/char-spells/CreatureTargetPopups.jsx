@@ -100,7 +100,8 @@ const LATE_CREATURE_POPUP_RENDERERS = [
     // CharActions host's ALLY_SELECTION_MODAL_SPECS Wind Walk entry).
     (h) => ({ guard: h.pendingWindWalk, title: 'Wind Walk', icon: 'fa-wind', targets: creatureTargets, maxTargets: flowMaxTargets, description: 'You and up to ten willing creatures you can see within range assume gaseous cloud forms for 8 hours (Fly Speed 300 feet). Choose the creatures to transform.', confirmLabel: 'Cast Wind Walk', onConfirm: h.handleWindWalkConfirm, onSkip: h.handleWindWalkSkip }),
     // ToggleBuff-family disclosure (owner ruling 2026-12-03): these two lanes
-    // pay the slot at confirm (payConfirmSlot) and the handler's wasActive
+    // pay the slot at confirm (the shared createConfirmHandler seam pays before
+    // the runner picks the toggle leg) and the handler's wasActive
     // branch only ENDS an active effect — the picker copy must disclose the
     // OFF leg BEFORE any spend. The buff name rides the pending's spellName
     // (the handler toggles action.name = pending.spellName), so the shared

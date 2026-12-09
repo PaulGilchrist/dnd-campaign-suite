@@ -49,8 +49,9 @@ export function hasBuffEffect(playerName, effect, campaignName) {
 
 /**
  * Shared disclosure pattern for the toggleBuff re-cast family (owner ruling
- * 2026-12-03): a lane that pays a spell slot at the confirm press (payConfirmSlot /
- * prepareSpellCast fire BEFORE the handler picks the toggle leg) and whose
+ * 2026-12-03): a lane that pays a spell slot at the confirm press (the shared
+ * createConfirmHandler seam / prepareSpellCast fire BEFORE the handler picks
+ * the toggle leg) and whose
  * wasActive branch only ENDS an already-active effect must disclose the OFF leg
  * on the pre-pay face — no face may promise activation and deliver an
  * undisclosed deactivation-with-spend. Every affected member appends
