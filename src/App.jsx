@@ -35,7 +35,7 @@ import CampaignReloadNotice from './components/common/CampaignReloadNotice/Campa
 import MapContextSync from './components/common/MapContextSync.jsx';
 import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores, markCharBucketServerPresence, markEntryBucketCensus } from './hooks/runtime/useRuntimeState.js';
 import { applyServerOverride, trackedResourcesToStoreEntries } from './services/rules/trackedResources.js';
-import { usePostRestoreNotice } from './hooks/ui/usePostRestoreNotice.js';
+import { useSheetDeepLink } from './hooks/ui/useSheetDeepLink.js';
 import { useBattleMasterSelectionVersion, battleMasterSelectionSerial } from './hooks/combat/battleMaster.js';
 import Notes from './components/notes/Notes.jsx';
 import Quests from './components/quests/Quests.jsx';
@@ -440,7 +440,7 @@ function loadCampaignEnterData(campaignName) {
  * fast path renders byte-identically to before (the face state is only ever
  * set on a settled-failed attempt).
  */
-function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRestore, setActiveView, setCombatSummaryLoaded }) {
+function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRestore, setActiveView, setCombatSummaryLoaded, retireDeepLinkAutoSelect, takeDeepLinkedCharacter }) {
   const [enterError, setEnterError] = useState(null);
   const attemptRef = useRef(0);
   const lastEnterRef = useRef(null);
@@ -449,6 +449,10 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
     const attempt = ++attemptRef.current;
     lastEnterRef.current = { name, loaded };
     setEnterError(null);
+    // A fresh `/character/<Y>?campaign=<c>` load auto-entered this campaign
+    // from the URL; entering any campaign (auto or manual) retires that
+    // one-shot so a later picker visit never re-fires it.
+    retireDeepLinkAutoSelect();
     charMgmtRef.current.setCharacters(loaded);
     // Open the enter-seam snapshot BEFORE the combat preload: this fetch is
     // the ONE change-data GET the whole mount seam hydrates from (rescope
@@ -509,7 +513,12 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
     }
     setCombatSummaryLoaded(true);
     if (loaded.length > 0) {
-      charMgmtRef.current.setActiveCharacter(cloneDeep(loaded[0]));
+      // Deep-link precedence (backlog sheet-deeplink-precedence): a fresh
+      // `/character/<Y>?campaign=<c>` load opens Y's sheet; the URL name wins
+      // over the restore default for exactly one entry (a miss — Y not on
+      // this roster — falls through to the restore target, never a crash).
+      const deepLinked = takeDeepLinkedCharacter(name, loaded);
+      charMgmtRef.current.setActiveCharacter(cloneDeep(deepLinked || loaded[0]));
       setActiveView('charSheet');
     }
     // Zero-character entry NEVER auto-opens the creation wizard (owner
@@ -527,7 +536,7 @@ function useCampaignEnterGate({ charMgmtRef, wizardRef, campaignRef, consumeRest
     if (consumeRestore(name)) {
       setActiveView('campaignRepair');
     }
-  }, [charMgmtRef, consumeRestore, setActiveView, setCombatSummaryLoaded]);
+  }, [charMgmtRef, consumeRestore, setActiveView, setCombatSummaryLoaded, retireDeepLinkAutoSelect, takeDeepLinkedCharacter]);
 
   const retryEnter = useCallback(() => {
     const last = lastEnterRef.current;
@@ -886,9 +895,12 @@ function App() {
   // mapsView by slug only.
   const mapHistory = useMapHistory();
 
-  // Post-rollback carry-over: re-select the campaign, land on the Admin view,
-  // and show the "restored" banner after the rollback's full page reload.
-  const { autoSelectCampaign, restoredSnapshot, consumeRestore } = usePostRestoreNotice(activeView);
+  // Boot-time URL/notice adoption (post-rollback carry-over + sheet deep
+  // link): re-select the campaign, land the GM on the right view, and show
+  // the "restored" banner after a rollback reload; a fresh
+  // `/character/<name>?campaign=<c>` load auto-enters the campaign and the
+  // enter seam below opens the NAMED sheet instead of the restore default.
+  const { autoSelectCampaign, restoredSnapshot, consumeRestore, retireDeepLinkAutoSelect, takeDeepLinkedCharacter } = useSheetDeepLink(activeView);
 
   useEffect(() => {
     wizardRef.current.setCharacterCallbacks({
@@ -907,6 +919,7 @@ function App() {
   // also registers the select/delete callbacks it owns the seam for).
   const { enterError, retryEnter, backToCampaigns } = useCampaignEnterGate({
     charMgmtRef, wizardRef, campaignRef, consumeRestore, setActiveView, setCombatSummaryLoaded,
+    retireDeepLinkAutoSelect, takeDeepLinkedCharacter,
   });
 
   const { showCampaignSelection, campaignName, isLocalhost, handleRenameCampaign: handleRenameCampaignRaw, handleDeleteCampaign: handleDeleteCampaignRaw } = campaignMgmt;

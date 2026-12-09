@@ -250,7 +250,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CG): sheet deep-link vs session-restore precedence** — a fresh `GET /character/<name>?campaign=` first renders the previously-active character's sheet (`document.title` `test-campaign — AasimarTest` while the URL says QAFighter24); the URL param only wins after a manual roster click. If restore-last-character is intentional per-client posture, the deep link should still adopt the URL name on first paint (or sync once roster data lands) — a shared-link "open THIS sheet" currently opens the wrong sheet under the right address. Likely `src/App.jsx` active-character seeding; decide intentional-vs-file next ride.
 - **2026-12-09 (run CG): edit-wizard required-step affordance while blocked** — beside the filed silent-Next bug, the Next button gives no disabled state on invalid steps (stays enabled-looking); if the errors-on-Next fix ships, consider also mirroring the sidebar step circle red while a step has pending errors. Non-blocking polish after `bug-wizard-next-silently-blocks-invalid-step.md`.
 - **2026-12-09 (run CG): dev-stack port collision is silent** — when :80 is already owned, `npm run dev`'s Vite proxies into the WRONG server (the stale one) and the API child dies with a buried EADDRINUSE in the log; the app still "works", testing bytes nobody shipped. Consider the api script failing loudly (or auto-port-probing) with a one-line `port 80 busy` hint. Rig-side mitigation now in playbook §2.
 
