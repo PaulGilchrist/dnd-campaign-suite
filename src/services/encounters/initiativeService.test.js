@@ -238,6 +238,22 @@ describe('initiativeService', () => {
       setInitiative(combatSummary, 'Brenna', '9');
       expect(combatSummary.creatures.map(c => c.name)).toEqual(['Aldric', 'Brenna', 'Zara']);
     });
+
+    // Stale-key seam law (ruling 2026-12-09): a manual GM stamp is not a
+    // rejoin landing — a leftover `initiativeArrival` is voided so later
+    // equal-value ties fall back to the native name order.
+    it('voids a leftover arrival tie key on a manual stamp (stale key never bends a later tie)', () => {
+      const combatSummary = {
+        creatures: [
+          playerByte('Aria', { initiative: '10', initiativeArrival: 1 }), // ex-rejoiner
+          playerByte('Bo', { initiative: '10' }),
+        ],
+      };
+      setInitiative(combatSummary, 'Aria', '7');
+      expect(combatSummary.creatures.find(c => c.name === 'Aria').initiativeArrival).toBeUndefined();
+      setInitiative(combatSummary, 'Bo', '7'); // tie at 7 — pure name order now
+      expect(combatSummary.creatures.map(c => c.name)).toEqual(['Aria', 'Bo']);
+    });
   });
 
   describe('rollNpcInitiative', () => {

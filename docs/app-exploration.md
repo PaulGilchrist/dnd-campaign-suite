@@ -246,8 +246,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CF) — Split Party: rejoin "end of the round" is a VALUE law whose tie-order can invert the promise.** `applyPresenceChanges` lands the rejoiner on `String(min present roll)` and `sortCreaturesForBoard` breaks initiative ties BY NAME, so a rejoining `FeyRanger` at 10 sorts ABOVE the `Goblin` that actually rolled 10 and acts BEFORE the creature whose slot it copied — the audit copy (`initiative set to 10 (end of the round)`) and the modal note ("lands them at the end of the current round") promise last-acting that the placement doesn't deliver on name-ties. Both behaviors are code-documented, so this is an INTENT question, not confirmed breakage: if "end of round" should mean ordering too, a tie-break clause (rejoiner after same-value natives, e.g. a small arrival-sequence key) plus a unit pin would close it; `src/services/combat/creaturePresence.js`. Non-blocking; owner ruling first.
-
 
 
 

@@ -233,4 +233,19 @@ describe("Thief's Reflexes second-turn service", () => {
     expect(isSecondTurnEntry({ name: HOLDER })).toBe(false);
     expect(isSecondTurnEntry(null)).toBe(false);
   });
+
+  // Stale-key seam law (ruling 2026-12-09): a resync re-write is not a rejoin
+  // landing — a leftover `initiativeArrival` from an earlier anchored rejoin
+  // must not silently bend a later tie.
+  it('resync voids a leftover arrival tie key on the twin row', () => {
+    const cs = makeSummary();
+    const characters = makeCharacters();
+    maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters);
+    const twinRow = cs.creatures.find(c => c.name === TWIN_NAME);
+    twinRow.initiativeArrival = 3;
+    cs.creatures.find(c => c.name === HOLDER).initiative = '25';
+    expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters)).toBe(false);
+    expect(twinRow.initiative).toBe('15');
+    expect(twinRow.initiativeArrival).toBeUndefined();
+  });
 });

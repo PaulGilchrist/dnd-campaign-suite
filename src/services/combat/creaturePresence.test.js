@@ -2,7 +2,10 @@
 // Split-party presence core (plan initiative-split-party): the away-flag
 // predicate, the end-of-round rejoin slot, board sort (away rows LAST), and
 // the shared presence mutation both the card toggle and the bulk modal ride.
-// Turn-navigation consumption is pinned in initiativeService.presence.test.js.
+// Ruling 2026-12-09 (run CF): the end-of-round arrival tie law — a landing
+// rejoiner carries `initiativeArrival` and sorts strictly after same-value
+// natives. Turn-navigation consumption is pinned in
+// initiativeService.presence.test.js.
 import { describe, it, expect } from 'vitest';
 import {
     isCreaturePresent,
@@ -56,6 +59,26 @@ describe('sortCreaturesForBoard', () => {
         sortCreaturesForBoard(cs);
         expect(cs.creatures.map(c => c.name)).toEqual(['Cy', 'Orc', 'Bo', 'Goblin', 'AnnUnrolled', 'ZedAway']);
     });
+
+    it('equal-value ties: arrival key after natives, higher sequence after lower, absent ⇒ 0', () => {
+        const cs = { creatures: [
+            pc('FeyRanger', { initiative: '10', initiativeArrival: 2 }),
+            pc('Bo', { initiative: '10', initiativeArrival: 1 }),
+            npc('Goblin', { initiative: '10' }), // native — no key ⇒ sequence 0
+            pc('Aria', { initiative: '10', away: true, initiativeArrival: 9 }), // away wins over any key
+        ] };
+        sortCreaturesForBoard(cs);
+        expect(cs.creatures.map(c => c.name)).toEqual(['Goblin', 'Bo', 'FeyRanger', 'Aria']);
+    });
+
+    it('the arrival key only ever consumes EQUAL-value ties — values still rule outright', () => {
+        const cs = { creatures: [
+            pc('Bo', { initiative: '9', initiativeArrival: 1 }),
+            npc('Goblin', { initiative: '10' }),
+        ] };
+        sortCreaturesForBoard(cs);
+        expect(cs.creatures.map(c => c.name)).toEqual(['Goblin', 'Bo']);
+    });
 });
 
 describe('applyPresenceChanges', () => {
@@ -74,8 +97,11 @@ describe('applyPresenceChanges', () => {
         const changes = applyPresenceChanges(cs, { Bo: false });
         expect(changes).toEqual([{ name: 'Bo', away: false, initiative: '12' }]);
         expect(cs.creatures.find(c => c.name === 'Bo').away).toBeUndefined();
-        // Lowest present roll is 12 (Cy); Bo lands there, the 12s tie-break by name ascending.
-        expect(cs.creatures.map(c => c.name)).toEqual(['Ann', 'Bo', 'Cy']);
+        // Lowest present roll is 12 (Cy); Bo lands there and sorts AFTER the
+        // native 12-holder (arrival key, ruling 2026-12-09) — pre-fix the name
+        // tie (Bo < Cy) wrongly put the rejoiner first.
+        expect(cs.creatures.map(c => c.name)).toEqual(['Ann', 'Cy', 'Bo']);
+        expect(cs.creatures.find(c => c.name === 'Bo').initiativeArrival).toBe(1);
     });
 
     it('rejoin with nobody rolled leaves the slot blank', () => {
@@ -98,8 +124,16 @@ describe('applyPresenceChanges', () => {
             { name: 'Bo', away: false, initiative: '6' },
             { name: 'Cy', away: false, initiative: '6' },
         ]);
-        // Board: 6s tie-break by name (Bo, Cy, Goblin), blanked away Ann last.
-        expect(cs.creatures.map(c => c.name)).toEqual(['Bo', 'Cy', 'Goblin', 'Ann']);
+        // Board: the 6s land TOGETHER immediately after the native 6-holder
+        // (one shared arrival sequence per call), deterministic name order
+        // among themselves (Bo, Cy); blanked away Ann last.
+        expect(cs.creatures.map(c => c.name)).toEqual(['Goblin', 'Bo', 'Cy', 'Ann']);
+        const bo = cs.creatures.find(c => c.name === 'Bo');
+        const cy = cs.creatures.find(c => c.name === 'Cy');
+        expect(bo.initiativeArrival).toBe(1);
+        expect(cy.initiativeArrival).toBe(1); // co-rejoiners share ONE sequence
+        expect(cs.creatures.find(c => c.name === 'Goblin').initiativeArrival).toBeUndefined();
+        expect(cs.creatures.find(c => c.name === 'Ann').initiativeArrival).toBeUndefined();
     });
 
     it('inert inputs: unknown names, NPCs, unchanged state, missing rows', () => {
@@ -109,6 +143,102 @@ describe('applyPresenceChanges', () => {
         expect(applyPresenceChanges(cs, { Ann: true })).toEqual([]); // already away
         expect(applyPresenceChanges(null, { Ann: true })).toEqual([]);
         expect(applyPresenceChanges({ creatures: [] }, {})).toEqual([]);
+    });
+
+    // ── End-of-round arrival tie law (owner ruling 2026-12-09, run CF) ─────
+    // "End of the round" governs ORDERING, not just the value: a landing
+    // rejoiner sorts strictly AFTER every present creature already holding
+    // that initiative value, and still before anything lower. The value law
+    // stays String(min present roll) — the clause only touches equal ties.
+    it('run-CF inversion pin: FeyRanger rejoining at the Goblin\'s 10 sorts AFTER Goblin', () => {
+        // Pre-change present rolls: Ann 17 + Goblin 10 ⇒ end-of-round = 10.
+        // Wren is unrolled (blank sorts below every rolled row) — a present
+        // lower roll would itself be the min and become the landing slot.
+        const cs = { creatures: [
+            pc('Ann', { initiative: '17' }),
+            npc('Goblin', { initiative: '10' }),
+            pc('Wren', { initiative: '' }),
+            pc('FeyRanger', { initiative: '', away: true }),
+        ] };
+        const changes = applyPresenceChanges(cs, { FeyRanger: false });
+        expect(changes).toEqual([{ name: 'FeyRanger', away: false, initiative: '10' }]);
+        // Pre-fix name tie (FeyRanger < Goblin) wrongly acted before the slot
+        // it copied. Post-fix: native first, then the rejoiner, then unrolled.
+        expect(cs.creatures.map(c => c.name)).toEqual(['Ann', 'Goblin', 'FeyRanger', 'Wren']);
+    });
+
+    it('run-CF inversion at the lowest roll too: rejoiner lands at 8, sorts after Zed(8) before unrolled rows', () => {
+        // Orc is unrolled (blank = −1), not a present 4 — a present lower roll
+        // would BE the min and move the landing slot itself.
+        const cs = { creatures: [
+            npc('Goblin', { initiative: '10' }),
+            npc('Zed', { initiative: '8' }),
+            pc('Orc', { initiative: '' }),
+            pc('FeyRanger', { initiative: '', away: true }),
+        ] };
+        const changes = applyPresenceChanges(cs, { FeyRanger: false });
+        expect(changes).toEqual([{ name: 'FeyRanger', away: false, initiative: '8' }]);
+        expect(cs.creatures.map(c => c.name)).toEqual(['Goblin', 'Zed', 'FeyRanger', 'Orc']);
+    });
+
+    it('non-tie landing keeps its value-derived position (clause only touches ties)', () => {
+        // Hero end-of-round always ties the lowest native; the plain
+        // strictly-between landing is the twin anchor (holder − 10 = 15,
+        // between Zed 20 and Cy 12 — no equal-value native at all).
+        const cs = { creatures: [
+            pc('Zed', { initiative: '20' }),
+            pc('Ann', { initiative: '25' }),
+            twin('Ann', { initiative: '', away: true }),
+            pc('Cy', { initiative: '12' }),
+        ] };
+        const changes = applyPresenceChanges(cs, { 'Ann (Second Turn)': false });
+        expect(changes).toEqual([
+            { name: 'Ann (Second Turn)', away: false, initiative: '15', holderName: 'Ann' },
+        ]);
+        expect(cs.creatures.map(c => c.name)).toEqual(['Ann', 'Zed', 'Ann (Second Turn)', 'Cy']);
+    });
+
+    it('ST twin landing reuses the after-natives clause; anchor VALUE law unchanged', () => {
+        // Ruling 2026-12-09: a twin re-anchor is still a rejoin landing — the
+        // tie clause applies; String(holder − 10) is untouched. Holder Ann at
+        // 20 ⇒ the twin lands at 10, tying native Goblin, above Zed 8.
+        const cs = { creatures: [
+            pc('Ann', { initiative: '20' }),
+            npc('Goblin', { initiative: '10' }),
+            pc('Zed', { initiative: '8' }),
+            twin('Ann', { initiative: '', away: true }),
+        ] };
+        const changes = applyPresenceChanges(cs, { 'Ann (Second Turn)': false });
+        expect(changes).toEqual([
+            { name: 'Ann (Second Turn)', away: false, initiative: '10', holderName: 'Ann' },
+        ]);
+        expect(cs.creatures.map(c => c.name)).toEqual(['Ann', 'Goblin', 'Ann (Second Turn)', 'Zed']);
+    });
+
+    it('successive calls re-stamp above prior arrivals (strict arrival order at shared values)', () => {
+        const cs = { creatures: [
+            npc('Goblin', { initiative: '10' }),
+            pc('Bo', { initiative: '', away: true }),
+            pc('Cy', { initiative: '', away: true }),
+        ] };
+        applyPresenceChanges(cs, { Bo: false }); // first landing ⇒ seq 1
+        expect(cs.creatures.map(c => c.name)).toEqual(['Goblin', 'Bo', 'Cy']); // Cy away, parked last
+        applyPresenceChanges(cs, { Cy: false }); // second call ⇒ seq 2 (above seq 1)
+        expect(cs.creatures.find(c => c.name === 'Bo').initiativeArrival).toBe(1);
+        expect(cs.creatures.find(c => c.name === 'Cy').initiativeArrival).toBe(2);
+        expect(cs.creatures.map(c => c.name)).toEqual(['Goblin', 'Bo', 'Cy']);
+    });
+
+    it('blank landing (nobody rolled) mints no arrival key; split wipes one', () => {
+        const cs = { creatures: [pc('Ann', { initiative: '' }), pc('Bo', { initiative: '', away: true })] };
+        applyPresenceChanges(cs, { Bo: false });
+        expect(cs.creatures.find(c => c.name === 'Bo').initiativeArrival).toBeUndefined();
+        // Land with a value, then split again — the wipe clears the key too.
+        const cs2 = { creatures: [npc('Goblin', { initiative: '10' }), pc('Bo', { initiative: '', away: true })] };
+        applyPresenceChanges(cs2, { Bo: false });
+        expect(cs2.creatures.find(c => c.name === 'Bo').initiativeArrival).toBe(1);
+        applyPresenceChanges(cs2, { Bo: true });
+        expect(cs2.creatures.find(c => c.name === 'Bo').initiativeArrival).toBeUndefined();
     });
 
     // ── Second-turn twin rejoin anchoring (FU 2026-11-09) ──────────────────

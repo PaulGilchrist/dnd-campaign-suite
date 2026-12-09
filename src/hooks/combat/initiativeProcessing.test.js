@@ -96,6 +96,16 @@ describe('processInitiativeRoll', () => {
     expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'uncannyMetabolismUsed')).toHaveLength(0);
   });
 
+  // Stale-key seam law (ruling 2026-12-09): a fresh roll is not a rejoin
+  // landing — the arrival tie key is voided with the stamped value.
+  it('voids a leftover arrival tie key when the roll stamps initiative', async () => {
+    const combatSummary = armedCombatSummary();
+    combatSummary.creatures[0].initiativeArrival = 2;
+    await rollInitiative();
+    expect(combatSummary.creatures[0].initiative).toBe('15');
+    expect(combatSummary.creatures[0].initiativeArrival).toBeUndefined();
+  });
+
   it.each([
     { omen: 4, detail: '(+4 from Weal)' },
     { omen: -2, detail: '(-2 from Woe)' },

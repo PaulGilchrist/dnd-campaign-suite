@@ -3,7 +3,7 @@ import { getMonsterData, getMonsterImageUrl } from '../npcs/monsterUtils.js'
 import { resolveMonsterIRV } from '../npcs/monsterIrvUtils.js'
 import { getMonsterSaveBonuses } from './encounterToInitiative.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
-import { isCreaturePresent, sortCreaturesForBoard } from '../combat/creaturePresence.js'
+import { isCreaturePresent, sortCreaturesForBoard, clearInitiativeArrival } from '../combat/creaturePresence.js'
 import { monsterSpeedToFeet } from '../combat/turnState.js'
 
 function parseInitBonus(monster) {
@@ -119,6 +119,9 @@ function setInitiative(combatSummary, creatureName, value) {
     const creature = combatSummary.creatures.find(c => c.name === creatureName)
     if (!creature || !isCreaturePresent(creature)) return
     creature.initiative = value
+    // GM manual stamp is not a rejoin landing — void any leftover arrival tie
+    // key so later equal-value ties fall back to the native name order.
+    clearInitiativeArrival(creature)
     sortCreaturesForBoard(combatSummary)
 }
 

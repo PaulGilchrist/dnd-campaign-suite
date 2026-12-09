@@ -5,6 +5,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import storage from '../../../ui/storage.js';
 import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
+import { clearInitiativeArrival } from '../../../combat/creaturePresence.js';
 
 function resolveBardicMax(playerStats) {
     return playerStats?.class?.class_levels?.[(playerStats.level || 1) - 1]?.bardic_inspiration_uses
@@ -18,6 +19,9 @@ async function applyInitiativeBonusToAllies(combatSummary, bonusValue, campaignN
         const currentInit = creature.initiative !== '' ? Number(creature.initiative) : null;
         if (currentInit !== null) {
             creature.initiative = String(currentInit + bonusValue);
+            // Buff adjust is not a rejoin landing — void any leftover arrival
+            // tie key (creaturePresence.js seam law, 2026-12-09).
+            clearInitiativeArrival(creature);
         } else {
             const existingBonus = Number(getRuntimeValue(creature.name, 'tandemFootworkBonus', campaignName) ?? 0);
             await setRuntimeValue(creature.name, 'tandemFootworkBonus', existingBonus + bonusValue, campaignName);

@@ -5,6 +5,7 @@ import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { clearAllExpirationEffects } from '../../services/rules/effects/expirations.js';
 import { clearHuntersMarkConcentration } from '../../services/rules/effects/restRules.js';
+import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js';
 import { maybeGrantThiefsReflexesSecondTurn } from '../../services/combat/thiefsReflexesService.js';
 
 export async function processInitiativeRoll({ characterName, campaignName, context, bonus, effectiveD20Roll, r1, r2, setPopupHtml, availableSuperiorityManeuvers, cosmicOmenAppliedBonus, cosmicOmenDetail, characters }) {
@@ -56,6 +57,9 @@ export async function processInitiativeRoll({ characterName, campaignName, conte
         );
         if (creature) {
             creature.initiative = String(effectiveD20Roll + totalBonus);
+            // A fresh roll is not a rejoin landing — void any leftover arrival
+            // tie key (creaturePresence.js seam law, 2026-12-09).
+            clearInitiativeArrival(creature);
             combatSummary.creatures.sort((a, b) => b.initiative - a.initiative);
             // CLA-360: Thief's Reflexes — rolled initiative in round 1 grants the
             // holder's structural second turn at initiative − 10 (spends the use once).

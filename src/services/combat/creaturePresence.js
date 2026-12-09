@@ -48,9 +48,36 @@ function secondTurnAnchorInitiative(creature, creatures) {
     return String(init - 10)
 }
 
+// Arrival tie key (owner ruling 2026-12-09): "end of the round" governs
+// ORDERING, not just the value. An end-of-round/anchor rejoin landing stamps
+// `initiativeArrival` — a small monotonic per-call sequence — onto the row, so
+// at an equal initiative the rejoiner sorts strictly AFTER every native that
+// already holds that value (before the key, name ties inverted the promise:
+// a rejoining FeyRanger at 10 sorted above the Goblin that rolled 10). The
+// key rides the persisted combatSummary row so every client sorts identically
+// (server-first — never a per-client sort divergence). Absent key ⇒ 0 ⇒
+// native: the single canonical reading, no migration writes. Any initiative
+// write OUTSIDE a rejoin landing (player roll, GM manual stamp, initiative
+// buff adjust, twin resync, split wipe) deletes the key — a stale arrival
+// must never silently bend a later tie.
+function arrivalSequence(creature) {
+    return Number(creature.initiativeArrival) || 0
+}
+
+// Seam law (owner ruling 2026-12-09): an initiative written OUTSIDE a rejoin
+// landing (player roll, GM manual stamp, initiative-buff adjust) voids the
+// arrival tie key — a stale arrival must never silently bend a later tie.
+// thiefsReflexesService's twin resync inlines the delete instead (this module
+// imports from it — a back-import would cycle; see header note).
+function clearInitiativeArrival(creature) {
+    delete creature.initiativeArrival
+}
+
 // Board display order: rolled first (descending), unrolled after (-1),
 // AWAY rows strictly last (their initiative is wiped on split — they hold no
-// slot while separated), ties by name.
+// slot while separated). Equal-value ties: lower arrival first (natives at 0
+// before rejoiners; co-rejoiners share one sequence ⇒ deterministic name
+// order among themselves), then name ascending.
 function sortCreaturesForBoard(combatSummary) {
     combatSummary.creatures.sort((a, b) => {
         const aAway = a.type === 'player' && a.away === true ? 1 : 0
@@ -59,6 +86,9 @@ function sortCreaturesForBoard(combatSummary) {
         const aInit = a.initiative === '' || a.initiative == null ? -1 : Number(a.initiative)
         const bInit = b.initiative === '' || b.initiative == null ? -1 : Number(b.initiative)
         if (bInit !== aInit) return bInit - aInit
+        const aArrival = arrivalSequence(a)
+        const bArrival = arrivalSequence(b)
+        if (aArrival !== bArrival) return aArrival - bArrival
         return a.name.localeCompare(b.name)
     })
 }
@@ -69,7 +99,7 @@ function sortCreaturesForBoard(combatSummary) {
  * `combatSummary` in place and returns the changed rows for the audit log.
  *
  * Split  ⇒ `away = true` + initiative WIPED (the greyed card parks at the
- * back of the board — no held slot while separated).
+ * back of the board — no held slot while separated) + any arrival key cleared.
  * Rejoin ⇒ flag cleared + initiative auto-set to the board's lowest PRESENT
  * roll (end of the current round); the GM can still edit the input or let the
  * player roll. Nobody rolled ⇒ initiative left blank for the GM.
@@ -78,10 +108,17 @@ function sortCreaturesForBoard(combatSummary) {
  * 2026-11-09); holder gone/blank ⇒ the end-of-round law as normal.
  * The end-of-round value is computed ONCE against the pre-change present set,
  * so bulk rejoiners land on the same slot.
+ * A landed rejoiner (either branch — the anchor is still a rejoin landing,
+ * owner ruling 2026-12-09) is stamped with ONE shared arrival sequence per
+ * call, above every key already on the board, so it sorts strictly after the
+ * same-value natives and in deterministic name order among co-rejoiners.
+ * Blank landings (nobody rolled) hold no slot and mint no key.
  */
 function applyPresenceChanges(combatSummary, presenceByName) {
     if (!combatSummary || !Array.isArray(combatSummary.creatures)) return []
     const end = computeEndOfRoundInitiative(combatSummary.creatures)
+    const arrival = combatSummary.creatures.reduce(
+        (max, c) => Math.max(max, arrivalSequence(c)), 0) + 1
     const changes = []
     for (const creature of combatSummary.creatures) {
         if (creature.type !== 'player') continue
@@ -93,14 +130,18 @@ function applyPresenceChanges(combatSummary, presenceByName) {
         if (wantAway) {
             creature.away = true
             creature.initiative = ''
+            delete creature.initiativeArrival
         } else {
             delete creature.away
+            delete creature.initiativeArrival
             const anchor = secondTurnAnchorInitiative(creature, combatSummary.creatures)
             if (anchor !== null) {
                 creature.initiative = anchor
+                creature.initiativeArrival = arrival
                 anchoredTo = creature.holderName
             } else if (end !== null) {
                 creature.initiative = String(end)
+                creature.initiativeArrival = arrival
             }
         }
         const change = { name: creature.name, away: !!wantAway, initiative: creature.initiative }
@@ -116,4 +157,5 @@ export {
     computeEndOfRoundInitiative,
     sortCreaturesForBoard,
     applyPresenceChanges,
+    clearInitiativeArrival,
 }

@@ -10,6 +10,7 @@ import { addEntry } from '../../services/ui/logService.js'
 import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js'
 import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredKnack.js'
 import { markBoonOfCombatProwessUsed } from '../../services/rules/features/boonOfCombatProwess.js'
+import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js'
 
 export function handleReroll(playerStats, campaignName, conditionEffects, rerollInfo) {
     if (!playerStats) return;
@@ -511,6 +512,9 @@ async function adjustInitiativeTrackerForManeuver(campaignName, playerName, newT
     );
     if (!creature) return;
     creature.initiative = String(newTotal);
+    // Maneuver adjust is not a rejoin landing — void any leftover arrival tie
+    // key (creaturePresence.js seam law, 2026-12-09).
+    clearInitiativeArrival(creature);
     cs.creatures.sort((a, b) => b.initiative - a.initiative);
     console.error('[CharSheet initiative adjust] set activeCreatureName:', cs.creatures[0]?.name);
     storageService.default.set('combatSummary', cs, campaignName);

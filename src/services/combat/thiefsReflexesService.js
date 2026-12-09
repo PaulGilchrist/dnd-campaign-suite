@@ -35,6 +35,10 @@ function resyncExistingSecondTurn(combatSummary, existing, init) {
     const wanted = String(init - 10)
     if (existing.initiative !== wanted) {
         existing.initiative = wanted
+        // Resync is not a rejoin landing — void any leftover arrival tie key
+        // (creaturePresence.js seam law, 2026-12-09). Inlined delete: that
+        // module imports isSecondTurnEntry from here, a back-import cycles.
+        delete existing.initiativeArrival
         combatSummary.creatures.sort((a, b) => b.initiative - a.initiative)
     }
     return false
