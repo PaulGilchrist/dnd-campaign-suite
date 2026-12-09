@@ -3,6 +3,7 @@ import './WizardStepAbilities.css';
 import { loadAbilityScores, loadValidationRules, fetchBackgroundData } from '../../services/ui/dataLoader.js';
 import { computeAllFeatBuffs } from '../../services/character/featBuffService.js';
 import { computeRaceBuffs } from '../../services/character/raceBuffService.js';
+import { getAbilityAdvice, getAbilityTier } from '../../config/abilityAdvice.js';
 
 function parseBackgroundAbilityScores(abilityScoresStr) {
   if (!abilityScoresStr) return [];
@@ -155,6 +156,25 @@ function MiscIncreaseWarning({ totalMiscPoints }) {
   );
 }
 
+// Class-priority advice badge (step 9): advisory chrome only.
+function AdviceBadge({ tier }) {
+  if (tier === 'maximize') {
+    return (
+      <div className="advice-badge advice-maximize">
+        <i className="fa-solid fa-angles-up"></i> Maximize
+      </div>
+    );
+  }
+  if (tier === 'least-useful') {
+    return (
+      <div className="advice-badge advice-dump">
+        <i className="fa-solid fa-angles-down"></i> Least useful
+      </div>
+    );
+  }
+  return null;
+}
+
 function AbilityScoreCard({
   ability,
   index,
@@ -166,6 +186,7 @@ function AbilityScoreCard({
   isBackgroundAbilityScore,
   totalScore,
   scoreCap,
+  adviceTier,
   errors,
   onBaseScoreChange,
   onMiscIncreaseChange,
@@ -175,6 +196,7 @@ function AbilityScoreCard({
   const totalScoreError = errors[`ability_${index}_totalScore`];
   return (
     <div className={`ability-score-card ${isBackgroundAbilityScore ? 'bg-ability-score' : ''}`}>
+      <AdviceBadge tier={adviceTier} />
       {isBackgroundAbilityScore && (
         <div className="bg-ability-badge">
           <i className="fa-solid fa-star"></i> Background: +{backgroundIncrease}
@@ -281,6 +303,33 @@ function WizardStepAbilities({
     });
     return increases;
   }, [fullRace, race?.subrace?.name, formData.rules]);
+
+  // Ability advice (single source: src/config/abilityAdvice.js). Advisory
+  // only — badges/summary/notes never auto-fill or block a choice.
+  const className = formData.class?.name;
+  const advice = useMemo(() => getAbilityAdvice(className), [className]);
+
+  // 5e: how the chosen race's ASI interacts with the class priority.
+  const raceAdviceNotes = useMemo(() => {
+    if (!advice) return [];
+    return Object.entries(racialAbilityIncreases)
+      .map(([ability, amount]) => {
+        const rank = advice.priority.indexOf(ability);
+        if (rank === 0 || rank === 1) return `Your race's +${amount} ${ability} reinforces your priority.`;
+        if (rank === advice.priority.length - 1) return `Your race's +${amount} ${ability} lands on your least useful score.`;
+        return null;
+      })
+      .filter(Boolean);
+  }, [advice, racialAbilityIncreases]);
+
+  // 2024: races grant no ASI — backgrounds do (+2/+1 across three listed
+  // abilities). Recommend the +2 target: the most useful of the three.
+  const backgroundAdviceNote = useMemo(() => {
+    if (!advice || formData.rules !== '2024' || effectiveBackgroundAbilityChoices.length === 0) return null;
+    const best = [...effectiveBackgroundAbilityChoices]
+      .sort((a, b) => advice.priority.indexOf(a) - advice.priority.indexOf(b))[0];
+    return `Background: put the +2 on ${best} — the most useful of your three background abilities (+1 to the others).`;
+  }, [advice, formData.rules, effectiveBackgroundAbilityChoices]);
 
   useEffect(() => {
     const loadNames = async () => {
@@ -533,6 +582,24 @@ function WizardStepAbilities({
         Total score (base + feat + background + racial + misc) cannot exceed {effectiveAbilityScoreCap} for any ability.
       </div>
 
+      {advice && (
+        <div className="step-description ability-advice-summary">
+          <strong>Recommended for your {className}:</strong> maximize {advice.priority[0]} and {advice.priority[1]}; {advice.priority[advice.priority.length - 1]} is least useful.
+          <div className="ability-advice-order">{advice.priority.join(' → ')}</div>
+          <div className="ability-advice-reason">{advice.reason}</div>
+        </div>
+      )}
+      {raceAdviceNotes.map((note) => (
+        <div key={note} className="step-description ability-advice-note">
+          <i className="fa-solid fa-circle-info"></i> {note}
+        </div>
+      ))}
+      {backgroundAdviceNote && (
+        <div className="step-description ability-advice-note">
+          <i className="fa-solid fa-circle-info"></i> {backgroundAdviceNote}
+        </div>
+      )}
+
       <BackgroundAbilityPanel
         background={formData.background}
         choices={effectiveBackgroundAbilityChoices}
@@ -588,6 +655,7 @@ function WizardStepAbilities({
               isBackgroundAbilityScore={isBackgroundAbilityScore}
               totalScore={totalScore}
               scoreCap={effectiveAbilityScoreCap}
+              adviceTier={getAbilityTier(className, ability)}
               errors={errors}
               onBaseScoreChange={handleBaseScoreChange}
               onMiscIncreaseChange={onAbilityMiscIncreaseChange}

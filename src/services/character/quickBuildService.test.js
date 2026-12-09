@@ -16,7 +16,7 @@ import { validateTools } from './toolValidation.js';
 import { getLanguageLimits, getFightingStyleLimits } from './languagesFightingstylesValidation.js';
 import { getSpellLimits, validateSpellSelection } from '../rules/spells/spellLimits.js';
 import { getPreSelectedSpells } from './getPreSelectedSpells.js';
-import { QUICK_BUILD_ABILITY_TEMPLATES } from '../../config/quickBuildDefaults.js';
+import { ABILITY_ADVICE } from '../../config/abilityAdvice.js';
 
 import classes5e from '../../../public/data/classes.json';
 import classes2024 from '../../../public/data/2024/classes.json';
@@ -69,7 +69,7 @@ beforeEach(() => {
   });
 });
 
-const classNames = Object.keys(QUICK_BUILD_ABILITY_TEMPLATES);
+const classNames = Object.keys(ABILITY_ADVICE);
 
 function seedForm({ ruleset, race = 'Human', subrace = '', className, subclass = '', background = '', name = 'Quickling' }) {
   return {
@@ -136,6 +136,20 @@ describe('quickBuildService', () => {
       const byName = Object.fromEntries(draft.abilities.map(a => [a.name, a.baseScore]));
       const max = Math.max(...Object.values(byName));
       expect(byName.Intelligence).toBe(max);
+    });
+
+    it('derives base scores from the owner-ruled advice order (Cleric Str second, Rogue Dex/Con top)', async () => {
+      const cleric = await generateQuickBuildDraft(seedForm({ ruleset: '2024', className: 'Cleric' }));
+      const clericBy = Object.fromEntries(cleric.abilities.map(a => [a.name, a.baseScore]));
+      expect(clericBy.Wisdom).toBe(15);
+      expect(clericBy.Strength).toBe(14);
+      expect(clericBy.Dexterity).toBe(8);
+
+      const rogue = await generateQuickBuildDraft(seedForm({ ruleset: '5e', className: 'Rogue' }));
+      const rogueBy = Object.fromEntries(rogue.abilities.map(a => [a.name, a.baseScore]));
+      expect(rogueBy.Dexterity).toBe(15);
+      expect(rogueBy.Constitution).toBe(14);
+      expect(rogueBy.Strength).toBe(8);
     });
   });
 

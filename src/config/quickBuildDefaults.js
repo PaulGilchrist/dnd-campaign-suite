@@ -2,10 +2,6 @@
  * Authored defaults for the wizard's Quick Build path (quickBuildService.js).
  *
  * These tables hold ONLY what the rules JSON does not carry:
- *  - ability-score template arrays (point-buy-legal: every row is a
- *    permutation of {15,14,13,12,10,8} = exactly 27 points at 8–15 base,
- *    the cap rules-validation.json declares for both rulesets);
- *  - each class's primary ability (used to bias skill/top-up picks);
  *  - 2024 background defaults (the Background step needs one before the
  *    class is even picked; both the wizard prefill and the quick-build draft
  *    resolve through quickBuildService.deriveQuickBackground);
@@ -18,37 +14,8 @@
 
 // Order of the six slots: [Str, Dex, Con, Int, Wis, Cha] — matches
 // DEFAULT_FORM_DATA.abilities order in src/config/constants.js.
-export const QUICK_BUILD_ABILITY_TEMPLATES = {
-  Barbarian: { '5e': [15, 14, 13, 8, 12, 10], '2024': [15, 14, 13, 8, 12, 10] },
-  Bard: { '5e': [8, 14, 13, 12, 10, 15], '2024': [8, 14, 13, 12, 10, 15] },
-  Cleric: { '5e': [13, 8, 14, 10, 15, 12], '2024': [13, 8, 14, 10, 15, 12] },
-  Druid: { '5e': [10, 12, 14, 13, 15, 8], '2024': [10, 12, 14, 13, 15, 8] },
-  Fighter: { '5e': [15, 14, 13, 10, 12, 8], '2024': [15, 14, 13, 10, 12, 8] },
-  Monk: { '5e': [10, 15, 13, 8, 14, 12], '2024': [10, 15, 13, 8, 14, 12] },
-  Paladin: { '5e': [15, 10, 13, 8, 12, 14], '2024': [15, 10, 13, 8, 12, 14] },
-  Ranger: { '5e': [13, 15, 12, 8, 14, 10], '2024': [13, 15, 12, 8, 14, 10] },
-  Rogue: { '5e': [10, 15, 14, 12, 13, 8], '2024': [10, 15, 14, 12, 13, 8] },
-  Sorcerer: { '5e': [8, 13, 14, 10, 12, 15], '2024': [8, 13, 14, 10, 12, 15] },
-  Warlock: { '5e': [8, 12, 14, 10, 13, 15], '2024': [8, 12, 14, 10, 13, 15] },
-  Wizard: { '5e': [8, 13, 14, 15, 12, 10], '2024': [8, 13, 14, 15, 12, 10] },
-};
-
-// Keyed by class name — used to bias "skill of your choice" top-ups and
-// expertise picks toward the class's main ability.
-export const QUICK_BUILD_PRIMARY_ABILITY = {
-  Barbarian: 'Strength',
-  Bard: 'Charisma',
-  Cleric: 'Wisdom',
-  Druid: 'Wisdom',
-  Fighter: 'Strength',
-  Monk: 'Dexterity',
-  Paladin: 'Charisma',
-  Ranger: 'Dexterity',
-  Rogue: 'Dexterity',
-  Sorcerer: 'Charisma',
-  Warlock: 'Charisma',
-  Wizard: 'Intelligence',
-};
+// (Ability ordering now lives in src/config/abilityAdvice.js — the one
+// source of truth for both the step-9 hints and the quick-build scores.)
 
 // 2024-only: the Background step (5) gates Next before the Class step (6)
 // runs, so the wizard prefills deriveQuickBackground's class-less resolution
