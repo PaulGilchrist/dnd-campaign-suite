@@ -174,6 +174,26 @@ function npcSaveBonus(target, saveType) {
     return target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
 }
 
+// Backlog 2026-12-09 (run CK): a Careful Spell exemption silently drops the
+// ally from the save queue (no prompt, no save_result row, no damage row), so
+// the ledger kept no trace of it. Log exactly ONE audit row per exempted ally,
+// naming the ally and stating the protection — mirroring the AOEConditionModal
+// careful disclosure copy ('… — Careful Spell protected') in the same-file
+// automation audit-row family (grantFailedSaveTempHp below). save_result is
+// forbidden on this lane: the ally never rolled a save.
+function logCarefulSpellExemption({ campaignName, playerStats, targetName, saveType, saveDc }) {
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'careful_spell_protected',
+        characterName: playerStats.name,
+        sourceName: playerStats.name,
+        targetName,
+        abilityName: 'Careful Spell',
+        description: `Careful Spell: ${targetName} is protected by ${playerStats.name} — auto-succeeds on the ${saveType} save (DC ${saveDc}) and takes no damage.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging Careful Spell exemption:', e); });
+}
+
 // Resolve an NPC target's save/damage, performing all writes, and return the results row.
 // BUG FIX (beguiling-song-own-damage-strips-its-charm): async + damage legs
 // AWAITED before resolveSaveFailGrant — same-row damage used to run its
@@ -233,6 +253,7 @@ async function resolveNpcTarget(ctx) {
 
     if (carefulSpellProtected) {
         finalDamage = 0;
+        logCarefulSpellExemption({ campaignName, playerStats, targetName, saveType, saveDc });
     }
 
         if (finalDamage > 0) {
@@ -318,6 +339,7 @@ function resolvePcTarget(ctx) {
 
     if (carefulSpellProtected) {
         applyDamageToTarget(combatSummary, targetName, 0, [damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStats.name, suppressHpLog: false });
+        logCarefulSpellExemption({ campaignName, playerStats, targetName, saveType, saveDc });
         return { result: { targetName, success: true, roll: null, total: 0, saveBonus: 0, rawDamage: 0, finalDamage: 0 } };
     }
 
