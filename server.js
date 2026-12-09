@@ -36,6 +36,7 @@ import { createCampaignLockMiddleware, createCampaignCreateGuard, createCampaign
 import { noStoreCampaignGets } from './server/utils/noStoreApi.js';
 import { createMissingCampaignFolderGuard } from './server/utils/campaignReadGuard.js';
 import { createJsonParseErrorHandler } from './server/utils/jsonParseErrorHandler.js';
+import { describeListenError } from './server/utils/listenError.js';
 
 const PORT = process.env.PORT || 80;
 
@@ -168,8 +169,12 @@ stale bundle from an older <code>npm run build</code>.</p>
 // SSE endpoint, health check, and React Router fallback
 app.use(sseRoutes);
 
-// Start server
-const server = app.listen(PORT, () => {
+// Start server. The banner is bound to 'listening' directly, NOT passed to
+// app.listen as its callback: Express 5 registers a listen callback on the
+// 'error' event too (application.js once(error, done)), so a busy port would
+// print the full startup banner before the error line — a confusing lie.
+const server = app.listen(PORT);
+server.once('listening', () => {
       // Get local network IP (e.g., 192.168.x.x)
     const interfaces = os.networkInterfaces();
     let lanIP = 'unknown';
@@ -215,6 +220,18 @@ const server = app.listen(PORT, () => {
     // route sends its own 15s pings.
     server.keepAliveTimeout = 15000;
     server.headersTimeout = 120000;
+});
+
+// Fail LOUDLY when the port cannot be bound (backlog 2026-12-09 run CG): a
+// busy :80 used to dump a raw EADDRINUSE stack that was buried in the
+// concurrently log while Vite silently proxied into the stale server — the
+// pair looked healthy and tests rode bytes nobody shipped. One plain-English
+// line instead (EADDRINUSE names the port), then a non-zero exit so the
+// collision is unmistakable at a glance. Other listen errors are named
+// honestly the same way — never a silent swallow.
+server.on('error', (err) => {
+    console.error(describeListenError(err, PORT));
+    process.exit(1);
 });
 // ====== API ROUTES (mounted in original order) ======
 

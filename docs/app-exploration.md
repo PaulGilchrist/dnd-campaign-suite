@@ -250,7 +250,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CG): dev-stack port collision is silent** — when :80 is already owned, `npm run dev`'s Vite proxies into the WRONG server (the stale one) and the API child dies with a buried EADDRINUSE in the log; the app still "works", testing bytes nobody shipped. Consider the api script failing loudly (or auto-port-probing) with a one-line `port 80 busy` hint. Rig-side mitigation now in playbook §2.
 
 
 
