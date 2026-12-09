@@ -8,21 +8,7 @@ TERRAIN_TYPES.forEach(t => {
     terrainLookup[t.id] = { fill: t.fill, stroke: t.stroke };
 });
 
-// AA seam overlap (QA 2026-12-08 run BY, 130×150 max board): adjacent opaque
-// hex fills tile the board edge-to-edge, and at fit-regime zoom the rasterizer
-// under-covers the anti-aliased edges where three hexes meet at a zigzag
-// vertex on SOME row boundaries — the dark page background leaks through as
-// faint horizontal seam lines across the whole board (measured: fill at 75-81%
-// coverage on those rows vs 100% elsewhere). Drawing each terrain hex 15%
-// oversized about its centre makes neighbours OVERLAP instead of touch:
-// overlapping opaque fills have no coverage deficit, so the seams die at every
-// zoom >= fit (the overshoot in device pixels grows with zoom). 4.5 SVG units
-// ≈ 1 device pixel at fit zoom — invisible; a same-colour stroke cannot cover
-// the deficit (measured: width-2 stroke left it untouched) because the deficit
-// zone is wider than a stroke's bleed. The grid stroke, hover preview and
-// click mapping stay at nominal HEX_SIZE — only the fill tiles overlap.
-export const TERRAIN_SEAM_OVERLAP = 1.15;
-const TERRAIN_DRAW_SIZE = HEX_SIZE * TERRAIN_SEAM_OVERLAP;
+// OWNER LAW 2026-12-08: one terrain colour per bordered hex, ZERO tile overlap — fill tiles stay at nominal HEX_SIZE (04fa9fdde seam-overlap fully rolled back; faint AA seams accepted by owner, never re-add overlap/clip/stroke workarounds).
 
 function TerrainLayer({ hexCols, hexRows, terrain }) {
     const hexes = useMemo(() => {
@@ -33,8 +19,7 @@ function TerrainLayer({ hexCols, hexRows, terrain }) {
             const terrainId = storedId || DEFAULT_TERRAIN;
             const colors = terrainLookup[terrainId] || terrainLookup[DEFAULT_TERRAIN];
             const center = hexToPixel(col, row, HEX_SIZE);
-            // Oversized about the nominal centre — see TERRAIN_SEAM_OVERLAP.
-            const d = hexToSVGPath(center.x, center.y, TERRAIN_DRAW_SIZE);
+            const d = hexToSVGPath(center.x, center.y, HEX_SIZE);
 
             const fill = tintedTerrainFill(colors.fill, col, row);
 
