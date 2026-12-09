@@ -258,6 +258,7 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
   const {
     currentStep,
     isNextDisabled,
+    nextDisabledTitle,
     navigateNext,
     navigatePrevious,
     goToStep,
@@ -479,11 +480,18 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
     );
 
   const handleNext = useCallback(async () => {
-    const success = await navigateNext();
+    const { success, errors: stepErrors } = await navigateNext();
     if (success) {
       resetErrors();
-       }
-     }, [navigateNext, resetErrors]);
+    } else {
+      // Blocked step: surface the exact validator messages inline (the step
+      // renderers already print errors.<key>) instead of silently staying
+      // put — the Next-lane twin of handleSubmit's setErrors. This fires in
+      // the revalidation window; the settled blocked face is the disabled
+      // Next naming its cause via nextDisabledTitle.
+      setErrors(stepErrors);
+    }
+     }, [navigateNext, resetErrors, setErrors]);
 
   const handleSubmit = useCallback(async () => {
     const stepErrors = await validateStep(currentStep, formData, { racesData, classSubtypes, ruleset, allFeats: feats });
@@ -704,6 +712,7 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
           onSubmit={handleSubmit}
           isEditing={isEditing}
           isNextDisabled={isNextDisabled}
+          nextDisabledTitle={nextDisabledTitle}
           isSaveEnabled={saveGateEnabled}
           ruleset={ruleset}
           firstInvalidStep={firstInvalidStep}

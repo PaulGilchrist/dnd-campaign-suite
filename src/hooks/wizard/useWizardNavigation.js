@@ -5,6 +5,12 @@ import { getVisibleSteps } from '../../config/steps-config.js';
 function useWizardNavigation(initialStep, formData, racesData, { classSubtypes = [], ruleset, allFeats = [], existingNames = [] } = {}) {
   const [currentStep, setCurrentStep] = useState(initialStep);
   const [isNextDisabled, setIsNextDisabled] = useState(false);
+  // A disabled Next must name its cause (the sidebar-steps/Save idiom,
+  // e8643bce3): the current step's validator messages collapsed into one
+  // sentence. Before this, the computed errors were discarded by the boolean
+  // gate and a blocked step stayed silent (bug-wizard-next-silently-blocks-
+  // invalid-step).
+  const [nextDisabledTitle, setNextDisabledTitle] = useState(undefined);
   const [step2Valid, setStep2Valid] = useState(false);
   const step1Valid = !!ruleset;
 
@@ -57,9 +63,11 @@ function useWizardNavigation(initialStep, formData, racesData, { classSubtypes =
         const idx = walkSteps.indexOf(prev);
         return idx >= 0 && idx < walkSteps.length - 1 ? walkSteps[idx + 1] : prev;
       });
-      return true;
+      return { success: true, errors: {} };
     }
-    return false;
+    // Hand the failing step's errors back so the wizard can surface them
+    // inline (handleNext -> setErrors), mirroring handleSubmit.
+    return { success: false, errors: stepErrors };
   }, [currentStep, formData, racesData, classSubtypes, ruleset, allFeats, existingNames, walkSteps]);
 
   const navigatePrevious = useCallback(() => {
@@ -78,7 +86,9 @@ function useWizardNavigation(initialStep, formData, racesData, { classSubtypes =
     const checkValidation = async () => {
       const stepErrors = await validateStep(currentStep, formData, { racesData, classSubtypes, ruleset, allFeats, existingNames });
       if (!cancelled) {
-        setIsNextDisabled(Object.keys(stepErrors).length > 0);
+        const messages = Object.values(stepErrors);
+        setIsNextDisabled(messages.length > 0);
+        setNextDisabledTitle(messages.length > 0 ? messages.join('\n') : undefined);
       }
     };
     checkValidation();
@@ -132,6 +142,7 @@ function useWizardNavigation(initialStep, formData, racesData, { classSubtypes =
   return {
     currentStep,
     isNextDisabled,
+    nextDisabledTitle,
     navigateNext,
     navigatePrevious,
     goToStep,

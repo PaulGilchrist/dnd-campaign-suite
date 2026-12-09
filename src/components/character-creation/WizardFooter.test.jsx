@@ -109,4 +109,31 @@ describe('WizardFooter', () => {
       expect(saveChanges).toHaveAttribute('title', title);
     }
   });
+
+  // Next gate carries the same cause-naming idiom as both Save controls
+  // (bug-wizard-next-silently-blocks-invalid-step): a gated Next names the
+  // current step's validator message; an open lane is never titled even
+  // with a stale title supplied.
+  const NEXT_TITLE_CASES = [
+    { name: 'disabled Next names the blocking step message',
+      props: { isNextDisabled: true, nextDisabledTitle: 'Background is required' },
+      enabled: false, title: 'Background is required' },
+    { name: 'disabled Next without a cause stays silent (bare gated face)',
+      props: { isNextDisabled: true },
+      enabled: false, title: null },
+    { name: 'enabled Next never carries the title',
+      props: { isNextDisabled: false, nextDisabledTitle: 'Background is required' },
+      enabled: true, title: null },
+  ];
+
+  it.each(NEXT_TITLE_CASES)('Next gate: $name', ({ props, enabled, title }) => {
+    render(<WizardFooter {...createProps()} isFirstStep={false} isLastStep={false} {...props} />);
+    const next = screen.getByRole('button', { name: 'Next' });
+    expect(next)[enabled ? 'toBeEnabled' : 'toBeDisabled']();
+    if (title === null) {
+      expect(next).not.toHaveAttribute('title');
+    } else {
+      expect(next).toHaveAttribute('title', title);
+    }
+  });
 });

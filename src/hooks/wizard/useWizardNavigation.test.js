@@ -50,28 +50,30 @@ describe('useWizardNavigation', () => {
     rerender({ step: 1, formData, races: mockRacesData, classes: mockClassSubtypes, ruleset: '5e' });
 
   describe('step navigation', () => {
-    it('navigateNext returns true and advances one visible step when validation passes', async () => {
+    it('navigateNext returns success and advances one visible step when validation passes', async () => {
       const { result } = renderWizard(1);
 
-      let success;
+      let outcome;
       await act(async () => {
-        success = await result.current.navigateNext();
+        outcome = await result.current.navigateNext();
       });
 
-      expect(success).toBe(true);
+      expect(outcome).toEqual({ success: true, errors: {} });
       expect(result.current.currentStep).toBe(2);
     });
 
-    it('navigateNext returns false and stays put when the current step has errors', async () => {
+    it('navigateNext returns failure with the computed errors and stays put when the current step has errors', async () => {
       validateStep.mockResolvedValue({ name: 'Required field' });
       const { result } = renderWizard(1);
 
-      let success;
+      let outcome;
       await act(async () => {
-        success = await result.current.navigateNext();
+        outcome = await result.current.navigateNext();
       });
 
-      expect(success).toBe(false);
+      // The error object must travel back with the refusal — the wizard
+      // surfaces it inline instead of discarding it (silent-block bug).
+      expect(outcome).toEqual({ success: false, errors: { name: 'Required field' } });
       expect(result.current.currentStep).toBe(1);
     });
 

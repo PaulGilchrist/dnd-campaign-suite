@@ -9,6 +9,11 @@ function WizardFooter({
   onSubmit,
   isEditing = false,
   isNextDisabled = false,
+  // Cause sentence for the disabled Next — the current step's validator
+  // messages (e.g. 'Background is required'). Same self-explanatory-block
+  // idiom the sidebar steps and both Save controls ship; enabled stays
+  // titleless.
+  nextDisabledTitle,
   // Edit-mode submit gate — the EXACT value the sidebar ✓ Save is gated by
   // (ladder prefix + ability caps + feat/skill selection caps), passed down
   // from CharacterCreationWizard so the two controls can never disagree.
@@ -54,7 +59,7 @@ function WizardFooter({
            </button>
          )
        ) : (
-         <button className="btn btn-primary" onClick={onNext} disabled={isNextDisabled}>
+         <button className="btn btn-primary" onClick={onNext} disabled={isNextDisabled} title={isNextDisabled ? nextDisabledTitle : undefined}>
           Next
          </button>
        )}

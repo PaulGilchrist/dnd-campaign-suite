@@ -83,7 +83,7 @@ const mockResetErrors = vi.fn();
 const navState = {
   currentStep: 12,
   isNextDisabled: false,
-  navigateNext: () => Promise.resolve(true),
+  navigateNext: () => Promise.resolve({ success: true, errors: {} }),
   navigatePrevious: () => {},
   goToStep: () => {},
   getStepEnabled: () => true,

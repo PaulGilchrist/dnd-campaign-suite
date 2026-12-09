@@ -104,7 +104,7 @@ describe('wizard step numbering (indicator, headings, and walk share one index)'
   describe('walk order', () => {
     it('Next/Back walk the visible index (5e skips Background between Subrace and Class)', async () => {
       const { result } = renderHook(() => useWizardNavigation(4, {}, [], { ruleset: '5e' }));
-      await act(async () => { expect(await result.current.navigateNext()).toBe(true); });
+      await act(async () => { expect((await result.current.navigateNext()).success).toBe(true); });
       expect(result.current.currentStep).toBe(6);
       act(() => { result.current.navigatePrevious(); });
       expect(result.current.currentStep).toBe(4);
