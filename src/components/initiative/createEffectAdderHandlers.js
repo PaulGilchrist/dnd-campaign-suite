@@ -95,14 +95,17 @@ export function createEffectAdderHandlers({
         if (!combatSummary) return
 
         // Owner ruling 2026-11-10 (improve gate-away-condition-add): the manual
-        // door never WRITES onto an AWAY row either — honest refusal closing the
+        // door never WRITES onto an AWAY row either — honest refusal for the
         // stale-modal race (modal opened while present, then Split Party parks
         // the creature away before Apply). An absent row (e.g. cleared board)
         // keeps its existing semantics — only an explicitly-away row refuses.
         const targetRow = (combatSummary.creatures || []).find(c => c.name === data?.target)
         if (targetRow && !isCreaturePresent(targetRow)) {
-            setEffectAdderTarget(null)
-            return
+            // QA run CH 2026-12-09: the refusal must be VISIBLE (mirrors the
+            // CLA-019 immunity doctrine below) — keep the modal open and hand
+            // EffectAdder the away notice instead of the old silent close.
+            // Data posture unchanged: zero writes, zero log rows.
+            return { awayRefusal: true, targetName: data.target }
         }
 
         if (tab === 'conditions') {

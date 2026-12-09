@@ -90,9 +90,11 @@
     margin-bottom: 16px;
 }
 
-/* Inline immunity refusal notice (CLA-019 "refusal must be visible") — mirrors
-   .notes-form-error / .npcs-form-error so the modal stays open with visible copy. */
-.ea-immunity-notice {
+/* Inline refusal notices (CLA-019 "refusal must be visible" + the 2026-12-09
+   away-refusal lane) — mirrors .notes-form-error / .npcs-form-error so the modal
+   stays open with visible copy. */
+.ea-immunity-notice,
+.ea-away-notice {
     padding: 8px 12px;
     margin-bottom: 12px;
     border: 1px solid var(--color-error-border);

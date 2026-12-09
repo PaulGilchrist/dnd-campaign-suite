@@ -30,6 +30,29 @@ function CastArmedSavesHint({ def }) {
   )
 }
 
+// Away-refusal notice (QA run CH 2026-12-09): the stale-modal race — target
+// parked away by Split Party while this modal dwelled — refuses Apply with zero
+// writes (owner ruling 2026-11-10); the refusal now stays visible INLINE instead
+// of silently unmounting the modal (CLA-019 "refusal must be visible" doctrine).
+// Shown only after an Apply came back with {awayRefusal} AND the row is still
+// away — so it self-clears the moment the target rejoins and the apply lane
+// works again. Hoisted with its presence derivation (precedent
+// CastArmedSavesHint) so the modal's branch count stays under the complexity cap.
+function isRowAway(name, creatures) {
+  if (!name) return false
+  const row = (creatures || []).find(c => c.name === name)
+  return !!row && !isCreaturePresent(row)
+}
+
+function AwayRefusalNotice({ shown, targetName, creatures }) {
+  if (!shown || !isRowAway(targetName, creatures)) return null
+  return (
+    <div className='ea-away-notice' role='alert'>
+      {`${targetName} is away from the party — rejoin them before adding effects`}
+    </div>
+  )
+}
+
 function EffectAdder({ targetName, titleSuffix, initialTab, onCancel, onApply, creatures }) {
   const [activeTab, setActiveTab] = React.useState(initialTab || 'conditions')
 
@@ -69,6 +92,10 @@ function EffectAdder({ targetName, titleSuffix, initialTab, onCancel, onApply, c
   // CLA-019: immunity-suppressed condition adds keep the modal open with a
   // visible inline notice naming the condition + immunity source.
   const [immunityNotice, setImmunityNotice] = React.useState(null)
+  // QA run CH 2026-12-09: an Apply refused by the away presence gate keeps the
+  // modal open too — this flag arms the inline AwayRefusalNotice (rendered on
+  // every tab, self-clearing once the row is present again).
+  const [awayNoticeShown, setAwayNoticeShown] = React.useState(false)
 
   const creatureNames = React.useMemo(() => {
     // Owner ruling 2026-11-10 (improve gate-away-condition-add): AWAY creatures
@@ -121,6 +148,13 @@ function EffectAdder({ targetName, titleSuffix, initialTab, onCancel, onApply, c
     return groupOrder.filter(g => groups[g]?.length).map(g => ({ group: g, effects: groups[g] }))
   }, [filteredDefinitions])
 
+  // One refusal-dispatch lane for every tab: the away gate answers with
+  // {awayRefusal} (zero writes) — arm the inline notice; the modal stays open
+  // because the parent never cleared the target on that outcome.
+  const handleApplyOutcome = (outcome) => {
+    if (outcome?.awayRefusal) setAwayNoticeShown(true)
+  }
+
   const handleApplyCondition = async () => {
     if (!selectedCondition) return
     const outcome = await onApply('conditions', { target: targetName, conditionKey: selectedCondition, dc: conditionDc === '' ? undefined : conditionDc, ability: conditionAbility })
@@ -128,12 +162,14 @@ function EffectAdder({ targetName, titleSuffix, initialTab, onCancel, onApply, c
     // the refusal is shown inline. Success closes the modal via the parent — no notice.
     if (outcome?.suppressed) {
       setImmunityNotice(`${outcome.conditionLabel} not applied — immune via ${outcome.immunitySource}`)
+    } else {
+      handleApplyOutcome(outcome)
     }
   }
 
-  const handleApplyEffect = () => {
+  const handleApplyEffect = async () => {
     if (!selectedEffectKey) return
-    onApply('effects', {
+    const outcome = await onApply('effects', {
       target: targetName,
       effectKey: selectedEffectKey,
       source: effectSource === SOURCE_OTHER ? (sourceCustom || undefined) : (effectSource || undefined),
@@ -142,11 +178,13 @@ function EffectAdder({ targetName, titleSuffix, initialTab, onCancel, onApply, c
       dc: hasField('dc') ? effectDc : undefined,
       notes: effectNotes || undefined,
     })
+    handleApplyOutcome(outcome)
   }
 
-  const handleApplyConcentration = () => {
+  const handleApplyConcentration = async () => {
     if (!spellName.trim()) return
-    onApply('concentration', { target: targetName, spellName: spellName.trim(), dc: concentrationDc })
+    const outcome = await onApply('concentration', { target: targetName, spellName: spellName.trim(), dc: concentrationDc })
+    handleApplyOutcome(outcome)
   }
 
   return (
@@ -175,6 +213,10 @@ function EffectAdder({ targetName, titleSuffix, initialTab, onCancel, onApply, c
             </button>
           ))}
         </div>
+
+        {/* Away refusal renders above every tab (the gate answers before tab
+            dispatch, so any tab's Apply can be refused). */}
+        <AwayRefusalNotice shown={awayNoticeShown} targetName={targetName} creatures={creatures} />
 
         {/* ── Conditions Tab ── */}
         {activeTab === 'conditions' && (

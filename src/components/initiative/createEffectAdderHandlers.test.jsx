@@ -384,9 +384,11 @@ describe('createEffectAdderHandlers', () => {
     });
 
     // Owner ruling 2026-11-10 (improve gate-away-condition-add): the manual door
-    // never WRITES onto an AWAY row — honest refusal (flag close only) across
-    // every tab, including the stale-modal race (opened present, split away
-    // before Apply). Initiative.effectAdder-away-gate.test.jsx delegates the
+    // never WRITES onto an AWAY row — honest refusal (zero writes, zero rows)
+    // across every tab, including the stale-modal race (opened present, split
+    // away before Apply). Since QA run CH 2026-12-09 the refusal is VISIBLE:
+    // the modal stays open with an inline notice (return shape below).
+    // Initiative.effectAdder-away-gate.test.jsx delegates the
     // write-side half for all three tabs here. Present targets keep the lanes
     // above byte-intact; the control below proves the gate does not over-block
     // the present row next door on the same mixed board.
@@ -414,8 +416,8 @@ describe('createEffectAdderHandlers', () => {
             { name: 'conditions', tab: 'conditions', data: { target: 'Bo', conditionKey: 'blinded', dc: 10 } },
             { name: 'effects', tab: 'effects', data: { target: 'Bo', effectKey: 'goad' } },
             { name: 'concentration', tab: 'concentration', data: { target: 'Bo', spellName: 'Shield', dc: 13 } },
-        ])('$name tab on an away target: zero writes, zero logs, flag closes', async ({ tab, data }) => {
-            await awayHandlers.handleApplyEffect(tab, data);
+        ])('$name tab on an away target: zero writes, zero logs, visible refusal keeps the modal open', async ({ tab, data }) => {
+            const outcome = await awayHandlers.handleApplyEffect(tab, data);
 
             expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
             expect(concentrationService.addConcentration).not.toHaveBeenCalled();
@@ -423,7 +425,11 @@ describe('createEffectAdderHandlers', () => {
             expect(storage.set).not.toHaveBeenCalled();
             expect(setCombatSummary).not.toHaveBeenCalled();
             expect(combatLoggingService.logConditionEvent).not.toHaveBeenCalled();
-            expect(setEffectAdderTarget).toHaveBeenCalledWith(null);
+            // QA run CH 2026-12-09: the silent close became a visible refusal —
+            // the flag is NOT cleared (modal stays open) and the outcome arms
+            // EffectAdder's inline away notice.
+            expect(setEffectAdderTarget).not.toHaveBeenCalled();
+            expect(outcome).toEqual({ awayRefusal: true, targetName: 'Bo' });
         });
 
         it('control: the same board still applies for the present holder next door', async () => {
