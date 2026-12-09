@@ -136,9 +136,10 @@
     user-select: none;
 }
 
-/* Grid background */
+/* Grid background — flagstone pattern (item 13; defs live in GridAndWalls).
+   The light-theme rules below swap the face back to parchment paper. */
 .map .grid-bg {
-    fill: #1a1a1a;
+    fill: url(#map-floor-stone);
 }
 
 /* Invisible machine-readable cells (data-cell="gx,gy" for automation) */

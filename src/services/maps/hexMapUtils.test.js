@@ -55,6 +55,7 @@ import {
   orderHexPath,
   decomposeHexChain,
   buildWindingPathDescriptor,
+  windingWaypoints,
 } from './hexMapUtils.js';
 
 describe('hexMapUtils', () => {
@@ -519,6 +520,33 @@ describe('hexMapUtils', () => {
     expect(allY(windy).some((y) => y !== 0)).toBe(true);
     expect(buildWindingPathDescriptor(hexes, 30, '#ff0000', 2).path)
       .toBe(buildWindingPathDescriptor(hexes, 30, '#ff0000', 2, 4).path);
+  });
+
+  // T21b — windingWaypoints: the shared shape law under the 2D strokes and
+  // the 3D ribbons (map-visual-polish Phase 2 item 11). Density, exact
+  // endpoints, per-waypoint source-hex tags and the collinear windAmount-0
+  // law all pin here so a divergence between surfaces fails a unit test.
+  it('windingWaypoints subdivides each hex pair 3×, tags source hexes and keeps exact endpoints', () => {
+    const hexes = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }];
+    const wps = windingWaypoints(hexes, 30, 0);
+    expect(wps).toHaveLength(7); // 3 subdivisions × 2 pairs + closing center
+    const first = hexToPixel(0, 0, 30);
+    const last = hexToPixel(2, 0, 30);
+    expect(wps[0].x).toBeCloseTo(first.x, 9);
+    expect(wps[0].y).toBeCloseTo(first.y, 9);
+    expect(wps[6].x).toBeCloseTo(last.x, 9);
+    expect(wps[6].y).toBeCloseTo(last.y, 9);
+    // Source hex = the pair's start hex; the closing point carries the last hex.
+    expect(wps.slice(0, 3).every((w) => w.col === 0 && w.row === 0)).toBe(true);
+    expect(wps.slice(3, 6).every((w) => w.col === 1 && w.row === 0)).toBe(true);
+    expect(wps[6].col).toBe(2);
+    // Collinear law: windAmount 0 rides the center line exactly (shared with T21).
+    expect(wps.every((w) => w.y === 0)).toBe(true);
+  });
+
+  it('windingWaypoints returns an empty series for fewer than two hexes', () => {
+    expect(windingWaypoints([], 30, 4)).toEqual([]);
+    expect(windingWaypoints([{ col: 1, row: 1 }], 30, 4)).toEqual([]);
   });
 
   // T22 — decomposeHexChain: a BRANCHING chain keeps every hex and every

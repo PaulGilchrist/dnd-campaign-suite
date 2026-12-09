@@ -68,6 +68,32 @@ describe('GridAndWalls', () => {
         }
     });
 
+    // Flagstone floor (map-visual-polish Phase 2 item 13): the pattern defs
+    // ride every mount (CSS decides pattern vs parchment; an authored bgFill
+    // inlines over both). Cell-aligned stones: 2px mortar seam per side on a
+    // 2-cell tile.
+    it('carries the flagstone floor pattern defs with cell-aligned stones', () => {
+        const { container } = renderComponent({ gridSize: 4 });
+        const pattern = container.querySelector('pattern#map-floor-stone');
+        expect(pattern).not.toBeNull();
+        expect(pattern.getAttribute('width')).toBe('80');
+        expect(pattern.getAttribute('height')).toBe('80');
+        expect(pattern.getAttribute('patternUnits')).toBe('userSpaceOnUse');
+        const rects = Array.from(pattern.querySelectorAll('rect'));
+        expect(rects).toHaveLength(5); // mortar bed + four stones
+        const stones = rects.slice(1).map((r) => ({
+            x: Number(r.getAttribute('x')),
+            y: Number(r.getAttribute('y')),
+            w: Number(r.getAttribute('width')),
+        }));
+        expect(stones).toEqual([
+            { x: 2, y: 2, w: 36 },
+            { x: 42, y: 2, w: 36 },
+            { x: 2, y: 42, w: 36 },
+            { x: 42, y: 42, w: 36 },
+        ]);
+    });
+
     it.each([
         { gridSize: 1, size: 40, lines: 4 },
         { gridSize: 20, size: 800, lines: 42 },

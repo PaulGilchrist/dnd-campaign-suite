@@ -11,6 +11,9 @@ import {
     weatherParticlesFor,
     poiShapeSpec,
     labelSpriteLayout,
+    labelHeightForSpan,
+    aggregateCorner,
+    edgeFaceCounts,
     TERRAIN_BASE,
     TERRAIN_RELIEF,
     CONTOUR_BAND,
@@ -108,6 +111,83 @@ describe('collectRelief', () => {
         expect(Math.max(...counts)).toBeLessThanOrEqual(3);
         // Conservation: every hex contributes exactly 6 corner samples.
         expect(counts.reduce((a, b) => a + b, 0)).toBe(9 * 6);
+    });
+});
+
+describe('aggregateCorner (shoreline law)', () => {
+    const sample = (id, e, rgb) => ({ id, e, rgb, x: 0, z: 0 });
+    const GREEN = { r: 120, g: 160, b: 90 };
+    const BLUE = { r: 60, g: 120, b: 200 };
+
+    it('averages pure land corners (the gradient blending stays)', () => {
+        const out = aggregateCorner([sample('plains', 20, GREEN), sample('plains', 20, GREEN), sample('forest', 30, GREEN)]);
+        expect(out.e).toBeCloseTo((20 + 20 + 30) / 3, 6);
+        // Linear-space mean of identical samples equals the single-sample value.
+        const single = aggregateCorner([sample('plains', 20, GREEN)]);
+        const same = aggregateCorner([sample('plains', 20, GREEN), sample('plains', 20, GREEN), sample('plains', 20, GREEN)]);
+        expect(same.rgb.r).toBeCloseTo(single.rgb.r, 9);
+        expect(out.rgb.r).toBeCloseTo(single.rgb.r, 6); // identical tint → mean is that tint
+    });
+
+    it('snaps mixed water/land corners to the majority side (crisp shoreline)', () => {
+        // 2 water of 3 → water wins: elevation and tint come from a water sample.
+        const waterWins = aggregateCorner([sample('water', 4, BLUE), sample('water', 4, BLUE), sample('beach', 12, GREEN)]);
+        expect(waterWins.e).toBe(4);
+        // 1 water of 3 → land wins.
+        const landWins = aggregateCorner([sample('water', 4, BLUE), sample('beach', 12, GREEN), sample('plains', 20, GREEN)]);
+        expect(landWins.e).toBe(12);
+        // Tie (2 of 4) goes to water so lakes never erode at narrow corners.
+        const tie = aggregateCorner([
+            sample('water', 4, BLUE), sample('water', 4, BLUE),
+            sample('plains', 20, GREEN), sample('plains', 20, GREEN),
+        ]);
+        expect(tie.e).toBe(4);
+    });
+
+    it('pure water corners stay water (no snap side effects)', () => {
+        const out = aggregateCorner([sample('water', 4, BLUE), sample('water', 4, BLUE)]);
+        expect(out.e).toBe(4);
+    });
+});
+
+describe('label sizing law', () => {
+    it('scales world height with board span (screen-constant at default framing)', () => {
+        expect(labelHeightForSpan(1830)).toBeCloseTo(1830 * 0.015, 6);
+        // Monotone: a bigger board always gets bigger world labels.
+        expect(labelHeightForSpan(4000)).toBeGreaterThan(labelHeightForSpan(1000));
+    });
+
+    it('labelSpriteLayout honours an explicit world height (span law rides through)', () => {
+        const layout = labelSpriteLayout(100, 32);
+        expect(layout.spriteScaleY).toBe(32);
+        expect(layout.spriteScaleX).toBeCloseTo(32 * (layout.canvasWidth / layout.canvasHeight), 6);
+        // Default keeps the legacy 64×16 sprite for short names.
+        expect(labelSpriteLayout(100).spriteScaleY).toBe(16);
+    });
+});
+
+describe('edgeFaceCounts (skirt rim source)', () => {
+    it('counts each undirected edge by its referencing triangles', () => {
+        // Two triangles sharing edge 1-2: the shared edge reads 2, the rest 1.
+        const counts = edgeFaceCounts([0, 1, 2, 2, 1, 3]);
+        expect(counts.get('1|2')).toBe(2);
+        expect(counts.get('0|1')).toBe(1);
+        expect(counts.get('0|2')).toBe(1);
+        expect(counts.get('1|3')).toBe(1);
+        expect(counts.get('2|3')).toBe(1);
+    });
+
+    it('keys edges canonically (a<b) regardless of triangle winding', () => {
+        const counts = edgeFaceCounts([3, 0, 1, 0, 3, 2]);
+        expect([...counts.keys()].sort()).toEqual(['0|1', '0|2', '0|3', '1|3', '2|3']);
+        expect(counts.get('0|3')).toBe(2); // reversed winding of the shared edge
+    });
+
+    it('marks a closed surface edge-free: every edge shared by exactly two faces', () => {
+        // Tetrahedron: 4 triangles, 6 edges, all count 2 → no skirt rim.
+        const counts = edgeFaceCounts([0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
+        expect(counts.size).toBe(6);
+        expect([...counts.values()].every((n) => n === 2)).toBe(true);
     });
 });
 

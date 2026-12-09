@@ -952,8 +952,10 @@
 }
 
 .weather-extreme {
-    background: radial-gradient(ellipse at 50% 50%, rgba(230, 235, 245, 0.5) 0%, rgba(200, 215, 230, 0.25) 70%, transparent 100%);
-    animation: extremeSurge 3s ease-in-out infinite;
+    /* Directional blown tint (Phase 1 weather pass): a storm front sweeping
+       across the board, not the old centered fog-like wash. */
+    background: linear-gradient(100deg, rgba(235, 242, 252, 0.6) 0%, rgba(215, 228, 242, 0.4) 45%, rgba(235, 242, 252, 0.55) 100%);
+    animation: extremeSurge 2.2s ease-in-out infinite;
 }
 
 @keyframes fogPulse {
@@ -984,9 +986,11 @@
     animation: rainFall linear infinite;
 }
 
+/* Phase 1 weather pass: constant wind slant on every drop — vertical-only
+   rain read as static noise, not weather. */
 @keyframes rainFall {
-    0% { transform: translateY(0); }
-    100% { transform: translateY(105vh); }
+    0% { transform: translateY(0) rotate(9deg); }
+    100% { transform: translateY(105vh) rotate(9deg); }
 }
 
 /* ── Snow ─────────────────────────────────────────────────── */
@@ -1046,8 +1050,10 @@
 .wind-line {
     position: absolute;
     left: -150px;
-    height: 2px;
-    background: linear-gradient(90deg, transparent 0%, rgba(210, 230, 200, 0.6) 30%, rgba(210, 230, 200, 0.7) 60%, transparent 100%);
+    height: 2.5px;
+    /* Phase 1 weather pass: bright near-white streaks — the old green-tinted
+       lines vanished on green terrain (the audit's illegibility finding). */
+    background: linear-gradient(90deg, transparent 0%, rgba(240, 248, 255, 0.7) 30%, rgba(240, 248, 255, 0.8) 60%, transparent 100%);
     border-radius: 1px;
     animation: windBlow linear infinite;
 }
@@ -1073,12 +1079,32 @@
     animation: lightningFlash ease-out infinite;
 }
 
+/* Phase 1 weather pass: the old flash window was ~12ms of an 8s cycle — a
+   still frame (or a glance) almost never caught it. Wider window, three peaks. */
 @keyframes lightningFlash {
-    0%, 95%, 100% { opacity: 0; }
-    95.15% { opacity: 0.85; }
-    95.3% { opacity: 0.3; }
-    95.45% { opacity: 0.65; }
-    95.6% { opacity: 0; }
+    0%, 94.5%, 100% { opacity: 0; }
+    94.8% { opacity: 0.9; }
+    95.0% { opacity: 0.35; }
+    95.3% { opacity: 0.8; }
+    95.6% { opacity: 0.5; }
+    96.2% { opacity: 0; }
+}
+
+/* ── Extreme — blizzard/sandstorm streaks (Phase 1 weather pass) ────────── */
+
+.extreme-streak {
+    position: absolute;
+    left: -240px;
+    height: 3px;
+    background: linear-gradient(90deg, transparent 0%, rgba(245, 250, 255, 0.85) 25%, rgba(245, 250, 255, 0.9) 60%, transparent 100%);
+    border-radius: 2px;
+    animation: extremeBlow linear infinite;
+}
+
+@keyframes extremeBlow {
+    0% { transform: translateX(0) translateY(0); }
+    50% { transform: translateX(60vw) translateY(14px); }
+    100% { transform: translateX(calc(100vw + 440px)) translateY(0); }
 }
 
 /* ── Event Frequency ─────────────────────────────────────── */
@@ -1479,4 +1505,60 @@
 
 .hex-map .hex-map-keyboard-hint .hex-map-hint-pan-pinned {
     opacity: 0.4;
+}
+
+/* ── POI name label law (map-visual-polish Phase 1) ────────────────────────
+   Theme-aware halo via paint-order stroke (replaces the old inline textShadow
+   style); font-size and halo width are set per-zoom by POILayer so the label
+   keeps a constant on-screen size. Light theme flips to dark ink on a light
+   halo — white-on-pale terrain was the audit's illegibility finding. */
+.poi-label {
+    fill: #ffffff;
+    stroke: rgba(0, 0, 0, 0.62);
+    paint-order: stroke;
+    stroke-linejoin: round;
+    font-weight: bold;
+    pointer-events: none;
+}
+
+[data-theme="light"] .poi-label {
+    fill: #23262b;
+    stroke: rgba(255, 255, 255, 0.7);
+}
+
+/* ── Narrow-screen map chrome (map-visual-polish Phase 1, step 4) ──────────
+   At 390px the toolbar overflowed off-screen (3D/print/zoom unreachable),
+   the map title wrapped to three lines, and the keyboard-hint chip burned two
+   rows of vertical space. Fixes: the toolbar wraps onto multiple rows with
+   tightened buttons; the title truncates with an ellipsis instead of wrapping
+   (min-width:0 lets the flex item shrink); the hint chip hides — phones have
+   no keyboard, so it advertises nothing usable.
+   MUST stay at END OF FILE: the hint chip's base rule (display:flex) sits
+   further down with equal specificity, and source order decides ties. */
+@media (max-width: 700px) {
+    .hex-map-toolbar {
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px;
+    }
+
+    .hex-map-toolbar button {
+        padding: 6px 8px;
+        font-size: 12px;
+    }
+
+    .hex-map-title {
+        /* Own row next to the back button (basis leaves room for it), so the
+           map name keeps identity on phones instead of shrinking to zero. */
+        flex: 1 1 calc(100% - 52px);
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-left: 4px;
+    }
+
+    .hex-map .hex-map-keyboard-hint {
+        display: none;
+    }
 }

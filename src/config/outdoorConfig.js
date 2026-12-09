@@ -28,16 +28,22 @@ export function hexColsForSquare(rows) {
 // 19,500 hexes — inside the proven 20,000-hex client envelope (140×140 "very
 // safe", 150×150 "probably safe enough").
 
-// Terrain types with distinct colors
+// Terrain types with distinct colors.
+// Palette law (map-visual-polish Phase 1, owner-approved 2026-12-09): every
+// terrain owns a distinct hue AND value slot — the old set had four near-identical
+// greens (plains/hills/forest/swamp) and a muddy olive mountains band that read
+// as a color-coded test pattern at a glance. Hues stay muted-tabletop (readable
+// under labels/sprites) but separate: straw-green plains, olive hills, deep pine
+// forest, teal swamp, cool stone mountains, pale ice tundra, deeper water.
 export const TERRAIN_TYPES = [
-  { id: 'plains',     name: 'Plains',     fill: '#C4D9A5', stroke: '#A8C088', label: 'Plains' },
-  { id: 'hills',      name: 'Hills',      fill: '#8DB580', stroke: '#70986A', label: 'Hills' },
-  { id: 'forest',     name: 'Forest',     fill: '#3D7A4A', stroke: '#2D5E37', label: 'Forest' },
-  { id: 'mountains',  name: 'Mountains',  fill: '#8B8B7A', stroke: '#6F6F62', label: 'Mts' },
-  { id: 'desert',     name: 'Desert',     fill: '#E8D5A3', stroke: '#C4B080', label: 'Desert' },
-  { id: 'swamp',      name: 'Swamp',      fill: '#6B8E6E', stroke: '#4F6E52', label: 'Swamp' },
-  { id: 'tundra',     name: 'Tundra',     fill: '#C8D8D8', stroke: '#A0B0B0', label: 'Tundra' },
-  { id: 'water',      name: 'Water',      fill: '#4A7FB5', stroke: '#356090', label: 'Water' },
+  { id: 'plains',     name: 'Plains',     fill: '#CFD98E', stroke: '#B4C074', label: 'Plains' },
+  { id: 'hills',      name: 'Hills',      fill: '#9DB173', stroke: '#82965C', label: 'Hills' },
+  { id: 'forest',     name: 'Forest',     fill: '#3F7A4A', stroke: '#2E5E38', label: 'Forest' },
+  { id: 'mountains',  name: 'Mountains',  fill: '#8F949C', stroke: '#74787F', label: 'Mts' },
+  { id: 'desert',     name: 'Desert',     fill: '#E9D6A2', stroke: '#C8B27E', label: 'Desert' },
+  { id: 'swamp',      name: 'Swamp',      fill: '#628A74', stroke: '#496B58', label: 'Swamp' },
+  { id: 'tundra',     name: 'Tundra',     fill: '#C9D7DB', stroke: '#A2B2B6', label: 'Tundra' },
+  { id: 'water',      name: 'Water',      fill: '#3E72A6', stroke: '#2F5A87', label: 'Water' },
   { id: 'beach',      name: 'Beach',      fill: '#F0DCA0', stroke: '#D4C080', label: 'Beach' },
 ];
 

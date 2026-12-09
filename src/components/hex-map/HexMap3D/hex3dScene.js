@@ -9,7 +9,7 @@ import { DEFAULT_TERRAIN, HEX_SIZE, TERRAIN_TYPES } from '../../../config/outdoo
 import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import {
     hexToPixel, hexKey, offsetNeighbors, hexCornerOffset, getAllHexes, decomposeHexChain,
-    getHexGridPixelDimensions, isValidHexKey,
+    getHexGridPixelDimensions, isValidHexKey, windingWaypoints,
 } from '../../../services/maps/hexMapUtils.js';
 import { tintedTerrainRgb } from '../../../services/maps/hexColors.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
@@ -133,10 +133,42 @@ export function collectRelief(hexCols, hexRows, terrain = {}) {
                 list = [];
                 corners.set(k, list);
             }
-            list.push({ x: p.x + off.x, z: p.y + off.y, e: center.e, rgb: center.rgb });
+            list.push({ x: p.x + off.x, z: p.y + off.y, e: center.e, rgb: center.rgb, id });
         }
     }
     return { centers, corners };
+}
+
+// Corner aggregation (map-visual-polish Phase 2 item 12): land-land corners
+// average their samples — the gradient blending across terrain borders the
+// diorama is praised for. A corner that MIXES water with land instead SNAPS
+// to the majority side: averaging bled every shoreline into a blurry blob
+// with no waterline. Ties go to water so lakes never erode at narrow corners.
+// Exported pure (linear-space in, linear-space out) so the shoreline law is
+// unit-testable without a renderer.
+export function aggregateCorner(samples) {
+    const n = samples.length;
+    const waters = samples.filter((s) => s.id === 'water').length;
+    if (waters > 0 && waters < n) {
+        const waterWins = waters * 2 >= n;
+        const pick = waterWins
+            ? samples.find((s) => s.id === 'water')
+            : samples.find((s) => s.id !== 'water');
+        const lin = linearRgb(pick.rgb);
+        return { e: pick.e, rgb: { r: lin.r, g: lin.g, b: lin.b } };
+    }
+    let e = 0;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    for (const s of samples) {
+        const lin = linearRgb(s.rgb);
+        e += s.e;
+        r += lin.r;
+        g += lin.g;
+        b += lin.b;
+    }
+    return { e: e / n, rgb: { r: r / n, g: g / n, b: b / n } };
 }
 
 // Weather icons (weatherService.js) → particle lane. cloud-rain/bolt fall
@@ -241,19 +273,91 @@ const PALETTE = 0.9;
 // conversion for THREE.Color inputs but NOT for raw Float32 buffers). Writing
 // the 2D sRGB fills straight into the buffer rendered every terrain washed
 // out — the "milk" the live passes showed. Convert per channel.
-function srgbToLinear(c255) {
-    const s = Math.min(1, Math.max(0, (c255 / 255) * PALETTE));
+function srgbToLinear(c255, palette = PALETTE) {
+    const s = Math.min(1, Math.max(0, (c255 / 255) * palette));
     return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
 }
 
-function linearRgb(rgb) {
-    return { r: srgbToLinear(rgb.r), g: srgbToLinear(rgb.g), b: srgbToLinear(rgb.b) };
+function linearRgb(rgb, palette = PALETTE) {
+    return { r: srgbToLinear(rgb.r, palette), g: srgbToLinear(rgb.g, palette), b: srgbToLinear(rgb.b, palette) };
 }
 
-const SKY = 0x8FB4D9;
-const GROUND = 0x5C6650;
-const RIVER_COLOR = 0x5C9BD6;
+// 0xRRGGBB → {r,g,b} 0..255 (the vertex-colour lanes speak linear; this is
+// the sRGB-side entry point shared by the mountain snowline and the skirt).
+function hexToRgb(hex) {
+    return {
+        r: (hex >> 16) & 0xFF,
+        g: (hex >> 8) & 0xFF,
+        b: hex & 0xFF,
+    };
+}
+
+// Boundary edges of an indexed triangle soup: keys "a|b" (a<b) with a count
+// of the triangles referencing them. Count-1 keys are the mesh's open rim —
+// the skirt lane extrudes exactly those down to the table. Exported pure so
+// the winding/agreement is unit-testable without a renderer.
+export function edgeFaceCounts(indexArray) {
+    const counts = new Map();
+    for (let i = 0; i < indexArray.length; i += 3) {
+        const tri = [indexArray[i], indexArray[i + 1], indexArray[i + 2]];
+        for (let e = 0; e < 3; e++) {
+            const a = tri[e];
+            const b = tri[(e + 1) % 3];
+            const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+            counts.set(k, (counts.get(k) || 0) + 1);
+        }
+    }
+    return counts;
+}
+
+// Sky / atmosphere / skirt palette (map-visual-polish Phase 2 item 10): the
+// flat 0x8FB4D9 backdrop over a dark-olive ground plane read as "void around
+// a floating sheet". The sky is now a world-space gradient dome (zenith →
+// hazy horizon), the horizon tone doubles as the permanent atmospheric-haze
+// fog colour (the far table melts into the sky instead of silhouetting), and
+// the ground warms to a table tone the extruded skirt sits on.
+const SKY_ZENITH = 0x4F7FB2;
+const SKY_HORIZON = 0xB9CEDD;
+const GROUND = 0x7A6E58;
+// The skirt runs from the terrain rim down to the ground plane so the board
+// reads as a solid diorama slab sitting ON the table. Two vertex-colour
+// strata (soil over deep rock) give the sides geology, not a black slab.
+const SKIRT_BOTTOM_Y = -2;
+// Table + sky seam law (item 10): at tabletop pitch the true horizon sits
+// above the frame, so the "sky" behind the board is the screen-space backdrop
+// and the horizon line is the TABLE's rim. The table plane therefore fades
+// radially (vertex colours, camera-independent) from its centre tone to
+// SKY_HORIZON at the rim, and the backdrop gradient reaches SKY_HORIZON by
+// 10% of frame height — the seam meets hue-matched on both sides from every
+// orbit angle, with no fog wash over gameplay at max dolly-out.
+const GROUND_HALF_SPAN = 1.6;
+const GROUND_FADE_START = 0.55; // radius fraction where the rim fade begins
+const SKIRT_STRATA_TOP = 0x5A4C39;
+const SKIRT_STRATA_BOTTOM = 0x2B2620;
+// Water/road palette parity with the 2D layers (RiverLayer/RoadLayer hex
+// codes — palette law: one family across both surfaces).
+const RIVER_WATER = 0x3A82D2;
+const RIVER_BANK = 0x2E5E8C;
 const ROAD_COLOR = 0xA08060;
+const ROAD_BED = 0x4A3B2A;
+// Shape-law wind amounts mirror the 2D layers exactly (RiverLayer 12,
+// RoadLayer 10) so one board's rivers/roads curve identically on both views.
+const RIVER_WIND = 12;
+const ROAD_WIND = 10;
+// Ribbon half-widths (world px = 2D SVG px 1:1) and surface lifts: bank wider
+// and darker under a narrower water band, bed wider under the road — the 2D
+// stroke pairs' 3D twins.
+const RIVER_WATER_HALF = 2.6;
+const RIVER_BANK_HALF = 3.8;
+const ROAD_MAIN_HALF = 2.0;
+const ROAD_BED_HALF = 2.6;
+const RIVER_BANK_Y = 1.0;
+const RIVER_WATER_Y = 1.8;
+const ROAD_BED_Y = 0.8;
+const ROAD_MAIN_Y = 1.6;
+// The lake surface sits a hair above the water terrace so sheen catches the
+ // sun without z-fighting the relief mesh underneath.
+const WATER_LIFT = 0.5;
 const PARTY_COLOR = 0xE8C34A;
 const PARTY_RING = 0xFFD700;
 const PATH_COLOR = 0xD4AF37;
@@ -279,12 +383,25 @@ const LABEL_OUTLINE = 10;
 const LABEL_PADDING = 24;
 const LABEL_MIN_WIDTH = 512;
 const LABEL_WORLD_HEIGHT = 16;
+// Label sizing law (map-visual-polish Phase 2 item 12): world-fixed sprites
+// shrink on screen as the board grows (the default camera frames the span, so
+// screen px per world unit ∝ 1/span). A world height PROPORTIONAL to the span
+// is therefore screen-constant at the default framing on every board — the
+// 3D twin of the 2D label law. 0.015 · span lands ≈16px on a 640px-tall
+// canvas and ≈24px on a 1000px one at default distance (the old fixed 16
+// world units read ≈9px on the 1830-span audit board — the audit's "tiny at
+// default camera" finding).
+const LABEL_SPAN_RATIO = 0.015;
+
+export function labelHeightForSpan(span) {
+    return span * LABEL_SPAN_RATIO;
+}
 
 // Canvas + sprite geometry for a measured text width (px from ctx.measureText).
 // Exported pure so tests can pin the sizing lane without a WebGL context: the
 // sprite scale stays proportional to the canvas aspect (glyph size constant),
 // and the draw centre is always the canvas midpoint at textAlign 'center'.
-export function labelSpriteLayout(measuredWidth) {
+export function labelSpriteLayout(measuredWidth, worldHeight = LABEL_WORLD_HEIGHT) {
     const needed = Math.ceil(measuredWidth) + LABEL_OUTLINE + LABEL_PADDING * 2;
     const canvasWidth = Math.max(LABEL_MIN_WIDTH, needed);
     return {
@@ -292,8 +409,8 @@ export function labelSpriteLayout(measuredWidth) {
         canvasHeight: LABEL_CANVAS_HEIGHT,
         centerX: canvasWidth / 2,
         centerY: LABEL_CANVAS_HEIGHT / 2,
-        spriteScaleX: LABEL_WORLD_HEIGHT * (canvasWidth / LABEL_CANVAS_HEIGHT),
-        spriteScaleY: LABEL_WORLD_HEIGHT,
+        spriteScaleX: worldHeight * (canvasWidth / LABEL_CANVAS_HEIGHT),
+        spriteScaleY: worldHeight,
     };
 }
 
@@ -320,6 +437,7 @@ export class Hex3DScene {
         this._weatherCondition = null;
         this._weatherPoints = null;
         this._mapSpan = 0;
+        this._labelWorldH = LABEL_WORLD_HEIGHT;
         this._hexCols = 0;
         this._hexRows = 0;
         this._terrain = {};
@@ -361,7 +479,8 @@ export class Hex3DScene {
         this.renderer = renderer;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(SKY);
+        this._skyTexture = this._makeSkyTexture();
+        scene.background = this._skyTexture;
         this.scene = scene;
         const camera = new THREE.PerspectiveCamera(50, width / height, 1, 40000);
         this.camera = camera;
@@ -514,7 +633,7 @@ export class Hex3DScene {
         const measureCtx = canvas.getContext('2d');
         measureCtx.font = LABEL_FONT;
         const measured = measureCtx.measureText(text).width;
-        const layout = labelSpriteLayout(measured);
+        const layout = labelSpriteLayout(measured, this._labelWorldH);
         canvas.width = layout.canvasWidth;
         canvas.height = layout.canvasHeight;
         const ctx = canvas.getContext('2d');
@@ -576,10 +695,14 @@ export class Hex3DScene {
         this._centerX = dims.centerX;
         this._centerY = dims.centerY;
         this._mapSpan = Math.max(dims.width, dims.height);
+        this._labelWorldH = labelHeightForSpan(this._mapSpan);
 
         this._clearGroup(this.mapGroup);
+        this._terrainMesh = null;
         this._buildBackdrop();
         this._buildRelief();
+        this._buildSkirt();
+        this._buildWater();
         this._buildDecorations();
         this._buildRivers(rivers);
         this._buildRoads(roads);
@@ -649,15 +772,107 @@ export class Hex3DScene {
 
     _buildBackdrop() {
         const THREE = this.THREE;
-        const size = this._mapSpan * 2.2;
+        const size = this._mapSpan * 2 * GROUND_HALF_SPAN;
+        // Segmented so the rim fade has vertices to carry the gradient: a
+        // single quad cannot express a radial vertex-colour falloff.
+        const geo = new THREE.PlaneGeometry(size, size, 48, 48);
+        const pos = geo.attributes.position;
+        // palette 1: the table seam must round-trip to the SAME space as the
+        // backdrop texture (which carries no terrain PALETTE darkening).
+        const centre = linearRgb(hexToRgb(GROUND), 1);
+        const rim = linearRgb(hexToRgb(SKY_HORIZON), 1);
+        const col = new Float32Array(pos.count * 3);
+        const half = size / 2;
+        for (let i = 0; i < pos.count; i++) {
+            // Plane-local XY before the -90° X rotation; radius is euclidean
+            // (circular falloff) clamped at the rim stop.
+            const r = Math.min(1, Math.hypot(pos.getX(i), pos.getY(i)) / half);
+            const t0 = Math.max(0, (r - GROUND_FADE_START) / (1 - GROUND_FADE_START));
+            const k = t0 * t0 * (3 - 2 * t0); // smoothstep: table stays table, rim melts
+            col[i * 3] = centre.r + (rim.r - centre.r) * k;
+            col[i * 3 + 1] = centre.g + (rim.g - centre.g) * k;
+            col[i * 3 + 2] = centre.b + (rim.b - centre.b) * k;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        // UNLIT on purpose: a lit surface's albedo would clip before reaching
+        // the sky's horizon luminance, leaving a seam step no constant can
+        // fix. Unlit vertex colours round-trip to the backdrop's own space,
+        // so the rim fade meets the sky hue-matched at every orbit angle.
         const ground = new THREE.Mesh(
-            new THREE.PlaneGeometry(size, size),
-            new THREE.MeshStandardMaterial({ color: GROUND, roughness: 1 }));
+            geo,
+            new THREE.MeshBasicMaterial({ vertexColors: true }));
         ground.rotation.x = -Math.PI / 2;
-        ground.position.y = -2;
-        ground.receiveShadow = true;
+        ground.position.y = SKIRT_BOTTOM_Y;
         ground.userData.census = { kind: 'ground' };
         this.mapGroup.add(ground);
+    }
+
+    // Vertical sky gradient (zenith band → horizon tone) as the screen-space
+    // backdrop: at tabletop pitch the true horizon sits above the frame, so
+    // this backdrop IS the sky behind the board. The horizon stop lands at
+    // 10% of frame height so the backdrop hue-matches the table rim's fade
+    // target (SKY_HORIZON) exactly where the two meet.
+    _makeSkyTexture() {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        const css = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
+        grad.addColorStop(0, css(SKY_ZENITH));
+        grad.addColorStop(0.1, css(SKY_HORIZON));
+        grad.addColorStop(1, css(SKY_HORIZON));
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+    }
+
+    // Diorama skirt (item 10): extrude the relief mesh's open rim down to the
+    // ground plane so the board reads as a solid slab sitting on the table
+    // instead of a floating sheet over a void. The side walls carry two
+    // vertex-colour strata (soil over deep rock) — geology, not a black slab.
+    _buildSkirt() {
+        const THREE = this.THREE;
+        if (!this._terrainMesh) return;
+        const pos = this._terrainMesh.geometry.attributes.position;
+        const counts = edgeFaceCounts(this._terrainMesh.geometry.index.array);
+        const p = [];
+        const col = [];
+        const idx = [];
+        const top = linearRgb(hexToRgb(SKIRT_STRATA_TOP));
+        const bottom = linearRgb(hexToRgb(SKIRT_STRATA_BOTTOM));
+        for (const [key, n] of counts) {
+            if (n !== 1) continue; // interior edges are shared by two faces
+            const [ai, bi] = key.split('|').map(Number);
+            const base = p.length / 3;
+            p.push(
+                pos.getX(ai), pos.getY(ai), pos.getZ(ai),
+                pos.getX(bi), pos.getY(bi), pos.getZ(bi),
+                pos.getX(bi), SKIRT_BOTTOM_Y, pos.getZ(bi),
+                pos.getX(ai), SKIRT_BOTTOM_Y, pos.getZ(ai));
+            for (const c of [top, top, bottom, bottom]) col.push(c.r, c.g, c.b);
+            idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+        if (idx.length === 0) return;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        // DoubleSide: the rim winding follows the relief triangles, which do
+        // not carry an outward-normal contract of their own.
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 1,
+            flatShading: true,
+            side: THREE.DoubleSide,
+        }));
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.mapGroup.add(mesh);
     }
 
     // Surface height the patch lanes stand on — byte-identical to the mesh's
@@ -678,22 +893,11 @@ export class Hex3DScene {
         const { centers, corners } = this._relief;
         const cornerInfo = new Map();
         for (const [k, samples] of corners) {
-            let e = 0;
-            let r = 0;
-            let g = 0;
-            let b = 0;
-            for (const s of samples) {
-                const lin = linearRgb(s.rgb);
-                e += s.e;
-                r += lin.r;
-                g += lin.g;
-                b += lin.b;
-            }
-            const n = samples.length;
+            const { e, rgb } = aggregateCorner(samples);
             cornerInfo.set(k, {
                 x: samples[0].x, z: samples[0].z,
-                y: quantizeElevation(e / n),
-                rgb: { r: r / n, g: g / n, b: b / n },
+                y: quantizeElevation(e),
+                rgb,
             });
         }
         const pos = [];
@@ -753,6 +957,7 @@ export class Hex3DScene {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.census = { kind: 'terrain' };
+        this._terrainMesh = mesh;
         this.mapGroup.add(mesh);
     }
 
@@ -863,8 +1068,7 @@ export class Hex3DScene {
         const geo = this._jitteredCone(2, 40, 60, 8, 6);
         geo.translate(0, -22, 0);
         const pos = geo.attributes.position;
-        const hx = (h) => ({ r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16) });
-        const base = linearRgb(hx(TERRAIN_LOOKUP.mountains?.fill || '#8B8B7A'));
+        const base = linearRgb(hexToRgb(parseInt((TERRAIN_LOOKUP.mountains?.fill || '#8B8B7A').slice(1), 16)));
         const rock = linearRgb({ r: 0x95, g: 0x95, b: 0x89 }); // barely a step above the terrace
         const snow = linearRgb({ r: 0xF2, g: 0xF5, b: 0xFA });
         const baseV = [base.r, base.g, base.b];
@@ -896,6 +1100,99 @@ export class Hex3DScene {
         return new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
     }
 
+    // SVG-pixel → world coords (the winding lanes hand back 2D-space points;
+    // _world() takes hex coords, this takes the meandered pixels).
+    _worldPixel(px, py) {
+        return { x: px - this._centerX, z: py - this._centerY };
+    }
+
+    // Flat ribbon laid along a curve (items 11/12): rivers and roads read as
+    // water/road BANDS on the terrain, not round pipes — a pipe silhouette
+    // from the side and a bare polyline from above were both audit findings.
+    // Vertices step left/right of the in-XZ tangent; the curve's y (per
+    // waypoint source-hex surface) drapes the band over contour terraces.
+    // DoubleSide: the strip winding follows the path direction, which carries
+    // no outward-normal contract.
+    _ribbonGeometry(curve, halfWidth, samples) {
+        const THREE = this.THREE;
+        const pts = curve.getPoints(samples);
+        const pos = [];
+        const idx = [];
+        for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            const prev = pts[Math.max(0, i - 1)];
+            const next = pts[Math.min(pts.length - 1, i + 1)];
+            let tx = next.x - prev.x;
+            let tz = next.z - prev.z;
+            const len = Math.hypot(tx, tz) || 1;
+            tx /= len;
+            tz /= len;
+            const px = -tz;
+            const pz = tx;
+            pos.push(p.x + px * halfWidth, p.y, p.z + pz * halfWidth);
+            pos.push(p.x - px * halfWidth, p.y, p.z - pz * halfWidth);
+            if (i > 0) {
+                const a = (i - 1) * 2;
+                idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        return geo;
+    }
+
+    // One ribbon mesh per point series (the lift is baked into the points).
+    _ribbon(pts, halfWidth, color, roughness = 1, census = null) {
+        const THREE = this.THREE;
+        const curve = this._curveThrough(pts);
+        if (!curve) return null;
+        const mesh = new THREE.Mesh(
+            this._ribbonGeometry(curve, halfWidth, pts.length * 3),
+            new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide }));
+        mesh.receiveShadow = true;
+        if (census) mesh.userData.census = census;
+        this.mapGroup.add(mesh);
+        return mesh;
+    }
+
+    // Lake/sea surface (item 12): water hexes get a flat sheen plane a hair
+    // above their terrace — low roughness catches the sun so water reads as
+    // water, while the relief mesh's snapped water corners (aggregateCorner)
+    // give it a crisp shoreline instead of the old blurry blob.
+    _buildWater() {
+        const THREE = this.THREE;
+        const pos = [];
+        const idx = [];
+        const level = quantizeElevation(TERRAIN_BASE.water) + WATER_LIFT;
+        for (const c of this._relief.centers.values()) {
+            if (c.id !== 'water') continue;
+            const base = pos.length / 3;
+            pos.push(c.x - this._centerX, level, c.z - this._centerY);
+            for (let i = 0; i < 6; i++) {
+                const off = hexCornerOffset(i, HEX_SIZE);
+                pos.push(c.x + off.x - this._centerX, level, c.z + off.y - this._centerY);
+            }
+            for (let i = 0; i < 6; i++) {
+                idx.push(base, base + 1 + i, base + 1 + ((i + 1) % 6));
+            }
+        }
+        if (idx.length === 0) return;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+            color: RIVER_WATER,
+            roughness: 0.15,
+            metalness: 0.05,
+            side: THREE.DoubleSide,
+        }));
+        mesh.receiveShadow = true;
+        this.mapGroup.add(mesh);
+    }
+
     _buildRivers(rivers) {
         const THREE = this.THREE;
         const chains = chainRiverHexes(rivers, this._hexCols, this._hexRows);
@@ -909,54 +1206,62 @@ export class Hex3DScene {
             if (chain.length === 1) {
                 const { x, z } = this._world(chain[0].col, chain[0].row);
                 const pool = new THREE.Mesh(
-                    new THREE.SphereGeometry(5, 12, 8),
-                    new THREE.MeshStandardMaterial({ color: RIVER_COLOR, roughness: 0.2, metalness: 0.2 }));
-                pool.position.set(x, this._surface(chain[0].col, chain[0].row) + 1.5, z);
-                pool.scale.y = 0.5;
+                    new THREE.SphereGeometry(5.5, 12, 8),
+                    new THREE.MeshStandardMaterial({ color: RIVER_WATER, roughness: 0.2, metalness: 0.1 }));
+                pool.position.set(x, this._surface(chain[0].col, chain[0].row) + 1, z);
+                pool.scale.y = 0.35;
                 pool.userData.census = { kind: 'rivers' };
                 this.mapGroup.add(pool);
                 continue;
             }
-            // One tube per corridor segment: a branching chain renders each
-            // tributary; segments share junction hexes so the network stays
-            // connected. A plain chain decomposes to exactly one segment.
+            // One ribbon pair per corridor segment: a branching chain renders
+            // each tributary; segments share junction hexes so the network
+            // stays connected. A plain chain decomposes to exactly one
+            // segment. Shape rides the SAME winding waypoints as the 2D
+            // RiverLayer (windAmount 12), so top-down and side views agree
+            // with the 2D board's curve.
             for (const segment of decomposeHexChain(chain)) {
-                const pts = segment.map(({ col, row }) => {
-                    const { x, z } = this._world(col, row);
-                    return { x, y: this._surface(col, row) + 2, z };
+                const wps = windingWaypoints(segment, HEX_SIZE, RIVER_WIND);
+                if (wps.length < 2) continue;
+                const bankPts = wps.map((w) => {
+                    const { x, z } = this._worldPixel(w.x, w.y);
+                    return { x, y: this._surface(w.col, w.row) + RIVER_BANK_Y, z };
                 });
-                const curve = this._curveThrough(pts);
-                if (!curve) continue;
-                const tube = new THREE.Mesh(
-                    new THREE.TubeGeometry(curve, pts.length * 6, 3.5, 6, false),
-                    new THREE.MeshStandardMaterial({ color: RIVER_COLOR, roughness: 0.2, metalness: 0.15 }));
-                tube.receiveShadow = true;
-                tube.userData.census = { kind: 'rivers' };
-                this.mapGroup.add(tube);
+                const waterPts = wps.map((w) => {
+                    const { x, z } = this._worldPixel(w.x, w.y);
+                    return { x, y: this._surface(w.col, w.row) + RIVER_WATER_Y, z };
+                });
+                // Bank underneath, water on top — the 2D river look law's 3D
+                // twin (wider dark stroke under the brighter water stroke).
+                this._ribbon(bankPts, RIVER_BANK_HALF, RIVER_BANK);
+                this._ribbon(waterPts, RIVER_WATER_HALF, RIVER_WATER, 0.25, { kind: 'rivers' });
             }
         }
     }
 
     _buildRoads(roads) {
-        const THREE = this.THREE;
         for (const road of roads || []) {
             if (!road || !road.hexes || road.hexes.length < 2) continue;
             const hexes = road.hexes.filter(isValidHexKey).map((k) => {
                 const [col, row] = k.split(',').map(Number);
                 return { col, row };
             });
-            const pts = hexes.map(({ col, row }) => {
-                const { x, z } = this._world(col, row);
-                return { x, y: this._surface(col, row) + 1.2, z };
+            if (hexes.length < 2) continue;
+            // Road shape law parity: RoadLayer draws windAmount 10 through the
+            // same waypoints, so the 3D ribbon follows the 2D road's curve
+            // instead of the old straight hex-center polyline.
+            const wps = windingWaypoints(hexes, HEX_SIZE, ROAD_WIND);
+            if (wps.length < 2) continue;
+            const bedPts = wps.map((w) => {
+                const { x, z } = this._worldPixel(w.x, w.y);
+                return { x, y: this._surface(w.col, w.row) + ROAD_BED_Y, z };
             });
-            const curve = this._curveThrough(pts);
-            if (!curve) continue;
-            const tube = new THREE.Mesh(
-                new THREE.TubeGeometry(curve, pts.length * 6, 1.8, 5, false),
-                new THREE.MeshStandardMaterial({ color: ROAD_COLOR, roughness: 1 }));
-            tube.receiveShadow = true;
-            tube.userData.census = { kind: 'roads' };
-            this.mapGroup.add(tube);
+            const mainPts = wps.map((w) => {
+                const { x, z } = this._worldPixel(w.x, w.y);
+                return { x, y: this._surface(w.col, w.row) + ROAD_MAIN_Y, z };
+            });
+            this._ribbon(bedPts, ROAD_BED_HALF, ROAD_BED);
+            this._ribbon(mainPts, ROAD_MAIN_HALF, ROAD_COLOR, 1, { kind: 'roads' });
         }
     }
 
@@ -1202,9 +1507,11 @@ export class Hex3DScene {
 
     _applySceneFog() {
         if (!this.scene) return;
-        const fogNow = this._weatherKind === 'fog' && this.showWeather;
-        if (fogNow) {
-            const size = this._mapSpan || 1000;
+        const size = this._mapSpan || 1000;
+        // Weather fog only: the permanent horizon softening lives in the
+        // table rim's vertex-colour fade (camera-independent, no wash over
+        // gameplay at max dolly-out), so clear weather keeps fog null.
+        if (this._weatherKind === 'fog' && this.showWeather) {
             this.scene.fog = new this.THREE.Fog(0xC8D0D4, size * 0.15, size * 1.4);
         } else {
             this.scene.fog = null;
@@ -1234,6 +1541,8 @@ export class Hex3DScene {
             this.camera = null;
             this.controls = null;
         }
+        this._skyTexture?.dispose();
+        this._skyTexture = null;
         this._weatherPoints = null;
     }
 }

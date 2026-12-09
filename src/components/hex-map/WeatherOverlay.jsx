@@ -8,9 +8,10 @@ function WeatherOverlay({ weather }) {
 
   return (
     <div className={`weather-overlay ${config.className}`}>
-      {config.particles === 'rain' && <RainEffect />}
+      {config.particles === 'rain' && <RainEffect density={weather.condition === 'storm' ? 480 : 300} />}
       {config.particles === 'snow' && <SnowEffect />}
       {config.particles === 'wind' && <WindEffect />}
+      {config.particles === 'extreme' && <ExtremeEffect />}
       {config.particles === 'fog' && <FogEffect />}
       {config.particles === 'cloud' && <CloudEffect />}
       {weather.condition === 'storm' && <LightningEffect />}
@@ -18,14 +19,21 @@ function WeatherOverlay({ weather }) {
   );
 }
 
-function RainEffect() {
-  const drops = Array.from({ length: 300 }, (_, i) => ({
+// Weather particle pass (map-visual-polish Phase 1, owner-approved 2026-12-09):
+// the audit found rain sparse/faint, wind streaks illegible on mid-tone terrain,
+// snow as plain circles, and EXTREME with no blizzard/sandstorm language at all
+// (a fog-like wash). Rain keeps its 300-drop count but gains slant + contrast;
+// storm doubles the drops; snow thickens; wind brightens + densifies; extreme
+// gets its own fast horizontal streak class (.extreme-streak) under a
+// directional blown tint. Counts are the test contract (WeatherOverlay.test).
+function RainEffect({ density = 300 }) {
+  const drops = Array.from({ length: density }, (_, i) => ({
     id: i,
     left: `${Math.random() * 100}%`,
     delay: `${Math.random() * 2}s`,
     duration: `${0.5 + Math.random() * 0.4}s`,
-    height: `${14 + Math.random() * 18}px`,
-    opacity: 0.3 + Math.random() * 0.3,
+    height: `${18 + Math.random() * 18}px`,
+    opacity: 0.45 + Math.random() * 0.35,
   }));
 
   return (
@@ -48,12 +56,12 @@ function RainEffect() {
 }
 
 function SnowEffect() {
-  const flakes = Array.from({ length: 150 }, (_, i) => ({
+  const flakes = Array.from({ length: 220 }, (_, i) => ({
     id: i,
     left: `${Math.random() * 100}%`,
     delay: `${Math.random() * 5}s`,
     duration: `${5 + Math.random() * 4}s`,
-    size: `${4 + Math.random() * 6}px`,
+    size: `${3 + Math.random() * 7}px`,
     opacity: 0.5 + Math.random() * 0.4,
     drift: `${-20 + Math.random() * 40}px`,
   }));
@@ -80,13 +88,13 @@ function SnowEffect() {
 }
 
 function WindEffect() {
-  const lines = Array.from({ length: 60 }, (_, i) => ({
+  const lines = Array.from({ length: 100 }, (_, i) => ({
     id: i,
     top: `${Math.random() * 100}%`,
     delay: `${Math.random() * 3}s`,
     duration: `${1.5 + Math.random() * 2}s`,
-    width: `${80 + Math.random() * 140}px`,
-    opacity: 0.2 + Math.random() * 0.3,
+    width: `${100 + Math.random() * 160}px`,
+    opacity: 0.35 + Math.random() * 0.3,
   }));
 
   return (
@@ -101,6 +109,37 @@ function WindEffect() {
             animationDuration: l.duration,
             width: l.width,
             opacity: l.opacity,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+// Blizzard/sandstorm streaks — the extreme condition's own particle language
+// (fast horizontal gusts; the directional tint lives in .weather-extreme CSS).
+function ExtremeEffect() {
+  const streaks = Array.from({ length: 160 }, (_, i) => ({
+    id: i,
+    top: `${Math.random() * 100}%`,
+    delay: `${Math.random() * 1.2}s`,
+    duration: `${0.5 + Math.random() * 0.7}s`,
+    width: `${140 + Math.random() * 220}px`,
+    opacity: 0.4 + Math.random() * 0.45,
+  }));
+
+  return (
+    <div className="weather-particles" aria-hidden="true">
+      {streaks.map(s => (
+        <div
+          key={s.id}
+          className="extreme-streak"
+          style={{
+            top: s.top,
+            animationDelay: s.delay,
+            animationDuration: s.duration,
+            width: s.width,
+            opacity: s.opacity,
           }}
         />
       ))}

@@ -9,11 +9,12 @@ import WeatherOverlay from './WeatherOverlay.jsx';
 // math in services/campaign/weatherService.test.js — none re-tested here.
 //
 // Oracle: OVERLAY_CONFIG in WeatherOverlay.jsx plus each effect component's
-// authored literals. Particle counts (rain 300, snow 150, wind 60, fog 12,
-// cloud 5) and storm's 5 lightning flashes are copied verbatim as the spec;
-// per-particle positions/opacities are Math.random per render and are
-// deliberately NOT pinned. CSS animation delays are benign presentation.
-// pointer-events: none is authored in HexMap.css:853 (not visible to jsdom).
+// authored literals. Particle counts (rain 300, storm 480, snow 220, wind 100,
+// fog 12, cloud 5, extreme streaks 160) and storm's 5 lightning flashes are
+// copied verbatim as the spec (counts re-specced by the Phase 1 weather pass,
+// 2026-12-09); per-particle positions/opacities are Math.random per render and
+// are deliberately NOT pinned. CSS animation delays are benign presentation.
+// pointer-events: none is authored in HexMap.css (not visible to jsdom).
 
 // Present conditions: exact root className, particle variant + exact count,
 // lightning count. Decorative containers (particles, lightning) must be
@@ -21,12 +22,12 @@ import WeatherOverlay from './WeatherOverlay.jsx';
 const PRESENT_CONTRACT = [
   { condition: 'cloudy', rootClass: 'weather-overlay weather-cloudy', particleClass: 'cloud-shadow', particleCount: 5, lightningCount: 0 },
   { condition: 'rain', rootClass: 'weather-overlay weather-rain', particleClass: 'rain-drop', particleCount: 300, lightningCount: 0 },
-  { condition: 'storm', rootClass: 'weather-overlay weather-storm', particleClass: 'rain-drop', particleCount: 300, lightningCount: 5 },
+  { condition: 'storm', rootClass: 'weather-overlay weather-storm', particleClass: 'rain-drop', particleCount: 480, lightningCount: 5 },
   { condition: 'fog', rootClass: 'weather-overlay weather-fog', particleClass: 'fog-patch', particleCount: 12, lightningCount: 0 },
   { condition: 'mist', rootClass: 'weather-overlay weather-mist', particleClass: 'fog-patch', particleCount: 12, lightningCount: 0 },
-  { condition: 'snow', rootClass: 'weather-overlay weather-snow', particleClass: 'snow-flake', particleCount: 150, lightningCount: 0 },
-  { condition: 'wind', rootClass: 'weather-overlay weather-wind', particleClass: 'wind-line', particleCount: 60, lightningCount: 0 },
-  { condition: 'extreme', rootClass: 'weather-overlay weather-extreme', particleClass: null, particleCount: 0, lightningCount: 0 },
+  { condition: 'snow', rootClass: 'weather-overlay weather-snow', particleClass: 'snow-flake', particleCount: 220, lightningCount: 0 },
+  { condition: 'wind', rootClass: 'weather-overlay weather-wind', particleClass: 'wind-line', particleCount: 100, lightningCount: 0 },
+  { condition: 'extreme', rootClass: 'weather-overlay weather-extreme', particleClass: 'extreme-streak', particleCount: 160, lightningCount: 0 },
 ];
 
 describe('WeatherOverlay', () => {

@@ -528,24 +528,22 @@ export function decomposeHexChain(hexes) {
 }
 
 /**
- * Generates a smooth winding SVG path string through ordered hex centers.
- * Uses cubic beziers with deterministic perpendicular offsets for a natural look.
+ * Dense waypoint series through ordered hex centers: 3 perpendicular-offset
+ * waypoints per hex pair (hash-local offset + a slow global meander) plus the
+ * final center. THE shape law for rivers and roads — the 2D SVG strokes and
+ * the 3D diorama ribbons both ride these exact points so one board reads as
+ * one world on both surfaces (map-visual-polish Phase 2 item 11).
+ * Each waypoint carries its SOURCE hex (col/row) so renderers can sample
+ * terrain under the meander without inverting hex math.
  * @param {Array<{ col: number, row: number }>} orderedHexes
  * @param {number} size - hex radius in pixels
- * @param {string} color - stroke color
- * @param {number} strokeWidth
  * @param {number} [windAmount=4] - max perpendicular offset in pixels
- * @returns {{ path: string, fill: string, stroke: string, strokeWidth: number }}
+ * @returns {Array<{ x: number, y: number, col: number, row: number }>}
  */
-export function buildWindingPathDescriptor(orderedHexes, size, color, strokeWidth, windAmount = 4) {
-  if (!orderedHexes || orderedHexes.length === 0) return null;
+export function windingWaypoints(orderedHexes, size, windAmount = 4) {
+  if (!orderedHexes || orderedHexes.length < 2) return [];
 
   const centers = orderedHexes.map(h => hexToPixel(h.col, h.row, size));
-  if (centers.length === 1) {
-    return { path: '', fill: color, stroke: 'none', strokeWidth: 0 };
-  }
-
-  // Build a dense series of waypoints with winding offsets, then smooth with bezier
   const subdivisions = 3;
   const rawPoints = [];
 
@@ -575,13 +573,36 @@ export function buildWindingPathDescriptor(orderedHexes, size, color, strokeWidt
       const globalMeander = Math.sin(overallLength * 0.04) * windAmount * 0.6;
 
       const offset = localOffset + globalMeander;
-      rawPoints.push({ x: bx + px * offset, y: by + py * offset });
+      rawPoints.push({ x: bx + px * offset, y: by + py * offset, col: hA.col, row: hA.row });
     }
   }
 
   // Last hex center
+  const last = orderedHexes[orderedHexes.length - 1];
   const lastC = centers[centers.length - 1];
-  rawPoints.push({ x: lastC.x, y: lastC.y });
+  rawPoints.push({ x: lastC.x, y: lastC.y, col: last.col, row: last.row });
+
+  return rawPoints;
+}
+
+/**
+ * Generates a smooth winding SVG path string through ordered hex centers.
+ * Uses quadratic beziers through the shared windingWaypoints series.
+ * @param {Array<{ col: number, row: number }>} orderedHexes
+ * @param {number} size - hex radius in pixels
+ * @param {string} color - stroke color
+ * @param {number} strokeWidth
+ * @param {number} [windAmount=4] - max perpendicular offset in pixels
+ * @returns {{ path: string, fill: string, stroke: string, strokeWidth: number }}
+ */
+export function buildWindingPathDescriptor(orderedHexes, size, color, strokeWidth, windAmount = 4) {
+  if (!orderedHexes || orderedHexes.length === 0) return null;
+  if (orderedHexes.length === 1) {
+    return { path: '', fill: color, stroke: 'none', strokeWidth: 0 };
+  }
+
+  const rawPoints = windingWaypoints(orderedHexes, size, windAmount);
+  const lastC = rawPoints[rawPoints.length - 1];
 
   // Build smooth quadratic bezier path through all waypoints
   const parts = [`M${rawPoints[0].x},${rawPoints[0].y}`];

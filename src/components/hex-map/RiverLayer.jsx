@@ -49,18 +49,39 @@ function buildRiverChains(rivers, hexCols, hexRows) {
     return chains;
 }
 
+// River look law (map-visual-polish Phase 1, owner-approved 2026-12-09): a
+ // river reads as WATER with banks, not as a thin blue thread with stain dots.
+ // Per winding segment: one dark BANK stroke underneath, one brighter WATER
+ // stroke on top (same geometry, two strokes). The old per-hex translucent
+ // circles ("node dots") read as stains and are gone; an isolated single hex
+ // now renders as an intentional pond instead.
+const RIVER_WATER = '#3A82D2';
+const RIVER_BANK = '#2E5E8C';
+const RIVER_WATER_WIDTH = 3;
+const RIVER_BANK_WIDTH = 4.6;
+const POND_FILL = 'rgba(74, 142, 214, 0.5)';
+const POND_STROKE = 'rgba(46, 94, 140, 0.5)';
+
 function buildRiverGraphics(chains) {
     const paths = [];
-    const fills = [];
+    const ponds = [];
 
-    // Build winding path for each chain plus circle fills for isolated hexes
+    // Build winding path for each chain plus pond circles for isolated hexes
     for (const [chainIndex, chain] of chains.entries()) {
         if (chain.length === 1) {
-            // Isolated hex — just draw a circle fill
+            // Isolated hex — a small pond, not a stray dot
             const { col, row } = chain[0];
             const c = hexToPixel(col, row, HEX_SIZE);
-            fills.push(
-                <circle key={`fill-${col},${row}`} cx={c.x} cy={c.y} r={4} fill="rgba(60, 130, 210, 0.45)" />
+            ponds.push(
+                <circle
+                    key={`pond-${col},${row}`}
+                    cx={c.x}
+                    cy={c.y}
+                    r={5.5}
+                    fill={POND_FILL}
+                    stroke={POND_STROKE}
+                    strokeWidth={1}
+                />
             );
             continue;
         }
@@ -71,8 +92,20 @@ function buildRiverGraphics(chains) {
         // yields exactly one segment. Keys are index-based because segments
         // of one fork share their junction start hex.
         decomposeHexChain(chain).forEach((segment, segIndex) => {
-            const desc = buildWindingPathDescriptor(segment, HEX_SIZE, '#3A82D2', 2.5, 12);
+            const desc = buildWindingPathDescriptor(segment, HEX_SIZE, RIVER_WATER, RIVER_WATER_WIDTH, 12);
             if (desc && desc.path) {
+                paths.push(
+                    <path
+                        key={`bank-${chainIndex}-${segIndex}`}
+                        d={desc.path}
+                        fill="none"
+                        stroke={RIVER_BANK}
+                        strokeWidth={RIVER_BANK_WIDTH}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        opacity={0.75}
+                    />
+                );
                 paths.push(
                     <path
                         key={`river-${chainIndex}-${segIndex}`}
@@ -86,17 +119,9 @@ function buildRiverGraphics(chains) {
                 );
             }
         });
-
-        // Soft fill under each river hex
-        for (const h of chain) {
-            const c = hexToPixel(h.col, h.row, HEX_SIZE);
-            fills.push(
-                <circle key={`fill-${h.col},${h.row}`} cx={c.x} cy={c.y} r={4} fill="rgba(60, 130, 210, 0.35)" />
-            );
-        }
     }
 
-    return { paths, fills };
+    return { paths, ponds };
 }
 
 function RiverLayer({ rivers, hexCols, hexRows }) {
@@ -105,7 +130,7 @@ function RiverLayer({ rivers, hexCols, hexRows }) {
         const built = buildRiverGraphics(buildRiverChains(rivers, hexCols, hexRows));
         // Every row malformed → nothing left to draw; skip the empty layer
         // entirely, mirroring the empty-array no-op.
-        return built.paths.length || built.fills.length ? built : null;
+        return built.paths.length || built.ponds.length ? built : null;
     }, [rivers, hexCols, hexRows]);
 
     if (!elements) return null;
@@ -113,7 +138,7 @@ function RiverLayer({ rivers, hexCols, hexRows }) {
     return (
         <g className="river-layer">
             {elements.paths}
-            {elements.fills}
+            {elements.ponds}
         </g>
     );
 }

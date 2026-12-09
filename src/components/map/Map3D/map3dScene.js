@@ -39,6 +39,64 @@ const LABEL = { canvasH: 128, fontPx: 64, minFontPx: 24, padX: 40, maxCanvasW: 1
 const LAST_KNOWN_LIFT = WALL_H + 16;
 const MATERIAL_TEXTURE_KEYS = ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'alphaMap'];
 
+// Flagstone floor palette + tile law (item 13): mortar bed, two stone tones in
+// a checker so the repeat never reads as a single flat slab. Tile = 4×4 cells
+// at 32px/cell; stone inset 2px per side leaves a 4px mortar seam on every
+// cell edge (cell-aligned, so floor stones and the gameplay grid agree).
+export const FLOOR_TILE_CELLS = 4;
+const FLOOR_PX_PER_CELL = 32;
+const FLOOR_STONE = 2; // inset px per side
+// Per-surface calibration (item 13): the 2D pattern is UNLIT and rides the
+// restrained tones in GridAndWalls; a lit surface loses ~73% of its albedo to
+// irradiance/π + ACES (measured live: 0x34 albedo → 0x19 render), so the 3D
+// albedo sits three steps higher to RENDER at the same stone read. Same
+// flagstone language, calibrated per light path.
+const FLOOR_COLORS = {
+    mortar: [0x45, 0x45, 0x4D],
+    stoneA: [0x6E, 0x6E, 0x7A],
+    stoneB: [0x61, 0x61, 0x6C],
+};
+
+/**
+ * Pure RGBA pixels for the flagstone floor tile (no canvas, no THREE):
+ * cell-aligned stones in a two-tone checker over a mortar bed. Exported so the
+ * pattern is unit-testable as bytes in any environment.
+ * @param {number} [tileCells] - cells per tile edge
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function flagstonePixels(tileCells = FLOOR_TILE_CELLS) {
+    const size = tileCells * FLOOR_PX_PER_CELL;
+    const data = new Uint8Array(size * size * 4);
+    for (let cy = 0; cy < tileCells; cy++) {
+        for (let cx = 0; cx < tileCells; cx++) {
+            const stone = (cx + cy) % 2 === 0 ? FLOOR_COLORS.stoneA : FLOOR_COLORS.stoneB;
+            const x0 = cx * FLOOR_PX_PER_CELL + FLOOR_STONE;
+            const y0 = cy * FLOOR_PX_PER_CELL + FLOOR_STONE;
+            const span = FLOOR_PX_PER_CELL - FLOOR_STONE * 2;
+            for (let y = y0; y < y0 + span; y++) {
+                for (let x = x0; x < x0 + span; x++) {
+                    const i = (y * size + x) * 4;
+                    data[i] = stone[0];
+                    data[i + 1] = stone[1];
+                    data[i + 2] = stone[2];
+                    data[i + 3] = 255;
+                }
+            }
+        }
+    }
+    // Mortar bed first would overwrite nothing (stones only touch their span);
+    // fill the untouched seams with mortar in one pass.
+    for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] === 0) {
+            data[i] = FLOOR_COLORS.mortar[0];
+            data[i + 1] = FLOOR_COLORS.mortar[1];
+            data[i + 2] = FLOOR_COLORS.mortar[2];
+            data[i + 3] = 255;
+        }
+    }
+    return { width: size, height: size, data };
+}
+
 // Per-origin visibility predicates (isItemVisible/isCreatureToken/isPlayerVisible)
 // live in ./map3dVisibility.js — shared with the Map3D.jsx header census so the
 // header mirror law and the build dispatch can never drift apart.
@@ -119,8 +177,11 @@ export class Map3DScene {
         controls.maxPolarAngle = Math.PI * 0.495;
         this.controls = controls;
 
-        scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-        scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x1c1c22, 0.55));
+        // Room mood (item 13): a touch less flat ambient and a warm earth
+        // bounce from below — torches pop against a room that has air in it,
+        // instead of objects lit evenly in a black pit.
+        scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+        scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x2a221a, 0.55));
         const dir = new THREE.DirectionalLight(0xfff1e0, 1.15);
         dir.position.set(320, 520, 240);
         dir.castShadow = true;
@@ -560,12 +621,37 @@ export class Map3DScene {
         }
     }
 
+    // Flagstone floor (map-visual-polish Phase 2 item 13): the void-black
+    // floor was the audit's biggest indoor finding — furniture floated in a
+    // black pit. Pure-pixel DataTexture (NO canvas: the census/overlays lanes
+    // stub getContext without a 2D API, and a DataTexture is unit-testable as
+    // bytes). Cell-aligned stones with 2px mortar read as flagstones on the
+    // table; the 2D board carries the same language as an SVG pattern.
     _buildFloorAndGrid(gridSize, bgFill) {
         const THREE = this.THREE;
         const size = gridSize * CELL_SIZE;
         const bg = new THREE.Color(bgFill || '#1a1a1a');
         this.scene.background = bg;
-        const floor = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: bg, roughness: 1 }));
+        // Room mood (item 13): a gentle depth fog in the board's own tone —
+        // far corners sink into the dark instead of ending on the void. Near
+        // sits beyond the whole board at default framing AND at max dolly-out
+        // (only a mild wash there), so gameplay stays crisp.
+        this.scene.fog = new THREE.Fog(bg, size * 2.2, size * 5);
+        const material = new THREE.MeshStandardMaterial({ color: bg, roughness: 1 });
+        if (!bgFill) {
+            const { width, height, data } = flagstonePixels();
+            const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            // One texture tile = 4×4 cells; repeat so each cell keeps a stone.
+            tex.repeat.set(gridSize / FLOOR_TILE_CELLS, gridSize / FLOOR_TILE_CELLS);
+            tex.anisotropy = 8;
+            tex.needsUpdate = true;
+            material.map = tex;
+            material.color.set(0xffffff);
+            material.roughness = 0.95;
+        }
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material);
         floor.rotation.x = -Math.PI / 2;
         floor.receiveShadow = true;
         floor.userData.census = { kind: 'floor' };

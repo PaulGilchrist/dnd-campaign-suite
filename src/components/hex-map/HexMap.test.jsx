@@ -500,6 +500,9 @@ describe('HexMap', () => {
             validLinkedMaps: new Set(),
             roadStartPoiId: null,
             zoom: 2,
+            // Label-law edge culling (Phase 1): the view window from the zoom/pan
+            // mock (svgWidth 1039 × svgHeight 519 at zoom 2, pan 0,0).
+            viewBounds: { x: 0, y: 0, w: 1039 / 2, h: 519 / 2 },
         });
         expect(childProps.party).toEqual({
             position: ml.partyPosition,

@@ -10,6 +10,7 @@ import {
 import { hexKey, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
 import TerrainLayer from './TerrainLayer.jsx';
+import TerrainDetailLayer from './TerrainDetailLayer.jsx';
 import HexGridLayer from './HexGridLayer.jsx';
 import HexMapToolbar from './HexMapToolbar.jsx';
 import MapDescriptionPanel from '../common/MapDescriptionPanel.jsx';
@@ -919,6 +920,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         </defs>
 
                         <TerrainLayer hexCols={hexCols} hexRows={hexRows} terrain={terrain} />
+                        <TerrainDetailLayer
+                            hexCols={hexCols}
+                            hexRows={hexRows}
+                            terrain={terrain}
+                            zoom={zoom}
+                            viewBounds={{ x: panX, y: panY, w: svgWidth / zoom, h: svgHeight / zoom }}
+                        />
                         <RiverLayer rivers={rivers} hexCols={hexCols} hexRows={hexRows} />
                         <HexGridLayer hexCols={hexCols} hexRows={hexRows} />
                         <RoadLayer roads={roads} />
@@ -934,6 +942,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             validLinkedMaps={validLinkedMaps}
                             roadStartPoiId={roadStartPoiId}
                             zoom={zoom}
+                            viewBounds={{ x: panX, y: panY, w: svgWidth / zoom, h: svgHeight / zoom }}
                         />
                         <PartyMarkerLayer
                             position={partyPosition}

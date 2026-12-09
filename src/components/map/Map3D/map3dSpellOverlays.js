@@ -48,8 +48,13 @@ export function createOverlayGroup(THREE, overlay, x, z) {
     let geometry = null;
     switch (overlay.shape) {
         case OverlayShape.SPHERE:
-            // Centered at floor level; the start cell is its center.
-            geometry = new THREE.SphereGeometry(ftToUnits(overlay.radiusFt), 24, 16);
+            // Volume dome (map-visual-polish Phase 2 item 14): the old FULL
+            // sphere sat half-buried with depthTest off, so the buried half
+            // drew through the floor and the unlit flat colour read as a
+            // translucent DISC from every orbit angle. The upper hemisphere
+            // (theta 0→π/2) sits ON the floor like the cylinder/cube/line
+            // volumes and, lit instead of unlit, shades like a volume.
+            geometry = new THREE.SphereGeometry(ftToUnits(overlay.radiusFt), 24, 16, 0, Math.PI * 2, 0, Math.PI / 2);
             break;
         case OverlayShape.CYLINDER: {
             const r = ftToUnits(overlay.radiusFt);
@@ -95,18 +100,49 @@ export function createOverlayGroup(THREE, overlay, x, z) {
     group.position.set(x, 0, z);
     group.rotation.y = -(overlay.angle || 0) * (Math.PI / 180);
 
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: alpha,
-        depthWrite: false,
-        depthTest: false,
-        side: THREE.DoubleSide,
-    }));
+    const isSphere = overlay.shape === OverlayShape.SPHERE;
+    // The sphere lane is LIT (MeshLambertMaterial): shading across the dome is
+    // what makes it read as a volume instead of a flat disc. The emissive
+    // keeps it glowing in unlit corners of a dark dungeon. Every other shape
+    // stays unlit Basic — boxes/cones already read as volumes from their
+    // edges, and the 2D stroke parity law owns their flatness.
+    const mesh = new THREE.Mesh(geometry, isSphere
+        ? new THREE.MeshLambertMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.35,
+            transparent: true,
+            opacity: alpha,
+            depthWrite: false,
+            depthTest: false,
+            side: THREE.DoubleSide,
+        })
+        : new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: alpha,
+            depthWrite: false,
+            depthTest: false,
+            side: THREE.DoubleSide,
+        }));
     mesh.renderOrder = OVERLAY_RENDER_ORDER;
     group.add(mesh);
 
-    if (overlay.shape !== OverlayShape.SPHERE) {
+    if (isSphere) {
+        // Base rim ring on the floor: the 2D circle stroke's 3D twin, and the
+        // grounding cue that ties the dome to its cell.
+        const r = ftToUnits(overlay.radiusFt);
+        const pts = [];
+        for (let i = 0; i <= 48; i++) {
+            const a = (i / 48) * Math.PI * 2;
+            pts.push(new THREE.Vector3(Math.cos(a) * r, 0.5, Math.sin(a) * r));
+        }
+        const ring = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(pts),
+            new THREE.LineBasicMaterial({ color, transparent: true, opacity: OVERLAY_STROKE_ALPHA, depthTest: false }));
+        ring.renderOrder = OUTLINE_RENDER_ORDER;
+        group.add(ring);
+    } else {
         addOutline(THREE, group, geometry, color);
     }
     return group;

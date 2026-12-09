@@ -2,8 +2,8 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TerrainLayer from './TerrainLayer.jsx';
-import { getAllHexes, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
-import { tintedTerrainFill } from '../../services/maps/hexColors.js';
+import { getAllHexes, hexToPixel, hexToSVGPath, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
+import { tintedTerrainFill, shoreTerrainFill } from '../../services/maps/hexColors.js';
 import { HEX_SIZE, TERRAIN_TYPES, DEFAULT_TERRAIN } from '../../config/outdoorConfig.js';
 
 // Oracle discipline: ZERO module mocks. Expected bytes are DERIVED verbatim from the
@@ -41,12 +41,26 @@ const cellsWith = (cols, rows, shownIds) => {
 
 // Exact complete scene: every rendered path and marker must match an expected
 // node, and every expected node must exist — both-direction count closure.
+// Shore rule mirrored from TerrainLayer (map-visual-polish Phase 1): a water
+// cell whose in-board neighbours include any non-water cell paints the lifted
+// shore tint; water hemmed only by board edges stays open-water fill.
 function expectScene(container, { cells, warns }) {
+    const cellMap = Object.fromEntries(cells.map(({ col, row, id }) => [`${col},${row}`, id]));
+    const expectedFill = ({ col, row, id }) => {
+        if (id === 'water') {
+            for (const n of offsetNeighbors(col, row)) {
+                const nk = `${n.col},${n.row}`;
+                if (!(nk in cellMap)) continue; // outside the board: open water
+                if (cellMap[nk] !== 'water') return shoreTerrainFill(TERRAIN_FILLS.water, col, row);
+            }
+        }
+        return fillAt(id, col, row);
+    };
     const paths = [...container.querySelectorAll('g.terrain-layer path')];
     expect(paths).toHaveLength(cells.length);
-    cells.forEach(({ col, row, id }, i) => {
-        expect(paths[i]).toHaveAttribute('d', dAt(col, row));
-        expect(paths[i]).toHaveAttribute('fill', fillAt(id, col, row));
+    cells.forEach((cell, i) => {
+        expect(paths[i]).toHaveAttribute('d', dAt(cell.col, cell.row));
+        expect(paths[i]).toHaveAttribute('fill', expectedFill(cell));
     });
 
     const markers = [...container.querySelectorAll('g.terrain-layer text.terrain-unknown-warning')];
@@ -82,7 +96,9 @@ describe('TerrainLayer', () => {
     it('keeps the shared tint helper byte-stable at the origin (oracle tripwire)', () => {
         // hexColors has no test file of its own yet; if this literal drifts, every
         // derived fill below moves with it — pin it once to catch silent changes.
-        expect(fillAt(DEFAULT_TERRAIN, 0, 0)).toBe('rgb(186,206,157)');
+        // Re-pinned 2026-12-09 (map-visual-polish Phase 1): plains swatch #CFD98E
+        // under the raised ±0.08 jitter at (0,0).
+        expect(fillAt(DEFAULT_TERRAIN, 0, 0)).toBe('rgb(190,200,131)');
     });
 
     it('draws tiles at EXACT nominal HEX_SIZE with zero overlap — one colour per bordered hex (owner law 2026-12-08)', async () => {

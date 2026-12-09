@@ -13,7 +13,9 @@ export const OVERLAY_CONFIG = {
   mist: { className: 'weather-mist', particles: 'fog' },
   snow: { className: 'weather-snow', particles: 'snow' },
   wind: { className: 'weather-wind', particles: 'wind' },
-  extreme: { className: 'weather-extreme', particles: null },
+  // Phase 1 weather pass: extreme gains its own streak particles (blizzard/
+  // sandstorm language) — previously particles:null left it a fog-like wash.
+  extreme: { className: 'weather-extreme', particles: 'extreme' },
 };
 
 /** Shared "does this condition paint an overlay" law — the weather ambience
