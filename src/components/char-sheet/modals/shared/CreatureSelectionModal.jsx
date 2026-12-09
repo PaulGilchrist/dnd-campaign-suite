@@ -25,6 +25,24 @@ function UnpaidRefusalNote({ refusal }) {
     );
 }
 
+// Un-armed area-helper explainer (backlog 2026-12-09 run CJ): when a spell
+// authors the cube helper (areaCubeFt) but it cannot arm — no active INDOOR
+// map, or no candidate holds a token on it — the picker would otherwise
+// silently degrade to the plain free roster multi-select with zero signal.
+// This one-line secondary hint names why the spatial helper is missing and
+// how to get one. Armed (areaCenters non-empty) or non-area consumers render
+// nothing. A module component (UnpaidRefusalNote idiom) keeps the picker
+// body under the complexity cap; purely informational — zero writes.
+function AreaHelperUnavailableNote({ show, title }) {
+    if (!show) return null;
+    return (
+        <p className="secondary-target-note" data-testid="area-helper-unavailable-note">
+            <i className="fa-solid fa-dungeon"></i>{' '}
+            {`Position creature tokens on an active indoor map to center the ${title} cube.`}
+        </p>
+    );
+}
+
 // '' and non-numeric bucket values are the app's "no data" fingerprint
 // (liveTargetHp.js storedNumber idiom) — treat them as absent, never render NaN.
 function bucketNumber(name, key) {
@@ -256,6 +274,11 @@ export default function CreatureSelectionModal({
     const [areaCenters, setAreaCenters] = useState([]);
     const [areaCenter, setAreaCenter] = useState('');
     const [areaStatus, setAreaStatus] = useState(null);
+    // Un-armed explainer (backlog 2026-12-09 run CJ): true once the mount arm
+    // check RESOLVES with no helper (no active indoor map or no candidate
+    // holds a token) — never during the in-flight load, so the note cannot
+    // flash while the map fetch is pending. Purely informational render.
+    const [areaHelperUnavailable, setAreaHelperUnavailable] = useState(false);
     // Snapshot of the Heighten radio's native checkedness at pointerdown, before the
     // click completes. Radio change events never fire on an already-checked radio, so
     // re-click deselect is gated on this snapshot (and stays inert when the same click
@@ -310,10 +333,12 @@ export default function CreatureSelectionModal({
         let cancelled = false;
         (async () => {
             const mapData = await loadActiveIndoorMap(campaignName);
-            if (!mapData || cancelled) return;
-            const centers = listTokenCandidates(mapData, targets.map(t => t.name || t));
-            if (!centers.length || cancelled) return;
-            setAreaCenters(centers);
+            if (cancelled) return;
+            const centers = mapData
+                ? listTokenCandidates(mapData, targets.map(t => t.name || t))
+                : [];
+            if (centers.length) setAreaCenters(centers);
+            setAreaHelperUnavailable(!centers.length);
         })();
         return () => { cancelled = true; };
     }, [campaignName, areaCubeFt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -420,6 +445,10 @@ export default function CreatureSelectionModal({
                             </label>
                         </div>
                     )}
+                    <AreaHelperUnavailableNote
+                        show={!areaCenters.length && areaHelperUnavailable}
+                        title={title}
+                    />
                     <div className="secondary-target-list">
                         {targets.map((target, i) => (
                             <PickerTargetRow
