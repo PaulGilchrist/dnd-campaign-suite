@@ -274,7 +274,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-09 (run CL): Mass Cure Wounds picker hides the HP picture the healer most needs** — the `mass_cure_wounds` host renders BARE-NAME candidate rows (`AasimarTest`), while the AoV/Healing Word pickers pass `liveHp`+`fullHpCue` and show `Name 50/103 HP (49%)` + `At full HP` cues. A six-target heal with no per-row HP/wound visibility invites wasting the spell on full-HP allies. The props are per-host (playbook §11 heal-picker three-host law) — pass the same `liveHp`+`fullHpCue` pair to the MCW renderer in `src/components/char-sheet/char-spells/CreatureTargetPopups.jsx` (host `mass_cure_wounds`), reusing `resolveLiveTargetHp`; the dead-row gate + `partitionDeadLast` come along for free.
 - **2026-12-09 (run CL): the new ability advice says “put the +2 on X” while the 2024 background assignment defaults every pick to +1** — on a 2024 Acolyte Wizard draft the three `.bg` selects read +1/+1/+1 (3 points) and the advice note instructs `Background: put the +2 on Intelligence…`; the default distribution never matches the 2024 canonical +2/+1/+1 (4 points) until the user notices both rows. `defaultBackgroundAssignments` (WizardStepAbilities lane) should seed the highest class-priority background ability at +2 and the others at +1 — one-source-of-truth alignment with `abilityAdvice.js`, still fully user-overridable.
 
 

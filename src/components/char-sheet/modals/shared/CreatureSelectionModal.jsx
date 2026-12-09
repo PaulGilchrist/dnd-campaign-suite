@@ -5,7 +5,8 @@ import { getCurrentOverlayTarget, getCreaturesInsideOverlay, getTargetMapStatuse
 import { loadActiveIndoorMap, listTokenCandidates, computeCubeMembership } from '../../../../services/maps/areaMembership.js';
 import { getWardEffectKeys } from '../../../../services/rules/spells/spellCastService/execution/blockChecks.js';
 import { getEffectDefinition } from '../../../../services/combat/conditions/targetEffectDefinitions.js';
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, useRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { resolveLiveTargetHp } from '../../../../services/automation/handlers/healing/liveTargetHp.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // SP-005 unpaid-commit refusal face (bug-complexspell-sibling-confirms-missing-
@@ -67,6 +68,69 @@ function rowHpPercent(target) {
     const maxHp = isPlayer ? bucketNumber(target.name, 'hitPoints') : target.maxHp;
     if (currentHp == null || maxHp == null || currentHp > maxHp || maxHp <= 0) return null;
     return `${Math.round((currentHp / maxHp) * 100)}%`;
+}
+
+// ── Heal-lane tiers (backlog 2026-12-09 run CL MCW-picker improve) ──
+// Mirror of the SecondaryTargetModal law so a multi-select heal picker (Mass
+// Cure Wounds) gets the SAME faces its single-target siblings (Aura of
+// Vitality, Healing Word) already ship: live bucket HP text, the informs-only
+// `At full HP` vacancy cue, the dead-row gate, and dead-last ordering. Every
+// helper is opt-in per host prop — lanes that omit liveHp/fullHpCue carry no
+// `dead` stamp (only reanchorTargetsToLiveBoard/markDeadHealTargets stamp one),
+// so they render byte-identically.
+
+// Dead-row gate (SecondaryTargetModal dead-row law, bug-heal-lanes-revive-
+// dead-creatures): a stamped candidate renders DISABLED with a `Dead` cue and
+// never selects — the commit seam refuses a positive heal on the dead, so a
+// checkable box would only ever pay for a refusal. Strings are never dead.
+function isDeadTarget(target) {
+    return typeof target === 'object' && target !== null && target.dead === true;
+}
+
+// Dead rows sink BELOW all living ones via a stable partition (backlog
+// 2026-12-07 run BL ordering law). Lanes that never stamp `dead` hit the
+// identity return — the exact same list object, byte-identical markup.
+function partitionDeadLast(targets) {
+    const dead = targets.filter(isDeadTarget);
+    if (dead.length === 0 || dead.length === targets.length) return targets;
+    return [...targets.filter(t => !isDeadTarget(t)), ...dead];
+}
+
+// Never render current > max (SecondaryTargetModal hasHpValues law): a half-
+// mixed pair means the halves came from different truths — skip the chip
+// rather than fabricate a max. Safe on string targets (undefined fields).
+function hasHpValues(target) {
+    return target.currentHp != null && target.maxHp != null && target.currentHp <= target.maxHp;
+}
+
+function hpPercent(target) {
+    return Math.round((target.currentHp / target.maxHp) * 100);
+}
+
+// Zero-vacancy candidate (SecondaryTargetModal isAtFullHp law): the commit
+// will pay the slot/die and heal 0. Mirrors the same capacity gate, so the
+// cue can never contradict the post-commit disclosure.
+function isAtFullHp(target) {
+    return hasHpValues(target) && target.maxHp > 0 && target.currentHp === target.maxHp;
+}
+
+// Tooltip vocabulary shared with SecondaryTargetModal's rows (hover/AT copy).
+const FULL_HP_CUE_TOOLTIP = 'This creature is already at full HP — a heal committed here pays its cost and heals 0.';
+const DEAD_ROW_TOOLTIP = 'This creature is dead — healing does not revive the dead; a resurrection feature (e.g. Revivify) is required.';
+
+// Heal-lane presentation flags for one candidate, resolved once per row (kept
+// out of PickerTargetRow for the complexity ceiling): which HP chip face the
+// name column gets (the live pair over the legacy percent chip), the vacancy
+// cue, and the pair's aria segment. Lanes without the props keep the legacy
+// percent chip and no cues.
+function healLaneFace(target, liveHp, fullHpCue) {
+    const showHealPair = !!liveHp && hasHpValues(target);
+    return {
+        showHealPair,
+        healHpText: showHealPair ? `${target.currentHp} of ${target.maxHp} HP` : null,
+        hpDisplay: showHealPair ? null : rowHpPercent(target),
+        showFullHpCue: !!fullHpCue && isAtFullHp(target),
+    };
 }
 
 // Cube-membership badge (area helper). One face table so the badge and the
@@ -134,15 +198,47 @@ function WardCueBadges({ wardKeys }) {
 // explicit aria-label replaces that computation wholesale, so every segment
 // the row shows visually (HP, distance, area status, Careful Spell mark)
 // rides it as a distinct comma-separated token.
-function rowAriaLabel({ name, hpDisplay, status, areaStatus, carefulSpellProtected, wardCueLabels }) {
+function rowAriaLabel({ name, hpDisplay, healHpText, status, areaStatus, carefulSpellProtected, wardCueLabels, showFullHpCue, dead }) {
     const parts = [name];
-    if (hpDisplay) parts.push(`${hpDisplay} HP`);
+    if (healHpText) parts.push(healHpText);
+    else if (hpDisplay) parts.push(`${hpDisplay} HP`);
     if (status) parts.push(distanceBadgeText(status));
     const face = AREA_STATUS_FACES[areaStatus];
     if (face) parts.push(face.text);
     if (carefulSpellProtected) parts.push('Careful Spell protected');
     for (const label of wardCueLabels) parts.push(label);
+    if (showFullHpCue) parts.push('At full HP');
+    if (dead) parts.push('Dead');
     return parts.join(', ');
+}
+
+// Name-column face of one candidate row: the bare name plus the HP chip (the
+// heal-lane `50/103 HP (49%)` pair face when liveHp arms it, else the legacy
+// percent chip), the informs-only `At full HP` vacancy cue, and the gated
+// `Dead` cue (tooltips mirror SecondaryTargetModal's copy). A module component
+// keeps PickerTargetRow inside the complexity ceiling.
+function TargetNameFace({ target, showHealPair, hpDisplay, showFullHpCue, dead }) {
+    return (
+        <span className="secondary-target-name">
+            <strong>{target.name || target}</strong>
+            {showHealPair && (
+                <span className="secondary-target-hp">
+                    {target.currentHp}/{target.maxHp} HP ({hpPercent(target)}%)
+                </span>
+            )}
+            {hpDisplay && (
+                <span className="secondary-target-hp">
+                    ({hpDisplay} HP)
+                </span>
+            )}
+            {showFullHpCue && (
+                <span className="secondary-target-full-hp" title={FULL_HP_CUE_TOOLTIP}>At full HP</span>
+            )}
+            {dead && (
+                <span className="secondary-target-dead" title={DEAD_ROW_TOOLTIP}>Dead</span>
+            )}
+        </span>
+    );
 }
 
 // Per-row presentation of one candidate. A component (not inline JSX) so the
@@ -154,22 +250,26 @@ function rowAriaLabel({ name, hpDisplay, status, areaStatus, carefulSpellProtect
 // non-Forcecage consumer, and Forcecage with no spatial data, keeps today's
 // free roster pick byte-identical). 'outside' rows are provably not in the
 // chosen cube: disabled + marked, never checkable.
-function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus, metamagicHeighten, heightenTarget, heightenWasCheckedRef, wardCue, onToggle, onHeightenToggle }) {
+function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus, metamagicHeighten, heightenTarget, heightenWasCheckedRef, wardCue, liveHp, fullHpCue, onToggle, onHeightenToggle }) {
     const name = target.name || target;
     const isSelected = selected.includes(name);
     const outsideArea = areaStatus === 'outside';
     const atMax = !outsideArea && maxTargets && typeof maxTargets === 'number' && selected.length >= maxTargets && !isSelected;
-    const rowDisabled = atMax || outsideArea;
-    const hpDisplay = rowHpPercent(target);
+    const dead = isDeadTarget(target);
+    const rowDisabled = atMax || outsideArea || dead;
+    const { showHealPair, healHpText, hpDisplay, showFullHpCue } = healLaneFace(target, liveHp, fullHpCue);
     const status = mapStatuses ? mapStatuses[name] : null;
     const wardKeys = wardCue ? getWardEffectKeys(name) : [];
     const ariaLabel = rowAriaLabel({
         name,
         hpDisplay,
+        healHpText,
         status,
         areaStatus,
         carefulSpellProtected: !!target.carefulSpellProtected,
         wardCueLabels: wardKeys.map(wardKey => WARD_CUE_LABELS[wardKey]),
+        showFullHpCue,
+        dead,
     });
     return (
         <label
@@ -182,14 +282,13 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
                 disabled={rowDisabled}
                 onChange={() => onToggle(name)}
             />
-            <span className="secondary-target-name">
-                <strong>{name}</strong>
-                {hpDisplay && (
-                    <span className="secondary-target-hp">
-                        ({hpDisplay} HP)
-                    </span>
-                )}
-            </span>
+            <TargetNameFace
+                target={target}
+                showHealPair={showHealPair}
+                hpDisplay={hpDisplay}
+                showFullHpCue={showFullHpCue}
+                dead={dead}
+            />
             {status && (
                 <span className={`secondary-target-dist secondary-target-dist-${status.status}`}>
                     {distanceBadgeText(status)}
@@ -223,6 +322,21 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
             )}
         </label>
     );
+}
+
+// Bucket-live variant of the row (SecondaryTargetModal LiveHpTargetRow law):
+// heal choosers pass `liveHp` so each candidate row subscribes to the target's
+// runtime HP buckets — an SSE echo landing mid-dwell re-renders the row and
+// its checkbox aria-label instead of stranding them on the open-moment
+// snapshot. HP still resolves through resolveLiveTargetHp (bucket-first,
+// row fallback), the same precedence the re-anchor pass used at open time.
+// Snapshot consumers never mount this wrapper, so their rows render byte-
+// identically.
+function LiveHpPickerRow({ campaignName, ...rowProps }) {
+    const target = typeof rowProps.target === 'string' ? { name: rowProps.target } : rowProps.target;
+    useRuntimeValue(target.name, 'currentHitPoints', campaignName);
+    useRuntimeValue(target.name, 'hitPoints', campaignName);
+    return <PickerTargetRow {...rowProps} target={{ ...target, ...resolveLiveTargetHp(target) }} />;
 }
 
 export default function CreatureSelectionModal({
@@ -259,6 +373,15 @@ export default function CreatureSelectionModal({
     // already carrying a ward te gain a CreatureBadge cue. Undefined
     // (falsy) for every other consumer keeps its face byte-identical.
     wardCue,
+    // Heal-lane tiers (backlog 2026-12-09 run CL MCW-picker improve): `liveHp`
+    // arms the bucket-live rows (resolveLiveTargetHp + bucket subscriptions,
+    // the AoV/Healing Word SecondaryTargetModal pattern), `fullHpCue` the
+    // informs-only `At full HP` vacancy disclosure. The dead-row gate and
+    // dead-last ordering ride any `dead`-stamped candidate (producers re-anchor
+    // via reanchorTargetsToLiveBoard). Consumers that omit these props render
+    // byte-identically.
+    liveHp,
+    fullHpCue,
 }) {
     const [selected, setSelected] = useState(defaultSelected || []);
     const [mapStatuses, setMapStatuses] = useState(null);
@@ -387,6 +510,11 @@ export default function CreatureSelectionModal({
 
     const toggleTarget = (name) => {
         if (areaStatus && areaStatus[name] === 'outside') return;
+        // Dead rows never toggle: the checkbox is disabled for pointer hits,
+        // this guard covers every other caller lane (SecondaryTargetModal's
+        // selectIfAlive law). Zero selection ⇒ a dead name can never reach
+        // onConfirm.
+        if (targets.some(t => isDeadTarget(t) && (t.name || t) === name)) return;
         setUnpaidRefusal(null);
         setSelected(prev =>
             prev.includes(name)
@@ -415,6 +543,11 @@ export default function CreatureSelectionModal({
 
     const iconClass = confirmIcon || 'fa-crosshairs';
     const label = confirmLabel || 'Confirm';
+    // Shared candidate-list source (SecondaryTargetModal partitionDeadLast law):
+    // partitioning here means every consumer lane gets dead-last ordering
+    // automatically. Lanes that never stamp `dead` hit the identity return and
+    // render the exact same list — byte-identical markup.
+    const orderedTargets = partitionDeadLast(targets);
 
     return (
         <div className="sp-overlay" ref={overlayRef}>
@@ -450,22 +583,28 @@ export default function CreatureSelectionModal({
                         title={title}
                     />
                     <div className="secondary-target-list">
-                        {targets.map((target, i) => (
-                            <PickerTargetRow
-                                key={i}
-                                target={target}
-                                selected={selected}
-                                maxTargets={maxTargets}
-                                mapStatuses={mapStatuses}
-                                areaStatus={areaStatus ? areaStatus[target.name || target] : null}
-                                metamagicHeighten={metamagicHeighten}
-                                heightenTarget={heightenTarget}
-                                heightenWasCheckedRef={heightenWasCheckedRef}
-                                wardCue={wardCue}
-                                onToggle={toggleTarget}
-                                onHeightenToggle={handleHeightenSelect}
-                            />
-                        ))}
+                        {orderedTargets.map((target, i) => {
+                            const Row = liveHp ? LiveHpPickerRow : PickerTargetRow;
+                            return (
+                                <Row
+                                    key={i}
+                                    target={target}
+                                    selected={selected}
+                                    maxTargets={maxTargets}
+                                    mapStatuses={mapStatuses}
+                                    areaStatus={areaStatus ? areaStatus[target.name || target] : null}
+                                    metamagicHeighten={metamagicHeighten}
+                                    heightenTarget={heightenTarget}
+                                    heightenWasCheckedRef={heightenWasCheckedRef}
+                                    wardCue={wardCue}
+                                    liveHp={liveHp}
+                                    fullHpCue={fullHpCue}
+                                    campaignName={campaignName}
+                                    onToggle={toggleTarget}
+                                    onHeightenToggle={handleHeightenSelect}
+                                />
+                            );
+                        })}
                         {targets.length === 0 && (
                             <p className="sp-note">No targets available.</p>
                         )}
