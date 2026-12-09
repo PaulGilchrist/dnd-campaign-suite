@@ -10,7 +10,10 @@ import { addEntry as addLogEntry } from './log.js';
 // Shared with the client hex editor (hex-map/hooks/useMapLoader.js seeds the
 // same centre when a stored document carries no partyPosition) so the create
 // stamp and the editor fallback can never drift (backlog JT 2026-11-11).
-import { hexColsForSquare } from '../../src/config/outdoorConfig.js';
+// DEFAULT_MI_PER_HEX is the shared create-lane scale stamp (2026-12-08
+// miPerHex canonical-shape change) — the client's fresh-board default reads
+// the same constant, so a created doc and its board can never disagree.
+import { hexColsForSquare, DEFAULT_MI_PER_HEX } from '../../src/config/outdoorConfig.js';
 
 const { isEqual } = lodash;
 
@@ -94,8 +97,11 @@ function refuseUnlessGm(req, res) {
 // PUT may change any OTHER field (partyPosition/travelState/marchingOrder/
 // zoom/panX/panY/weather) but these must deep-match the stored document —
 // an honest read-only tab always echoes them unchanged, so legitimate lanes
-// pass untouched while a paint/POI/road/grid edit gets the canonical GM-only
-// 403. Missing stored doc = deny-safe: creation is a GM act (POST is gated).
+// pass untouched while a paint/POI/road/grid/scale edit gets the canonical
+// GM-only 403. Missing stored doc = deny-safe: creation is a GM act (POST is
+// gated). miPerHex rides this scope (2026-12-08 canonical-shape change): the
+// board's scale is authored content, so a visitor echo carries it and a
+// visitor MUTATION of it is refused exactly like a terrain paint.
 const outdoorEditorDelta = (storedData, body) => {
   if (!storedData) return true;
   const editorView = (doc) => ({
@@ -104,13 +110,14 @@ const outdoorEditorDelta = (storedData, body) => {
     roads: doc.roads ?? [],
     pois: doc.pois ?? [],
     gridSize: doc.gridSize,
+    miPerHex: doc.miPerHex,
     draft: doc.draft === true,
   });
   return !isEqual(editorView(storedData), editorView(body ?? {}));
 };
 
 function refuseOutdoorEditorWriteUnlessGm(req, res) {
-  console.log(`[maps] BLOCKED non-localhost PUT ${req.originalUrl} — outdoor editor fields (terrain/rivers/roads/pois/gridSize) are GM-only`);
+  console.log(`[maps] BLOCKED non-localhost PUT ${req.originalUrl} — outdoor editor fields (terrain/rivers/roads/pois/gridSize/miPerHex) are GM-only`);
   res.status(403).json({ error: 'Access denied: GM-only feature' });
 }
 
@@ -131,7 +138,7 @@ function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit) {
   refuseOutdoorEditorWriteUnlessGm(req, res);
   auditWriteRejected(
     audit,
-    'Access denied: GM-only feature — outdoor editor fields (terrain/rivers/roads/pois/gridSize) are GM-only',
+    'Access denied: GM-only feature — outdoor editor fields (terrain/rivers/roads/pois/gridSize/miPerHex) are GM-only',
     'gm-guard'
   );
   return true;
@@ -474,7 +481,9 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
 //     roads, marchingOrder, partyPosition, weather, travelState, hexCols (the
 //     offset board's OWN column count — square-law docs and the 2:1 Faerûn
-//     overview coexist, so it is stored, never derived from gridSize) + the
+//     overview coexist, so it is stored, never derived from gridSize),
+//     miPerHex (the board's OWN miles-per-hex scale — create/carve stamp it,
+//     the overview master carries 24, so it is stored, never derived) + the
 //     mount-fit stamp fitVersion (hexViewMath.js).
 export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'displayName', 'name', 'type', 'gridSize', 'description', 'seed',
@@ -484,7 +493,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'parentHex', 'parentTerrain', 'bgFill', 'rooms',
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
-  'weather', 'travelState', 'fitVersion', 'hexCols',
+  'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',
 ]));
 
 // Returns a plain-English 400 naming EVERY top-level body key outside
@@ -843,6 +852,12 @@ const buildOutdoorMapData = (name, body) => {
     type: body.type ?? 'indoor',
     gridSize,
     hexCols,
+    // Canonical scale stamp (2026-12-08 miPerHex change): an ordinary outdoor
+    // create is always the default 6 mi/hex — the board scale is a stored doc
+    // field the legend renders, NEVER a derived value. World-map docs carry
+    // their published scale instead (carve reads the sections doc; the overview
+    // master/seed/refresh carry 24), so nothing here passthrough-reads the body.
+    miPerHex: DEFAULT_MI_PER_HEX,
     terrain: body.terrain ?? {},
     pois: body.pois ?? [],
     // Generate-terrain seed (SD backlog 2026-11-12): the create builder is a
@@ -1199,6 +1214,11 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     type: 'outdoor',
     gridSize: window.rows,
     hexCols: window.cols,
+    // A carved section keeps the atlas's PUBLISHED scale — the sections doc's
+    // top-level miPerHex (generated from the same master scale as the atlas
+    // file), so a re-generated atlas at a new scale carves docs that follow
+    // the data instead of a stale constant.
+    miPerHex: source.sections.miPerHex,
     terrain: sliced.terrain,
     pois: sliced.pois,
     rivers: sliced.rivers,
@@ -1246,7 +1266,10 @@ export const WORLD_OVERVIEW_MAP_FILE = 'faerun-overview.json';
 
 // The keys the world atlas owns. Every OTHER top-level key of the campaign's
 // existing document is campaign-authored state and carries through untouched.
-const WORLD_OVERVIEW_GEOGRAPHY_KEYS = ['gridSize', 'hexCols', 'terrain', 'pois', 'rivers', 'roads'];
+// miPerHex rides the geography set (2026-12-08 canonical-shape change): the
+// overview's 24 mi/hex scale is published atlas metadata (the master doc
+// carries it), so a refresh re-states it exactly like the terrain it scales.
+const WORLD_OVERVIEW_GEOGRAPHY_KEYS = ['gridSize', 'hexCols', 'miPerHex', 'terrain', 'pois', 'rivers', 'roads'];
 
 router.post('/api/campaigns/:campaign/maps/world-map', asyncHandler((req, res) => {
   const { campaign } = req.params;

@@ -1,5 +1,6 @@
 {
   "type": "outdoor",
+  "miPerHex": 6,
   "displayName": "Chult Jungle",
   "gridSize": 30,
   "terrain": {

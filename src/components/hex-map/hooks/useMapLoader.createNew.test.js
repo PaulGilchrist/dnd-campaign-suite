@@ -30,7 +30,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import useMapLoader from './useMapLoader.js';
-import { DEFAULT_GRID_SIZE, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
+import { DEFAULT_GRID_SIZE, DEFAULT_MI_PER_HEX, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
 import { hexKey } from '../../../services/maps/hexMapUtils.js';
 
 // Fake only the transport seam — config, hexKey, and travelService run real
@@ -70,6 +70,7 @@ const freshPayload = (chars = characters) => ({
     type: 'outdoor',
     gridSize: DEFAULT_GRID_SIZE,
     hexCols: COLS,
+    miPerHex: DEFAULT_MI_PER_HEX,
     terrain: fullPlainsTerrain(),
     pois: [],
     roads: [],

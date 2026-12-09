@@ -39,6 +39,7 @@ const OUTDOOR_DOC = {
     displayName: 'QA Hex Fix',
     gridSize: 30,
     hexCols: 26,
+    miPerHex: 6,
     terrain: { '10,15': 'plains' },
     rivers: [],
     roads: [],

@@ -32,6 +32,7 @@ import { HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
 // for real.
 vi.mock('../../../config/outdoorConfig.js', () => ({
     DEFAULT_GRID_SIZE: 10,
+    DEFAULT_MI_PER_HEX: 6,
     hexColsForSquare: (rows) => Math.max(1, Math.round(rows * Math.sqrt(3) / 2)),
     MIN_ZOOM: 2,
     DEFAULT_TERRAIN: 'plains',
@@ -75,6 +76,7 @@ const settledDoc = (stamps = {}) => ({
     pois: [],
     gridSize: 12,
     hexCols: 10,
+    miPerHex: 6,
     zoom: 3,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,

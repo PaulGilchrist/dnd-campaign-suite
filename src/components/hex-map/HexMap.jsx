@@ -288,6 +288,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         loading, setMapData,
         gridSize, setGridSize,
         hexCols,
+        miPerHex,
         terrain, setTerrain,
         rivers, setRivers,
         roads, setRoads,
@@ -1000,7 +1001,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                                     <line x1="30" y1="3" x2="30" y2="9" stroke="#ccc" strokeWidth="1" />
                                 </svg>
                             </div>
-                            <span className="hex-map-legend-text">1 hex = 6 miles</span>
+                            <span className="hex-map-legend-text">1 hex = {miPerHex} miles</span>
                         </div>
                     </div>
 

@@ -2,6 +2,15 @@
 export const HEX_SIZE = 30; // radius of each hex in SVG pixels
 export const DEFAULT_GRID_SIZE = 30; // default grid is 26×30 hexes (cols × rows)
 
+// Board scale law (2026-12-08 miPerHex canonical-shape change): every outdoor
+// map doc STORES its own `miPerHex` — the map miles one hex spans — because the
+// boards differ (carved Faerûn sections + ordinary maps are 6; the whole-plate
+// faerun-overview is 24). This constant is the create-lane default the server
+// stamps on ordinary outdoor creates and the client stamps on fresh boards;
+// world-map docs carry their published scale instead (sections doc / overview
+// master). NEVER derive a doc's scale from another field — read `miPerHex`.
+export const DEFAULT_MI_PER_HEX = 6;
+
 // Square-board column law (owner ruling 2026-12-08, plan
 // .opencode/plans/hex-offset-rectangular-map.md §5=C): pointy-top hex columns
 // sit √3·size apart and rows 1.5·size apart, so a SQUARE rendered board needs

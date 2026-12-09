@@ -637,7 +637,7 @@ Full overland exploration system with hex-grid mapping, terrain painting, and ov
 - Configurable grid size (30–150 rows; column count derives from rows so the board renders square)
 - Zoom (0.25x–8x) with scroll wheel and pan with bounds clamping
 - Same keyboard camera as the indoor grid: WASD/arrows pan, +/- zoom, Shift for speed, R to refit
-- Compass rose and scale legend ("1 hex = 6 miles")
+- Compass rose and scale legend ("1 hex = N miles" — N is the map document's stored `miPerHex`: 6 for ordinary/carved maps, 24 for the Faerûn world overview)
 - SSE real-time sync of all map state across clients
 
 **Terrain System:**

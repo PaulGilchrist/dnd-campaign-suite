@@ -1,5 +1,6 @@
 {
   "type": "outdoor",
+  "miPerHex": 6,
   "displayName": "Faerûn — Icewind Dale & the Spine",
   "gridSize": 150,
   "hexCols": 130,

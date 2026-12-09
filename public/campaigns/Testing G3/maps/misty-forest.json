@@ -1,5 +1,6 @@
 {
   "type": "outdoor",
+  "miPerHex": 6,
   "displayName": "Misty Forest",
   "gridSize": 30,
   "terrain": {

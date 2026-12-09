@@ -803,6 +803,11 @@ function main() {
     displayName: defs.overview.displayName,
     name: 'faerun-overview',
     type: 'outdoor',
+    // Canonical scale stamp (2026-12-08 miPerHex change): the overview is the
+    // ONE world map published at the strategic 24 mi/hex scale (the atlas and
+    // every carved section are 6) — the doc carries it so the seed copy, the
+    // refresh merge and the board legend all read the field, never a constant.
+    miPerHex: overviewMi,
     gridSize: overviewGrid.hexRows,
     // The overview spans exactly the plate's sampled extent (owner directive
     // 2026-12-08: the excess east water — the old 2:1 pad — is cropped out).

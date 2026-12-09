@@ -33,6 +33,7 @@ import useMapLoader from './useMapLoader.js';
 // state/reducer logic runs for real.
 vi.mock('../../../config/outdoorConfig.js', () => ({
     DEFAULT_GRID_SIZE: 10,
+    DEFAULT_MI_PER_HEX: 6,
     hexColsForSquare: (rows) => Math.max(1, Math.round(rows * Math.sqrt(3) / 2)),
     MIN_ZOOM: 2,
     DEFAULT_TERRAIN: 'plains',
@@ -89,6 +90,7 @@ const loadedMap = () => ({
     pois: [{ name: 'Watchtower' }],
     gridSize: 12,
     hexCols: hexColsForSquare(12),
+    miPerHex: 6,
     zoom: 3,
     panX: PAN_12.x,
     panY: PAN_12.y,
@@ -108,6 +110,7 @@ const savedSnapshot = (overrides = {}) => ({
     displayName: 'Frostpeak Wilderness',
     gridSize: 12,
     hexCols: hexColsForSquare(12),
+    miPerHex: 6,
     terrain: { '1,1': 'hills' },
     rivers: [{ hexes: ['2,2'] }],
     roads: [],
@@ -290,6 +293,7 @@ describe('useMapLoader - API & persistence', () => {
             pois: [{ name: 'Fen Shrine' }],
             gridSize: 14,
             hexCols: hexColsForSquare(14),
+            miPerHex: 6,
             zoom: 4,
             panX: PAN_14.x,
             panY: PAN_14.y,
@@ -339,6 +343,7 @@ describe('useMapLoader - API & persistence', () => {
             displayName: 'The Marshlands',
             gridSize: 14,
             hexCols: hexColsForSquare(14),
+            miPerHex: 6,
             terrain: { '9,9': 'bog', '1,0': 'forest' },
             rivers: [],
             roads: [],
@@ -391,6 +396,7 @@ describe('useMapLoader - API & persistence', () => {
             terrain: { '1,1': 'hills' },
             pois: [],
             gridSize: 12,
+            miPerHex: 6,
             zoom: 1,          // below MIN_ZOOM → view leg must settle to the reset bytes
             panX: 0,
             panY: 0,          // old default pan → centerHexView reset
@@ -413,6 +419,7 @@ describe('useMapLoader - API & persistence', () => {
             displayName: 'Raw Rock',
             gridSize: 12,
             hexCols: 10,
+            miPerHex: 6,
             terrain: { '1,1': 'hills' },
             rivers: [],
             roads: [],

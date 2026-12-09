@@ -1,5 +1,6 @@
 {
   "type": "outdoor",
+  "miPerHex": 6,
   "gridSize": 30,
   "terrain": {
     "0,0": "water",

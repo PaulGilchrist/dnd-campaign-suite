@@ -119,6 +119,9 @@ describe('maps POST /api/campaigns/:campaign/maps/carve', () => {
         expect(doc.type).toBe('outdoor');
         expect(doc.gridSize).toBe(5);
         expect(doc.displayName).toBe('Faerûn — Mini Section');
+        // The carved section keeps the atlas's published scale (the sections
+        // doc's top-level miPerHex — 6 in this fixture and in the real one).
+        expect(doc.miPerHex).toBe(6);
         // Window col 2..5 × row 3..7 (square law: rows 5 → cols 4) → local
         // 0..3 × 0..4, and the doc stores its column count.
         expect(doc.gridSize).toBe(5);
@@ -232,6 +235,7 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
         displayName: 'Faerûn — World Map',
         name: 'faerun-overview',
         type: 'outdoor',
+        miPerHex: 24,
         gridSize: 3,
         terrain: { '0,0': 'forest', '1,1': 'water' },
         hexCols: 5,
@@ -268,6 +272,10 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
             displayName: 'My World Map',
             description: 'Where the party starts',
             gridSize: 9,
+            // A stale scale the atlas owns: the refresh must re-state the
+            // published 24 like it re-states the terrain (miPerHex rides
+            // WORLD_OVERVIEW_GEOGRAPHY_KEYS, 2026-12-08 canonical-shape change).
+            miPerHex: 6,
             terrain: { '0,0': 'desert' },
             pois: [],
             rivers: [],
@@ -291,6 +299,7 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
         // Geography: the stale copy's desert/empty layers are gone, the
         // published atlas content is in.
         expect(doc.gridSize).toBe(3);
+        expect(doc.miPerHex).toBe(24);
         expect(doc.terrain).toEqual(CANONICAL.terrain);
         expect(doc.pois).toEqual(CANONICAL.pois);
         expect(doc.rivers).toEqual(CANONICAL.rivers);
@@ -391,5 +400,30 @@ describe('carveAtlasWindow (pure slice)', () => {
         const sliced = carveAtlasWindow(ATLAS, { col: 10, row: 5, cols: 10, rows: 5 });
         // 'east' runs (11,7)→(12,7): the window col 10..19 × row 5..9 keeps both.
         expect(sliced.roads).toEqual([{ id: 'east', hexes: ['1,2', '2,2'] }]);
+    });
+});
+
+// ─── Published scale content (2026-12-08 miPerHex canonical-shape change) ────
+// The seed hook (seedWorldOverviewMap) copies the master overview doc
+// BYTE-IDENTICAL into every new campaign, and the refresh lane re-states its
+// geography keys from the same file — so the master's stored miPerHex IS the
+// seed/refresh scale stamp. The sections doc's top-level miPerHex is what the
+// carve lane stamps onto carved sections. Both are published repo content;
+// pinned here so a regeneration that drops the field fails the suite instead
+// of shipping docs the legend cannot render.
+describe('published world-map scale content (real files)', () => {
+    it('the master overview doc carries the strategic 24 mi/hex scale', async () => {
+        const fsReal = await vi.importActual('fs');
+        const master = JSON.parse(fsReal.readFileSync('public/data/world-maps/faerun-overview.json', 'utf-8'));
+        expect(master.name).toBe('faerun-overview');
+        expect(master.miPerHex).toBe(24);
+    });
+
+    it('the sections doc publishes the atlas scale (6) and the overview entry (24)', async () => {
+        const fsReal = await vi.importActual('fs');
+        const sections = JSON.parse(fsReal.readFileSync('public/data/world-maps/faerun-sections.json', 'utf-8'));
+        expect(sections.miPerHex).toBe(6);
+        expect(sections.overview.name).toBe('faerun-overview');
+        expect(sections.overview.miPerHex).toBe(24);
     });
 });

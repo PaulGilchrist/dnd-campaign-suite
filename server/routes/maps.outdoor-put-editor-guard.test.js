@@ -50,12 +50,14 @@ const HEX_FILE = `${MAPS_DIR}/north-reach.json`;
 
 // Stored outdoor document as the GET/HexMap loader would hand it out: the
 // builder-created file has NO rivers/weather/draft keys (guard normalization
-// must treat those as empty, not as a delta).
+// must treat those as empty, not as a delta). miPerHex is canonical-shape
+// (2026-12-08): every stored outdoor doc carries its scale.
 const STORED_HEX = {
     displayName: 'North Reach',
     name: 'north-reach',
     type: 'outdoor',
     gridSize: 8,
+    miPerHex: 6,
     terrain: { '0,0': 'plains', '1,0': 'forest' },
     pois: [{ id: 'poi-1', type: 'city', label: 'Village', q: 2, r: 2, visible: true }],
     zoom: 1,
@@ -63,12 +65,13 @@ const STORED_HEX = {
     panY: 0,
 };
 
-// The exact 14-key envelope hex useMapLoader.buildHexEnvelope PUTs.
+// The exact 15-key envelope hex useMapLoader.buildHexEnvelope PUTs.
 function hexEnvelope(overrides = {}) {
     return {
         type: 'outdoor',
         displayName: 'North Reach',
         gridSize: 8,
+        miPerHex: 6,
         terrain: { '0,0': 'plains', '1,0': 'forest' },
         rivers: [],
         roads: [],
@@ -124,6 +127,10 @@ describe('maps PUT outdoor — editor-scope differential', () => {
             ['roads', { roads: [{ id: 'r1', hexes: ['2,2', '3,3'] }] }],
             ['pois', { pois: [] }],
             ['gridSize', { gridSize: 10 }],
+            // miPerHex rides the editor scope (2026-12-08 canonical-shape
+            // change): the board's scale is authored content, so a visitor
+            // MUTATION of it is refused exactly like a terrain paint.
+            ['miPerHex', { miPerHex: 24 }],
         ])('403s a %s delta too (every editor field is GM-only)', async (_field, overrides) => {
             seedHexDoc();
             const res = await request(createTestApp())
@@ -164,6 +171,10 @@ describe('maps PUT outdoor — editor-scope differential', () => {
             expect(saved.panX).toBe(-40);
             expect(saved.travelState).toEqual({ travelMode: 'planning', path: ['9,4', '10,4'] });
             expect(saved.terrain).toEqual(STORED_HEX.terrain); // editor bytes echo unchanged
+            // The scale field rides the visitor lane's honest echo untouched
+            // (2026-12-08 canonical-shape change) — it is NOT in the
+            // party-travel whitelist, it simply carries through the replace.
+            expect(saved.miPerHex).toBe(6);
             expect(publishedEvents.some(e => e.key === 'map-data-test-campaign-north-reach')).toBe(true);
         });
 
@@ -222,6 +233,23 @@ describe('maps PUT outdoor — editor-scope differential', () => {
             expect(saved.terrain).toEqual(painted);
             expect(saved.rivers).toEqual(['3,3', '4,3']);
             expect(saved.gridSize).toBe(9);
+        });
+
+        // Criterion 4 (2026-12-08 miPerHex canonical-shape change): the GM
+        // editor's whole-doc PUT round-trips the scale field — the envelope
+        // carries it, the unknown-top-level-key guard admits it (it is in
+        // MAP_DOC_TOP_LEVEL_KEYS), and the replace persists it.
+        it('round-trips miPerHex on the whole-doc PUT (no 400, persists the scale)', async () => {
+            seedHexDoc();
+            const res = await request(createTestApp())
+                .put('/api/campaigns/test-campaign/maps/north-reach')
+                .set('Host', 'localhost')
+                .send(hexEnvelope({ panX: -20, miPerHex: 24 }));
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(HEX_FILE));
+            expect(saved.miPerHex).toBe(24);
+            expect(saved.panX).toBe(-20);
         });
     });
 });

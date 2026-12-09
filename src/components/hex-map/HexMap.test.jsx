@@ -118,6 +118,10 @@ function makeMapLoader(overrides = {}) {
     const merged = {
         loading: false, mapData: null, setMapData: vi.fn(),
         gridSize: 30, setGridSize: vi.fn(),
+        // miPerHex is the DOCUMENT's stored scale (2026-12-08 canonical-shape
+        // change) — the mock mirrors the loader contract (stored value; 6 is
+        // the create-lane default, the overview fixture rides 24).
+        miPerHex: 6,
         terrain: {}, setTerrain: vi.fn(),
         rivers: [], setRivers: vi.fn(),
         roads: [], setRoads: vi.fn(),
@@ -254,6 +258,16 @@ describe('HexMap', () => {
         expect(screen.queryByText('Loading map...')).not.toBeInTheDocument();
         expect(mapSvg()).toBeInTheDocument();
         expect(screen.getByText('1 hex = 6 miles')).toBeInTheDocument();
+    });
+
+    // miPerHex canonical-shape change (2026-12-08): the legend chip renders the
+    // ACTIVE map's stored scale — the faerun-overview board (24 mi/hex) must
+    // never keep the old hardcoded 6 copy.
+    it('renders the legend scale from the document miPerHex (24 on the world overview)', () => {
+        useMapLoader.mockReturnValue(makeMapLoader({ miPerHex: 24 }));
+        renderMap();
+        expect(screen.getByText('1 hex = 24 miles')).toBeInTheDocument();
+        expect(screen.queryByText('1 hex = 6 miles')).not.toBeInTheDocument();
     });
 
     // ── Read-only description panel (backlog 2026-10-26; indoor twin pinned

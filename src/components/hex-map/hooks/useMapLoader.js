@@ -7,7 +7,7 @@ import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FI
 import { getDailyHexBudget } from '../../../services/campaign/travelService.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { isDeterministicSaveRejection, mapSaveFailureCopy } from '../../../services/maps/mapSaveFailure.js';
-import { DEFAULT_GRID_SIZE, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
+import { DEFAULT_GRID_SIZE, DEFAULT_MI_PER_HEX, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
 
 // Coalescing window for the autosave chokepoint (mirrors the indoor lane's
 // AUTOSAVE_DEBOUNCE_MS in src/components/map/hooks/useMapLoader.js).
@@ -42,12 +42,17 @@ const docKey = (campaignName, mapName) => `${campaignName}\u0000${mapName}`;
 // outdoor emitted six no-op PUTs per open; 2026-11-12 VX follow-up: adoption +
 // view-reset used to be seeded ADOPTED, leaving the post-flip view-normalize
 // pass to re-dirty the just-seeded baseline — a separate write per mount leg).
-function buildHexEnvelope({ displayName, gridSize, hexCols, terrain, rivers, roads, pois, zoom, panX, panY, marchingOrder, partyPosition, weather, travelState }, carriedStamp) {
+// miPerHex is a stored doc field the board never authors (2026-12-08 canonical-
+// shape change): it rides every envelope like hexCols — load adopts the stored
+// bytes, fresh creates stamp the config default — so the whole-doc replace can
+// never drop the scale the legend renders.
+function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, rivers, roads, pois, zoom, panX, panY, marchingOrder, partyPosition, weather, travelState }, carriedStamp) {
     return {
         type: 'outdoor',
         displayName,
         gridSize,
         hexCols,
+        miPerHex,
         terrain,
         rivers,
         roads,
@@ -128,6 +133,7 @@ function buildStoredEnvelope(existing) {
         displayName: existing.displayName,
         gridSize: existing.gridSize,
         hexCols: existing.hexCols,
+        miPerHex: existing.miPerHex,
         terrain: existing.terrain,
         rivers: existing.rivers,
         roads: existing.roads,
@@ -285,6 +291,11 @@ function applyExistingMap(existing, mapName, characters, ctx) {
     ctx.setMapData(existing);
     ctx.setGridSize(loadedGridSize);
     ctx.setHexCols(loadedHexCols);
+    // Direct read — every stored outdoor doc carries miPerHex (the 2026-12-08
+    // cold migration stamped all of them; every producer stamps new ones), so
+    // there is deliberately NO fallback here: a doc missing the field renders
+    // the legend's undefined rather than inventing a scale (no-legacy law).
+    ctx.setMiPerHex(existing.miPerHex);
     ctx.setTerrain(loadedTerrain);
     ctx.setRivers(loadedRivers);
     ctx.setRoads(loadedRoads);
@@ -348,6 +359,10 @@ function buildInitialMapData(characters) {
         type: 'outdoor',
         gridSize: DEFAULT_GRID_SIZE,
         hexCols: newCols,
+        // Fresh boards are the create-lane default scale (the server's outdoor
+        // create builder stamps the same shared constant, so the create-via-PUT
+        // body and a POST-created doc can never disagree).
+        miPerHex: DEFAULT_MI_PER_HEX,
         terrain: initialTerrain,
         pois: [],
         roads: [],
@@ -372,6 +387,7 @@ function renderFreshMap(mapName, characters, ctx) {
     ctx.setTerrain(initialTerrain);
     ctx.setGridSize(DEFAULT_GRID_SIZE);
     ctx.setHexCols(newData.hexCols);
+    ctx.setMiPerHex(newData.miPerHex);
     ctx.setMarchingOrder(initialOrder);
     ctx.setPartyPosition(initialPartyPos);
     ctx.setZoom(MIN_ZOOM);
@@ -407,6 +423,7 @@ function renderFreshMap(mapName, characters, ctx) {
             displayName: mapName,
             gridSize: DEFAULT_GRID_SIZE,
             hexCols: hexColsForSquare(DEFAULT_GRID_SIZE),
+            miPerHex: newData.miPerHex,
             terrain: initialTerrain,
             rivers: [],
             roads: [],
@@ -500,6 +517,11 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     // hex-offset-rectangular-map.md §5=C) — read from the doc, never derived
     // from gridSize, so square-law docs and the 2:1 Faerûn overview coexist.
     const [hexCols, setHexCols] = useState(() => hexColsForSquare(DEFAULT_GRID_SIZE));
+    // The held document's OWN miles-per-hex scale (2026-12-08 canonical-shape
+    // change) — same law as hexCols: stored, load-adopted, never derived. The
+    // create-lane default seeds the fresh-board slot until a load claims the
+    // doc's own value (the legend renders this state).
+    const [miPerHex, setMiPerHex] = useState(DEFAULT_MI_PER_HEX);
     const [terrain, setTerrain] = useState({});
     const [rivers, setRivers] = useState([]);
     const [roads, setRoads] = useState([]);
@@ -797,7 +819,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
 
         const ctx = {
             campaignName,
-            setMapData, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois,
+            setMapData, setGridSize, setHexCols, setMiPerHex, setTerrain, setRivers, setRoads, setPois,
             setZoom, setPanX, setPanY, setWeather, setTravelInit,
             setMarchingOrder, setPartyPosition, setLoading, setHeldFitVersion,
             hexMapDisplayNameRef, needsResetViewRef, hexMapNameRef,
@@ -885,6 +907,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
             displayName: hexMapDisplayNameRef.current,
             gridSize,
             hexCols,
+            miPerHex,
             terrain,
             rivers,
             roads,
@@ -939,7 +962,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         saveRetryRef.current = 0;
         setSaveRetryExhausted(false);
         armQueuedFlush(HEX_AUTOSAVE_DEBOUNCE_MS);
-    }, [campaignName, mapName, loading, terrain, rivers, roads, pois, gridSize, hexCols, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
+    }, [campaignName, mapName, loading, terrain, rivers, roads, pois, gridSize, hexCols, miPerHex, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
 
     // Unmount: flush the last document once (SPA navigation) and stop the
     // retry ladder — a timer must never fire into a dead board. `force`
@@ -976,6 +999,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         loading, mapData, setMapData,
         gridSize, setGridSize,
         hexCols, setHexCols,
+        miPerHex,
         terrain, setTerrain,
         rivers, setRivers,
         roads, setRoads,

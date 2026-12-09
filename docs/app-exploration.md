@@ -225,8 +225,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-08 (run BY):** Legend chip still hardcodes `1 hex = 6 miles` on the faerun-overview (visible bottom-right at fit zoom). The world-map anchor section already lists this as a known cosmetic follow-up (wrong copy if the overview is 24 mi/hex) — kept here only so the implement workflow sees it next to the BY observations; do NOT re-file as a bug.
-
 
 
 

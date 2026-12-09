@@ -2,6 +2,7 @@
   "displayName": "Faerûn — World Map",
   "name": "faerun-overview",
   "type": "outdoor",
+  "miPerHex": 24,
   "gridSize": 87,
   "hexCols": 116,
   "terrain": {
