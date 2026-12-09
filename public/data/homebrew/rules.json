@@ -165,6 +165,21 @@
       }
     },
     {
+      "id": "travel-fatigue",
+      "name": "Travel Fatigue",
+      "category": "exploration",
+      "enabled": false,
+      "origin": "House rule: travel fatigue — a day of hard overland travel exacts a full day of rest",
+      "description": "A day of hard travel is not repaid by a night's sleep. Under this rule, the rest a character needs to gain the benefits of a full (long) rest depends on how far the day's travel pushed them.\n\nThe trigger. If a character travels 4 or more hours in a single day, they are fatigued from the road. Only overland travel counts toward the threshold — marching, riding, wagon, or ship travel, counted in hours on the road between places. Combat and dungeon exploration do not count unless the GM rules that they do.\n\nThe consequence. After a day of 4 or more hours of travel, the character gains no long-rest benefits — no restored hit points, no regained spell slots, no recovered Hit Dice, and no features that recharge on a long rest — from any rest shorter than 24 hours. They may sleep, keep watch, and make a night of it, but the benefits do not arrive until a full 24-hour rest is complete.\n\nThe 24-hour rest. The full 24 hours must be spent resting: no travel and no combat during it. The GM rules on interruptions such as taking watch or being attacked.\n\nShort rests are unaffected. A fatigued character may still take short rests as normal — they restore Hit Dice and short-rest features — but a short rest never substitutes for the long rest this rule requires.\n\nClearing the fatigue. Completing a 24-hour rest clears it. On any later day with less than 4 hours of travel, a normal long rest (at least 8 hours, once per 24 hours, per the core rules) is sufficient again. If the character travels 4 or more hours again before completing a 24-hour rest, the requirement stands.\n\nWho is affected. The rule is per character — each character tracks their own travel hours. Companions who did not travel (who stayed at camp, for example) rest normally.\n\nRelationship to exhaustion. This rule is separate from, and additive to, exhaustion and forced-march rules — it does not replace them.",
+      "params": {
+        "travelHoursThreshold": 4,
+        "requiredFullRestHours": 24,
+        "standardLongRestHours": 8,
+        "shortRestsUnaffected": true,
+        "perCharacter": true
+      }
+    },
+    {
       "id": "class-restrictions",
       "name": "Class Restrictions",
       "category": "character-creation",
