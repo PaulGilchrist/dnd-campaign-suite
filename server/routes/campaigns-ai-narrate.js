@@ -1,13 +1,14 @@
 /**
- * Combat narration lane (combat-narration Phase 1, owner decision 2026-12-07).
+ * Spoken narration lane (combat-narration Phase 1, owner decision 2026-12-07;
+ * travel extension per the travel-narration plan, 2026-12-09 program).
  *
  * POST /api/campaigns/:campaign/ai/narrate { event }
- *   One validated combat event → ONE spoken sentence from the local model,
- *   for the initiative tracker's per-client narration. EPHEMERAL: nothing is
- *   logged, applied, or stored (contrast: referee/director/world propose
- *   actions that ride gated lanes and audit rows). The client falls back to
- *   its deterministic template sentence on ANY failure — the table never
- *   stalls on the model.
+ *   One validated combat OR travel event → ONE spoken sentence from the local
+ *   model, for the per-client narration (initiative tracker + travel panel).
+ *   EPHEMERAL: nothing is logged, applied, or stored (contrast:
+ *   referee/director/world propose actions that ride gated lanes and audit
+ *   rows). The client falls back to its deterministic template sentence on
+ *   ANY failure — the table never stalls on the model.
  *
  * AUTHORITY EXCEPTION — this route answers EVERY origin, unlike its sibling
  * AI lanes (campaigns-ai.js §12: localhost/the-GM only). Narration is a
@@ -25,8 +26,17 @@ import { aiConfigLive, askNarrator } from '../services/ai/index.js';
 const router = express.Router();
 
 const NARRATE_NAME_MAX = 120;
-const NARRATE_TYPES = ['round', 'turn', 'damage', 'healing', 'spell', 'deathSave', 'encounter'];
+// Combat types first (Phase 1 bytes), then the travel family (the
+// travel-narration plan §2 joins the SAME allowlist). `route`/`challenge` are
+// plan-sanctioned stubs for the route-choices / events-expansion plans: the
+// validator accepts them now, their log seams arrive with those plans.
+const NARRATE_TYPES = [
+    'round', 'turn', 'damage', 'healing', 'spell', 'deathSave', 'encounter',
+    'advance', 'terrain', 'weather', 'event', 'route', 'challenge', 'camp', 'arrival',
+];
 const DEATH_SAVE_RESULTS = new Set(['stable', 'dead', 'removed']);
+const TRAVEL_EVENT_PHASES = new Set(['triggered', 'accepted']);
+const CHALLENGE_PHASES = new Set(['opened', 'resolved']);
 
 function nameField(v) {
     return typeof v === 'string' && v.trim().length > 0 && v.trim().length <= NARRATE_NAME_MAX ? v.trim() : null;
@@ -118,6 +128,98 @@ function encounterEvent(raw) {
     return event;
 }
 
+// ── Travel family (travel-narration plan §2) — same laws as the combat
+// validators above: one small function each, canonical shape or null, names
+// over the cap REFUSED (never truncated). Legs mirror the client builders in
+// src/services/ui/narrationService.js (travelNarrationStep) exactly.
+
+function advanceEvent(raw) {
+    const event = { type: 'advance' };
+    const terrain = nameField(raw.terrain);
+    if (terrain) event.terrain = terrain;
+    return event;
+}
+
+function terrainEvent(raw) {
+    // A terrain-change line WITHOUT the new terrain says nothing — refuse.
+    const terrain = nameField(raw.terrain);
+    if (!terrain) return null;
+    const event = { type: 'terrain', terrain };
+    const fromTerrain = nameField(raw.fromTerrain);
+    if (fromTerrain) event.fromTerrain = fromTerrain;
+    return event;
+}
+
+function weatherEvent(raw) {
+    const event = { type: 'weather' };
+    const weather = nameField(raw.weather);
+    if (weather) event.weather = weather;
+    return event;
+}
+
+function travelEvent(raw) {
+    if (!TRAVEL_EVENT_PHASES.has(raw.phase)) return null;
+    const event = { type: 'event', phase: raw.phase };
+    const eventType = nameField(raw.eventType);
+    if (eventType) event.eventType = eventType;
+    const eventTitle = nameField(raw.eventTitle);
+    if (eventTitle) event.eventTitle = eventTitle;
+    const terrain = nameField(raw.terrain);
+    if (terrain) event.terrain = terrain;
+    return event;
+}
+
+function routeEvent(raw) {
+    const routeName = nameField(raw.routeName);
+    return routeName ? { type: 'route', routeName } : null;
+}
+
+function challengeEvent(raw) {
+    if (!CHALLENGE_PHASES.has(raw.phase)) return null;
+    const event = { type: 'challenge', phase: raw.phase };
+    const title = nameField(raw.title);
+    if (title) event.title = title;
+    return event;
+}
+
+function campEvent(raw) {
+    const event = { type: 'camp' };
+    const terrain = nameField(raw.terrain);
+    if (terrain) event.terrain = terrain;
+    const weather = nameField(raw.weather);
+    if (weather) event.weather = weather;
+    return event;
+}
+
+function arrivalEvent(raw) {
+    const event = { type: 'arrival' };
+    const terrain = nameField(raw.terrain);
+    if (terrain) event.terrain = terrain;
+    return event;
+}
+
+// Type → validator dispatch table (complexity-ceiling law: one small validator
+// function each, the switch stays a lookup). A Map — not an object literal —
+// so a hostile `type` like 'toString' can never ride the prototype chain into
+// a "validator". Unknown types answer null.
+const NARRATE_VALIDATORS = new Map([
+    ['round', roundEvent],
+    ['turn', turnEvent],
+    ['damage', damageEvent],
+    ['healing', healingEvent],
+    ['spell', spellEvent],
+    ['deathSave', deathSaveEvent],
+    ['encounter', encounterEvent],
+    ['advance', advanceEvent],
+    ['terrain', terrainEvent],
+    ['weather', weatherEvent],
+    ['event', travelEvent],
+    ['route', routeEvent],
+    ['challenge', challengeEvent],
+    ['camp', campEvent],
+    ['arrival', arrivalEvent],
+]);
+
 /**
  * Validate + normalize the client's event descriptor into the ONE canonical
  * shape (unknown fields dropped — no-legacy law) or null on any violation.
@@ -125,16 +227,8 @@ function encounterEvent(raw) {
 export function validateNarrateEvent(body) {
     const raw = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
     if (!raw) return null;
-    switch (raw.type) {
-        case 'round': return roundEvent(raw);
-        case 'turn': return turnEvent(raw);
-        case 'damage': return damageEvent(raw);
-        case 'healing': return healingEvent(raw);
-        case 'spell': return spellEvent(raw);
-        case 'deathSave': return deathSaveEvent(raw);
-        case 'encounter': return encounterEvent(raw);
-        default: return null;
-    }
+    const validate = NARRATE_VALIDATORS.get(raw.type);
+    return validate ? validate(raw) : null;
 }
 
 router.post('/api/campaigns/:campaign/ai/narrate', async (req, res) => {

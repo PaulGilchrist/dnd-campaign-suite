@@ -1,11 +1,13 @@
-// Combat narration hook (Phase 1+2, owner decisions 2026-12-07) — owns the
+// Spoken narration hook (combat Phase 1+2, owner decisions 2026-12-07; travel
+// extension per the travel-narration plan, 2026-12-09 program) — owns the
 // per-client narration mode, the shared-SSE event fan-in, the AI-lane call
 // with its template fallback, and the voice output: OS TTS mode speaks
 // templates through speechSynthesis; AI TTS mode speaks AI/template lines
 // through the Kokoro engine (ttsEngine) with a per-line OS-voice degradation.
 // Pure logic lives in src/services/ui/narrationService.js; the voice engine
 // in src/services/ui/ttsEngine.js; the control UI is
-// src/components/initiative/NarrationControl.jsx.
+// src/components/initiative/NarrationControl.jsx (shared by the initiative
+// tracker AND the travel panel via its `scope` prop — one global mode).
 //
 // Laws honored here:
 //  - ONE shared SSE connection per campaign: subscribeToSSE only (never
@@ -40,6 +42,8 @@ import {
     createNarrationQueue,
     narrateEventFromLogEntry,
     narrateSeamsFromCombatSummary,
+    travelNarrationStep,
+    FRESH_TRAVEL_DENSITY,
     buildTemplateSentence,
     sanitizeAiLine,
     isBoardClearLogEntry,
@@ -76,22 +80,50 @@ function speakWithOsVoice(text) {
 }
 
 // log-* frames: one entry → at most one descriptor. data null = the log was
-// cleared — the table reset, pending narration retires. A `Combat board
-// cleared:` audit row (any of the three board-wipe producers) is a retire
-// point too: the initiative Clear re-bakes the 15-PC skeleton, so the
-// combatSummary seam never shows an empty board — this row is the cancel
-// signal the log lane carries (run BT law). The row itself stays silent.
-function narrateLogFrame(event, queue) {
+// cleared — the table reset, pending narration retires (travel density state
+// reseeds with it). A `Combat board cleared:` audit row (any of the three
+// board-wipe producers) is a retire point too: the initiative Clear re-bakes
+// the 15-PC skeleton, so the combatSummary seam never shows an empty board —
+// this row is the cancel signal the log lane carries (run BT law). The row
+// itself stays silent. Travel rows (type:'travel') ride the travel seam —
+// the density law owns their gate; every other narratable row is the combat
+// set (narrateEventFromLogEntry).
+function narrateLogFrame(event, queue, travelSeams) {
     if (event.data === null) {
         queue.cancelAll();
+        travelSeams.reset();
         return;
     }
     if (isBoardClearLogEntry(event.data)) {
         queue.cancelAll();
         return;
     }
+    if (event.data && typeof event.data === 'object' && event.data.type === 'travel') {
+        travelSeams.handle(event.data);
+        return;
+    }
     const descriptor = narrateEventFromLogEntry(event.data);
     if (descriptor) queue.push(descriptor);
+}
+
+// Travel log rows → spoken descriptors through the pure density step
+// (narrationService.travelNarrationStep). The hook owns the state bag; the
+// closure is recreated on every subscribe, so (re)enabling mid-trip seeds the
+// terrain memory fresh — the travel analog of the combatSummary
+// LIVE-FRAMES-ONLY law. `reset()` is the retire seam (log clear / campaign
+// swap / map deactivate).
+function createTravelSeams(queue) {
+    let state = FRESH_TRAVEL_DENSITY;
+    return {
+        handle(entry) {
+            const step = travelNarrationStep(state, entry);
+            state = step.state;
+            for (const descriptor of step.events) queue.push(descriptor);
+        },
+        reset() {
+            state = FRESH_TRAVEL_DENSITY;
+        },
+    };
 }
 
 // combatSummary frames → round/turn seams, carrying the LIVE-FRAMES-ONLY
@@ -223,12 +255,21 @@ export default function useNarration(campaignName) {
     useEffect(() => {
         if (!campaignName || mode === 'off') return undefined;
         const combatSummarySeams = createCombatSummarySeams(queue);
+        const travelSeams = createTravelSeams(queue);
         return subscribeToSSE(campaignName, (event) => {
             const key = typeof event?.key === 'string' ? event.key : '';
             if (key.startsWith('log-')) {
-                narrateLogFrame(event, queue);
+                narrateLogFrame(event, queue, travelSeams);
             } else if (key === `change-${campaignName}-combatSummary`) {
                 combatSummarySeams(event.data);
+            } else if (key === `map-activate-${campaignName}` && event.data?.activeMap === null) {
+                // Map-deactivate retire (plan §4): the journey's map is gone
+                // (deactivated or deleted) — pending narration retires (the
+                // combat board-clear analog) and the travel density law
+                // reseeds for the next trip. Activation frames carry a
+                // non-null activeMap and never retire.
+                queue.cancelAll();
+                travelSeams.reset();
             }
         });
     }, [campaignName, mode, queue]);

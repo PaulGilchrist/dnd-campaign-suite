@@ -1,11 +1,14 @@
-// NarrationControl (Phase 1+2) — presentation only: the three-state cycle
-// (off → os → ai → off), the icon/aria/title face per mode, the honest
-// AI-unreachable down-face, the Phase 2 engine face in the AI-mode title,
-// the AI-only gear popover (endpoint/voice prefs — persisted on Save, which
-// re-runs the engine probe; no validation fetches on keystrokes), and the INERT DEFAULT (a bare render
+// NarrationControl (Phase 1+2 + travel extension) — presentation only: the
+// three-state cycle (off → os → ai → off), the icon/aria/title face per mode,
+// the honest AI-unreachable down-face, the Phase 2 engine face in the AI-mode
+// title, the AI-only gear popover (endpoint/voice prefs — persisted on Save,
+// which re-runs the engine probe; no validation fetches on keystrokes), the
+// INERT DEFAULT (a bare render
 // outside a NarrationProvider — e.g. Initiative unit tests — shows an OFF
 // button that does nothing; the audio lane only exists where a provider
-// mounts). The hook contract behind the provider is mocked; useNarration.test
+// mounts), and the travel-scope testids (the plan's Discoverability contract:
+// the SAME shared component the travel panel renders — one global mode).
+// The hook contract behind the provider is mocked; useNarration.test
 // .js and ttsEngine.test.js own the behavior behind the fields.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -20,13 +23,13 @@ const GEAR_LABEL = 'Narration voice settings';
 
 // The mode button is the one carrying aria-pressed; the gear carries
 // aria-expanded — a stable discriminator when AI mode renders both.
-function renderWith(mode, extra = {}) {
+function renderWith(mode, extra = {}, scope) {
     const setNarrationMode = vi.fn();
     const probeTtsEngine = vi.fn();
     useNarration.mockReturnValue({ mode, setNarrationMode, aiReady: null, probeTtsEngine, ...extra });
     const rendered = render(
         <NarrationProvider campaignName='test-campaign'>
-            <NarrationControl />
+            <NarrationControl {...(scope ? { scope } : {})} />
         </NarrationProvider>
     );
     const buttons = screen.getAllByRole('button');
@@ -197,5 +200,56 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
         expect(screen.getByLabelText('Engine endpoint')).toBeTruthy();
         fireEvent.click(gear);
         expect(screen.queryByLabelText('Engine endpoint')).toBeNull();
+    });
+});
+
+describe('NarrationControl — travel scope (shared component, plan §Discoverability)', () => {
+    it('the wrap carries the travel-narration-control testid', () => {
+        const { unmount } = renderWith('off', {}, 'travel');
+        expect(screen.getByTestId('travel-narration-control')).toBeTruthy();
+        unmount();
+    });
+
+    it.each(['off', 'os', 'ai'])('the mode button carries travel-narration-mode-%s', (mode) => {
+        const { unmount } = renderWith(mode, {}, 'travel');
+        expect(screen.getByTestId(`travel-narration-mode-${mode}`)).toBeTruthy();
+        unmount();
+    });
+
+    it('the honest AI-unreachable face swaps the button testid to narration-ai-off-face', () => {
+        const { button, unmount } = renderWith('ai', { aiReady: false }, 'travel');
+        expect(screen.getByTestId('narration-ai-off-face')).toBe(button);
+        // The mode stays readable via the class + aria (the testid swaps).
+        expect(button.className).toContain('narration-mode-ai');
+        expect(button).toHaveAttribute('aria-pressed', 'true');
+        unmount();
+    });
+
+    it('a healthy AI mode keeps the mode testid (no swap)', () => {
+        const { unmount } = renderWith('ai', { aiReady: true }, 'travel');
+        expect(screen.queryByTestId('narration-ai-off-face')).toBeNull();
+        expect(screen.getByTestId('travel-narration-mode-ai')).toBeTruthy();
+        unmount();
+    });
+
+    it('the travel face cycles the SAME global mode (one place to set it)', () => {
+        const { button, setNarrationMode, unmount } = renderWith('off', {}, 'travel');
+        fireEvent.click(button);
+        expect(setNarrationMode).toHaveBeenCalledWith('os');
+        unmount();
+        const os = renderWith('os', {}, 'travel');
+        fireEvent.click(os.button);
+        expect(os.setNarrationMode).toHaveBeenCalledWith('ai');
+        os.unmount();
+    });
+
+    it('the combat scope ships NO testids (Phase 1 surface byte-unchanged)', () => {
+        const { button, unmount } = renderWith('off');
+        expect(button).not.toHaveAttribute('data-testid');
+        expect(screen.queryByTestId('travel-narration-control')).toBeNull();
+        unmount();
+        const ai = renderWith('ai', { aiReady: false });
+        expect(ai.button).not.toHaveAttribute('data-testid');
+        ai.unmount();
     });
 });

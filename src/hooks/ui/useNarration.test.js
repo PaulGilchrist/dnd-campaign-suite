@@ -496,4 +496,146 @@ describe('useNarration', () => {
         expect(stopCurrentSpeech).toHaveBeenCalled();
         expect(window.speechSynthesis.cancel).toHaveBeenCalled();
     });
+
+    // ── Travel narration (travel-narration plan, 2026-12-09 program) ───────
+
+    const travelRow = (n, extra) => ({
+        key: `log-${CAMPAIGN}-${n}`,
+        data: { type: 'travel', terrain: 'plains', weather: 'Clear', ...extra },
+    });
+    const spokenLines = () => window.speechSynthesis.speak.mock.calls.map(([u]) => u.text);
+
+    it('travel advances ride the density law: terrain entry, held hexes, every-3rd seam', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+
+        // First advance — terrain memory seeds, entry line speaks.
+        act(() => handler()(travelRow(1, { action: 'advance' })));
+        await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
+
+        // Two more plains hexes hold (the density law).
+        act(() => handler()(travelRow(2, { action: 'advance' })));
+        act(() => handler()(travelRow(3, { action: 'advance' })));
+        await act(async () => { await Promise.resolve(); });
+        expect(spokenLines()).toHaveLength(1);
+
+        // The 3rd plain advance speaks.
+        act(() => handler()(travelRow(4, { action: 'advance' })));
+        await vi.waitFor(() => expect(spokenLines()).toEqual([
+            'You cross into the plains.',
+            'You press on across the plains.',
+        ]));
+    });
+
+    it('a terrain change mid-march speaks immediately (from→to)', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => handler()(travelRow(1, { action: 'advance' })));
+        await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
+        act(() => handler()(travelRow(2, { action: 'advance', terrain: 'forest' })));
+        await vi.waitFor(() => expect(spokenLines()).toEqual([
+            'You cross into the plains.',
+            'The plains gives way to forest.',
+        ]));
+    });
+
+    it('advance_with_event / event_accept / camp / arrival / weather always speak', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => {
+            handler()(travelRow(1, { action: 'advance_with_event', eventType: 'combat', eventTitle: 'Wolves on the Hunt' }));
+            handler()(travelRow(2, { action: 'event_accept', eventType: 'npc', eventTitle: 'Travelling Merchant' }));
+            handler()(travelRow(3, { action: 'camp', weather: 'Storm' }));
+            handler()(travelRow(4, { action: 'extreme_weather', weather: 'Extreme' }));
+            handler()(travelRow(5, { action: 'arrived' }));
+        });
+        await vi.waitFor(() => expect(spokenLines()).toEqual([
+            'Something stirs on the road: Wolves on the Hunt.',
+            'The party rises to meet it: Travelling Merchant.',
+            'You make camp.',
+            'Extreme weather halts the journey.',
+            'You reach your destination.',
+        ]));
+    });
+
+    it('non-seam travel rows (skip/reroll/forced_march) are silence', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => {
+            handler()(travelRow(1, { action: 'event_skip' }));
+            handler()(travelRow(2, { action: 'event_reroll' }));
+            handler()(travelRow(3, { action: 'forced_march' }));
+        });
+        await act(async () => { await Promise.resolve(); });
+        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+    });
+
+    it('travel speech and combat speech share the lane without interference', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => {
+            handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } });
+            handler()(travelRow(2, { action: 'advance' }));
+            handler()({ key: `log-${CAMPAIGN}-3`, data: { type: 'spell', characterName: 'Gandalf', spellName: 'Shield' } });
+        });
+        await vi.waitFor(() => expect(spokenLines()).toEqual([
+            'Thorin takes 8 damage.',
+            'You cross into the plains.',
+            'Gandalf casts Shield.',
+        ]));
+    });
+
+    it('AI mode speaks travel descriptors through the narrate lane', async () => {
+        askAiNarrate.mockResolvedValue({ ok: true, text: 'The road bends toward the hills.' });
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('ai'));
+        act(() => handler()(travelRow(1, { action: 'advance', terrain: 'hills' })));
+        await vi.waitFor(() => expect(askAiNarrate).toHaveBeenCalledWith({
+            campaignName: CAMPAIGN,
+            event: { type: 'terrain', terrain: 'hills' },
+            aiConfig: null,
+        }));
+        await vi.waitFor(() => expect(spokenLines()).toEqual(['The road bends toward the hills.']));
+    });
+
+    it('a map-deactivate frame retires pending travel narration + reseeds the density law', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        // A queued travel line + the deactivate frame in the SAME tick — the
+        // retire wins (the board-clear analog).
+        act(() => {
+            handler()(travelRow(1, { action: 'advance' }));
+            handler()({ key: `map-activate-${CAMPAIGN}`, data: { activeMap: null } });
+        });
+        await act(async () => { await Promise.resolve(); });
+        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+        // Reseeded: the next trip's first advance speaks the entry line again
+        // (no stale terrain memory from the retired trip).
+        act(() => handler()(travelRow(2, { action: 'advance', terrain: 'forest' })));
+        await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the forest.']));
+    });
+
+    it('a map-ACTIVATE frame never retires (only the null/deactivate seam)', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => {
+            handler()({ key: `map-activate-${CAMPAIGN}`, data: { activeMap: 'wilds' } });
+            handler()(travelRow(1, { action: 'advance' }));
+        });
+        await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
+    });
+
+    it('a log-clear frame retires travel narration AND reseeds the density law', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => {
+            handler()(travelRow(1, { action: 'advance' }));
+            handler()({ key: `log-${CAMPAIGN}-2`, data: null });
+        });
+        await act(async () => { await Promise.resolve(); });
+        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+        // Reseeded after the table reset: same terrain speaks the entry line.
+        act(() => handler()(travelRow(3, { action: 'advance' })));
+        await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
+    });
 });

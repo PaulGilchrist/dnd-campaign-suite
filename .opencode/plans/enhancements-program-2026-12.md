@@ -20,8 +20,8 @@
   Status: planned
 - [ ] **3. `travel-events-expansion.md`** — real travel encounter mechanics: one skill-challenge mechanic with puzzle/chase/social/hazard/set-piece skins, player-side approach rolls, per-campaign dedupe ledger + seeded re-skinning, GM Provoke Event button.
   Status: planned
-- [ ] **4. `travel-narration.md`** — spoken travel narration: extend the combat-narration lane (OS voice / local AI / Kokoro TTS, per-client, ephemeral) to travel seams with an anti-chatter density law.
-  Status: planned
+- [x] **4. `travel-narration.md`** — spoken travel narration: extend the combat-narration lane (OS voice / local AI / Kokoro TTS, per-client, ephemeral) to travel seams with an anti-chatter density law.
+  Status: shipped 2026-12-10 (one global mode across tracker + travel panel; density = terrain change or every 3rd plain advance; route/challenge descriptor kinds stubbed for plans 2–3). Sources: `src/services/ui/narrationService.js`, `src/hooks/ui/useNarration.js`, `src/components/initiative/NarrationControl.jsx`+`.css`, `src/components/hex-map/TravelPanel.jsx`, `server/routes/campaigns-ai-narrate.js`, `server/services/ai/promptBuilder.js`. Coverage: `docs/app-exploration.md` → "TRAVEL-NARRATION completion depth seeds". Evidence: `tests/e2e/screenshots/travel-narration-2026-12/` (01–04) + live Playwright/curl rides in `.opencode/plans/travel-narration.md` implementation log.
 - [ ] **5. `map-campaign-weave.md`** — map as story hub: POI ↔ settlement/quest/NPC/faction bindings (GM), player read-only popovers, quest status pins, journey-so-far trail + big-picture view.
   Status: planned
 - [ ] **6. `player-experience-polish.md`** — non-map: audit + polish of player-moment surfaces (save/death/concentration prompts, sheet cockpit on phones, your-turn cue), optional "Previously…" session-ritual card.

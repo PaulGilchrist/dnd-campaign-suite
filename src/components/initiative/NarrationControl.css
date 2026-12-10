@@ -1,11 +1,15 @@
-/* Combat narration control (Phase 1, owner decision 2026-12-07) — the
-   initiative-header cycle button. Tokens mirror the in-tracker
-   .tv-toggle-button (Initiative.css:1246) for app consistency; the active
-   gold matches the tv-toggle-on treatment. .narration-ai-down is the honest
-   AI-unreachable face: still active, but error-toned — template lines will
-   speak (the tooltip names it). Scoped to .initiative; no !important. */
+/* Narration control (combat Phase 1, owner decision 2026-12-07; travel
+   extension 2026-12-09) — the cycle button, shared by the initiative header
+   AND the travel panel via the `scope` prop. Scoped to the component's OWN
+   .narration-control-wrap root (was .initiative in Phase 1) so the same
+   tokens serve both surfaces — the travel panel is not inside .initiative.
+   Tokens mirror the in-tracker .tv-toggle-button (Initiative.css:1246) for
+   app consistency; the active gold matches the tv-toggle-on treatment.
+   .narration-ai-down is the honest AI-unreachable face: still active, but
+   error-toned — template lines will speak (the tooltip names it). No
+   !important. */
 
-.initiative .narration-control {
+.narration-control-wrap .narration-control {
     padding: 8px 14px;
     font-size: 0.9em;
     border-radius: 6px;
@@ -17,18 +21,18 @@
     transition: background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
 }
 
-.initiative .narration-control:hover {
+.narration-control-wrap .narration-control:hover {
     background-color: var(--background-color-button-secondary-hover);
 }
 
-.initiative .narration-control.narration-mode-os,
-.initiative .narration-control.narration-mode-ai {
+.narration-control-wrap .narration-control.narration-mode-os,
+.narration-control-wrap .narration-control.narration-mode-ai {
     color: #ffcc00;
     border-color: #ffcc00;
     box-shadow: 0 0 8px rgba(255, 204, 0, 0.35);
 }
 
-.initiative .narration-control.narration-ai-down {
+.narration-control-wrap .narration-control.narration-ai-down {
     color: var(--color-error);
     border-color: var(--color-error);
     box-shadow: none;
@@ -36,18 +40,18 @@
 
 /* Phase 2 — the wrap positions the AI-mode gear popover under the cluster;
    the gear reuses the .narration-control token face (slightly tighter). */
-.initiative .narration-control-wrap {
+.narration-control-wrap {
     position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
 }
 
-.initiative .narration-settings-gear {
+.narration-control-wrap .narration-settings-gear {
     padding: 8px 10px;
 }
 
-.initiative .narration-settings-popover {
+.narration-control-wrap .narration-settings-popover {
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
@@ -63,7 +67,7 @@
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
 
-.initiative .narration-settings-field {
+.narration-control-wrap .narration-settings-field {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -71,7 +75,7 @@
     color: var(--color-text);
 }
 
-.initiative .narration-settings-field input {
+.narration-control-wrap .narration-settings-field input {
     padding: 6px 8px;
     font-size: 1em;
     color: var(--color-text);
@@ -80,14 +84,14 @@
     border-radius: 4px;
 }
 
-.initiative .narration-settings-actions {
+.narration-control-wrap .narration-settings-actions {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
 }
 
-.initiative .narration-settings-save,
-.initiative .narration-settings-cancel {
+.narration-control-wrap .narration-settings-save,
+.narration-control-wrap .narration-settings-cancel {
     padding: 6px 12px;
     font-size: 0.85em;
     border-radius: 6px;
@@ -97,7 +101,52 @@
     border: 1px solid var(--border-color, #444);
 }
 
-.initiative .narration-settings-save:hover,
-.initiative .narration-settings-cancel:hover {
+.narration-control-wrap .narration-settings-save:hover,
+.narration-control-wrap .narration-settings-cancel:hover {
     background-color: var(--background-color-button-secondary-hover);
+}
+
+/* Travel-panel host override: the floating travel panel is theme-agnostic
+   DARK chrome (HexMap.css .travel-panel — #1e1e1e + gold, both themes), so
+   inside it the control keeps the dark face instead of the light-theme
+   tokens (a white chip on dark chrome read as a mismatch in the light-theme
+   screenshot pass). Values mirror the dark-theme token face computed in the
+   tracker; the panel's own chrome already hardcodes these literals. */
+.travel-panel .narration-control-wrap .narration-control {
+    color: #eeeeee;
+    background-color: #333333;
+    border-color: #444444;
+}
+
+.travel-panel .narration-control-wrap .narration-control:hover {
+    background-color: #3d3d3d;
+}
+
+.travel-panel .narration-control-wrap .narration-control.narration-mode-os,
+.travel-panel .narration-control-wrap .narration-control.narration-mode-ai {
+    color: #ffcc00;
+    border-color: #ffcc00;
+    box-shadow: 0 0 8px rgba(255, 204, 0, 0.35);
+}
+
+.travel-panel .narration-control-wrap .narration-settings-popover {
+    background-color: #232323;
+    border-color: #444444;
+}
+
+.travel-panel .narration-control-wrap .narration-settings-field {
+    color: #eeeeee;
+}
+
+.travel-panel .narration-control-wrap .narration-settings-field input {
+    color: #eeeeee;
+    background-color: #2a2a2a;
+    border-color: #444444;
+}
+
+.travel-panel .narration-control-wrap .narration-settings-save,
+.travel-panel .narration-control-wrap .narration-settings-cancel {
+    color: #eeeeee;
+    background-color: #333333;
+    border-color: #444444;
 }

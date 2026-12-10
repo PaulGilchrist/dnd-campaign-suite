@@ -1,7 +1,8 @@
 # Plan: Spoken Travel Narration (AI + TTS)
 
-**Status:** planned · **Written:** 2026-12-09 · **Owner request:** 2026-12-09 planning discussion
+**Status:** shipped 2026-12-10 · **Written:** 2026-12-09 · **Owner request:** 2026-12-09 planning discussion
 **Program:** map/travel enhancement set (see `enhancements-program-2026-12.md`) — suggested build order 4 of 6
+**Sources:** `src/services/ui/narrationService.js` (travelNarrationStep + TRAVEL_ADVANCE_EVERY + travel template family), `src/hooks/ui/useNarration.js` (travel seam closure + log-lane routing + map-activate retire), `src/components/initiative/NarrationControl.jsx` (+ `.css` travel-panel token override; `scope` prop), `src/components/hex-map/TravelPanel.jsx` (control in panel header), `server/routes/campaigns-ai-narrate.js` (travel validators), `server/services/ai/promptBuilder.js` (TRAVEL_NARRATION_SYSTEM + travel facts). Coverage: `docs/app-exploration.md` → "TRAVEL-NARRATION completion depth seeds". Evidence: `tests/e2e/screenshots/travel-narration-2026-12/` (01–04).
 
 ## Goal
 
@@ -83,11 +84,19 @@ Headless browsers cannot hear audio, so verification targets the **control surfa
 - Consumes seams from **Plan 1** (route commit) and **Plan 2** (challenge open/resolve) — build after both, or stub the `route`/`challenge` descriptor kinds with unit tests first.
 - Shares the control-component pattern with `initiative/NarrationControl.jsx` (extract, don't duplicate).
 
-## Open questions
+## Open questions — RESOLVED at implementation (2026-12-10)
 
-1. One global narration mode shared by tracker + travel panel (recommended) vs independent modes per surface?
-2. Default density (terrain-change + every 3rd hex) — approve, or different?
-3. Should arrival lines pull the destination's settlement name (needs Plan 5 binding) — Phase 2?
+1. **One global narration mode** shared by tracker + travel panel (the plan's recommended ruling). Implementation: both faces are the SAME `NarrationControl` (scope prop `combat` | `travel`) reading/writing the single per-client pref through the one `NarrationProvider` — the two surfaces cannot tell different stories. Live-proved: tracker face and travel-panel face show the same mode after a reload + view switch.
+2. **Default density approved as written** — `TRAVEL_ADVANCE_EVERY = 3` (terrain change or every 3rd plain advance). Per-client preference remains future work (GM-settable later); the constant is the single source. Two cadence rulings fell out of the live ride and are pinned by tests: an `advance_with_event` hex speaks the event and does NOT count toward the every-3rd law (the event line owns that hex — anti-chatter), and `camp` restarts the count while `arrived` reseeds the bag FRESH.
+3. **Arrival settlement names stay Phase 2** — needs the Plan 5 (map-campaign-weave) POI↔settlement bindings; the arrival template is the honest "You reach your destination." until then.
+
+## Implementation log (2026-12-10)
+
+- **Client:** `narrationService.js` gained `travelNarrationStep` (pure: travel log row → spoken descriptors + next density state), `TRAVEL_ADVANCE_EVERY`, `FRESH_TRAVEL_DENSITY`, and the travel template family (`advance`/`terrain`/`weather`/`event`/`route`/`challenge`/`camp`/`arrival`); `buildTemplateSentence` routes travel types to it (combat cases byte-unchanged). `useNarration.js` gained the travel seam closure (owns the density bag; recreated per subscribe = the LIVE-FRAMES-ONLY reseed analog), log-lane routing (`type:'travel'` rows ride the seam; combat rows unchanged), and the map-deactivate retire (`map-activate-<c>` frame with `activeMap: null` → `cancelAll()` + reseed). `NarrationControl` gained the `scope` prop + travel testids (`travel-narration-control`, `travel-narration-mode-<mode>`, `narration-ai-off-face` — the button's testid swaps to the off-face in the AI-unavailable state; the mode stays readable via class + aria); its CSS re-scoped from `.initiative` to the component's own wrap plus a `.travel-panel` token override (the travel panel is theme-agnostic dark chrome — the light-theme pass caught a white-chip-on-dark mismatch). `TravelPanel` renders `<NarrationControl scope='travel' />` in the header.
+- **Server:** `campaigns-ai-narrate.js` travel validators join the same allowlist (Map dispatch — a hostile `type` like `toString` can never ride a prototype chain into a validator); `promptBuilder.js` gained `TRAVEL_NARRATION_SYSTEM` (road-worn chronicler; constraints identical to combat: no dice, no state, no facts beyond the descriptor) + travel facts; combat system prompt byte-unchanged. Unchanged laws honored: origin-blind, `aiConfigLive` hard gate, ephemeral (zero log rows — live-proved: 0 non-travel/session rows across the whole narrated session), shared timeout budget, TTS proxy rail untouched.
+- **Stubs:** `route`/`challenge` descriptor kinds ship validator + prompt facts + templates + unit tests; their log seams arrive with the route-choices / events-expansion plans.
+- **Live verification (Playwright, test-campaign, 2026-12-10):** OS-mode density ride on `Faerûn — Icewind Dale & the Spine` (terrain entry → two holds → every-3rd press-on; terrain-change boundary water→beach; event trigger + silent skip; camp ×4; arrival); AI-mode ride (model line "They make camp on the rain-slicked beach…" spoken with Kokoro DOWN via the per-line OS-voice degradation); AI-off face + template takeover (403 → deterministic line); mode persistence across reload + tracker ⇄ map switch; LAN-visitor isolated-context tab (control present, default off); ephemeral log census; screenshot matrix 01–04 (dark/light × desktop/phone). Server lane ride via curl (terrain from→to, arrival, malformed-terrain 400).
+- **Rides left as-is:** the dev server was restarted onto the new code (nohup, still running); test-campaign state restored (aiConfig null, travel inactive, event frequency normal, theme dark). The party marker was dragged mid-sea → beach row (76,87)→(79,87) to get a rideable land route — play state, left as-is.
 
 ## Out of scope
 

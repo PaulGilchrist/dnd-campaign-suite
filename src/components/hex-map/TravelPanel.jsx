@@ -3,6 +3,7 @@ import { TRAVEL_PACES, formatTravelTime, getHexTravelTime } from '../../services
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
 import { TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import { hexKey } from '../../services/maps/hexMapUtils.js';
+import NarrationControl from '../initiative/NarrationControl.jsx';
 
 // Stale-arrival prose gate (improve 2026-12-05 run-AY quiet arming):
 // travel-lastMessage survives arrival BY DESIGN (the arrival toast + the
@@ -420,6 +421,12 @@ function TravelPanel({
           <i className="fa-solid fa-route"></i> Travel Mode
         </span>
         <TravelHeaderMessage path={path} lastMessage={lastMessage} dailyBudget={dailyBudget} />
+        {/* Travel narration control (travel-narration plan §4): the SAME shared
+            component the initiative tracker renders — one global mode, one place
+            to set it (the plan's recommended ruling), same Kokoro voice prefs,
+            same per-client persistence. Travel speech survives view switches
+            because the audio lane lives above the outlet (NarrationProvider). */}
+        <NarrationControl scope='travel' />
         <button className="travel-panel-close" onClick={onCancel} title="Cancel travel">
           <i className="fa-solid fa-xmark"></i>
         </button>

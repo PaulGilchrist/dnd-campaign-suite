@@ -347,15 +347,18 @@ export function parseRecapAnswer(content) {
     return { ok: true, text };
 }
 
-// ── Combat narration (combat-narration Phase 1, owner decision 2026-12-07) ──
-// Ephemeral spoken flavor for the initiative tracker's narration lane. Unlike
-// the referee/director/world roles this produces NO applied proposal and NO
-// audit row — the sentence is spoken once and stored nowhere — and it answers
-// in PLAIN TEXT (no JSON envelope): one spoken sentence is the most robust
-// shape for the reasoning-model lane (the playbook's empty-content warning is
-// worst under extraction protocols), and sanitizeNarrationLine is the
-// fail-closed validator — anything unusable falls back to the client's
-// template sentence, never a silent or mangled line.
+// ── Spoken narration (combat Phase 1, owner decision 2026-12-07; travel
+// extension per the travel-narration plan, 2026-12-09 program) ──
+// Ephemeral spoken flavor for the narration lane (initiative tracker + travel
+// panel). Unlike the referee/director/world roles this produces NO applied
+// proposal and NO audit row — the sentence is spoken once and stored nowhere
+// — and it answers in PLAIN TEXT (no JSON envelope): one spoken sentence is
+// the most robust shape for the reasoning-model lane (the playbook's
+// empty-content warning is worst under extraction protocols), and
+// sanitizeNarrationLine is the fail-closed validator — anything unusable
+// falls back to the client's template sentence, never a silent or mangled
+// line. The sanitizer + the 220-char cap are TYPE-AGNOSTIC (combat and travel
+// share them); only the system prompt and the facts block differ per family.
 const NARRATION_MAX_CHARS = 220;
 
 const NARRATION_SYSTEM = `You are the narrator of a D&D combat tracker. You receive ONE combat event and speak it aloud at the table.
@@ -366,6 +369,24 @@ NON-NEGOTIABLE RULES:
 3. Never change the mechanical truth — the numbers given are the result; you narrate them, never reroll or soften them.
 4. Plain prose only: no markdown, no quotation marks around the sentence, no emoji, no preamble like "Narrator:".
 5. Mention the round number ONLY when the event IS a round start — never weave it into another event's sentence.`;
+
+// The travel voice (plan §2): a road-worn chronicler. Constraints are
+// IDENTICAL to the combat system — no dice, no state, no new facts beyond the
+// descriptor — only the role framing and the round-clause rule differ (a
+// journey has no rounds to announce).
+const TRAVEL_NARRATION_SYSTEM = `You are the narrator of a D&D journey — a road-worn chronicler speaking the party's travel aloud at the table. You receive ONE travel event and speak it.
+
+NON-NEGOTIABLE RULES:
+1. Answer with ONE sentence only — present tense, vivid, concise (max ~25 words).
+2. Use the EXACT terrain, weather, route, and event names provided. Never invent names, places, outcomes, or details that are not in the event.
+3. Never change the mechanical truth — a journey halted by weather stays halted; a party that arrived has arrived. You narrate the road, never reroll it.
+4. Plain prose only: no markdown, no quotation marks around the sentence, no emoji, no preamble like "Narrator:".
+5. Never mention dice, rules, or game mechanics — speak as a chronicler of the road, not a rulebook.`;
+
+// The travel family (the route validator lets exactly these through). Combat
+// types default to NARRATION_SYSTEM — the travel set is checked first so a
+// future type can never silently ride the combat voice.
+const TRAVEL_NARRATION_TYPES = new Set(['advance', 'terrain', 'weather', 'event', 'route', 'challenge', 'camp', 'arrival']);
 
 // Emoji ranges the sanitizer strips as a belt (the prompt already forbids them).
 // The variation selector is a standalone alternative — FE0F inside a character
@@ -409,7 +430,7 @@ function damageFacts(event) {
     return `Event: damage. Target: ${event.targetName}. Amount: ${event.amount} damage.${source}${threshold}${absorbed}${hp}`;
 }
 
-function narrationFacts(event) {
+function combatNarrationFacts(event) {
     switch (event.type) {
         case 'round':
             return `Event: round start. Round: ${event.round}.`;
@@ -435,15 +456,54 @@ function narrationFacts(event) {
     }
 }
 
+// The travel family's facts (travel-narration plan §2) — the descriptor's
+// validated legs and nothing else; the chronicler voice colors them, never
+// invents beyond them.
+// One " Label: value." clause — empty when the leg is absent.
+function namedLeg(label, value) {
+    return value ? ` ${label}: ${value}.` : '';
+}
+
+function travelNarrationFacts(event) {
+    switch (event.type) {
+        case 'advance':
+            return `Event: travel advance. Terrain: ${event.terrain ?? 'unknown'}.`;
+        case 'terrain':
+            return `Event: terrain change. New terrain: ${event.terrain}.${event.fromTerrain ? ` Previous terrain: ${event.fromTerrain}.` : ''}`;
+        case 'weather':
+            return `Event: weather — travel halted.${namedLeg('Weather', event.weather)}`;
+        case 'event':
+            return `Event: travel event ${event.phase}.${namedLeg('Type', event.eventType)}${namedLeg('Title', event.eventTitle)}${namedLeg('Terrain', event.terrain)}`;
+        case 'route':
+            return `Event: route committed. Route: ${event.routeName}.`;
+        case 'challenge':
+            return `Event: journey challenge ${event.phase}.${namedLeg('Title', event.title)}`;
+        case 'camp':
+            return `Event: camp.${namedLeg('Terrain', event.terrain)}${namedLeg('Weather', event.weather)}`;
+        case 'arrival':
+            return `Event: arrival.${namedLeg('Terrain', event.terrain)}`;
+        default:
+            return null;
+    }
+}
+
+function narrationFacts(event) {
+    return TRAVEL_NARRATION_TYPES.has(event.type) ? travelNarrationFacts(event) : combatNarrationFacts(event);
+}
+
 /**
- * Build chat messages for one combat narration request. The event must
- * already be validated + normalized by the route (campaigns-ai-narrate.js).
+ * Build chat messages for one narration request (combat OR travel family).
+ * The event must already be validated + normalized by the route
+ * (campaigns-ai-narrate.js). The system prompt is picked by family: travel
+ * events get the road-worn chronicler, everything else the combat narrator
+ * (Phase 1 bytes).
  * @param {{ event: object }} args
  */
 export function buildNarratorMessages({ event }) {
     const facts = narrationFacts(event);
+    const system = TRAVEL_NARRATION_TYPES.has(event.type) ? TRAVEL_NARRATION_SYSTEM : NARRATION_SYSTEM;
     return [
-        { role: 'system', content: NARRATION_SYSTEM },
+        { role: 'system', content: system },
         { role: 'user', content: facts ?? `Event: ${JSON.stringify(event).slice(0, 400)}` },
     ];
 }
