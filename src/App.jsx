@@ -31,6 +31,7 @@ import { useCharacterWizard } from './hooks/wizard/useCharacterWizard.js';
 import rulesFactory from './services/rules/rulesFactory.js';
 import Subscriber from './components/common/Subscriber.jsx';
 import CombatCues from './components/common/CombatCues.jsx';
+import PreviouslyCard from './components/chronicle/PreviouslyCard.jsx';
 import CampaignReloadNotice from './components/common/CampaignReloadNotice/CampaignReloadNotice.jsx';
 import MapContextSync from './components/common/MapContextSync.jsx';
 import { replaceRuntimeObject, seedTrackedResources, getStore, notify, evictCharacterStores, markCharBucketServerPresence, markEntryBucketCensus } from './hooks/runtime/useRuntimeState.js';
@@ -1560,6 +1561,11 @@ function App() {
             only (no backlog blast); the SFX gate lives in audioCues. The heal
             twin still fires at HpFeedback itself. */}
         <CombatCues campaignName={campaignName} />
+        {/* "Previously…" session-ritual card (player-experience-polish Phase 3,
+            owner ruling 2026-12-10): the Chronicle recap hook on campaign
+            enter — reads the origin-open log lane through chronicleService's
+            own beat builder, dismisses per-recap client-side, never blocks. */}
+        <PreviouslyCard campaignName={campaignName} />
         <CampaignReloadNotice campaignName={campaignName} />
         <MapContextSync campaignName={campaignName} activeMapName={activeMapName} isLocalhost={isLocalhost} />
         {/* Blocking busy layer while the roster is being enriched (App.css

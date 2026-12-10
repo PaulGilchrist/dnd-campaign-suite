@@ -1,0 +1,32 @@
+/* Device-side turn cue pill (player-experience-polish P7) — extracted
+   verbatim from Initiative.css's `.initiative .your-turn-cue` rules so the
+   tracker AND the sheet-adjacent face carry ONE cue language (the gold
+   spotlight family: #ffcc00 ink, pulsing glow, reduced-motion drops the
+   pulse). Surface-neutral selector: the pill is scoped by nothing, the
+   classes are the contract. */
+
+.your-turn-cue {
+    margin-top: 6px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-weight: 800;
+    font-size: 0.85em;
+    letter-spacing: 0.5px;
+    color: #ffcc00;
+    border: 1px solid rgba(255, 204, 0, 0.6);
+    background-color: rgba(255, 204, 0, 0.12);
+    animation: your-turn-pulse 1.6s ease-in-out infinite;
+}
+
+.your-turn-cue .fa-clock {
+    margin-right: 5px;
+}
+
+@keyframes your-turn-pulse {
+    0%, 100% { box-shadow: 0 0 4px rgba(255, 204, 0, 0.35); }
+    50% { box-shadow: 0 0 14px rgba(255, 204, 0, 0.7); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .your-turn-cue { animation: none; }
+}

@@ -82,17 +82,17 @@ function CombatRow({ creature, partyStats, campaignName, campaignEffects }) {
 }
 
 function CombatActivity({ party, campaignName, campaignEffects }) {
-    // Live lane: the App echo adopts every combatSummary bucket into the
-    // 'combatSummary' store (App.applyStoreUpdate), so these subscriptions
-    // re-render the strip whenever the board changes. The combatData module
-    // cache (kept in step with the same echoes by App) covers a cold mount
-    // before any echo has landed on this tab.
-    const storedCreatures = useRuntimeValue('combatSummary', 'creatures', campaignName);
-    const storedRound = useRuntimeValue('combatSummary', 'round', campaignName);
-    const activeCreatureName = useRuntimeValue('campaign', 'activeCreatureName', campaignName);
+    // Live lane: 'combatSummary' is a registered CAMPAIGN key (2026-12-10,
+    // player-experience-polish P7), so the App echo adopts the board into the
+    // campaign store (applyStoreUpdate's campaign branch) and this ONE
+    // subscription re-renders the strip whenever the board changes. The
+    // combatData module cache (kept in step with the same echoes by App) covers
+    // a cold mount before any echo has landed on this tab.
+    const storedBoard = useRuntimeValue('campaign', 'combatSummary', campaignName);
     const cached = getCombatSummary(campaignName);
-    const creatures = storedCreatures ?? cached?.creatures ?? null;
-    const round = storedRound ?? cached?.round ?? null;
+    const creatures = storedBoard?.creatures ?? cached?.creatures ?? null;
+    const round = storedBoard?.round ?? cached?.round ?? null;
+    const activeCreatureName = storedBoard?.activeCreatureName ?? null;
     const partyStatsByName = useMemo(
         () => new Map((party || []).map(character => [character.computedStats.name, character.computedStats])),
         [party],

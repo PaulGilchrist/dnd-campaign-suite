@@ -1,0 +1,27 @@
+/* Shared pre-roll bonus row (player-experience-polish P9) — extracted from
+   SavePromptModal.css's `.sp-preroll-*` rules so the concentration prompt's
+   face carries the same chrome as the save prompt's. The data-testids keep
+   their pinned `sp-` names; the classes are surface-neutral now. */
+
+.preroll-bonus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  font-weight: bold;
+}
+
+.preroll-base {
+  color: var(--color-header-inner);
+}
+
+.preroll-total {
+  color: var(--color-link);
+}
+
+.preroll-note {
+  font-style: italic;
+  opacity: 0.8;
+}

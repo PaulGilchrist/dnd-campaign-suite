@@ -8,6 +8,10 @@ import { promptQueueCounterText } from './savePromptUtils.js';
 import { getRuntimeValue, setRuntimeBatch, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { readCampaignChangeData, filterLiveAdoptedPrompts } from '../../services/campaign/changeDataSnapshot.js';
 import { isGmHost } from '../../services/ui/gmHost.js';
+import TallyPips from '../common/TallyPips.jsx';
+import { buildDeathStakesLine } from './promptStakes.js';
+import './promptStakes.css';
+import './promptFlourish.css';
 import './DeathSavePromptModal.css';
 
 // Queue-append gate shared by the SSE echo path and the mount-time adopt
@@ -82,6 +86,31 @@ function readDeathSaveState(targetName) {
   return { currentSaves, currentFailures };
 }
 
+// Pre-roll ladder face (player-experience-polish P3): the banked
+// successes/failures in the travel challenge tally's own pip language
+// (TallyPips) — the stakes the roll spends. Counts ride the SAME
+// filter(Boolean).length computation the adjudication log rows run, so face
+// and log can never disagree. Hoisted out of the modal body (the repo's
+// complexity-ceiling law — the TravelHeaderMessage pattern).
+function DeathSaveLadder({ ladderSaves, ladderFailures }) {
+  const successCount = (Array.isArray(ladderSaves) ? ladderSaves : []).filter(Boolean).length;
+  const failureCount = (Array.isArray(ladderFailures) ? ladderFailures : []).filter(Boolean).length;
+  return (
+    <div className="dsp-ladder" data-testid="deathsave-ladder">
+      <span className="dsp-ladder-row">
+        <span className="dsp-ladder-label dsp-ladder-label-success">Successes</span>
+        <TallyPips count={successCount} needed={3} tone="success" />
+        <span className="dsp-ladder-count">{successCount} / 3</span>
+      </span>
+      <span className="dsp-ladder-row">
+        <span className="dsp-ladder-label dsp-ladder-label-fail">Failures</span>
+        <TallyPips count={failureCount} needed={3} tone="fail" />
+        <span className="dsp-ladder-count">{failureCount} / 3</span>
+      </span>
+    </div>
+  );
+}
+
 function resultLabel(result) {
   if (result.isNat20) return 'NATURAL 20 — STABILIZED!';
   if (result.isNat1) return 'NATURAL 1 — DOUBLE FAILURE';
@@ -113,7 +142,7 @@ function DeathSaveResult({ result }) {
   const totalFailures = result.newFailures.filter(Boolean).length;
   const totalSuccesses = result.newSaves.filter(Boolean).length;
   return (
-    <div className={`dsp-result ${resultCssClass(result)}`}>
+    <div className={`dsp-result ${resultCssClass(result)}`} data-testid="prompt-resolve-flourish">
       <p className="dsp-result-label">{resultLabel(result)}</p>
       <p className="dsp-result-total">
         Roll: <strong>{result.roll}</strong>
@@ -124,38 +153,21 @@ function DeathSaveResult({ result }) {
   );
 }
 
-function DeathSavePromptModal({ campaignName, characters }) {
-  const [prompts, setPrompts] = useState([]);
-  // PromptIds already adjudicated — rolled on this client or resolved by
-  // another client's deathSaveResult-<Target> echo. One save per down event:
-  // a stale queue entry on a passive tab can never re-roll (double-save bug).
-  // Mirrors ConcentrationPromptModal (6b1800fa2).
-  const resolvedPromptIdsRef = useRef(new Set());
-  // Rolls awaiting their async server receipt on this client — with the local
-  // effects gated behind the receipt (race close below) a same-tick second
-  // click must stay inert, exactly ConcentrationPromptModal's guard (6b1800fa2).
-  const rollingPromptIdsRef = useRef(new Set());
-
-  const current = prompts.length > 0 ? prompts[0] : null;
-
-  const advance = useCallback(() => {
-    setPrompts(prev => prev.slice(1));
-  }, []);
-
-  // Reload-replay hydration (bug-deathsave-concentration-prompts-never-remount-after-reload):
-  // the server dispatches the change-data connect snapshot the MOMENT the
-  // shared EventSource opens (server/routes/sse.js) — while the enter gate
-  // still parks the tab — and sseClient keeps no late-subscriber buffer, so a
-  // deathSavePrompt-* armed BEFORE a reload never reaches handleEvent: the
-  // key stays armed server-side with no UI anywhere to answer it. Same class
-  // the owner ruled for the generic save prompt (56d2db595, SavePromptModal
-  // only). Adopt the enter-seam snapshot on mount (readCampaignChangeData —
-  // the established adopt lane, zero extra fetch inside the seam) and seed
-  // the queue through the SAME appendDeathSavePrompt dedupe gate the SSE
-  // echo uses. Declaration ORDER is load-bearing: this effect must precede
-  // the mount-side HP>0 stale re-verdict below so a replayed prompt still
-  // rides that lane — a stale prompt whose bucket has revived auto-evicts, a
-  // genuine parked save re-surfaces answerable.
+// Reload-replay hydration (bug-deathsave-concentration-prompts-never-remount-after-reload):
+// the server dispatches the change-data connect snapshot the MOMENT the
+// shared EventSource opens (server/routes/sse.js) — while the enter gate
+// still parks the tab — and sseClient keeps no late-subscriber buffer, so a
+// deathSavePrompt-* armed BEFORE a reload never reaches handleEvent: the
+// key stays armed server-side with no UI anywhere to answer it. Same class
+// the owner ruled for the generic save prompt (56d2db595, SavePromptModal
+// only). Adopt the enter-seam snapshot on mount (readCampaignChangeData —
+// the established adopt lane, zero extra fetch inside the seam) and seed
+// the queue through the SAME appendDeathSavePrompt dedupe gate the SSE
+// echo uses. Declaration ORDER is load-bearing: the component's mount-side
+// HP>0 stale re-verdict below must see the adopted head. Hoisted out of the
+// modal body to keep it under the complexity ceiling (the repo's
+// TravelHeaderMessage pattern).
+function useDeathSaveAdoptLane(campaignName, setPrompts) {
   useEffect(() => {
     if (!campaignName || typeof EventSource === 'undefined') return undefined;
     let cancelled = false;
@@ -179,33 +191,36 @@ function DeathSavePromptModal({ campaignName, characters }) {
       .catch(() => { /* No snapshot (cold store / transport failure): the live
                         SSE echo lane still delivers every future arm. */ });
     return () => { cancelled = true; };
-  }, [campaignName]);
+  }, [campaignName, setPrompts]);
+}
 
-  // Mount-side stale re-verdict (backlog 2026-11-15 QY
-  // death-save-prompt-stale-selfheal): an undrained deathSavePrompt-<Target>
-  // key — e.g. a Cancel whose evaluate-dispatched click silently no-oped the
-  // DELETE — replays on every SSE-connect snapshot seed / campaign-select
-  // reload as an actionable Roll prompt over a target whose bucket has since
-  // revived, and the .dsp-overlay intercepts clicks until dismissed. This is
-  // the #1400 void-guard's bucket-canonical law (see handleRoll) applied at
-  // the MOUNT seam, not just at Roll time: if the head prompt's target is a
-  // PLAYER whose runtime-bucket currentHitPoints is > 0, self-evict via the
-  // mirror-gated clearDeathSavePrompt lane (the DELETE's null echo also
-  // retires the same stale key on every other tab) and advance the queue —
-  // a brief flash is the accepted face (auto-evict), with ZERO roll,
-  // counter/HP/isDead writes, or log rows. The read rides useRuntimeValue so
-  // a bucket that seeds AFTER the prompt echo (reload + re-select lands the
-  // SSE snapshot before the char-store seed) re-verdicts when the HP value
-  // lands instead of staying blind. Conservative gates — never evict on:
-  // an absent/non-numeric HP key (fresh or unloaded bucket must keep the
-  // prompt), HP <= 0 (genuine arm: zero requests here, face unchanged), a
-  // result-stage head (its panel survives until Done; a nat20 stamping HP=1
-  // must not evict a rolled save), or a target outside the player roster
-  // (monster/NPC prompts keep the existing face — scope is the player lane).
-  // The hook value is only the RE-RUN TRIGGER (its useState carries the
-  // previous head's read for one render after a queue advance); the verdict
-  // itself re-reads the head's bucket imperatively, exactly like the #1400
-  // void-guard does at Roll time.
+// Mount-side stale re-verdict (backlog 2026-11-15 QY
+// death-save-prompt-stale-selfheal): an undrained deathSavePrompt-<Target>
+// key — e.g. a Cancel whose evaluate-dispatched click silently no-oped the
+// DELETE — replays on every SSE-connect snapshot seed / campaign-select
+// reload as an actionable Roll prompt over a target whose bucket has since
+// revived, and the .dsp-overlay intercepts clicks until dismissed. This is
+// the #1400 void-guard's bucket-canonical law (see handleRoll) applied at
+// the MOUNT seam, not just at Roll time: if the head prompt's target is a
+// PLAYER whose runtime-bucket currentHitPoints is > 0, self-evict via the
+// mirror-gated clearDeathSavePrompt lane (the DELETE's null echo also
+// retires the same stale key on every other tab) and advance the queue —
+// a brief flash is the accepted face (auto-evict), with ZERO roll,
+// counter/HP/isDead writes, or log rows. The read rides useRuntimeValue so
+// a bucket that seeds AFTER the prompt echo (reload + re-select lands the
+// SSE snapshot before the char-store seed) re-verdicts when the HP value
+// lands instead of staying blind. Conservative gates — never evict on:
+// an absent/non-numeric HP key (fresh or unloaded bucket must keep the
+// prompt), HP <= 0 (genuine arm: zero requests here, face unchanged), a
+// result-stage head (its panel survives until Done; a nat20 stamping HP=1
+// must not evict a rolled save), or a target outside the player roster
+// (monster/NPC prompts keep the existing face — scope is the player lane).
+// The hook value is only the RE-RUN TRIGGER (its useState carries the
+// previous head's read for one render after a queue advance); the verdict
+// itself re-reads the head's bucket imperatively, exactly like the #1400
+// void-guard does at Roll time. Hoisted out of the modal body to keep it
+// under the complexity ceiling.
+function useDeathSaveStaleReVerdict({ campaignName, current, characters, advance }) {
   const leadIsPlayerPrompt = !!current && !current.result
     && Array.isArray(characters)
     && characters.some(c => c && c.name === current.targetName);
@@ -227,6 +242,32 @@ function DeathSavePromptModal({ campaignName, characters }) {
     clearDeathSavePrompt(campaignName, current.targetName);
     advance();
   }, [advance, campaignName, current, leadHp, leadIsPlayerPrompt]);
+}
+
+function DeathSavePromptModal({ campaignName, characters }) {
+  const [prompts, setPrompts] = useState([]);
+  // PromptIds already adjudicated — rolled on this client or resolved by
+  // another client's deathSaveResult-<Target> echo. One save per down event:
+  // a stale queue entry on a passive tab can never re-roll (double-save bug).
+  // Mirrors ConcentrationPromptModal (6b1800fa2).
+  const resolvedPromptIdsRef = useRef(new Set());
+  // Rolls awaiting their async server receipt on this client — with the local
+  // effects gated behind the receipt (race close below) a same-tick second
+  // click must stay inert, exactly ConcentrationPromptModal's guard (6b1800fa2).
+  const rollingPromptIdsRef = useRef(new Set());
+
+  const current = prompts.length > 0 ? prompts[0] : null;
+
+  const advance = useCallback(() => {
+    setPrompts(prev => prev.slice(1));
+  }, []);
+
+  // Reload-replay adopt lane (hoisted hook — declaration order matters: the
+  // mount-side HP>0 stale re-verdict below must see the adopted head).
+  useDeathSaveAdoptLane(campaignName, setPrompts);
+
+  // Mount-side stale re-verdict (hoisted hook — see useDeathSaveStaleReVerdict).
+  useDeathSaveStaleReVerdict({ campaignName, current, characters, advance });
 
   const handleEvent = useCallback((event) => {
     if (!event.key) return;
@@ -404,6 +445,13 @@ function DeathSavePromptModal({ campaignName, characters }) {
   // Family-wide counter honesty (QE 2026-11-19 + backlog 2026-12-01 run J) via
   // the shared promptQueueCounterText helper.
   const counterText = promptQueueCounterText(prompts, current);
+  // P3 ladder face (player-experience-polish): the banked successes/failures
+  // read REACTIVELY (useRuntimeValue — a heal or a sibling roll re-renders the
+  // face). Pre-roll only: the result face already carries its own post-roll
+  // tally. P1 stakes line: the fixed rules copy of the ladder.
+  const ladderSaves = useRuntimeValue(current?.targetName, 'deathSaves', campaignName);
+  const ladderFailures = useRuntimeValue(current?.targetName, 'deathFailures', campaignName);
+  const stakes = buildDeathStakesLine(current?.targetName);
 
   return (
     <>
@@ -424,6 +472,10 @@ function DeathSavePromptModal({ campaignName, characters }) {
             </div>
             <div className="dsp-body">
               <p><strong>{current.targetName}</strong> must make a <strong>Death Saving Throw</strong>.</p>
+              {stakes && <p className="prompt-stakes" data-testid="prompt-stakes-line">{stakes}</p>}
+              {!hasResult && (
+                <DeathSaveLadder ladderSaves={ladderSaves} ladderFailures={ladderFailures} />
+              )}
               {hasResult && <DeathSaveResult result={current.result} />}
             </div>
             <div className="dsp-actions">

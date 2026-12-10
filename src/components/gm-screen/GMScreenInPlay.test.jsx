@@ -14,6 +14,10 @@ import { makePartyMember, seedCharStore, clearGMScreenStores, CAMPAIGN } from '.
 
 afterEach(() => {
     clearGMScreenStores(['Aragorn']);
+    // The campaign store is a module singleton across this file's tests: a
+    // board key one test sets must not leak into the next (the cold-mount
+    // cache-fallback leg reads the campaign store EMPTY by design).
+    getStore('campaign').delete('combatSummary');
 });
 
 function renderInPlay(party, campaignEffects = [], spellZones = []) {
@@ -118,12 +122,17 @@ describe('GMScreenInPlay', () => {
     });
 
     it('combat rows render from the live combatSummary store echo', () => {
-        getStore('combatSummary').set('round', 2);
-        getStore('combatSummary').set('creatures', [
-            { name: 'Aragorn', type: 'player', currentHp: 22, maxHp: 30, conditions: [] },
-            { name: 'Goblin', type: 'monster', currentHp: 0, maxHp: 7, conditions: [{ key: 'prone', label: 'Prone' }] },
-        ]);
-        getStore('campaign').set('activeCreatureName', 'Goblin');
+        // 'combatSummary' is a registered CAMPAIGN key (2026-12-10, PEP P7):
+        // the adoption lane is the campaign store's board object, not the
+        // retired ghost bucket.
+        getStore('campaign').set('combatSummary', {
+            round: 2,
+            creatures: [
+                { name: 'Aragorn', type: 'player', currentHp: 22, maxHp: 30, conditions: [] },
+                { name: 'Goblin', type: 'monster', currentHp: 0, maxHp: 7, conditions: [{ key: 'prone', label: 'Prone' }] },
+            ],
+            activeCreatureName: 'Goblin',
+        });
         seedCharStore('Aragorn', { currentHitPoints: 22 });
         renderInPlay([makePartyMember()]);
         expect(screen.getByText(/Combat — round 2/)).toBeInTheDocument();
@@ -138,9 +147,11 @@ describe('GMScreenInPlay', () => {
     it('player combat rows ignore the board placeholder and mirror the sheet', () => {
         // A join-stamped player board row carries 1/1 until the sheet syncs;
         // the In Play block must show the runtime HP, not the placeholder.
-        getStore('combatSummary').set('creatures', [
-            { name: 'Aragorn', type: 'player', currentHp: 1, maxHp: 1, conditions: [] },
-        ]);
+        getStore('campaign').set('combatSummary', {
+            creatures: [
+                { name: 'Aragorn', type: 'player', currentHp: 1, maxHp: 1, conditions: [] },
+            ],
+        });
         seedCharStore('Aragorn', { currentHitPoints: 18 });
         renderInPlay([makePartyMember()]);
         const line = screen.getByText('Aragorn').closest('.gm-inplay-line');

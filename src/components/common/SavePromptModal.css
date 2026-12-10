@@ -110,24 +110,6 @@
   opacity: 0.7;
 }
 
-.sp-preroll-bonus {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 10px 0;
-  font-weight: bold;
-}
-
-.sp-preroll-base {
-  color: var(--color-header-inner);
-}
-
-.sp-preroll-total {
-  color: var(--color-link);
-}
-
 .sp-actions {
   display: flex;
   gap: 12px;
@@ -187,6 +169,14 @@
   margin: 16px 0;
   padding: 14px;
   border-radius: 8px;
+  /* P2 resolve flourish: one-shot pop when the result panel mounts. */
+  animation: prompt-resolve-pop 480ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-result {
+    animation: none;
+  }
 }
 
 .sp-result-success {
@@ -234,4 +224,32 @@
   color: #ef4444;
   font-weight: bold;
   font-size: 0.9em;
+}
+
+/* ── Phone face (player-experience-polish P4): the prompt becomes a
+   bottom-anchored sheet so the primary action lives in the thumb zone, and
+   both actions clear the 44px touch floor. Same 700px breakpoint the travel
+   panel's phone face uses (HexMap.css). ── */
+@media (max-width: 700px) {
+  .sp-overlay {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .sp-modal {
+    position: static;
+    transform: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-radius: 12px 12px 0 0;
+    padding: 20px 16px 16px;
+  }
+
+  .sp-actions .sp-roll-btn,
+  .sp-actions .sp-dismiss-btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
 }

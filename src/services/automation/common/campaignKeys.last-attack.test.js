@@ -67,7 +67,14 @@ describe('campaignKeys — audit sweep 2026-11-24 (same misroute family)', () =>
     expect(isCampaignKey('deathSavePrompt-Goblin-abc123')).toBe(false);
     expect(isCampaignKey('concentrationPrompt-Goblin-abc123')).toBe(false);
     expect(isCampaignKey('fleshToStonePrompt-Goblin-abc123')).toBe(false);
-    expect(isCampaignKey('combatSummary')).toBe(false);
+    // combatSummary JOINED the registered set 2026-12-10 (player-experience-
+    // polish P7): its first campaign-level reader (CharSummary's useOwnActiveTurn
+    // sheet cue) subscribes it via useRuntimeValue('campaign', …), so the
+    // CAMPAIGN_KEYS law requires the registration or its OBJECT echo keeps
+    // misrouting to a ghost bucket. The combatData module cache
+    // (syncCombatSummaryCache) keeps tracking every lane independently,
+    // unchanged. The registration leg is pinned by
+    // campaignKeys.combat-summary.test.js.
     expect(isCampaignKey('ElderPaladin')).toBe(false);
   });
 });

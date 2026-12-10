@@ -155,6 +155,10 @@ Open the network link the GM shares — nothing to install, no account. Pick you
 - **Rests:** **Short Rest** / **Long Rest** on your sheet track hit dice and class resources.
 - **Inventory:** pick up, equip, and move items between your pack and the party stash.
 - **The log:** every roll anyone makes lands here, so nobody needs to shout numbers across the table.
+- **Prompts tell you the stakes:** save, death and concentration prompts each state in one plain-English line what is at risk and what success or failure means, with the DC and your modifier breakdown visible *before* you roll; the death prompt also shows the banked success/failure ladder (three of either ends it). Resolving one lands a brief confirmation flourish. On a phone the prompts snap to the bottom of the screen so the roll button sits under your thumb.
+- **Your turn, anywhere:** when your own character (or a monster the GM handed you) is the active combatant, a "Your turn!" pill appears on the tracker *and* in your sheet's header on your device — the GM's screen keeps its golden spotlight instead.
+- **Your sheet stays a cockpit on a phone:** scroll, and a pinned bar keeps AC, live HP, speed and the condition count at the top of the screen while the rest of the sheet moves.
+- **Previously…:** re-entering a campaign opens with a one-line "Last time: …" hook from the session recap, with a Continue button — dismissible per session, remembered on your device only, and it never blocks play.
 
 Players can't manage campaigns, edit maps, or touch enforcement — those live on the GM's localhost screen (and, in enforced play, with the referee — see §8).
 

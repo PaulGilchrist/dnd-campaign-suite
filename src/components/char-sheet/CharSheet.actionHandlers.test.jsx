@@ -563,10 +563,12 @@ describe('runtime sync on load', () => {
     await renderSheet();
 
     await waitFor(() => {
-      expect(mockStore.get(`${CHARACTER}:hitPoints`)).toEqual({ current: 40, max: 40 });
+      // Canonical engine shape: the engine's hitPoints IS the max HP number,
+      // and the publish effect forwards it verbatim.
+      expect(mockStore.get(`${CHARACTER}:hitPoints`)).toBe(40);
     });
     // Store keys ignore campaignName — pin the full 4-arg publish call.
-    expect(setRuntimeValue).toHaveBeenCalledWith(CHARACTER, 'hitPoints', { current: 40, max: 40 }, CAMPAIGN);
+    expect(setRuntimeValue).toHaveBeenCalledWith(CHARACTER, 'hitPoints', 40, CAMPAIGN);
     // Write-only-if-changed gate: absence already means "latch unused" to every
     // reader, so opening a fresh sheet must NOT seed the paladin-flavored key
     // into the bucket (the old unconditional false POST ghosted it onto every

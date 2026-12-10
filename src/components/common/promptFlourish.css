@@ -1,0 +1,22 @@
+/* Shared resolve flourish (player-experience-polish P2): the one-shot
+   confirmation pop when a prompt's result panel mounts. Benign-UI animation
+   only — the lifecycle is CSS, the panel unmounts with its prompt, zero
+   timers (No Game Timers rule), and reduced-motion drops to a plain appear
+   (the NatFlourish reduced-motion precedent, taken one step further: no
+   motion at all, the color/label face carries the moment). Keyframes only —
+   the three prompt modals apply the animation to their own result classes. */
+
+@keyframes prompt-resolve-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

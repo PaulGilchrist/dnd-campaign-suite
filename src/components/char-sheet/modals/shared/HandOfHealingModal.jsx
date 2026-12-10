@@ -82,9 +82,11 @@ function HandOfHealingPickerStage({ healName, creatureTargets, onPick, onSkip, o
     // fe3e5eece cs-row echo law it implemented): App.jsx handleChangeKeyEvent
     // runs syncCombatSummaryCache BEFORE the store notify, so when this echo
     // wakes the render the getCombatSummary source above already carries the
-    // new board. Recomputed every render (no memo — the subscription IS the
+    // new board. 'combatSummary' is a registered CAMPAIGN key (2026-12-10,
+    // player-experience-polish P7), so the wake rides the campaign store's
+    // board object. Recomputed every render (no memo — the subscription IS the
     // wake-dep, mirroring cureableConditions below).
-    useRuntimeValue('combatSummary', 'creatures', campaignName)
+    useRuntimeValue('campaign', 'combatSummary', campaignName)
     const liveCreatureTargets = reanchorTargetsToLiveBoard(creatureTargets, campaignName)
 
     return (
@@ -144,11 +146,12 @@ function PhysiciansTouchSection({ targetName, healName, monkName, campaignName, 
     // the combat-summary creature row, which previously woke nothing — a
     // cs-side cure left a stale Remove button until some other render. The SSE
     // adoption (App.jsx handleChangeKeyEvent) first refreshes the combatData
-    // cache the merge reads, then replaceObject-notifies the 'combatSummary'
-    // store, so subscribing its 'creatures' key re-renders the list after the
-    // cache already carries the new board (same wake-vs-read order the bucket
-    // subscription above gives activeConditions).
-    useRuntimeValue('combatSummary', 'creatures', campaignName)
+    // cache the merge reads, then notifies the store, so subscribing the board
+    // re-renders the list after the cache already carries the new board (same
+    // wake-vs-read order the bucket subscription above gives activeConditions).
+    // 'combatSummary' is a registered CAMPAIGN key (2026-12-10, player-
+    // experience-polish P7) — the wake rides the campaign store's board object.
+    useRuntimeValue('campaign', 'combatSummary', campaignName)
 
     const removeCondition = useCallback((conditionName) => {
         const conditions = getTargetConditions(targetName, campaignName);

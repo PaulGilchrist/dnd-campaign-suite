@@ -155,11 +155,13 @@ async function openPrompt(triggerTestId) {
 }
 
 describe('MA-0367 dc_success "full" save prompt copy', () => {
-    it('shows the honest full-damage note (and its wound-gating clause) with source, never reduction wording', async () => {
+    it('shows the honest full-damage stakes line (and its wound-gating clause) with source, never reduction wording', async () => {
         render(<SavePromptModal campaignName={CAMPAIGN} characters={[]} activeMapName={null} />);
         await openPrompt('trigger-full');
 
-        expect(screen.getByText('Full damage regardless — this save determines any additional effect only')).toBeInTheDocument();
+        // P1: the unified stakes line carries the full-damage clause (the old
+        // "Full damage regardless — …" note is subsumed by it).
+        expect(screen.getByTestId('prompt-stakes-line')).toHaveTextContent(/damage lands either way — this save decides the additional effect/);
         expect(screen.getByText(/Source: Infernal Glaive/i)).toBeInTheDocument();
         // Nothing on a "full" row may promise damage reduction of any kind.
         expect(screen.queryByText(/half damage/i)).not.toBeInTheDocument();

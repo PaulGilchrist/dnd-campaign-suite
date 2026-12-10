@@ -29,6 +29,10 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn((_characterKey, propertyName) =>
     propertyName === 'targetEffects' ? targetEffects : null),
   setRuntimeValue: vi.fn(),
+  // The P9 pre-roll face subscribes to the target's activeBuffs through the
+  // reactive hook — the fixture predates it; complete the contract (never
+  // guard the component).
+  useRuntimeValue: vi.fn(() => null),
 }));
 
 // Dice stubbed for determinism; full roll semantics tested in the main suite.

@@ -97,6 +97,14 @@
   margin: 16px 0;
   padding: 14px;
   border-radius: 8px;
+  /* P2 resolve flourish: one-shot pop when the result panel mounts. */
+  animation: prompt-resolve-pop 480ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cnp-result {
+    animation: none;
+  }
 }
 
 .cnp-result-success {
@@ -177,4 +185,30 @@
 .cnp-mode-badge.disadvantage {
   background-color: rgba(239, 68, 68, 0.2);
   color: #ef4444;
+}
+
+/* ── Phone face (player-experience-polish P4): bottom-anchored sheet + 44px
+   touch floor, mirroring the save prompt's phone face. ── */
+@media (max-width: 700px) {
+  .cnp-overlay {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .cnp-modal {
+    position: static;
+    transform: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-radius: 12px 12px 0 0;
+    padding: 20px 16px 16px;
+  }
+
+  .cnp-actions .cnp-roll-btn,
+  .cnp-actions .cnp-dismiss-btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
 }

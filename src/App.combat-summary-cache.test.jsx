@@ -25,7 +25,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App.jsx';
 
 import { mockState } from './test/appTestState.js';
-import { replaceRuntimeObject, getStore } from './hooks/runtime/useRuntimeState.js';
+import { replaceRuntimeObject, getStore, notify } from './hooks/runtime/useRuntimeState.js';
 import { setCombatSummaryCache } from './services/encounters/combatData.js';
 import * as campaignService from './services/campaign/campaignService.js';
 import { loadMaps } from './services/maps/mapsService.js';
@@ -282,8 +282,15 @@ describe('App - combatSummary echo keeps the combatData cache live on every lane
 
     // The aura guard's source of truth is refreshed…
     expect(setCombatSummaryCache).toHaveBeenCalledWith(board, 'test-campaign');
-    // …without disturbing the prior full-bucket REPLACE of the runtime store.
-    expect(replaceRuntimeObject).toHaveBeenCalledWith('combatSummary', board);
+    // …and the echo adopts through the CAMPAIGN store: 'combatSummary' joined
+    // CAMPAIGN_KEYS on 2026-12-10 (player-experience-polish P7 — the board's
+    // first campaign-level reader, CharSummary's useOwnActiveTurn), so the
+    // ghost-bucket REPLACE lane this test used to pin is DEAD for the key:
+    // applyStoreUpdate takes the campaign branch (getStore('campaign') +
+    // notify), never replaceRuntimeObject.
+    expect(getStore).toHaveBeenCalledWith('campaign');
+    expect(notify).toHaveBeenCalledWith('campaign');
+    expect(replaceRuntimeObject).not.toHaveBeenCalledWith('combatSummary', board);
   });
 
   it('evicts the combatData cache on a null (cleared-key) echo', async () => {

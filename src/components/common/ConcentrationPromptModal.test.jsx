@@ -155,7 +155,11 @@ describe('ConcentrationPromptModal', () => {
     await openPrompt();
     expect(screen.getByText(/Concentration Check/i)).toBeInTheDocument();
     expect(screen.getByText(ROLLER)).toBeInTheDocument();
-    expect(screen.getByText(/CONSTITUTION/i)).toBeInTheDocument();
+    // The sentence names the ability; the P9 pre-roll row repeats it with the
+    // resolved bonus — both faces asserted explicitly (the bare /CONSTITUTION/
+    // regex used to match the sentence's <strong> alone).
+    expect(screen.getByText(/must make a/i)).toBeInTheDocument();
+    expect(screen.getByTestId('sp-preroll-bonus')).toHaveTextContent(/CONSTITUTION/);
     expect(screen.getByText('Bless')).toBeInTheDocument();
     expect(screen.getByText('DC 10')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument();

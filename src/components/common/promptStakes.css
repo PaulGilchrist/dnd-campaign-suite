@@ -1,0 +1,11 @@
+/* Shared stakes line (player-experience-polish P1) — the one plain-English
+   consequence sentence on every prompt modal's body. Calm emphasis: bolder
+   than the italic notes it subsumes, quieter than the DC line above it.
+   Token-driven ink so the dark and light faces both carry it. */
+
+.prompt-stakes {
+  margin: 10px 0 4px;
+  font-weight: 600;
+  color: var(--color-header-inner);
+  opacity: 0.95;
+}

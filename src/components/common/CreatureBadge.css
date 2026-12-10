@@ -81,16 +81,52 @@ button.creature-badge:disabled {
 }
 
 /* ── Condition badge (clickable save button) ────────────── */
+/* Legibility pass (player-experience-polish P6): the condition chip is the
+   stakes face on sheet AND tracker — it earns a step up in type size and
+   padding over the 0.55em base so the condition name reads at a glance. */
 .creature-badge.effect-condition {
   background-color: rgba(220, 38, 38, 0.2);
   border-color: rgba(220, 38, 38, 0.5);
   color: inherit;
-  padding: 2px 6px;
-  font-size: 0.7em;
+  padding: 3px 9px;
+  font-size: 0.78em;
 }
 
 .creature-badge.effect-condition:hover:not(:disabled) {
   background-color: rgba(220, 38, 38, 0.35);
+}
+
+/* ── Light-context faces (P6) ─────────────────────────────
+   The QuestStatusPill two-face law applied to the badge canon: the dark
+   rgba tints above are the dark-first face; explicit light theme AND the
+   always-white handout paper get pastel fills with deep-hue ink (the same
+   hue families, promoted). Specificity (0,2,0) beats the default tiers. */
+[data-theme="light"] .creature-badge.effect-buff,
+.handout-page .creature-badge.effect-buff {
+  background-color: #dbeafe;
+  border-color: #60a5fa;
+  color: #1e40af;
+}
+
+[data-theme="light"] .creature-badge.effect-debuff,
+.handout-page .creature-badge.effect-debuff {
+  background-color: #fee2e2;
+  border-color: #f87171;
+  color: #991b1b;
+}
+
+[data-theme="light"] .creature-badge.effect-neutral,
+.handout-page .creature-badge.effect-neutral {
+  background-color: #ede9fe;
+  border-color: #a78bfa;
+  color: #5b21b6;
+}
+
+[data-theme="light"] .creature-badge.effect-condition,
+.handout-page .creature-badge.effect-condition {
+  background-color: #fee2e2;
+  border-color: #f87171;
+  color: #7f1d1d;
 }
 
 /* ── Backward-compatible aliases ────────────────────────── */

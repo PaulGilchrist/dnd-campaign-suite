@@ -1711,23 +1711,9 @@
     white-space: nowrap;
 }
 
-/* Device-side turn cue for creatures the viewer controls */
-.initiative .your-turn-cue {
-    margin-top: 6px;
-    padding: 3px 12px;
-    border-radius: 999px;
-    font-weight: 800;
-    font-size: 0.85em;
-    letter-spacing: 0.5px;
-    color: #ffcc00;
-    border: 1px solid rgba(255, 204, 0, 0.6);
-    background-color: rgba(255, 204, 0, 0.12);
-    animation: your-turn-pulse 1.6s ease-in-out infinite;
-}
-
-.initiative .your-turn-cue .fa-clock {
-    margin-right: 5px;
-}
+/* The device-side turn cue pill lives in common/YourTurnCue.css now
+   (player-experience-polish P7) — the tracker and the sheet-adjacent face
+   share one cue language. */
 
 /* GM-only "Allies…" trigger — sibling styling to .effect-add-btn */
 .initiative .allies-edit-btn {
@@ -1752,15 +1738,6 @@
 .initiative .allies-edit-btn .fa-handshake {
     margin-right: 2px;
     font-size: 0.85em;
-}
-
-@keyframes your-turn-pulse {
-    0%, 100% { box-shadow: 0 0 4px rgba(255, 204, 0, 0.35); }
-    50% { box-shadow: 0 0 14px rgba(255, 204, 0, 0.7); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .initiative .your-turn-cue { animation: none; }
 }
 
 /* ---- TV board on paper (visual audit F7, print-law pass of backlog Item 4) ----

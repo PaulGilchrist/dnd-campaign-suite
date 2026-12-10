@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { sendConcentrationResult, clearConcentrationPrompt } from '../../services/combat/conditions/savePromptService.js';
 import Subscriber from './Subscriber.jsx';
 import { promptQueueCounterText } from './savePromptUtils.js';
@@ -6,6 +6,11 @@ import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.j
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { readCampaignChangeData, filterLiveAdoptedPrompts } from '../../services/campaign/changeDataSnapshot.js';
 import { resolveConcentrationRoll } from './concentrationPromptRoll.js';
+import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts } from './savePromptBreakdown.js';
+import PreRollBreakdown from './PreRollBreakdown.jsx';
+import { buildConcentrationStakesLine } from './promptStakes.js';
+import './promptStakes.css';
 import './ConcentrationPromptModal.css';
 
 // Queue-append gate shared by the SSE echo path and the mount-time adopt
@@ -48,7 +53,7 @@ function ConcentrationDiceRow({ result }) {
 function ConcentrationResultPanel({ current }) {
   const result = current.result;
   return (
-    <div className={`cnp-result ${result.success ? 'cnp-result-success' : 'cnp-result-fail'}`}>
+    <div className={`cnp-result ${result.success ? 'cnp-result-success' : 'cnp-result-fail'}`} data-testid="prompt-resolve-flourish">
       <p className="cnp-result-label">{result.success ? 'CONCENTRATION MAINTAINED' : 'CONCENTRATION BROKEN'}</p>
       <p className="cnp-result-total">Total: <strong>{result.total}</strong> vs DC {current.dc}</p>
       <div className="cnp-dice-row">
@@ -271,6 +276,16 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
   // Family-wide counter honesty (QE 2026-11-19 + backlog 2026-12-01 run J) via
   // the shared promptQueueCounterText helper.
   const counterText = promptQueueCounterText(prompts, current);
+  // P9 parity: the save prompt's pre-roll bonus face, same compute lane. The
+  // concentration payload carries no saveType — the check is always
+  // Constitution, so the label is passed explicitly. P1: the one plain-English
+  // stakes sentence (the spell that ends on a failure).
+  const liveTargetBuffs = useRuntimeValue(current?.targetName, 'activeBuffs', campaignName);
+  const liveBuffParts = useMemo(() => getLiveBuffSaveBonusParts(liveTargetBuffs), [liveTargetBuffs]);
+  const preRoll = usePreRollSaveBreakdown({
+    current, characters, campaignName, activeMapName, buffParts: liveBuffParts, abilityLabelOverride: 'CONSTITUTION',
+  });
+  const stakes = buildConcentrationStakesLine(current);
 
   return (
     <>
@@ -293,6 +308,8 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
             <div className="cnp-body">
               <p><strong>{current.targetName}</strong> must make a <strong>CONSTITUTION</strong> saving throw to maintain concentration on <strong>{current.spellName}</strong>.</p>
               <p className="cnp-dc">DC {current.dc}</p>
+              {stakes && <p className="prompt-stakes" data-testid="prompt-stakes-line">{stakes}</p>}
+              <PreRollBreakdown preRoll={preRoll} current={current} />
               {hasResult && <ConcentrationResultPanel current={current} />}
             </div>
             <div className="cnp-actions">

@@ -170,6 +170,16 @@ export const CAMPAIGN_KEYS = new Set([
     // misroute to a ghost CHARACTER store
     // (bug-victory-stamp-not-sse-adopted-missing-campaign-key family).
     'playtest',
+    // The combat board itself (round / creatures / activeCreatureName) — the
+    // board's ONLY campaign-level READER arrived 2026-12-10 (player-experience-
+    // polish P7: CharSummary's useOwnActiveTurn subscribes it campaign-level
+    // so a player device's sheet cue flips on a turn advance without a reload).
+    // Until that reader the key had no campaign-level consumer, so its OBJECT
+    // echo was free to land in a ghost bucket; registered now per the
+    // CAMPAIGN_KEYS law so the echo reaches the campaign store and the sheet
+    // hook re-renders (the combatData module cache keeps tracking every lane
+    // via App.jsx syncCombatSummaryCache, unchanged).
+    'combatSummary',
 ]);
 
 /**

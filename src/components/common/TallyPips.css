@@ -1,0 +1,28 @@
+/* Shared tally pips (player-experience-polish P3) — extracted verbatim from
+   HexMap.css's `.travel-challenge-pip*` rules (travel-events-expansion §1) so
+   the challenge tally and the death-save ladder carry one pip language. The
+   dark-chrome hex values are the originals; no new colors invented. */
+
+.tally-pips {
+  display: flex;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.tally-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #555;
+  background: transparent;
+}
+
+.tally-pip-success.filled {
+  background: #4a4;
+  border-color: #6a6;
+}
+
+.tally-pip-fail.filled {
+  background: #a44;
+  border-color: #d66;
+}

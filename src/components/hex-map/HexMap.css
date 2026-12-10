@@ -1819,30 +1819,6 @@
     color: #d66;
 }
 
-.travel-challenge-pips {
-    display: flex;
-    gap: 4px;
-    flex: 1 1 auto;
-}
-
-.travel-challenge-pip {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: 1px solid #555;
-    background: transparent;
-}
-
-.travel-challenge-pip-success.filled {
-    background: #4a4;
-    border-color: #6a6;
-}
-
-.travel-challenge-pip-fail.filled {
-    background: #a44;
-    border-color: #d66;
-}
-
 .travel-challenge-tally-count {
     font-size: 12px;
     color: #aaa;
@@ -2879,5 +2855,13 @@
 
     .hex-map .hex-map-keyboard-hint {
         display: none;
+    }
+
+    /* player-experience-polish P4: the challenge's Roll + adjudicate presses
+       are phone thumb actions — clear the 44px touch floor (the desktop face
+       keeps its compact chrome). */
+    .travel-challenge-roll,
+    .travel-challenge-resolve {
+        min-height: 44px;
     }
 }

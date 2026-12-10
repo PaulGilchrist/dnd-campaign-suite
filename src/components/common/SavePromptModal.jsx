@@ -5,10 +5,10 @@ import { sendSaveResult, clearSavePrompt } from '../../services/combat/condition
 import { dropPendingSavePrompt, resolveConsumerlessSavePrompt } from '../../services/automation/common/savePrompt.js';
 import { applyReplayedSaveConsequence } from '../../services/automation/common/savePromptConsequence.js';
 import Subscriber from './Subscriber.jsx';
-import CreatureBadge from './CreatureBadge.jsx';
 import { getSaveDisadvantage, getHolyAuraSaveAdvantage, getHolyNimbusSaveAdvantage, promptQueueCounterText } from './savePromptUtils.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
-import { getAbilitySaveBonus } from '../../services/combat/conditions/conditionUtils.js';
+import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts, resolveTargetSaveBonus, findTargetCharacter } from './savePromptBreakdown.js';
+import PreRollBreakdown from './PreRollBreakdown.jsx';
 import { getRuntimeValue, setRuntimeValue, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getPendingSavePrompt } from '../../services/combat/auras/pendingSaveRegistry.js';
 import { addEntry } from '../../services/ui/logService.js';
@@ -22,6 +22,9 @@ import { getPendingPopupSetter } from '../../services/combat/auras/pendingPopupR
 import { isCircleOfPowerActive } from '../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { hasBuffEffect } from '../../services/automation/common/buffToggle.js';
 import { useSaveRerollHandlers } from './useSaveRerollHandlers.js';
+import { buildSaveStakesLine } from './promptStakes.js';
+import './promptStakes.css';
+import './promptFlourish.css';
 import { cancelInfernalWoundAfterSaveSuccess } from '../../services/rules/features/infernalWoundService.js';
 import { consumeBurstOfIngenuityBuff } from '../../services/encounters/monsterBurstOfIngenuity.js';
 import { evaluateAutoExpression } from '../../services/combat/automation/automationService.js';
@@ -54,46 +57,6 @@ function getEvasionContext(current, characters, campaignName) {
   const normalizedSaveType = normalizeSaveType(current.saveType);
   const hasOwnEvasion = !isIncapacitated && ownEvasion?.some(ef => ef.saveType === normalizedSaveType);
   return { isIncapacitated, hasOwnEvasion };
-}
-
-function safeFindTargetCharacter(current, characters) {
-  try {
-    return findTargetCharacter(current, characters);
-  } catch { /* ignore */ }
-  return null;
-}
-
-function characterSaveFields(character, current) {
-  let saveBonus = 0;
-  let saveModifiers = null;
-  let activeConditions = [];
-  try {
-    saveBonus = getAbilitySaveBonus(character.computedStats || character, current.saveType);
-    saveModifiers = character.saveModifiers || character.computedStats?.saveModifiers;
-    activeConditions = getRuntimeValue(current.targetName, 'activeConditions') || [];
-  } catch { /* ignore */ }
-  return { saveBonus, saveModifiers, activeConditions };
-}
-
-function findCombatCreatureSaveBonus(targetName, saveType, campaignName) {
-  const combatSummary = getCombatSummary(campaignName);
-  const creature = combatSummary?.creatures?.find(
-    c => utils.getName(c.name) === utils.getName(targetName)
-  );
-  return creature ? (creature.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0) : 0;
-}
-
-function resolveTargetSaveBonus(current, characters, campaignName) {
-  const character = safeFindTargetCharacter(current, characters);
-  if (character) {
-    if (typeof character === 'string') return { saveBonus: 0, saveModifiers: null, activeConditions: [] };
-    return characterSaveFields(character, current);
-  }
-  return {
-    saveBonus: findCombatCreatureSaveBonus(current.targetName, current.saveType, campaignName),
-    saveModifiers: null,
-    activeConditions: [],
-  };
 }
 
 // CLA-034: conditional_advantage passives with condition:"charmed"/"frightened"
@@ -208,39 +171,6 @@ function findWardingBondSaveBonus(current, campaignName) {
   const targetActiveBuffs = Array.isArray(targetBuffs) ? targetBuffs : [];
   const wardingBondBuff = targetActiveBuffs.find(b => b.effect === 'warding_bond' && b.saveBonus);
   return wardingBondBuff ? wardingBondBuff.saveBonus : 0;
-}
-
-// Display-side twins of the roll lane's FLAT activeBuffs folds (findWardingBond-
-// SaveBonus + consumeBurstOfIngenuityBuff): same effect keys, same "first
-// matching buff wins" reads, so the header breakdown line equals the modifier
-// the Roll seam will fold. Dice-based folds (Bane/Bless effect dice) and the
-// at-roll Cosmic Omen draw stay roll-time-only — they cannot be known pre-roll.
-const LIVE_BUFF_SAVE_BONUSES = [
-  { effect: 'warding_bond', label: 'Warding Bond', icon: 'fa-ring' },
-  { effect: 'burst_of_ingenuity', label: 'Burst of Ingenuity', icon: 'fa-lightbulb' },
-];
-
-function getLiveBuffSaveBonusParts(activeBuffs) {
-  const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
-  const parts = [];
-  for (const def of LIVE_BUFF_SAVE_BONUSES) {
-    const buff = buffs.find(b => b && b.effect === def.effect);
-    if (!buff) continue;
-    // warding_bond folds only a truthy saveBonus (roll reader `&& b.saveBonus`);
-    // burst folds Number(saveBonus) (non-numeric → 0). A 0 fold adds nothing —
-    // no chip, matching the roll's effective contribution.
-    const value = Number(buff.saveBonus) || 0;
-    if (!value) continue;
-    parts.push({
-      key: def.effect,
-      value,
-      icon: def.icon,
-      cls: value < 0 ? 'effect-debuff' : 'effect-buff',
-      label: `${signedBonus(value)} (${def.label})`,
-      tooltip: `${def.label}: ${signedBonus(value)} to saving throws — folded into the pending roll`,
-    });
-  }
-  return parts;
 }
 
 function buildBonusDetail({ auraBonusStr, cosmicOmenDetail, baneSaveRoll, baneAttackerRoll, blessSaveRoll, wardingBondSaveBonus }) {
@@ -399,112 +329,7 @@ function computePromptDisplayState(current, campaignName) {
   };
 }
 
-function signedBonus(n) {
-  return n >= 0 ? `+${n}` : `${n}`;
-}
 
-// Pre-roll save-bonus breakdown for the prompt panel (display-only — the Roll
-// seam recomputes everything at commit time). Same computeAuraBonus call the
-// resolve lane uses (auraOfProtection.js), plus the LIVE flat activeBuffs
-// folds (Warding Bond / Burst of Ingenuity) read from the same runtime store
-// the roll seam reads, so the header sum equals the modifier a pending roll
-// will use even when buffs are stamped mid-prompt (DG 2026-11-06 header-stale
-// fix). Roll-time dice draws (Bane/Bless) remain post-roll-only by nature.
-function buildPreRollBreakdown(abilityLabel, saveBonus, aura, buffParts = []) {
-  const auraBonus = aura?.bonus > 0 ? aura.bonus : 0;
-  // Phantom-bearer caveat (backlog 2026-11-06): computeAuraBonus flags
-  // assumedCoPresent when the active map exists but the bearer has no token
-  // there and no board membership — co-presence is assumed by the
-  // gridless-lenient doctrine. Display-honesty only; bonus values unchanged.
-  const assumedCaveat = aura?.assumedCoPresent ? ' — assumed co-present (no token)' : '';
-  // Tokened-bearer drop note (backlog 2026-11-06): computeAuraBonus flags
-  // targetUnpositionedBearer when the aura was dropped SOLELY because the
-  // target has no positioned token on an active positioned map. The bonus is
-  // NOT applied (total stays honest) — the note only explains the absence,
-  // mirroring the phantom caveat above.
-  const unmeasuredNote = aura?.targetUnpositionedBearer
-    ? `Aura of Protection from ${aura.targetUnpositionedBearer} — target not positioned, unmeasured`
-    : null;
-  const buffTotal = buffParts.reduce((sum, part) => sum + part.value, 0);
-  return {
-    promptId: null,
-    baseLabel: `${abilityLabel} ${signedBonus(saveBonus)}`,
-    auraLabel: auraBonus > 0 ? `${signedBonus(auraBonus)} (Aura of Protection)` : null,
-    auraTooltip: auraBonus > 0 && aura.sourceName
-      ? `Aura of Protection from ${aura.sourceName}${assumedCaveat}`
-      : 'Aura of Protection',
-    auraUnmeasuredNote: unmeasuredNote,
-    buffChips: buffParts,
-    totalLabel: `= ${signedBonus(saveBonus + auraBonus + buffTotal)}`,
-  };
-}
-
-// Live per-prompt aura/base read: re-derived whenever the front prompt
-// changes (promptId is the staleness key — an aura resolved for a previous
-// prompt is discarded via the active-flag guard, never shown on a new one).
-// The flat activeBuffs contribution is layered at RENDER time from the
-// reactive store read, so a mid-prompt buff stamp re-renders the line
-// without waiting for a prompt swap.
-function usePreRollSaveBreakdown(current, characters, campaignName, activeMapName, buffParts) {
-  const [core, setCore] = useState(null);
-  const latestRef = useRef(null);
-  latestRef.current = { current, characters, activeMapName };
-  const promptId = current?.promptId || null;
-  const abilityLabel = (current?.saveType || '').toUpperCase();
-  // Replay-adopt freshness keys (bug-replayed-save-prompt-header-shows-zero-
-  // modifier): a reload-replayed prompt is adopted at the enter seam BEFORE
-  // App's computedCharacters hydrate — that first read zero-defaults and,
-  // with promptId as the only refresh key, the header never re-derived once
-  // the real stats landed (display said +0 while the Roll seam adjudicated
-  // the true bonus). These two value keys flip when the roster arrives (or
-  // the target's resolved bonus changes); both are scalars, so the unstable
-  // `characters` prop identity still never re-loops the effect.
-  const charactersCount = (characters || []).length;
-  const liveSaveBonus = current
-    ? resolveTargetSaveBonus(current, characters, campaignName).saveBonus
-    : null;
-
-  useEffect(() => {
-    setCore(null);
-    if (!promptId) return undefined;
-    let active = true;
-    (async () => {
-      const snapshot = latestRef.current;
-      const prompt = snapshot.current;
-      if (!prompt || prompt.promptId !== promptId) return;
-      const { saveBonus } = resolveTargetSaveBonus(prompt, snapshot.characters, campaignName);
-      const aura = await computeAuraBonus({
-        targetName: prompt.targetName,
-        characters: snapshot.characters,
-        campaignName,
-        activeMapName: snapshot.activeMapName,
-        allCreatures: getCombatSummary(campaignName)?.creatures,
-      });
-      if (active) {
-        setCore({ promptId, saveBonus, aura });
-      }
-    })().catch((e) => { console.error('[SavePromptModal] Pre-roll save breakdown failed:', e); });
-    return () => { active = false; };
-    // promptId/campaignName are the intended refresh keys, plus the two
-    // roster-hydration scalars above; the other inputs are read from
-    // latestRef at effect time so unstable prop identities never re-loop.
-  }, [promptId, campaignName, charactersCount, liveSaveBonus]);
-
-  // Recomposed on EVERY live buff change (DG 2026-11-06): base + aura come
-  // from the prompt-open read, the flat buff folds from the live store.
-  return useMemo(() => {
-    if (!core || core.promptId !== promptId) return null;
-    return { ...buildPreRollBreakdown(abilityLabel, core.saveBonus, core.aura, buffParts), promptId };
-  }, [core, promptId, abilityLabel, buffParts]);
-}
-
-function findTargetCharacter(current, characters) {
-  if (!current) return null;
-  return (characters || []).find(c => {
-    const name = typeof c === 'string' ? c : c.name;
-    return name && utils.getName(name) === utils.getName(current.targetName);
-  }) || null;
-}
 
 // Identity gate for the prompt queue (duplicate-overlay double-mount backlog
 // 2026-11-07). A prompt's identity is its promptId when BOTH the queued entry
@@ -781,9 +606,11 @@ function EvasionNote({ current, characters, campaignName }) {
   const hasSelectedEvasion = isLeadingEvasionSelected(campaignName, current.promptId, current.targetName);
   const hasSharedEvasion = !hasOwnEvasion && !isIncapacitated && hasSelectedEvasion;
   const hasEvasion = hasOwnEvasion || hasSharedEvasion || isCircleOfPowerActive(current.targetName, campaignName);
+  // The generic half-damage note is SUBSUMED by the stakes line (P1) — the
+  // evasion variant stays because it carries a rule the stakes line does not.
   return hasEvasion
     ? <p className="sp-note sp-evasion">Evasion: No damage on success, half damage on failure</p>
-    : <p className="sp-note">Half damage on successful save</p>;
+    : null;
 }
 
 function rollBreakdownText(result) {
@@ -806,7 +633,7 @@ function SaveResultPanel({ current, rerollUsedForSave, availability, handlers })
   const result = current.result;
   const showReroll = !result.success && !rerollUsedForSave;
   return (
-    <div className={`sp-result ${result.success ? 'sp-result-success' : 'sp-result-fail'}`}>
+    <div className={`sp-result ${result.success ? 'sp-result-success' : 'sp-result-fail'}`} data-testid="prompt-resolve-flourish">
       <p className="sp-result-label">{result.success ? 'SAVE SUCCESS' : 'SAVE FAILURE'}</p>
       <p className="sp-result-total">Total: <strong>{result.total}</strong> vs DC {current.saveDc}</p>
       <p className="sp-result-breakdown">{rollBreakdownText(result)}</p>
@@ -894,31 +721,6 @@ function DualDamageNotice({ current }) {
   );
 }
 
-// Pre-roll save-bonus breakdown + aura-unmeasured note (display-only lane,
-// same buildPreRollBreakdown compute the post-roll view keeps rendering).
-// Extracted from SavePromptDialog mirroring the DualDamageNotice/SaveResultPanel
-// component shapes. Buff chips re-render live (mid-prompt stamps).
-function PreRollBreakdown({ preRoll, current }) {
-  if (!preRoll || !current || preRoll.promptId !== current.promptId) return null;
-  return (
-    <>
-      <div className="sp-preroll-bonus" data-testid="sp-preroll-bonus">
-        <span className="sp-preroll-base">{preRoll.baseLabel}</span>
-        {preRoll.auraLabel && (
-          <CreatureBadge icon="fa-shield-heart" label={preRoll.auraLabel} cls="effect-buff" tooltip={preRoll.auraTooltip} />
-        )}
-        {preRoll.buffChips.map(chip => (
-          <CreatureBadge key={chip.key} icon={chip.icon} label={chip.label} cls={chip.cls} tooltip={chip.tooltip} />
-        ))}
-        <span className="sp-preroll-total">{preRoll.totalLabel}</span>
-      </div>
-      {preRoll.auraUnmeasuredNote && (
-        <p className="sp-note" data-testid="sp-aura-unmeasured">{preRoll.auraUnmeasuredNote}</p>
-      )}
-    </>
-  );
-}
-
 function SavePromptDialog({
   current, prompts, dimmed, characters, campaignName, display, hasResult, preRoll,
   rerollUsedForSave, rerollAvailability, handlers,
@@ -929,6 +731,9 @@ function SavePromptDialog({
   const { abilityLabel, promptHasDisadvantage, promptHasAdvantage } = display;
   const queueCount = prompts.length;
   const counterText = promptQueueCounterText(prompts, current);
+  // P1 stakes line: the one plain-English consequence sentence (subsumes the
+  // per-mode notes it replaced).
+  const stakes = buildSaveStakesLine(current);
   return (
     <div className={`sp-overlay${dimmed ? ' sp-overlay--dimmed' : ''}`} ref={overlayRef}>
       {/* Stable probe anchor (backlog 2026-11-11 IE): after an AoE picker confirm the
@@ -944,15 +749,12 @@ function SavePromptDialog({
         <div className="sp-body">
           <p><strong>{current.targetName}</strong> must make a <strong>{abilityLabel}</strong> saving throw.{promptHasAdvantage ? <span className="sp-advantage-badge"> (Advantage)</span> : ''}{promptHasDisadvantage ? <span className="sp-disadvantage-badge"> (Disadvantage)</span> : ''}</p>
           <p className="sp-dc">DC {current.saveDc}</p>
+          {stakes && <p className="prompt-stakes" data-testid="prompt-stakes-line">{stakes}</p>}
           <PreRollBreakdown preRoll={preRoll} current={current} />
           {current.dcSuccess === 'half' && (
             <EvasionNote current={current} characters={characters} campaignName={campaignName} />
           )}
-          {current.dcSuccess === 'none' && <p className="sp-note">No damage on successful save</p>}
           <DualDamageNotice current={current} />
-          {/* MA-0367: dc_success 'full' — the save gates only a non-damage
-              clause (the Infernal Wound); the attack damage stands regardless. */}
-          {current.dcSuccess === 'full' && <p className="sp-note">Full damage regardless — this save determines any additional effect only</p>}
           {current.sourceName && <p className="sp-source">Source: {current.sourceName}</p>}
           {hasResult && (
             <SaveResultPanel
@@ -1237,7 +1039,7 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
   const liveTargetBuffs = useRuntimeValue(current?.targetName, 'activeBuffs', campaignName);
   const liveBuffParts = useMemo(() => getLiveBuffSaveBonusParts(liveTargetBuffs), [liveTargetBuffs]);
 
-  const preRoll = usePreRollSaveBreakdown(current, characters, campaignName, activeMapName, liveBuffParts);
+  const preRoll = usePreRollSaveBreakdown({ current, characters, campaignName, activeMapName, buffParts: liveBuffParts });
 
   useEffect(() => {
     setRerollUsedForSave(false);

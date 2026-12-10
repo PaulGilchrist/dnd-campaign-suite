@@ -89,10 +89,51 @@
   opacity: 0.8;
 }
 
+/* Pre-roll ladder face (player-experience-polish P3): the banked
+   successes/failures in the challenge tally's own pip language (TallyPips) —
+   the stakes the roll spends. Label/count tones mirror the travel challenge
+   tally row (#6a6 / #d66 / #aaa tabular). */
+.dsp-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.dsp-ladder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsp-ladder-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex: 0 0 auto;
+}
+
+.dsp-ladder-label-success {
+  color: #6a6;
+}
+
+.dsp-ladder-label-fail {
+  color: #d66;
+}
+
+.dsp-ladder-count {
+  font-size: 12px;
+  color: #aaa;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsp-result {
   margin: 16px 0;
   padding: 14px;
   border-radius: 8px;
+  /* P2 resolve flourish: one-shot pop when the result panel mounts. */
+  animation: prompt-resolve-pop 480ms ease-out;
 }
 
 .dsp-result-success {
@@ -148,4 +189,37 @@
   font-weight: bold;
   color: #22c55e;
   margin: 4px 0;
+}
+
+/* P2 flourish: reduced-motion drops the pop to a plain appear. */
+@media (prefers-reduced-motion: reduce) {
+  .dsp-result {
+    animation: none;
+  }
+}
+
+/* ── Phone face (player-experience-polish P4): bottom-anchored sheet + 44px
+   touch floor, mirroring the save prompt's phone face. ── */
+@media (max-width: 700px) {
+  .dsp-overlay {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .dsp-modal {
+    position: static;
+    transform: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-radius: 12px 12px 0 0;
+    padding: 20px 16px 16px;
+  }
+
+  .dsp-actions .dsp-roll-btn,
+  .dsp-actions .dsp-cancel-btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
 }

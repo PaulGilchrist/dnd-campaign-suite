@@ -137,7 +137,7 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     cleanupDefaults();
   });
 
-  it('Skip at the chooser: the note drops to the plain half-damage line and the save dispatches evasionActive:false', async () => {
+  it('Skip at the chooser: the stakes line carries the half clause and the save dispatches evasionActive:false', async () => {
     renderModal();
     await openPrompt('hex');
     await waitFor(() => {
@@ -149,7 +149,9 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     });
 
     // The exact broken face: pre-fix the presence test printed the zero here.
-    expect(noteText().getByText(/Half damage on successful save/i)).toBeInTheDocument();
+    // P1: the plain face is now the stakes line's half clause (the old
+    // "Half damage on successful save" note is subsumed by it).
+    expect(noteText().getByTestId('prompt-stakes-line')).toHaveTextContent(/half on a success, all on a failure/);
     expect(noteText().queryByText(/Evasion:/i)).not.toBeInTheDocument();
 
     // Note and payment agree: the dispatched save carries no evasion.
@@ -192,7 +194,7 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     renderModal();
     await openPrompt('pal');
 
-    expect(noteText().getByText(/Half damage on successful save/i)).toBeInTheDocument();
+    expect(noteText().getByTestId('prompt-stakes-line')).toHaveTextContent(/half on a success, all on a failure/);
     expect(noteText().queryByText(/Evasion:/i)).not.toBeInTheDocument();
   });
 
@@ -204,7 +206,7 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     expect(noteText().getByText('Evasion: No damage on success, half damage on failure')).toBeInTheDocument();
   });
 
-  it('an incapacitated selected target falls back to the plain half-damage note', async () => {
+  it('an incapacitated selected target falls back to the stakes line half clause', async () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (name === 'campaign' && key === LEADING_EVASION_KEY) return { 'p-hex': ['HexWarlock'] };
       if (name === 'HexWarlock' && key === 'activeConditions') return ['incapacitated'];
@@ -214,7 +216,7 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     renderModal();
     await openPrompt('hex');
 
-    expect(noteText().getByText(/Half damage on successful save/i)).toBeInTheDocument();
+    expect(noteText().getByTestId('prompt-stakes-line')).toHaveTextContent(/half on a success, all on a failure/);
     expect(noteText().queryByText(/Evasion:/i)).not.toBeInTheDocument();
   });
 });

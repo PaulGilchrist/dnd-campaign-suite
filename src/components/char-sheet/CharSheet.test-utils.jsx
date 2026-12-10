@@ -38,7 +38,11 @@ export const createDefaultProps = (overrides = {}) => ({
 export const createMockPlayerStats = (overrides = {}) => ({
   name: 'Test Character',
   level: 5,
-  hitPoints: { current: 40, max: 40 },
+  // Canonical engine shape: the rules layer returns hitPoints as the MAX HP
+  // NUMBER (CharHitPoints folds aids onto it); the old {current, max} fixture
+  // object was never read as such anywhere — it only poisoned raw renders
+  // (player-experience-polish P5 exposed it via the mini-stat bar).
+  hitPoints: 40,
   abilities: [{ name: 'Strength', bonus: 2, save: 4, skills: [] }],
   spellAbilities: { spells: [], maxPreparedSpells: 5 },
   rules: '5e',

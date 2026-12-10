@@ -6,10 +6,12 @@
 // summary creature row (the getTargetConditions merge) never woke a
 // re-render: a cs-side cure left a stale `Remove X` button until some other
 // render (the commit guard kept the ledger honest, but the display lied).
-// The fix adds useRuntimeValue('combatSummary', 'creatures', campaign) — the
-// same key the SSE adoption replaces (App.jsx handleChangeKeyEvent runs
-// syncCombatSummaryCache BEFORE applyStoreUpdate notifies the store, so the
-// wake always lands after the merge's getCombatSummary source is fresh).
+// The fix adds a combatSummary wake subscription (App.jsx handleChangeKeyEvent
+// runs syncCombatSummaryCache BEFORE applyStoreUpdate notifies the store, so the
+// wake always lands after the merge's getCombatSummary source is fresh). The
+// subscribed key moved with the 2026-12-10 CAMPAIGN_KEYS registration (PEP P7):
+// the wake is now useRuntimeValue('campaign', 'combatSummary', campaign) — the
+// campaign store's board object — and this rig drives that lane.
 //
 // Echo mechanics mirror HandOfHealingModal.live-conditions-echo.test.jsx:
 // real useRuntimeState module, echoes driven through
@@ -42,7 +44,7 @@ vi.mock('../../../../services/encounters/combatData.js', () => ({
 
 import * as combatData from '../../../../services/encounters/combatData.js';
 import * as logService from '../../../../services/ui/logService.js';
-import { setRuntimeObject, clearRuntimeState, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeObject, clearRuntimeState, getRuntimeValue, getStore, notify } from '../../../../hooks/runtime/useRuntimeState.js';
 
 // ── Fixtures ──
 
@@ -66,7 +68,11 @@ function echoBucket(values) {
 function externalCsWrite(board) {
   combatData.getCombatSummary.mockReturnValue(board);
   act(() => {
-    setRuntimeObject('combatSummary', { creatures: board.creatures }, CAMPAIGN, true);
+    // 'combatSummary' is a registered CAMPAIGN key since 2026-12-10 (PEP P7):
+    // the adoption branch is the campaign store's board object + notify, not
+    // the retired ghost-bucket replace.
+    getStore('campaign').set('combatSummary', { creatures: board.creatures });
+    notify('campaign');
   });
 }
 

@@ -23,6 +23,54 @@
     --color-header: var(--color-section-heading);
 }
 
+/* P5 sticky phone mini-stat bar (player-experience-polish): the vital-stats
+   face (AC / live HP / speed / condition count) stays pinned while the sheet
+   scrolls on phones — desktop keeps the full summary grid and never shows the
+   bar (the grid IS the desktop cockpit). Token-driven ink so both themes
+   carry it; sticky inside the window scroll, below every modal tier. */
+.sheet-mini-statbar {
+    display: none;
+}
+
+@media (max-width: 700px) {
+    /* FIXED pin, not sticky: the sheet's scroll context refused to hold a
+       sticky child (measured live 2026-12-10 — the bar drifted with the
+       content), so the bar pins to the viewport and the sheet compensates
+       with top padding. left clears the docked nav-toggle column (the same
+       36px the app-body gutter releases to on phones). */
+    .sheet-mini-statbar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        position: fixed;
+        top: 0;
+        left: 36px;
+        right: 0;
+        z-index: 30;
+        padding: 8px 12px;
+        background-color: var(--background-color-header-inner);
+        border-bottom: 1px solid var(--border-color);
+        color: var(--color-text);
+        font-size: 0.85rem;
+    }
+
+    .char-sheet.ct-container {
+        padding-top: 48px;
+    }
+
+    .sheet-mini-statbar .mini-stat {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+    }
+
+    .sheet-mini-statbar .mini-stat i {
+        color: var(--color-link);
+    }
+}
+
 /* Could-not-load card (bug-charsheet-stale-body-minimal-payload) — layout and
    typography come from the global .ct-container + .ct-empty-state classes;
    only the error tint and upright text are scoped here (ErrorBoundary twin). */

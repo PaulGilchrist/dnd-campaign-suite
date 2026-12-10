@@ -32,6 +32,8 @@ import MountSelectionModal from '../../common/MountSelectionModal.jsx'
 import { getMountCandidates, mountRider, dismountRider } from '../../../services/rules/features/mountService.js'
 import TrackedResourceInput from './TrackedResourceInput.jsx';
 import CreatureBadge from '../../common/CreatureBadge.jsx'
+import YourTurnCue from '../../common/YourTurnCue.jsx'
+import SheetMiniStatBar from '../SheetMiniStatBar.jsx'
 import ConditionEffectBadges from '../../initiative/ConditionEffectBadges.jsx'
 import { isBuffActive } from '../../../services/automation/common/buffToggle.js';
 import { isUnbreakableMajestyActive, getUnbreakableMajestySaveDc } from '../../../services/combat/auras/unbreakableMajesty.js';
@@ -592,6 +594,16 @@ function CharHeaderButtons({ isLocalhost, playerStats, campaignName, onEditChara
     );
 }
 
+// P7 your-turn identity read (player-experience-polish): is THIS character the
+// active combatant right now? The combatSummary change-data key rides the SSE
+// echo, so a turn advance re-renders the sheet's cue without a poll. Hoisted
+// out of CharSummary to keep it under the complexity ceiling.
+function useOwnActiveTurn(campaignName, playerName) {
+    const combatSummary = useRuntimeValue('campaign', 'combatSummary', campaignName);
+    const activeName = combatSummary?.activeCreatureName || null;
+    return !!activeName && activeName === playerName;
+}
+
 function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUploadClick, onSaveClick, campaignName, activeMapName, characters, onLongRest, exhaustionLevel, conditionEffects, onConditionsChange, auraComboEffects }) {
     const { setPopupHtml } = useDiceRollPopup();
     const { rollInitiative } = useLoggedDiceRoll(playerStats.name, campaignName, { characters });
@@ -704,6 +716,9 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
     const allTargetEffects = useRuntimeValue('campaign', 'targetEffects');
     const myTargetEffects = React.useMemo(() => filterMyTargetEffects(allTargetEffects, playerStats.name), [allTargetEffects, playerStats.name]);
     const rawConditions = useRuntimeValue(playerStats.name, 'activeConditions');
+    // P5 mini-stat bar's live HP read — the same runtime key the sheet's HP
+    // lane writes, so a change from another tab lands here through the SSE echo.
+    const currentHpNow = useRuntimeValue(playerStats.name, 'currentHitPoints', campaignName);
     const rawConditionMeta = useRuntimeValue(playerStats.name, 'activeConditionMeta');
     const conditionObjects = React.useMemo(() => buildConditionObjects(rawConditions, rawConditionMeta), [rawConditions, rawConditionMeta]);
 
@@ -763,13 +778,29 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
 
     const levelSuffix = computeLevelSuffix(isInXpMode, displayXp);
 
+    // P7 your-turn identity (player-experience-polish): when THIS character
+    // is the active combatant, a player device carries the same cue the
+    // tracker pill speaks (the GM device keeps the spotlight as its face).
+    const isOwnActiveTurn = useOwnActiveTurn(campaignName, playerStats.name);
+
     return (
         <div>
+             {/* P5 phone mini-stat bar (player-experience-polish): pinned vital
+                 stats while the sheet scrolls — first child of the summary root
+                 so the speed figure shares one source with the SpeedSummary
+                 line (ctx.totalSpeedWithBuff). CSS owns the phone-only face. */}
+             <SheetMiniStatBar
+                 playerStats={playerStats}
+                 currentHp={currentHpNow}
+                 conditions={rawConditions}
+                 speed={ctx.totalSpeedWithBuff}
+             />
              <div className='char-header'>
                  <AvatarImage name={playerStats.name} imagePath={playerStats.imagePath} campaignName={campaignName} size={60} onClick={playerStats.imagePath ? () => setShowAvatarModal(true) : undefined} />
                 <div className='char-header-text'>
                     <div className='name-row'>
                         <span className='name'>{playerStats.name}</span>&nbsp;&nbsp;
+                        <YourTurnCue isActive={isOwnActiveTurn} isLocalhost={isLocalhost} ownTurn />
                         <CharHeaderButtons
                             isLocalhost={isLocalhost}
                             playerStats={playerStats}

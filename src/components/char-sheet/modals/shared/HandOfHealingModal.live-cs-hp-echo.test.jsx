@@ -40,7 +40,7 @@ vi.mock('../../../../services/encounters/combatData.js', () => ({
 // ── Re-imports ──
 
 import * as combatData from '../../../../services/encounters/combatData.js';
-import { setRuntimeObject, clearRuntimeState } from '../../../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeObject, clearRuntimeState, getStore, notify } from '../../../../hooks/runtime/useRuntimeState.js';
 // ── Fixtures ──
 
 const CAMPAIGN = 'test-campaign';
@@ -50,12 +50,15 @@ const FIGHTER = 'EvasiveFighter';
 const fetchMock = vi.fn(() => Promise.reject(new Error('no network in test')));
 
 // Whole-store combatSummary write as the sheet tab adopts it: the module cache
-// refreshes first, then the 'combatSummary' store replace + notify wakes the
-// picker subscription. Memory-only echo lane — it must never POST.
+// refreshes first, then the campaign store's board object + notify wakes the
+// picker subscription ('combatSummary' is a registered CAMPAIGN key since
+// 2026-12-10 — the adoption branch is applyStoreUpdate's campaign lane, not
+// the retired ghost bucket). Memory-only echo lane — it must never POST.
 function externalCsWrite(board) {
   combatData.getCombatSummary.mockReturnValue(board);
   act(() => {
-    setRuntimeObject('combatSummary', { creatures: board.creatures }, CAMPAIGN, true);
+    getStore('campaign').set('combatSummary', { creatures: board.creatures });
+    notify('campaign');
   });
 }
 

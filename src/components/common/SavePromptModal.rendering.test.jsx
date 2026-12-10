@@ -250,24 +250,26 @@ describe('SavePromptModal — rendering', () => {
 
   // ── Damage-outcome notes + source attribution ──
 
-  it('shows the plain half-damage note and source line for a half-damage save with no evasion in play', async () => {
+  it('shows the half-damage stakes line and source line for a half-damage save with no evasion in play', async () => {
     renderModal();
     const modal = await openPrompt('subscriber-trigger-dex');
 
     expect(modal.getByText(sentence('testTarget must make a DEX saving throw.'))).toBeInTheDocument();
-    expect(modal.getByText('Half damage on successful save')).toBeInTheDocument();
+    // P1: the unified stakes line carries the consequence clause (the old
+    // "Half damage on successful save" note is subsumed by it).
+    expect(modal.getByTestId('prompt-stakes-line')).toHaveTextContent(/half on a success, all on a failure/);
     expect(modal.getByText('Source: Sacred Flame')).toBeInTheDocument();
-    // The 'half' and 'none' note arms are exclusive on one prompt.
-    expect(modal.queryByText('No damage on successful save')).not.toBeInTheDocument();
+    // The 'half' and 'none' clauses are exclusive on one prompt.
+    expect(modal.queryByText(/none of it lands on a success/)).not.toBeInTheDocument();
   });
 
-  it('shows the "No damage on successful save" note for a dcSuccess "none" save', async () => {
+  it('shows the no-damage stakes line for a dcSuccess "none" save', async () => {
     renderModal();
     const modal = await openPrompt('subscriber-trigger-none-dc');
 
     expect(modal.getByText(sentence('testTarget4 must make a WIS saving throw.'))).toBeInTheDocument();
-    expect(modal.getByText('No damage on successful save')).toBeInTheDocument();
-    expect(modal.queryByText('Half damage on successful save')).not.toBeInTheDocument();
+    expect(modal.getByTestId('prompt-stakes-line')).toHaveTextContent(/none of it lands on a success/);
+    expect(modal.queryByText(/half on a success, all on a failure/)).not.toBeInTheDocument();
   });
 
   it('names both damage formulas for a dual-damage prompt (MA-0427)', async () => {

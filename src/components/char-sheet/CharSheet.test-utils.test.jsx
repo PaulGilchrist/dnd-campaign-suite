@@ -61,7 +61,7 @@ describe('createMockPlayerStats', () => {
     expect(stats).toMatchObject({
       name: 'Test Character',
       level: 5,
-      hitPoints: { current: 40, max: 40 },
+      hitPoints: 40,
       rules: '5e',
       class: { name: 'Fighter' },
       speed: 30,
@@ -73,8 +73,9 @@ describe('createMockPlayerStats', () => {
     expect(overridden.name).toBe('Custom');
     expect(overridden.level).toBe(10);
     expect(overridden.rules).toBe('2024');
-    // Partial overrides keep the rest of the baseline intact.
-    expect(overridden.hitPoints).toEqual({ current: 40, max: 40 });
+    // Partial overrides keep the rest of the baseline intact. The baseline's
+    // hitPoints is the canonical engine shape (the MAX HP number).
+    expect(overridden.hitPoints).toBe(40);
     expect(overridden.class).toEqual({ name: 'Fighter' });
   });
 });

@@ -17,6 +17,7 @@ const FLESH_TO_STONE_PREFIX = '_fleshToStone_';
 const PRISMATIC_SPRAY_INDIGO_PREFIX = '_prismaticSprayIndigo_';
 const PRISMATIC_SPRAY_VIOLET_PREFIX = '_prismaticSprayViolet_';
 import CreatureBadge from '../common/CreatureBadge.jsx'
+import YourTurnCue from '../common/YourTurnCue.jsx'
 import HpFeedback from './HpFeedback.jsx'
 import AlliesButton from './AlliesButton.jsx'
 import { isBuffActive } from '../../services/automation/common/buffToggle.js';
@@ -403,16 +404,7 @@ function ControlRow({ creature, allCreatures, isLocalhost, controllerName, onCon
     )
 }
 
-// Device-side turn cue: shown on a viewer's screen when a creature THEY
-// control becomes the active combatant (the GM view already spotlights it).
-function YourTurnCue({ isActive, isLocalhost, controlled }) {
-    if (!isActive || isLocalhost || !controlled) return null
-    return (
-        <div className='your-turn-cue' role='status'>
-            <i className='fa-solid fa-clock'></i> Your turn!
-        </div>
-    )
-}
+
 
 // TV-mode target readout replacing the (CSS-hidden) TargetSelect dropdown —
 // overlay targets keep their picker, so plain names only.
@@ -870,7 +862,12 @@ function CreatureCard({
             <ControlRow creature={creature} allCreatures={allCreatures} isLocalhost={isLocalhost} controllerName={controllerName} onControllerChange={onControllerChange} tvMode={tvMode} />
             <AlliesButton creature={creature} isLocalhost={isLocalhost} onEditAllies={onEditAllies} />
             <TvTargetChip tvMode={tvMode} targetName={creature.targetName} />
-            <YourTurnCue isActive={isActive} isLocalhost={isLocalhost} controlled={isPlayerSummoned} />
+            <YourTurnCue
+                isActive={isActive}
+                isLocalhost={isLocalhost}
+                controlled={isPlayerSummoned}
+                ownTurn={!!localCharacterName && creature.name === localCharacterName}
+            />
             <ConditionsSection
                 creature={creature}
                 fleshToStoneData={fleshToStoneData}

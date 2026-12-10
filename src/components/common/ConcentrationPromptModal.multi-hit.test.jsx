@@ -128,7 +128,10 @@ describe('ConcentrationPromptModal same-target multi-hit queue', () => {
 
     // B survives A's resolution: its own prompt is up with a fresh Roll.
     await waitFor(() => { expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument(); });
-    expect(screen.getByText(/CONSTITUTION/i)).toBeInTheDocument();
+    // The sentence names the ability; the P9 pre-roll row repeats it with the
+    // resolved bonus — assert both faces explicitly (the bare regex matches two).
+    expect(screen.getByText(/must make a/i)).toBeInTheDocument();
+    expect(screen.getByTestId('sp-preroll-bonus')).toHaveTextContent(/CONSTITUTION/);
 
     await rollAndSeeResult();
     expect(sendConcentrationResult).toHaveBeenCalledTimes(2);

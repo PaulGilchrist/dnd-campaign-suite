@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { summarizeEffects } from '../../services/campaign/travelEventPool.js';
+import TallyPips from '../common/TallyPips.jsx';
 
 /**
  * Travel challenge modal (travel-events-expansion plan §1) — the shared
@@ -62,14 +63,6 @@ function ChallengeHeader({ challenge }) {
       </div>
     </div>
   );
-}
-
-function TallyPips({ count, needed, tone }) {
-  const pips = [];
-  for (let i = 0; i < needed; i += 1) {
-    pips.push(<span key={i} className={`travel-challenge-pip travel-challenge-pip-${tone}${i < count ? ' filled' : ''}`}></span>);
-  }
-  return <span className="travel-challenge-pips">{pips}</span>;
 }
 
 function ChallengeTally({ challenge }) {
