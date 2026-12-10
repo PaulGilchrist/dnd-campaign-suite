@@ -46,8 +46,27 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
+
+// Travel-events-expansion: the lanes hook's mount pool warm-up is kept
+// fetch-free (this suite censuses the cancel exit's fetches) and the fire
+// lane's event source (pickTravelEvent) is stubbed to the legacy fixture.
+vi.mock('../../services/campaign/travelEventPool.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    pickTravelEvent: vi.fn(() => ({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false })),
+  };
+});
+
+vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    loadTravelEvents: vi.fn(() => Promise.resolve([])),
+    loadTravelChallenges: vi.fn(() => Promise.resolve([])),
+  };
+});
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),
@@ -161,9 +180,11 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     expect(properties['travel-lastMessage']).toBeNull();
     expect(properties[TRIP_OWNER_KEY]).toBeNull();
     // The route trio rides the SKIP_SYNC park (no POST) — the DELETEs below
-    // are its only server writes. The route-identity key (travel-route)
-    // parks in the same batch but DELETEs PROBE-FIRST (a journeyChoices-off
-    // trip never wrote it — this test commits no route, so the trio stands).
+    // are its only server writes. The probe-first trip-scoped keys (route
+    // identity, the open challenge, the encounter-mod shift) park in the same
+    // batch but DELETE PROBE-FIRST (a journeyChoices-off trip never wrote the
+    // route; no challenge/shift is live here — this test commits no route, so
+    // the trio stands).
     const parks = parkedBucketWrites();
     expect(parks).toHaveLength(1);
     expect(parks[0][1]).toEqual({
@@ -171,10 +192,12 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
       'travel-path': [],
       'travel-pathIndex': 0,
       'travel-route': null,
+      'travel-activeChallenge': null,
+      'travel-eventModShift': null,
     });
     // Batch partial + park together cover EVERY retired travel key.
     expect([...Object.keys(properties), ...Object.keys(parks[0][1])].sort())
-      .toEqual([...ROUTE_KEYS, 'travel-route', 'travel-lastMessage', 'travel-mode', TRIP_OWNER_KEY].sort());
+      .toEqual([...ROUTE_KEYS, 'travel-route', 'travel-activeChallenge', 'travel-eventModShift', 'travel-lastMessage', 'travel-mode', TRIP_OWNER_KEY].sort());
   });
 
   it('Cancel writes ZERO per-key POSTs and fetches exactly arrival\'s DELETE trio', () => {

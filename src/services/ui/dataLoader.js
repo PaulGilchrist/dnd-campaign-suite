@@ -42,7 +42,9 @@
        conditions: null,
        actions: null,
        travelRouteArchetypes: null,
-       travelRouteKnowledge: null
+       travelRouteKnowledge: null,
+       travelEvents: null,
+       travelChallenges: null
       };
 
 /**
@@ -783,6 +785,76 @@ export async function loadTravelRouteKnowledge() {
     }
 }
 
+// Travel event pool (travel-events-expansion plan) — the wander-event rows
+// (the six legacy types, moved here from randomEventService's code table so
+// the JSON data files stay the one canonical content authority) plus the
+// challenge rows that reference /data/travel-challenges.json. Same load
+// idiom as the route pools: cached promise, fail-loud [] on any error (an
+// unreadable pool yields no events — the travel lane rolls on, loudly logged).
+let travelEventsPromise = null;
+
+export async function loadTravelEvents() {
+    if (sharedDataCache.travelEvents) {
+        return sharedDataCache.travelEvents;
+    }
+    if (travelEventsPromise) {
+        return travelEventsPromise;
+    }
+    travelEventsPromise = (async () => {
+        try {
+            const response = await fetch('/data/travel-events.json');
+            if (response.ok) {
+                const data = await response.json();
+                sharedDataCache.travelEvents = data;
+                return data;
+            }
+        } catch (error) {
+            console.error('Error loading travel events:', error);
+        }
+        return [];
+    })();
+    try {
+        const result = await travelEventsPromise;
+        return result;
+    } finally {
+        travelEventsPromise = null;
+    }
+}
+
+// Travel challenge content pool (travel-events-expansion plan §2) — the
+// skill-challenge definitions (approaches, DCs, outcome effects). Same load
+// idiom: cached promise, fail-loud [] on any error (no challenge content ⇒
+// challenge rows decline at pick time; the legacy types keep rolling).
+let travelChallengesPromise = null;
+
+export async function loadTravelChallenges() {
+    if (sharedDataCache.travelChallenges) {
+        return sharedDataCache.travelChallenges;
+    }
+    if (travelChallengesPromise) {
+        return travelChallengesPromise;
+    }
+    travelChallengesPromise = (async () => {
+        try {
+            const response = await fetch('/data/travel-challenges.json');
+            if (response.ok) {
+                const data = await response.json();
+                sharedDataCache.travelChallenges = data;
+                return data;
+            }
+        } catch (error) {
+            console.error('Error loading travel challenges:', error);
+        }
+        return [];
+    })();
+    try {
+        const result = await travelChallengesPromise;
+        return result;
+    } finally {
+        travelChallengesPromise = null;
+    }
+}
+
 /**
    * Clears the data cache (useful for testing or data refresh)
    */
@@ -817,6 +889,8 @@ sharedDataCache.fightingStyles = null;
     sharedDataCache.actions = null;
     sharedDataCache.travelRouteArchetypes = null;
     sharedDataCache.travelRouteKnowledge = null;
+    sharedDataCache.travelEvents = null;
+    sharedDataCache.travelChallenges = null;
   }
 
 

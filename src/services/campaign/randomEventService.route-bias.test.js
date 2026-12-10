@@ -11,7 +11,6 @@ import {
   eventChanceBreakdown,
   effectiveEventChance,
   shouldTriggerEvent,
-  generateRandomEvent,
 } from './randomEventService.js';
 
 const INFILTRATION = {
@@ -26,7 +25,7 @@ const WILDERNESS = {
 describe('eventChanceBreakdown — the routeMod leg', () => {
   it('adds the archetype bias on top of base + terrain + weather', () => {
     expect(eventChanceBreakdown('plains', null, 'normal', INFILTRATION)).toEqual({
-      base: 0.12, terrainMod: 0, weatherMod: 0, routeMod: 0.03, total: expect.closeTo(0.15, 10),
+      base: 0.12, terrainMod: 0, weatherMod: 0, routeMod: 0.03, modShift: 0, total: expect.closeTo(0.15, 10),
     });
   });
 
@@ -42,8 +41,17 @@ describe('eventChanceBreakdown — the routeMod leg', () => {
 
   it('a zero-frequency roll stays all-zero — the bias never resurrects a none roll', () => {
     expect(eventChanceBreakdown('plains', null, 'none', INFILTRATION)).toEqual({
-      base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, total: 0,
+      base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0,
     });
+  });
+
+  it('the eventModShift leg rides the SAME breakdown (travel-events-expansion plan §1)', () => {
+    // A journey challenge's aftermath shift (+5%) attributes like every leg.
+    expect(eventChanceBreakdown('plains', null, 'normal', null, 0.05)).toEqual({
+      base: 0.12, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0.05, total: expect.closeTo(0.17, 10),
+    });
+    // A non-numeric shift is coerced to 0 (the roll fail-closes the same way).
+    expect(eventChanceBreakdown('plains', null, 'normal', null, 'high').modShift).toBe(0);
   });
 });
 
@@ -61,47 +69,5 @@ describe('shouldTriggerEvent — the roll reads the biased total', () => {
     const biased = effectiveEventChance('plains', null, 'normal', INFILTRATION);
     randomSpy.mockReturnValue(biased);
     expect(shouldTriggerEvent('plains', null, 'normal', INFILTRATION)).toBe(false);
-  });
-});
-
-describe('generateRandomEvent — the type-weight bias', () => {
-  let randomSpy;
-  beforeEach(() => { randomSpy = vi.spyOn(Math, 'random'); });
-  afterEach(() => randomSpy.mockRestore());
-
-  it('no archetype → byte-identical to the pre-feature face', () => {
-    randomSpy.mockReturnValue(0.31);
-    const plain = generateRandomEvent('plains');
-    randomSpy.mockReturnValue(0.31);
-    const withNull = generateRandomEvent('plains', null);
-    expect(plain).toEqual(withNull);
-  });
-
-  it('infiltration widens the combat band: a discovery roll unbiomed is combat biased', () => {
-    // Plains table (order matters): combat 20, combat 10, discovery 15, …
-    // Unbiomed total 100 — the combat band ends at 0.30 of the mass, so a
-    // 0.31 roll opens the Abandoned Cart (discovery). Biased (combat ×1.8 →
-    // 36+18, total 124) the same roll lands at 38.4 — inside the widened
-    // combat band.
-    randomSpy.mockReturnValue(0.31);
-    expect(generateRandomEvent('plains').type).toBe('discovery');
-    randomSpy.mockReturnValue(0.31);
-    expect(generateRandomEvent('plains', INFILTRATION).type).toBe('combat');
-  });
-
-  it('the bias reshapes weights, never the table (unknown types stay at ×1)', () => {
-    randomSpy.mockReturnValue(0);
-    const biased = generateRandomEvent('plains', { eventWeights: { nonsense: 5 } });
-    randomSpy.mockReturnValue(0);
-    const plain = generateRandomEvent('plains');
-    // An unknown-type bias changes nothing: the opener is identical.
-    expect(biased.title).toBe(plain.title);
-  });
-
-  it('a malformed weights object degrades to the unbiomed table (shape-read, not a crash)', () => {
-    randomSpy.mockReturnValue(0);
-    const result = generateRandomEvent('plains', { eventWeights: 'combat' });
-    expect(result.type).toBe('combat');
-    expect(result.weight).toBe(20); // the raw table weight survives unmultiplied
   });
 });

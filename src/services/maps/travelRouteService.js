@@ -342,6 +342,14 @@ function knowledgeHooks(pool, mix, poiTypes, rng) {
         if (typeof hook.effectHint === 'string' && hook.effectHint.trim().length > 0) {
             row.effectHint = hook.effectHint;
         }
+        // Machine-readable effect marker (travel-events-expansion plan): the
+        // promise hook ("first journey challenge starts with 1 success") is
+        // READ by the journeyChallenge slot at fire time — the display copy
+        // (effectHint) rides above it, the mechanics ride here. Absent on every
+        // hook without one (no-legacy: one canonical optional field).
+        if (typeof hook.effect === 'string' && hook.effect.length > 0) {
+            row.effect = hook.effect;
+        }
         chosen.push(row);
     }
     return chosen;

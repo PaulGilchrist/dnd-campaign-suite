@@ -1411,6 +1411,40 @@
     color: #fff;
 }
 
+/* Travel-events-expansion plan §4: the GM-only Provoke Event button + the
+   per-campaign dedupe ledger row (same dark-chrome Events-row family). */
+.travel-provoke-btn {
+    background: #5a3a1a;
+    border: 1px solid #8a6a2a;
+    color: #ffd700;
+    padding: 3px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s;
+}
+
+.travel-provoke-btn:hover:not(:disabled) {
+    background: #7a4a2a;
+}
+
+.travel-provoke-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.travel-events-ledger {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #777;
+    font-size: 10px;
+    white-space: nowrap;
+}
+
 /* ── Event Dialog ────────────────────────────────────────── */
 
 .event-dialog-overlay {
@@ -1647,6 +1681,433 @@
 .reroll-count {
     font-size: 10px;
     opacity: 0.8;
+}
+
+/* ── Travel challenge modal (travel-events-expansion plan §1) ──────────────
+   The shared skill-challenge resolution surface (rides travel-activeChallenge
+   on every device). Dark chrome throughout — the travel panel's theme-agnostic
+   dark law (the modal is a sibling surface; the board behind it dims like the
+   event dialog's overlay). Phone-friendly by construction: max-width/max-height
+   + internal scroll, so the 390px screenshot leg needs no extra breakpoint. */
+
+.travel-challenge-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.66);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 32;
+    padding: 12px;
+}
+
+.travel-challenge-modal {
+    background: #1e1e1e;
+    border: 1px solid #b388ff;
+    border-radius: 10px;
+    width: 560px;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+}
+
+.travel-challenge-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    background: #2a2a2a;
+    border-left: 4px solid #b388ff;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-kind-icon {
+    font-size: 22px;
+    width: 32px;
+    text-align: center;
+    color: #b388ff;
+}
+
+.travel-challenge-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.travel-challenge-kind-label {
+    font-size: 10px;
+    color: #999;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.travel-challenge-source {
+    color: #ffd700;
+}
+
+.travel-challenge-title {
+    font-size: 16px;
+    color: #e0e0e0;
+    font-weight: 600;
+}
+
+.travel-challenge-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.travel-challenge-description {
+    color: #ccc;
+    font-size: 13px;
+    line-height: 1.5;
+    margin: 0 0 10px 0;
+}
+
+.travel-challenge-granted {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    background: #1f2733;
+    border: 1px solid #34445a;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 0 0 10px 0;
+    color: #9ab4cc;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.travel-challenge-granted .fa-circle-info {
+    margin-top: 2px;
+}
+
+.travel-challenge-tally {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+}
+
+.travel-challenge-tally-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.travel-challenge-tally-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    width: 72px;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-tally-success {
+    color: #6a6;
+}
+
+.travel-challenge-tally-fail {
+    color: #d66;
+}
+
+.travel-challenge-pips {
+    display: flex;
+    gap: 4px;
+    flex: 1 1 auto;
+}
+
+.travel-challenge-pip {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid #555;
+    background: transparent;
+}
+
+.travel-challenge-pip-success.filled {
+    background: #4a4;
+    border-color: #6a6;
+}
+
+.travel-challenge-pip-fail.filled {
+    background: #a44;
+    border-color: #d66;
+}
+
+.travel-challenge-tally-count {
+    font-size: 12px;
+    color: #aaa;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.travel-challenge-outcome {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    font-size: 12px;
+}
+
+.travel-challenge-outcome-success {
+    background: #1c2a1c;
+    border: 1px solid #3a6a3a;
+}
+
+.travel-challenge-outcome-partial {
+    background: #2a2416;
+    border: 1px solid #6a5a2a;
+}
+
+.travel-challenge-outcome-fail {
+    background: #2a1c1c;
+    border: 1px solid #6a3a3a;
+}
+
+.travel-challenge-outcome-label {
+    font-weight: 600;
+    color: #e0e0e0;
+}
+
+.travel-challenge-outcome-effects {
+    color: #bbb;
+}
+
+.travel-challenge-outcome-waiting {
+    color: #999;
+    font-style: italic;
+}
+
+.travel-challenge-approaches {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.travel-challenge-approach {
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.travel-challenge-approach-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.travel-challenge-approach-label {
+    color: #ddd;
+    font-size: 13px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.travel-challenge-approach-dc {
+    color: #9ab4cc;
+    font-size: 11px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.travel-challenge-roll {
+    padding: 5px 12px;
+    border-radius: 5px;
+    border: 1px solid #8a6a2a;
+    background: #5a3a1a;
+    color: #ffd700;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    transition: all 0.15s;
+}
+
+.travel-challenge-roll:hover:not(:disabled) {
+    background: #7a4a2a;
+}
+
+.travel-challenge-roll:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.travel-challenge-attempts {
+    list-style: none;
+    margin: 8px 0 0 0;
+    padding: 6px 0 0 0;
+    border-top: 1px solid #333;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.travel-challenge-attempt {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12px;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-attempt-character {
+    color: #6ec6ff;
+    font-weight: 600;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-attempt-math {
+    color: #ccc;
+    font-variant-numeric: tabular-nums;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-attempt-result {
+    flex: 0 0 auto;
+    font-weight: 600;
+}
+
+.travel-challenge-attempt.success .travel-challenge-attempt-result {
+    color: #6a6;
+}
+
+.travel-challenge-attempt.failure .travel-challenge-attempt-result {
+    color: #d66;
+}
+
+.travel-challenge-attempt-text {
+    color: #999;
+    font-style: italic;
+    flex: 1 1 100%;
+}
+
+.travel-challenge-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid #333;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-roller {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9ab4cc;
+    font-size: 12px;
+}
+
+.travel-challenge-roller strong {
+    color: #e0e0e0;
+}
+
+.travel-challenge-roller-select select {
+    background: #2a2a2a;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 12px;
+}
+
+.travel-challenge-roller-empty {
+    color: #999;
+    font-size: 12px;
+    font-style: italic;
+}
+
+.travel-challenge-terrain {
+    color: #777;
+    font-size: 11px;
+    font-style: italic;
+}
+
+.travel-challenge-adjudicate {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid #333;
+    background: #242424;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-adjudicate-label {
+    color: #999;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-resolve {
+    padding: 6px 12px;
+    border-radius: 5px;
+    border: 1px solid #555;
+    background: #333;
+    color: #ddd;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+}
+
+.travel-challenge-resolve-success:hover {
+    background: #2d5a2d;
+    border-color: #3a8a3a;
+}
+
+.travel-challenge-resolve-partial:hover {
+    background: #5a4a1a;
+    border-color: #8a7a2a;
+}
+
+.travel-challenge-resolve-fail:hover {
+    background: #5a2d2d;
+    border-color: #8a3a3a;
+}
+
+/* The determined outcome's button is the CONFIRM press — highlighted so the
+   GM's next click is the obvious one (override stays one click away). */
+.travel-challenge-resolve.ready {
+    border-width: 2px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.travel-challenge-resolve-success.ready {
+    background: #2d5a2d;
+    border-color: #4aba4a;
+}
+
+.travel-challenge-resolve-partial.ready {
+    background: #5a4a1a;
+    border-color: #baaa4a;
+}
+
+.travel-challenge-resolve-fail.ready {
+    background: #5a2d2d;
+    border-color: #ba4a4a;
 }
 
 /* ── Road Layer ──────────────────────────────────────────── */

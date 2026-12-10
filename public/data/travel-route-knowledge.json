@@ -4,6 +4,7 @@
     "ability": "History",
     "dc": 13,
     "revelation": "Old charters mark this corridor as a smuggler road — wardens once taxed it, and the tunnels beneath the passes are known to robbers.",
+    "effect": "firstChallengeSuccess",
     "effectHint": "The party knows the land — their first journey challenge on this route starts with 1 success.",
     "terrains": ["mountains", "hills"],
     "poiTypes": []
@@ -29,6 +30,7 @@
     "ability": "Nature",
     "dc": 12,
     "revelation": "The dry islands and the root-mats shift with the seasons, but the deep fords hold — a careful reader of the water knows where the ground keeps its promise.",
+    "effect": "firstChallengeSuccess",
     "effectHint": "The party knows the land — their first journey challenge on this route starts with 1 success.",
     "terrains": ["swamp"],
     "poiTypes": []
@@ -54,6 +56,7 @@
     "ability": "Survival",
     "dc": 13,
     "revelation": "The wells are known but not kind — some hold, some are poisoned, and the dune field resets its landmarks every storm. Ration the water by the star, not the cask.",
+    "effect": "firstChallengeSuccess",
     "effectHint": "The party knows the land — their first journey challenge on this route starts with 1 success.",
     "terrains": ["desert"],
     "poiTypes": []

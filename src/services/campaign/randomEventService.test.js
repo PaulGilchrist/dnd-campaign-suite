@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-10-17
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EVENT_FREQUENCIES, shouldTriggerEvent, generateRandomEvent } from './randomEventService.js';
+import { EVENT_FREQUENCIES, shouldTriggerEvent } from './randomEventService.js';
 
 describe('randomEventService', () => {
   let randomSpy;
@@ -105,84 +105,6 @@ describe('randomEventService', () => {
 
       randomSpy.mockReturnValue(0.049);
       expect(shouldTriggerEvent('plains', 'weather', 'sparse')).toBe(true);
-    });
-  });
-
-  describe('generateRandomEvent', () => {
-    it('should return the plains table opener with full shape at roll 0', () => {
-      randomSpy.mockReturnValue(0);
-      const result = generateRandomEvent('plains');
-
-      // Note: the { ...picked } spread leaks the internal table weight to consumers
-      expect(result).toEqual({
-        type: 'combat',
-        title: 'Wolves on the Hunt',
-        description: expect.any(String),
-        terrain: 'plains',
-        weight: 20,
-      });
-      expect(result.description.length).toBeGreaterThan(0);
-      // The weighted pick consumes exactly one roll per generation
-      expect(randomSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return the plains table closer at high rolls', () => {
-      randomSpy.mockReturnValue(0.99);
-      const result = generateRandomEvent('plains');
-
-      // Different rolls from roll 0 must land on a different entry
-      expect(result.type).toBe('navigation');
-      expect(result.title).toBe('Lost Bearings');
-      expect(result.terrain).toBe('plains');
-    });
-
-    it('should fall back to the plains table for unknown or undefined terrain', () => {
-      randomSpy.mockReturnValue(0);
-      const jungleResult = generateRandomEvent('jungle');
-      // Same opener as plains proves the fallback table
-      expect(jungleResult.terrain).toBe('jungle');
-      expect(jungleResult.type).toBe('combat');
-      expect(jungleResult.title).toBe('Wolves on the Hunt');
-
-      randomSpy.mockReturnValue(1);
-      const undefinedResult = generateRandomEvent(undefined);
-      expect(undefinedResult.terrain).toBeUndefined();
-      expect(undefinedResult.title).toBe('Lost Bearings');
-    });
-
-    it('should resolve first and last table entries for every terrain deterministically', () => {
-      const terrainEndpins = {
-        plains: ['Wolves on the Hunt', 'Lost Bearings'],
-        forest: ['Ambush from the Brush', 'Twisted Trails'],
-        hills: ['Hill Giant', 'Ridge Confusion'],
-        mountains: ['Peryton Attack', 'False Pass'],
-        desert: ['Sand Wyrm', 'Dune Shifts'],
-        swamp: ['Lizardfolk Ambush', 'Twisted Waterways'],
-        tundra: ['Winter Wolf Pack', 'Whiteout'],
-        beach: ['Coastal Predators', 'Tide Cut-off'],
-      };
-
-      for (const [terrain, [firstTitle, lastTitle]] of Object.entries(terrainEndpins)) {
-        randomSpy.mockReturnValue(0);
-        const first = generateRandomEvent(terrain);
-        expect(first.title).toBe(firstTitle);
-        expect(first.terrain).toBe(terrain);
-        expect(typeof first.description).toBe('string');
-        expect(first.description.length).toBeGreaterThan(0);
-
-        // roll = 1 lands exactly on the final entry (loop returns on roll <= 0)
-        randomSpy.mockReturnValue(1);
-        const last = generateRandomEvent(terrain);
-        expect(last.title).toBe(lastTitle);
-        expect(last.terrain).toBe(terrain);
-
-        // A mid roll must still produce a valid narrative entry
-        randomSpy.mockReturnValue(0.5);
-        const mid = generateRandomEvent(terrain);
-        expect(typeof mid.title).toBe('string');
-        expect(mid.title.length).toBeGreaterThan(0);
-        expect(typeof mid.type).toBe('string');
-      }
     });
   });
 });

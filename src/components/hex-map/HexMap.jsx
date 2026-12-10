@@ -51,9 +51,11 @@ import TravelPathLayer from './TravelPathLayer.jsx';
 import TravelRouteCandidatesLayer from './TravelRouteCandidatesLayer.jsx';
 import useLog from '../../hooks/runtime/useLog.js';
 import useTravelRoutePlanning from './hooks/useTravelRoutePlanning.js';
+import useTravelChallengeControls from './hooks/useTravelChallengeControls.js';
 import WeatherOverlay from './WeatherOverlay.jsx';
 import WeatherAmbience from './WeatherAmbience.jsx';
 import EventDialog from './EventDialog.jsx';
+import TravelChallengeModal from './TravelChallengeModal.jsx';
 import useZoomPan from './hooks/useZoomPan.js';
 import useHexHover from './hooks/useHexHover.js';
 import useTerrainPainting from './hooks/useTerrainPainting.js';
@@ -263,7 +265,7 @@ function isVisitorCombatAccept(pendingEvent, isLocalhost) {
     return !!pendingEvent && pendingEvent.type === 'combat' && !isLocalhost;
 }
 
-function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName }) {
+function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
     // inside its max-statements ceiling.
@@ -406,15 +408,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // marks a LOCAL completing press so the presser keeps the single
     // synchronous toast of handleAdvance untouched.
     const localArrivalRef = useRef(false);
-    const showArrivalNotice = useCallback(
-        () => showMapToast(TRIP_ARRIVAL_TOAST_MESSAGE),
-        [showMapToast],
-    );
     useArrivalEchoNotice({
         isTripVisible: travelMgmt.isTravelActive,
         lastMessage: travelMgmt.lastMessage,
         localArrivalRef,
-        onArrival: showArrivalNotice,
+        // Inlined one-line wrapper (the hook's effect is ref-guarded and
+        // idempotent — exactly-once per trip regardless of this identity).
+        onArrival: () => showMapToast(TRIP_ARRIVAL_TOAST_MESSAGE),
     });
 
     // ── POI management ──
@@ -473,6 +473,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         });
     }, [addEntry]);
 
+    // ── Travel challenge controls (travel-events-expansion plan) ──
+    // The modal/panel orchestration + the challenge audit rows (opened / roll /
+    // resolved / provoked) — they carry challenge identity fields the generic
+    // logTravel shape does not, so the hook owns them (the useTravelRoutePlanning
+    // precedent). logChallengeOpened is returned for handleAdvance /
+    // handleEventReroll, which mint it for the challenge their seams fire.
+    const { logChallengeOpened, handleChallengeRoll, handleChallengeResolve, handleProvoke } =
+        useTravelChallengeControls({ travelMgmt, addEntry, showMapToast, terrain, weather, partyPosition });
+
     // ── Journey route choices (travel-route-choices plan) ──
     // The picker orchestration: campaign-meta gate read + ephemeral GM-side
     // candidates + the destination-click branching (feature off / visitor
@@ -521,6 +530,10 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             const tileTerrain = terrainKey ? terrain[terrainKey] || 'plains' : null;
             const action = result.event ? 'advance_with_event' : (result.arrived ? 'arrived' : 'advance');
             logTravel(action, nextHex, tileTerrain, weather, { evt: result.event });
+            // A fired CHALLENGE rides a plain 'advance' row (the party moved) +
+            // its own challenge_opened row (the narration stub speaks the
+            // challenge — never the event descriptor's double speak).
+            if (result.challenge) logChallengeOpened(result.challenge, nextHex, tileTerrain);
             if (result.arrived) {
                 // The panel just auto-closed (mode → inactive) — surface the
                 // completion where it stays visible (display only, no game
@@ -545,7 +558,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         }
 
         return result;
-    }, [travelMgmt, weather, terrain, partyPosition, logTravel, showMapToast]);
+    }, [travelMgmt, weather, terrain, partyPosition, logTravel, showMapToast, logChallengeOpened]);
 
     // ── Indoor map linking ──
     const [indoorMaps, setIndoorMaps] = useState([]);
@@ -757,10 +770,14 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
 
     const handleEventReroll = useCallback(() => {
         const evt = travelMgmt.pendingEvent;
-        travelMgmt.rerollEvent();
+        const fired = travelMgmt.rerollEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
         logTravel('event_reroll', pos, hexTerrainAt(terrain, pos), weather, { evt });
-    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
+        // A re-roll that lands on a CHALLENGE opens the modal (the legacy
+        // pending event it replaces is consumed by the lane) — the opened row
+        // speaks through the narration stub like every other challenge seam.
+        if (fired?.challenge) logChallengeOpened(fired.challenge, pos, hexTerrainAt(terrain, pos));
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel, logChallengeOpened]);
 
     const handleForcedMarch = useCallback(() => {
         // forcedMarch() owns the march decision: true = exhaustion charged
@@ -1138,6 +1155,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     onCommitRoute={routePlanning.commitRoute}
                     onRollCandidateKnowledge={routePlanning.rollCandidateKnowledge}
                     onRollCommittedKnowledge={routePlanning.rollCommittedKnowledge}
+                    // Travel-events-expansion plan §4: the GM-only Provoke Event
+                    // affordance + the per-campaign dedupe ledger row + the live
+                    // encounter-mod shift (Events-row attribution).
+                    onProvokeEvent={handleProvoke}
+                    eventsUsed={travelMgmt.eventsUsed}
+                    eventModShift={travelMgmt.eventModShift}
+                    challengeOpen={!!travelMgmt.activeChallenge}
                 />
 
                 <EventDialog
@@ -1147,6 +1171,20 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     onAccept={handleEventAccept}
                     onSkip={handleEventSkip}
                     onReroll={handleEventReroll}
+                />
+
+                {/* The shared challenge modal (travel-events-expansion plan §1):
+                    rides travel-activeChallenge on EVERY device — server-first,
+                    SSE-synced. Rendered beside the event dialog (the two
+                    interrupts are mutually exclusive: a challenge open parks the
+                    travel mode and disables Advance). */}
+                <TravelChallengeModal
+                    challenge={travelMgmt.activeChallenge}
+                    characters={characters}
+                    localCharacterName={localCharacterName}
+                    isLocalhost={isLocalhost}
+                    onRoll={handleChallengeRoll}
+                    onResolve={handleChallengeResolve}
                 />
             </div>
             </HexMapStage>

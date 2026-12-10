@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TRAVEL_PACES, formatTravelTime, getHexTravelTime } from '../../services/campaign/travelService.js';
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
+import { eventModShiftValue } from '../../services/campaign/travelEventPool.js';
 import { TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import { hexKey } from '../../services/maps/hexMapUtils.js';
 import NarrationControl from '../initiative/NarrationControl.jsx';
@@ -174,22 +175,30 @@ const modPart = (value, label) =>
 // The committed route's archetype attributes its chance bias exactly like the
 // terrain/weather mods (travel-route-choices plan §4 honest-attribution law —
 // the roll and this readout share eventChanceBreakdown, so they cannot drift).
-const activeFrequencyChance = (frequencyKey, terrainType, weather, routeArchetype = null) => {
-  const baseLabel = frequencyChance(lookupFrequency(frequencyKey));
-  if (!terrainType) return baseLabel;
-  const { base, terrainMod, weatherMod, routeMod, total } =
-    eventChanceBreakdown(terrainType, weather, frequencyKey, routeArchetype);
-  if (!Number.isFinite(total)) return baseLabel;
-  if (terrainMod === 0 && weatherMod === 0 && routeMod === 0) return baseLabel;
-  // Negative totals (fog on Sparse) never fire the roll — read them honestly as 0%.
-  const shown = Math.max(0, Math.round(total * 100));
+// The journey challenge's encounter-mod shift (travel-events-expansion plan
+// §1) attributes its leg the same way — `modShift`, the validated numeric read
+// of the travel-eventModShift key (0 when no live shift). The modifier list is
+// built here (hoisted — keeps activeFrequencyChance under the complexity
+// ceiling); each non-zero leg attributes itself exactly once.
+const frequencyMods = (breakdown, terrainType, weather, routeArchetype) => {
+  const { terrainMod, weatherMod, routeMod, modShift } = breakdown;
   const mods = [];
   if (terrainMod !== 0) mods.push(modPart(terrainMod, terrainType));
   if (weatherMod !== 0) mods.push(modPart(weatherMod, (weather?.label || 'weather').toLowerCase()));
-  if (routeMod !== 0) {
-    const routeLabel = (routeArchetype?.label || 'route').toLowerCase();
-    mods.push(modPart(routeMod, routeLabel));
-  }
+  if (routeMod !== 0) mods.push(modPart(routeMod, (routeArchetype?.label || 'route').toLowerCase()));
+  if (modShift !== 0) mods.push(modPart(modShift, 'challenge'));
+  return mods;
+};
+const activeFrequencyChance = (frequencyKey, terrainType, weather, routeArchetype = null, eventModShift = 0) => {
+  const baseLabel = frequencyChance(lookupFrequency(frequencyKey));
+  if (!terrainType) return baseLabel;
+  const breakdown = eventChanceBreakdown(terrainType, weather, frequencyKey, routeArchetype, eventModShift);
+  const { base, total } = breakdown;
+  if (!Number.isFinite(total)) return baseLabel;
+  const mods = frequencyMods(breakdown, terrainType, weather, routeArchetype);
+  if (mods.length === 0) return baseLabel;
+  // Negative totals (fog on Sparse) never fire the roll — read them honestly as 0%.
+  const shown = Math.max(0, Math.round(total * 100));
   return `${shown}% chance per hex (base ${Math.round(base * 100)}%${mods.length ? ', ' + mods.join(', ') : ''})`;
 };
 
@@ -365,6 +374,46 @@ function TravelRouteSections({
     );
 }
 
+// Travel-events-expansion plan §4: the GM-only Provoke Event affordance + the
+// per-campaign dedupe ledger row (every origin — the ledger is shared truth).
+// Hoisted out of TravelPanel's render (the TravelHeaderMessage pattern — the
+// panel sits at its complexity ceiling): the Provoke button forces one event
+// roll NOW (bypassing frequency, respecting the ledger), serving both GM agency
+// and QA testability; the ledger row makes the no-repeat mechanic visible.
+function TravelEventTools({ isLocalhost, onProvokeEvent, pendingEvent, challengeOpen, eventsUsed }) {
+    const ledger = Array.isArray(eventsUsed) ? eventsUsed.length : 0;
+    // The Provoke affordance is dead while an interrupt is open (the modal /
+    // event dialog owns the table) — computed HERE so TravelPanel's own render
+    // stays free of the logical operators (its complexity ceiling).
+    const provokeDisabled = !!pendingEvent || !!challengeOpen;
+    return (
+        <>
+            {isLocalhost && typeof onProvokeEvent === 'function' && (
+                <button
+                    type="button"
+                    className="travel-provoke-btn"
+                    data-testid="travel-provoke-event"
+                    onClick={onProvokeEvent}
+                    disabled={provokeDisabled}
+                    title={provokeDisabled
+                        ? 'Resolve the current event or challenge first'
+                        : 'Force one event now — bypasses the frequency roll, respects the journey ledger'}
+                >
+                    <i className="fa-solid fa-bullhorn"></i> Provoke Event
+                </button>
+            )}
+            <div
+                className="travel-events-ledger"
+                data-testid="travel-events-ledger"
+                title="Events already seen this campaign — the wander pool never repeats them"
+            >
+                <i className="fa-solid fa-book"></i>
+                <span>Journey ledger: {ledger} event{ledger === 1 ? '' : 's'} recorded</span>
+            </div>
+        </>
+    );
+}
+
 function TravelPanel({
   travelPace,
   path,
@@ -406,6 +455,14 @@ function TravelPanel({
   onCommitRoute,
   onRollCandidateKnowledge,
   onRollCommittedKnowledge,
+  // Travel-events-expansion plan: the GM-only Provoke Event affordance + the
+  // dedupe ledger row + the live encounter-mod shift (Events-row attribution).
+  // No defaults (the ceiling law) — TravelEventTools guards its own faces and
+  // the Events row reads the shift through eventModShiftValue (undefined-safe).
+  onProvokeEvent,
+  eventsUsed,
+  eventModShift,
+  challengeOpen,
 }) {
   const panelRef = useRef(null);
   // eslint-disable-next-line server-first/no-local-game-state
@@ -553,7 +610,7 @@ function TravelPanel({
       <div className="travel-panel-frequency">
         <span className="travel-panel-label">Events:</span>
         <span className="travel-frequency-active">{activeFrequency.label}</span>
-        <span className="travel-frequency-desc">{activeFrequencyChance(eventFrequency, currentTerrain, weather, committedArchetype(travelRoute))}</span>
+        <span className="travel-frequency-desc">{activeFrequencyChance(eventFrequency, currentTerrain, weather, committedArchetype(travelRoute), eventModShiftValue(eventModShift))}</span>
         <div className="travel-frequency-buttons">
           {Object.entries(EVENT_FREQUENCIES).map(([key, f]) => (
             <button
@@ -566,6 +623,13 @@ function TravelPanel({
             </button>
           ))}
         </div>
+        <TravelEventTools
+          isLocalhost={isLocalhost}
+          onProvokeEvent={onProvokeEvent}
+          pendingEvent={pendingEvent}
+          challengeOpen={challengeOpen}
+          eventsUsed={eventsUsed}
+        />
       </div>
 
       <div className="travel-panel-pace">

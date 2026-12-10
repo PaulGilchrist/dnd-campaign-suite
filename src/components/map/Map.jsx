@@ -681,6 +681,11 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 onEncounterCreated={onEncounterCreated}
                 isLocalhost={isLocalhost}
                 onPoiEntered={onPoiEntered}
+                // This device's sidebar-selected character (the ownership-tint
+                // identity) — the travel challenge modal rolls approaches AS this
+                // character (travel-events-expansion plan §1: "their character,
+                // their bonus", from their own device).
+                localCharacterName={localCharacterName}
             />
         );
     }

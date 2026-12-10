@@ -10,10 +10,6 @@ import {
   EXHAUSTION_LEVELS,
   applyExhaustionSpeedPenaltyToBudget,
 } from '../../services/campaign/travelService.js';
-import {
-  shouldTriggerEvent,
-  generateRandomEvent,
-} from '../../services/campaign/randomEventService.js';
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
 import { buildCombatEventProse } from '../../services/campaign/travelEventProse.js';
 import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject, getStore } from '../runtime/useRuntimeState.js';
@@ -22,6 +18,10 @@ import { hasSelfRestoration } from '../../services/combat/automation/automationS
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
 import { rollD20 } from '../../services/dice/diceRoller.js';
 import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
+import useTravelChallengeLanes, {
+  TRAVEL_ACTIVE_CHALLENGE_KEY,
+  TRAVEL_EVENT_MOD_SHIFT_KEY,
+} from './useTravelChallengeLanes.js';
 
 const MODES = {
   INACTIVE: 'inactive',
@@ -61,6 +61,17 @@ const COMPLETED_TRIP_KEYS = ['travel-destination', 'travel-path', 'travel-pathIn
 // honestly 404 on every arrival (changedata honesty law 2026-10-30-AO) — the
 // probe keeps the arrival census byte-identical for trips without a route.
 const TRIP_ROUTE_KEY = 'travel-route';
+
+// Keys retired PROBE-FIRST on both trip exits (value-aware, the route key's
+// law): DELETE only when the store carries a LIVE (non-null) value — a parked
+// null (a resolved challenge, a consumed shift, a plain commit's route retire)
+// never re-mints a DELETE (changedata honesty law 2026-10-30-AO). The challenge
+// keys live in useTravelChallengeLanes (its subsystem's keys); the dedupe
+// ledger (travel-eventsUsed) is EXCLUDED — it is the per-campaign record and
+// survives trips (see the lanes hook's declaration).
+const PROBE_FIRST_KEYS = [
+  TRIP_ROUTE_KEY, TRAVEL_ACTIVE_CHALLENGE_KEY, TRAVEL_EVENT_MOD_SHIFT_KEY,
+];
 
 // Max-exhaustion message lane (backlog 2026-10-26-C / 2026-10-30-AN). The
 // forcedMarch() refusal wording agrees with the panel's FM_MAX_EXHAUSTION_TITLE
@@ -115,14 +126,6 @@ const resolveInitialTravelState = (initialTravelState) => {
   };
 };
 
-// The committed route's archetype (travel-route-choices plan §4): a shape
-// read for the event-bias lanes — no travel-route key (journeyChoices off,
-// file-resumed trip) answers null and the roll/display run exactly as before.
-// Hoisted so the `?.` branch stays out of advanceOneHex's complexity budget.
-function committedRouteArchetype(travelRoute) {
-    return travelRoute && typeof travelRoute === 'object' && travelRoute.archetype ? travelRoute.archetype : null;
-}
-
 // L5 §10.1 session orchestration: the single phase seam every travel-mode
 // transition flows through. TRAVELING engages the travel phase, INACTIVE
 // returns to exploration (planning/paused keep the current phase — nothing
@@ -167,11 +170,12 @@ function syncSessionPhaseForMode(campaignName, mode) {
 // keys (changedata honesty fix 2026-10-30-AO) — loud but correct noise for
 // an exit with nothing to remove, so Cancel probes the mirrored store and
 // deletes only keys it actually carries. Arrival always follows a committed
-// route, so it keeps the original unconditional trio. The route-identity key
-// (TRIP_ROUTE_KEY) retires PROBE-FIRST on BOTH exits: a journeyChoices-off
-// trip never wrote it, so an unconditional DELETE would 404 on every arrival.
-// The refs arrive as parameters (the hook's own pathRef/pathIndexRef) so this
-// lane stays a module function, not a hook-body statement.
+// route, so it keeps the original unconditional trio. The PROBE-FIRST keys
+// (route identity, the open challenge, the event-mod shift) retire VALUE-aware
+// on BOTH exits: a trip that never wrote them (or parked a null) would honestly
+// 404 an unconditional DELETE. The refs arrive as parameters (the hook's own
+// pathRef/pathIndexRef) so this lane stays a module function, not a hook-body
+// statement.
 function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnly) {
   // NEVER mutate COMPLETED_TRIP_KEYS: the non-presentOnly arm used to take the
   // constant BY REFERENCE and `.push(TRIP_ROUTE_KEY)` permanently appended the
@@ -181,16 +185,21 @@ function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnl
   const carried = presentOnly
     ? COMPLETED_TRIP_KEYS.filter((key) => hasRuntimeValue('campaign', key))
     : [...COMPLETED_TRIP_KEYS];
-  // VALUE-aware route probe: a parked null (a plain plan commit's retire) is
-  // not a live identity — only a real committed route leaves via DELETE.
-  const routeRetirable = hasRuntimeValue('campaign', TRIP_ROUTE_KEY)
-    && getStore('campaign').get(TRIP_ROUTE_KEY) != null;
-  const deletable = routeRetirable ? [...carried, TRIP_ROUTE_KEY] : carried;
+  // VALUE-aware probe-first set (PROBE_FIRST_KEYS — route identity, the open
+  // challenge, the event-mod shift): a parked null is not a live value — only
+  // keys the store carries non-null leave via DELETE (changedata honesty law
+  // 2026-10-30-AO). A trip that never wrote them keeps the census honest.
+  const probeRetirable = PROBE_FIRST_KEYS.filter(
+    (key) => hasRuntimeValue('campaign', key) && getStore('campaign').get(key) != null,
+  );
+  const deletable = [...carried, ...probeRetirable];
   setRuntimeObject('campaign', {
     'travel-destination': null,
     'travel-path': [],
     'travel-pathIndex': 0,
     [TRIP_ROUTE_KEY]: null,
+    [TRAVEL_ACTIVE_CHALLENGE_KEY]: null,
+    [TRAVEL_EVENT_MOD_SHIFT_KEY]: null,
   }, campaignName, true);
   pathRef.current = [];
   pathIndexRef.current = 0;
@@ -509,6 +518,21 @@ export default function useTravelManagement({
     };
   }, [monsters, playerLevels]);
 
+  // Travel challenge lanes (travel-events-expansion plan): the subsystem's own
+  // hook — the three challenge keys (activeChallenge / eventsUsed /
+  // eventModShift), the fire lane shared by advance / re-roll / provoke, and
+  // the roll/resolve lanes the challenge modal drives. Called HERE — after
+  // enhanceCombatEvent + modeBeforePauseRef, its latest dependencies — so the
+  // advance / reroll / camp lanes below can consume the fire lane, and the
+  // hook body stays inside its statement ceiling.
+  const challengeLanes = useTravelChallengeLanes({
+    campaignName, characters, weather, eventFrequency, travelRoute,
+    travelMode, MODES, modeBeforePauseRef,
+    setTravelMode, setPendingEvent, setTravelRoute, setLastMessage,
+    setAccruedCost, setRerollsRemaining,
+    enhanceCombatEvent,
+  });
+
   // Quiet arming (improve 2026-12-05 run-AY backlog; day-pool fold improve
   // 2026-12-05 run-BA backlog): the press writes ONE batched campaign-bucket
   // record carrying only REAL state — the planning mode, this tab's proposer
@@ -717,16 +741,17 @@ export default function useTravelManagement({
     setDayExhausted(false);
   }, [effectiveBudgetForPace, weather, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Park travel for a spawned event: remember the mode it interrupts (skip
-  // resumes it — mid-route events restore TRAVELING) without pushing the
-  // already max-complex advanceOneHex over the ESLint ceiling.
-  const pauseForEvent = useCallback((event) => {
-    if (travelMode !== MODES.PAUSED) modeBeforePauseRef.current = travelMode;
-    setPendingEvent(event);
-    setTravelMode(MODES.PAUSED);
-  }, [travelMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The advance seam's fired-interrupt result (module function — keeps
+// advanceOneHex inside its complexity ceiling): a fired challenge returns the
+// modal's instance for the challenge_opened row; a legacy event returns as
+// advance_with_event always did.
+function firedAdvanceResult(fired) {
+  return fired.challenge
+    ? { moved: true, challenge: fired.challenge }
+    : { moved: true, event: fired.event };
+}
 
-  const advanceOneHex = useCallback(() => {
+const advanceOneHex = useCallback(() => {
     // Refs mirror the synced path/index; coerce through the same null-proof as
     // the render paths so a null-echoed store can never feed arithmetic here.
     const currentPath = Array.isArray(pathRef.current) ? pathRef.current : [];
@@ -777,18 +802,19 @@ export default function useTravelManagement({
     pathIndexRef.current = nextIdx;
     setLastMessage(null);
 
-    // Route-archetype bias (travel-route-choices plan §4): the COMMITTED
-    // route's archetype rides the SAME roll the terrain/weather mods ride —
-    // one formula, honest attribution (eventChanceBreakdown.routeMod). A
-    // journeyChoices-off trip (no travel-route key) rolls exactly as before.
-    const routeArchetype = committedRouteArchetype(travelRoute);
-    if (shouldTriggerEvent(tileTerrain, weather, eventFrequency, routeArchetype)) {
-      let event = generateRandomEvent(tileTerrain, routeArchetype);
-      event = enhanceCombatEvent(event, tileTerrain);
-      pauseForEvent(event);
-      setLastMessage(`⚡ ${event.title}`);
-      return { moved: true, event };
-    }
+    // The ONE fire lane (travel-events-expansion plan §1/§4): the journey
+    // slot has priority over the wander roll; the wander roll is the SAME
+    // shared formula the TravelPanel Events row reads (frequency + terrain +
+    // weather + route archetype + the live event-mod shift) with the dedupe /
+    // re-skin pool pick. A fired challenge returns to HexMap for its
+    // challenge_opened row; a legacy event returns as advance_with_event
+    // always did.
+    const fired = challengeLanes.fireTravelInterrupt({ terrain: tileTerrain, nextHex });
+    // The hex just entered spent one step of the live encounter-mod shift (the
+    // roll above read the PRE-decrement value — the entered hex WAS shifted).
+    // Skipped on arrival: the trip exit retires the key probe-first.
+    challengeLanes.consumeEventModShift();
+    if (fired) return firedAdvanceResult(fired);
 
     // L5 §10.1: the party is now MOVING along a planned route (this advance
     // neither arrived nor stopped for an event) — the missing producer for
@@ -801,7 +827,7 @@ export default function useTravelManagement({
     if (travelMode !== MODES.TRAVELING) setTravelMode(MODES.TRAVELING);
 
     return { moved: true };
-  }, [accruedCost, dailyBudget, terrain, onPartyMove, weather, eventFrequency, enhanceCombatEvent, effectiveHexCost, horseback, travelMode, pauseForEvent, clearCompletedTripKeys, travelRoute]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [accruedCost, dailyBudget, terrain, onPartyMove, weather, effectiveHexCost, horseback, travelMode, clearCompletedTripKeys, challengeLanes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // weatherOverride: see changePace above — Camp regenerates weather in the
   // same tick, so the caller passes the NEW day's roll for the budget write.
@@ -812,9 +838,13 @@ export default function useTravelManagement({
     setRerollsRemaining(3);
     setPendingEvent(null);
     setForcedMarchHours(0);
-    if (travelMode === MODES.PAUSED) setTravelMode(MODES.PLANNING);
+    // An OPEN challenge holds the pause through the camp (travel-events-
+    // expansion plan): the adjudication waits indefinitely — camping refreshes
+    // the day, it does not resolve the challenge. The mode restore stays
+    // reserved for the no-challenge PAUSED face (the legacy event lane).
+    if (travelMode === MODES.PAUSED && !challengeLanes.activeChallenge) setTravelMode(MODES.PLANNING);
     setLastMessage('A new day dawns. Travel budget refreshed.');
-  }, [travelPace, effectiveBudgetForPace, weather, travelMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [travelPace, effectiveBudgetForPace, weather, travelMode, challengeLanes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const partyHasMaxExhaustion = useCallback(() => {
     return characters.some(char => {
@@ -923,23 +953,22 @@ export default function useTravelManagement({
   }, [clearEvent]);
 
   const rerollEvent = useCallback(() => {
-    if (rerollsRemaining <= 0) return;
-    setRerollsRemaining(prev => prev - 1);
+    if (rerollsRemaining <= 0) return null;
     const pos = currentPosition || partyPosition;
-    if (!pos) return;
+    if (!pos) return null;
     const key = `${pos.col},${pos.row}`;
     const tileTerrain = terrain[key] || 'plains';
-    // Same archetype bias as the advance roll (one formula, both seams).
-    const routeArchetype = committedRouteArchetype(travelRoute);
-    let newEvent = generateRandomEvent(tileTerrain, routeArchetype);
-    newEvent = enhanceCombatEvent(newEvent, tileTerrain);
-    setPendingEvent(newEvent);
-    setLastMessage(`⚡ ${newEvent.title}`);
-  }, [rerollsRemaining, currentPosition, partyPosition, terrain, enhanceCombatEvent, travelRoute]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleSetEventFrequency = useCallback((freq) => {
-    setEventFrequency(freq);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // The SAME one-fire lane as advance/provoke (the re-roll IS the trigger —
+    // no frequency roll involved). The re-roll charge is consumed ONLY when
+    // something fired (an empty/declined pool keeps the charge honest).
+    const fired = challengeLanes.fireTravelInterrupt({ terrain: tileTerrain });
+    if (!fired) return null;
+    setRerollsRemaining(prev => prev - 1);
+    // A re-roll that lands on a CHALLENGE opens the modal: the legacy pending
+    // event it replaces is consumed (the challenge is the interrupt now).
+    if (fired.challenge) setPendingEvent(null);
+    return fired;
+  }, [rerollsRemaining, currentPosition, partyPosition, terrain, challengeLanes, setPendingEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     travelMode,
@@ -965,6 +994,15 @@ export default function useTravelManagement({
     partyHasMaxExhaustion: partyAtMax,
     isTravelActive,
     travelRoute,
+    // Travel-events-expansion plan (the lanes hook's subsystem): the open
+    // challenge (every device's modal source), the per-campaign dedupe ledger,
+    // the live encounter-mod shift + its three lanes (roll / resolve / provoke).
+    activeChallenge: challengeLanes.activeChallenge,
+    eventsUsed: challengeLanes.eventsUsed,
+    eventModShift: challengeLanes.eventModShift,
+    rollChallengeApproach: challengeLanes.rollChallengeApproach,
+    resolveChallenge: challengeLanes.resolveChallenge,
+    provokeEvent: challengeLanes.provokeEvent,
     proposedBy: tripStampLabel(tripOwnerStampValue),
     MODES,
     startPlanning,
@@ -980,7 +1018,7 @@ export default function useTravelManagement({
     acceptEvent,
     skipEvent,
     rerollEvent,
-    setEventFrequency: handleSetEventFrequency,
+    setEventFrequency,
     setLastMessage,
   };
 }

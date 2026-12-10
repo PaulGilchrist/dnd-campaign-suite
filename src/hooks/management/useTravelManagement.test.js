@@ -28,8 +28,32 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
+
+// Travel-events-expansion: the fire lane's event SOURCE is now the pool picker
+// (pickTravelEvent), not generateRandomEvent. These core state-machine tests
+// mock the picker to the SAME legacy fixture the generateRandomEvent mock
+// returned (everything else in travelEventPool stays REAL — the lanes hook also
+// reads routeArchetypeOf / eventModShiftValue / readEventModShift / the slot +
+// instance builders from it). The dataLoader mock keeps the lanes hook's mount
+// pool warm-up from fetching (the pools are irrelevant while the picker is
+// mocked).
+vi.mock('../../services/campaign/travelEventPool.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    pickTravelEvent: vi.fn(() => ({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false })),
+  };
+});
+
+vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    loadTravelEvents: vi.fn(() => Promise.resolve([])),
+    loadTravelChallenges: vi.fn(() => Promise.resolve([])),
+  };
+});
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),
@@ -109,7 +133,8 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 }));
 
 const { calculatePath, getDailyHexBudget, getHexMoveCostWithRoad, applyExhaustionSpeedPenaltyToBudget } = await import('../../services/campaign/travelService.js');
-const { shouldTriggerEvent, generateRandomEvent } = await import('../../services/campaign/randomEventService.js');
+const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
+const { pickTravelEvent } = await import('../../services/campaign/travelEventPool.js');
 const { generateEncounterSuggestions } = await import('../../services/encounters/encounterGenerator.js');
 const { getRuntimeValue, setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
 const { hasSelfRestoration } = await import('../../services/combat/automation/automationService.js');
@@ -145,7 +170,7 @@ describe('useTravelManagement', () => {
       stacks <= 0 ? b : Math.floor(Math.pow(5 / 6, stacks) * b)
     ));
     shouldTriggerEvent.mockReturnValue(false);
-    generateRandomEvent.mockReturnValue({ type: 'encounter', title: 'Random Event' });
+    pickTravelEvent.mockReturnValue({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false });
     generateEncounterSuggestions.mockReturnValue([]);
     getRuntimeValue.mockReturnValue(null);
     setRuntimeValue.mockReturnValue(undefined);
@@ -398,12 +423,16 @@ describe('useTravelManagement', () => {
       expect(store.get('travel-destination')).toBeNull();
       expect(store.get('travel-path')).toEqual([]);
       expect(store.get('travel-pathIndex')).toBe(0);
-      // …via ONE merged skipSync object write (no resurrecting POST)…
+      // …via ONE merged skipSync object write (no resurrecting POST)… the
+      // probe-first trip-scoped keys (route identity + the open challenge +
+      // the encounter-mod shift) park on null alongside the trip trio.
       expect(setRuntimeObject).toHaveBeenCalledWith('campaign', {
         'travel-destination': null,
         'travel-path': [],
         'travel-pathIndex': 0,
         'travel-route': null,
+        'travel-activeChallenge': null,
+        'travel-eventModShift': null,
       }, 'test-campaign', true);
       expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-destination', expect.anything(), expect.anything());
       expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-path', expect.anything(), expect.anything());
@@ -648,16 +677,16 @@ describe('useTravelManagement', () => {
       act(() => { result.current.rerollEvent(); });
       expect(result.current.rerollsRemaining).toBe(0);
       // 1 event from the advance + 3 rerolls; a 4th reroll must not generate more.
-      expect(generateRandomEvent).toHaveBeenCalledTimes(4);
+      expect(pickTravelEvent).toHaveBeenCalledTimes(4);
 
       act(() => { result.current.rerollEvent(); });
       expect(result.current.rerollsRemaining).toBe(0);
-      expect(generateRandomEvent).toHaveBeenCalledTimes(4);
+      expect(pickTravelEvent).toHaveBeenCalledTimes(4);
     });
 
     it('enriches combat events with encounter suggestions and rewrites the prose from the chosen roster', () => {
       shouldTriggerEvent.mockReturnValue(true);
-      generateRandomEvent.mockReturnValue({ type: 'combat', title: 'Hill Giant', description: 'A lone hill giant lumbers over a ridge.' });
+      pickTravelEvent.mockReturnValue({ instance: { type: 'combat', title: 'Hill Giant', description: 'A lone hill giant lumbers over a ridge.' }, reskinned: false });
       generateEncounterSuggestions.mockReturnValue([{
         monsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
         difficultyLabel: 'Easy',

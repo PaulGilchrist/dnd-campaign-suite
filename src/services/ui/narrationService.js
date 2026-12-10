@@ -180,12 +180,13 @@ export function narrateSeamsFromCombatSummary(prev, next) {
 // ── Travel narration (travel-narration plan, 2026-12-09 program) ────────────
 //
 // Travel speech READS the travel log family (type:'travel' rows written by
-// HexMap's logTravel — advance/advance_with_event/arrived/camp/
-// extreme_weather/event_accept/route_committed) and NEVER writes new rows
-// (ephemeral law). The `route` descriptor's log seam shipped with the
-// route-choices plan (the `route_committed` row below — the stub's template +
-// server validator + prompt facts were built for it); the `challenge` kind
-// remains a plan-sanctioned STUB awaiting the events-expansion plan.
+// HexMap's logTravel + the challenge controls hook — advance/advance_with_event/
+// arrived/camp/extreme_weather/event_accept/route_committed/challenge_opened/
+// challenge_resolved) and NEVER writes new rows (ephemeral law). The `route`
+// descriptor's log seam shipped with the route-choices plan (the
+// `route_committed` row) and the `challenge` descriptor's seam shipped with the
+// events-expansion plan (the `challenge_opened`/`challenge_resolved` rows speak
+// through the pre-built stub — no reshape).
 
 // Density law (plan §3, anti-chatter): advance/terrain lines fire on terrain
 // change or every Nth hex. N counts SEAMS (log rows), never wall-clock — the
@@ -242,6 +243,34 @@ function routeCommittedStep(state, entry) {
     return { events: [{ type: 'route', routeName }], state };
 }
 
+// The challenge lifecycle seam's step (travel-events-expansion plan): the
+// opened row speaks the challenge TITLE through the `challenge` stub's
+// template; the resolved row speaks the stub's resolved line. The density bag
+// is untouched (the march continues — only the interrupt changed).
+// challenge_roll / event_provoke stay SILENT (the descriptor table is the
+// contract; the log rows still tell the table the truth). Hoisted to keep
+// travelNarrationStep under the complexity ceiling.
+function challengeStep(state, entry) {
+    const descriptor = {
+        type: 'challenge',
+        phase: entry.action === 'challenge_opened' ? 'opened' : 'resolved',
+    };
+    const title = trimmedName(entry.title);
+    if (title) descriptor.title = title;
+    return { events: [descriptor], state };
+}
+
+// The camp seam's step (camp always speaks and restarts the march count — a
+// camped day ends the every-Nth law). Hoisted to keep travelNarrationStep
+// under the complexity ceiling.
+function campStep(state, entry, terrain) {
+    const descriptor = { type: 'camp' };
+    if (terrain) descriptor.terrain = terrain.terrain;
+    const weather = trimmedName(entry.weather);
+    if (weather) descriptor.weather = weather;
+    return { events: [descriptor], state: { lastTerrain: state.lastTerrain, sinceSpoken: 0 } };
+}
+
 /**
  * One travel log row → the spoken descriptors it earns + the next density
  * state. PURE — the hook (useNarration.js) owns the state bag and the queue.
@@ -274,13 +303,8 @@ export function travelNarrationStep(state, entry) {
         }
         case 'event_accept':
             return { events: [travelEventDescriptor(entry, 'accepted')], state };
-        case 'camp': {
-            const descriptor = { type: 'camp' };
-            if (terrain) descriptor.terrain = terrain.terrain;
-            const weather = trimmedName(entry.weather);
-            if (weather) descriptor.weather = weather;
-            return { events: [descriptor], state: { lastTerrain: state.lastTerrain, sinceSpoken: 0 } };
-        }
+        case 'camp':
+            return campStep(state, entry, terrain);
         case 'arrived': {
             const descriptor = { type: 'arrival' };
             if (terrain) descriptor.terrain = terrain.terrain;
@@ -294,6 +318,9 @@ export function travelNarrationStep(state, entry) {
         }
         case 'route_committed':
             return routeCommittedStep(state, entry);
+        case 'challenge_opened':
+        case 'challenge_resolved':
+            return challengeStep(state, entry);
         default:
             return { events: [], state };
     }

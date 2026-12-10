@@ -33,18 +33,39 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 }));
 
 const shouldTriggerEvent = vi.fn(() => false);
-const generateRandomEvent = vi.fn(() => ({ type: 'encounter', title: 'Random Event' }));
+const pickTravelEvent = vi.fn(() => ({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false }));
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: (...args) => shouldTriggerEvent(...args),
-  generateRandomEvent: (...args) => generateRandomEvent(...args),
   EVENT_FREQUENCIES: {
     none: { label: 'None', chance: 0 },
     sparse: { label: 'Sparse', chance: 0.05 },
     normal: { label: 'Normal', chance: 0.12 },
     frequent: { label: 'Frequent', chance: 0.25 },
   },
-  eventChanceBreakdown: vi.fn(() => ({ base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, total: 0 })),
+  eventChanceBreakdown: vi.fn(() => ({ base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0 })),
 }));
+
+// Travel-events-expansion: the fire lane's event SOURCE is the pool picker
+// (pickTravelEvent); delegate to the module-level spy (everything else in
+// travelEventPool stays REAL). The dataLoader mock keeps the lanes hook's
+// mount pool warm-up from fetching (the "writes ONE batch" census asserts a
+// fetch-free commit).
+vi.mock('../../services/campaign/travelEventPool.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    pickTravelEvent: (...args) => pickTravelEvent(...args),
+  };
+});
+
+vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    loadTravelEvents: vi.fn(() => Promise.resolve([])),
+    loadTravelChallenges: vi.fn(() => Promise.resolve([])),
+  };
+});
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),
@@ -147,7 +168,7 @@ beforeEach(() => {
   // clearAllMocks keeps implementations — re-pin the roll faces explicitly so
   // a bias test's mockReturnValue(true) can never leak into the exit tests.
   shouldTriggerEvent.mockReturnValue(false);
-  generateRandomEvent.mockReturnValue({ type: 'encounter', title: 'Random Event' });
+  pickTravelEvent.mockReturnValue({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false });
   _stores.clear();
   _listeners.clear();
   fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: async () => ({}) });
@@ -291,15 +312,19 @@ describe('useTravelManagement — rollRouteKnowledge', () => {
 });
 
 describe('useTravelManagement — the archetype bias reaches the rolls', () => {
-  it('advance passes the committed archetype to the event roll + generator', () => {
+  it('advance passes the committed archetype to the event roll + picker', () => {
     shouldTriggerEvent.mockReturnValue(true);
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.commitRoute(makeRoute()); });
     // First advance moves to hex[1] (no event on the arrival-adjacent step
     // depends on the table — shouldTriggerEvent true fires on ANY moved step).
     act(() => { result.current.advanceOneHex(); });
-    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', ARCHETYPE);
-    expect(generateRandomEvent).toHaveBeenCalledWith('plains', ARCHETYPE);
+    // The roll reads the shared formula (freq + terrain + weather + archetype
+    // + the live event-mod shift — 0 with no shift key).
+    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', ARCHETYPE, 0);
+    expect(pickTravelEvent).toHaveBeenCalledWith(expect.objectContaining({
+      terrain: 'plains', routeArchetype: ARCHETYPE,
+    }));
   });
 
   it('no committed route → the roll runs with a null archetype (the journeyChoices-off face)', () => {
@@ -307,8 +332,10 @@ describe('useTravelManagement — the archetype bias reaches the rolls', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.setDestinationAndPath({ col: 2, row: 4 }); });
     act(() => { result.current.advanceOneHex(); });
-    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', null);
-    expect(generateRandomEvent).toHaveBeenCalledWith('plains', null);
+    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', null, 0);
+    expect(pickTravelEvent).toHaveBeenCalledWith(expect.objectContaining({
+      terrain: 'plains', routeArchetype: null,
+    }));
   });
 });
 

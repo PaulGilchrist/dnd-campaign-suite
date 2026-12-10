@@ -330,9 +330,34 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(step.state).toEqual(state);
     });
 
-    it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused/knowledge/refusal)', () => {
+    it('challenge_opened speaks the challenge TITLE through the challenge descriptor (the stub seam, events-expansion plan)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 2 };
+        const step = travelNarrationStep(state, {
+            type: 'travel', action: 'challenge_opened', terrain: 'plains',
+            challengeId: 'plains-puzzle-wagon', title: 'The Broken Wagon', source: 'wander',
+            message: 'Challenge opened — "The Broken Wagon".',
+        });
+        // The density bag is untouched: the march continues, only the interrupt changed.
+        expect(step.events).toEqual([{ type: 'challenge', phase: 'opened', title: 'The Broken Wagon' }]);
+        expect(step.state).toEqual(state);
+        expect(buildTemplateSentence(step.events[0])).toBe('A challenge stands before the party: The Broken Wagon.');
+    });
+
+    it('challenge_resolved speaks the stub\'s resolved line (phase resolved)', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused']) {
+        const step = travelNarrationStep(state, {
+            type: 'travel', action: 'challenge_resolved', terrain: 'plains',
+            challengeId: 'plains-puzzle-wagon', title: 'The Broken Wagon', outcome: 'success',
+            message: 'Challenge resolved — "The Broken Wagon": success. no cost.',
+        });
+        expect(step.events).toEqual([{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon' }]);
+        expect(step.state).toEqual(state);
+        expect(buildTemplateSentence(step.events[0])).toBe('The challenge is resolved.');
+    });
+
+    it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused/knowledge/refusal/challenge_roll/provoke)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused', 'challenge_roll', 'event_provoke']) {
             const step = travelNarrationStep(state, { type: 'travel', action, terrain: 'plains' });
             expect(step.events).toEqual([]);
             expect(step.state).toEqual(state);
@@ -376,7 +401,7 @@ describe('buildTemplateSentence — travel lines', () => {
         expect(buildTemplateSentence({ type: 'event', phase: 'accepted' })).toBe('The party rises to meet it.');
     });
 
-    it('route line (seam shipped with the route-choices plan) / challenge stub line (seam awaits events-expansion)', () => {
+    it('route line (route-choices plan) / challenge lines (seam shipped with the events-expansion plan)', () => {
         expect(buildTemplateSentence({ type: 'route', routeName: 'High Pass' })).toBe('The party takes the High Pass.');
         expect(buildTemplateSentence({ type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' }))
             .toBe('A challenge stands before the party: The Door of Three Minds.');

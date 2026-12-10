@@ -28,8 +28,9 @@ const router = express.Router();
 const NARRATE_NAME_MAX = 120;
 // Combat types first (Phase 1 bytes), then the travel family (the
 // travel-narration plan §2 joins the SAME allowlist). `route`/`challenge` are
-// plan-sanctioned stubs for the route-choices / events-expansion plans: the
-// validator accepts them now, their log seams arrive with those plans.
+// the route-choices / events-expansion plans' descriptor kinds — their log
+// seams have both shipped (route_committed / challenge_opened +
+// challenge_resolved), so the validators are live, not stubs.
 const NARRATE_TYPES = [
     'round', 'turn', 'damage', 'healing', 'spell', 'deathSave', 'encounter',
     'advance', 'terrain', 'weather', 'event', 'route', 'challenge', 'camp', 'arrival',
