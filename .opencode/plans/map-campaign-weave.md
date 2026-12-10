@@ -19,6 +19,63 @@ Everything here stays **optional and read-forward for players** — a table that
 - Starter campaign already seeds a settlement POI + dungeon POI + quests naming those places (`seededCampaign.js:373-377`) — the binding concept has a natural demo.
 - `maps.js` has `MAP_DOC_TOP_LEVEL_KEYS` unknown-key 400s — POI row shape changes must update the validator in the same change (no-legacy law).
 
+### Current-state refresh (grounded 2026-12-10 — program items 1–4 SHIPPED; weave is next, 5 of 6)
+
+Items 1 (`map-visual-polish`), 2 (`travel-route-choices`), 3 (`travel-events-expansion`) and
+4 (`travel-narration`) have all shipped since this plan was written. The seams this plan
+consumes, as they exist in code today:
+
+- **POI types are 17, not 9.** `map-visual-polish` (item 1) added eight POI types
+  (bridge/cavern/farm/monolith/naturalWonder/outpost/portal/ruins/shipwreck — see
+  `src/config/outdoorConfig.js` `POI_TYPES`, 17 sprite+GLB pairs). The Bind… control,
+  name-match assist, pins and popover must treat all 17 uniformly; the label-zoom gating
+  pattern (`POI_MINOR_LABEL_ZOOM`) and the per-viewport lazy-render law now cover 17 types
+  plus the eight new SVG glyph layers.
+- **The journey set-piece slot is CONSUMED (item 3).** `travel-route.journeyChallenge`
+  (filled by the route generator at danger ≥ 4) now FIRES a set-piece challenge when the
+  party enters the slot hex and is then STAMPED spent (`journeyChallenge: null`, one fire per
+  commit). This plan's "Plan 2 set-piece POIs anchor here" has a concrete interlock: the
+  slot hex is a natural anchor for a set-piece POI / quest binding, and a bound set-piece POI
+  can read the slot's spent state off `travel-route`.
+- **Committed route identity rides `travel-route` (item 2).** `{ id, name, archetype, danger,
+  knowledge[], journeyChallenge }` — the journey-so-far trail and big-picture view can frame
+  the committed corridor (its hexes ARE `travel-path`) and surface its knowledge hooks. The
+  route card + picker already render on every origin.
+- **Travel keys added by item 3.** `travel-activeChallenge` (trip-scoped interrupt),
+  `travel-eventsUsed` (per-campaign dedupe ledger), `travel-eventModShift` (trip-scoped
+  encounter-chance shift). This plan's Data-&-state line says "no new runtime keys" — keep it
+  true, and note the law below if open-question #1 ever moves the trail onto a runtime key.
+- **CAMPAIGN_KEYS registration law (learned live 2026-12-10, `travel-events-expansion`
+  decisions #6/#7).** ANY new campaign-level runtime key MUST be added to
+  `src/services/automation/common/campaignKeys.js` (`CAMPAIGN_KEYS`), or its SSE echo
+  misroutes to a ghost CHARACTER store in `applyStoreUpdate` — an ARRAY-valued key hard-errors
+  (`replaceRuntimeObject` rejects arrays) and an OBJECT-valued key silently never reaches a
+  visitor's campaign store. Item 3 caught all four of its keys (incl. the pre-existing
+  `travel-route`) unregistered and registered them + pinned the law with
+  `campaignKeys.travel-events.test.js`. Weave ships no new runtime keys today; if the trail
+  ever becomes one, register it in the same change.
+- **Travel log family grew (item 3).** `type:'travel'` rows now include `challenge_opened` /
+  `challenge_roll` / `challenge_resolved` / `event_provoke` alongside advance/arrived/
+  route_committed/etc. The journey-so-far trail and Chronicle read this family; quest-pin /
+  trail seeding may consult it.
+- **Live-verification baseline (refreshed 2026-12-10).** test-campaign rests clean: travel
+  inactive, all trip keys (`travel-destination/-path/-pathIndex/-route/-activeChallenge/
+  -eventModShift`) retired or absent, `travel-eventsUsed` + `travel-eventFrequency` absent,
+  journeyChoices gate ON, theme dark, narration off; icewind-dale ACTIVE with the party marker
+  on the beach row. LAN-visitor tabs ride `http://192.168.0.44:5173` in an isolated browser
+  context; the visitor nav label is singular ("Map") by design. Headless Chromium ships a
+  NATIVE speechSynthesis — stub it before any narration ride. Express does NOT watch
+  `server/` — restart the nohup dev server after server-side edits; Vite hot-reloads `src/`,
+  but a service-module edit can transiently reset the runtime store mid-ride (a screenshot
+  taken in that window is an empty frame — let the page settle, or reload, before capturing).
+  Screenshot evidence lives in `tests/e2e/screenshots/<plan>-2026-12/` (git-ignored); the last
+  matrices are `travel-route-choices-2026-12/`, `travel-narration-2026-12/` and
+  `travel-events-expansion-2026-12/` (01–05).
+- **The challenge modal is the reference for a shared read/act overlay.** Item 3's
+  `TravelChallengeModal.jsx` (shared key on every device, GM-only adjudicate row, dark
+  theme-agnostic chrome, phone-legible at 390px) is the nearest precedent for weave's
+  player-facing popover + big-picture mode styling and its GM-bind lane gating.
+
 ## Design
 
 ### 1. Bindings (GM-authored, on the map document)

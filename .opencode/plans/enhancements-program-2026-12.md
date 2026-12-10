@@ -31,10 +31,17 @@
 
 1 → 4 → 2 → 3 → 5 → 6. Rationale: visual polish is independent and sets the palette constants the route layer and popovers reuse; route choices before event expansion (archetype biases feed challenges); narration after the seams it narrates exist; weave last among map plans (it displays bindings created against final POI types); player polish anytime.
 
+**Progress (2026-12-10):** items 1, 4, 2, 3 shipped (in the order above). **Next: item 5
+(`map-campaign-weave.md`)**, then item 6 (`player-experience-polish.md`). The weave plan
+carries a "Current-state refresh (grounded 2026-12-10)" section — read it first; it corrects
+the stale 2026-12-09 current-state (17 POI types, not 9; the journeyChallenge slot consumed;
+the new travel keys; the CAMPAIGN_KEYS law) and refreshes the live-verification baseline.
+
 ## Shared laws for every plan in this program
 
 - **Playwright live verification is mandatory** — not just function: screenshots judged for AAA-level look and consistency with the app's existing UI/styles (dark + light, phone width included). Before/after matrices are the acceptance artifacts; owner review gates on art/polish phases.
 - **Discoverability:** every shipped plan adds Coverage rows + depth seeds to `docs/app-exploration.md` and stable testids, so a future `/e2e-explore` run finds and deep-descends the feature. The plan file's `## Discoverability` section is the contract.
+- **CAMPAIGN_KEYS registration (learned live 2026-12-10):** any NEW campaign-level runtime key must be added to `src/services/automation/common/campaignKeys.js` (`CAMPAIGN_KEYS`) in the same change, or its SSE echo misroutes to a ghost CHARACTER store in `applyStoreUpdate` (array values hard-error in `replaceRuntimeObject`; object values silently never reach a visitor's campaign store). Precedent + pin: `travel-events-expansion.md` decisions #6/#7 + `campaignKeys.travel-events.test.js`.
 - Project laws unchanged: no game timers, no-legacy (cold migrations in the same change), server-first store, one SSE connection, GM-gating per the lane matrix, `test-campaign`-only live testing, lint + `test:run` + no-timers guard clean.
 
 ## Completion note (when ALL six are shipped)
