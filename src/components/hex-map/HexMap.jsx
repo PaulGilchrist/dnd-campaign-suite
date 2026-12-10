@@ -32,6 +32,14 @@ import LoreSiteSVG from './svg/LoreSiteSVG.jsx';
 import HazardSVG from './svg/HazardSVG.jsx';
 import NaturalWonderSVG from './svg/NaturalWonderSVG.jsx';
 import LandmarkSVG from './svg/LandmarkSVG.jsx';
+import BridgeSVG from './svg/BridgeSVG.jsx';
+import CavernSVG from './svg/CavernSVG.jsx';
+import FarmSVG from './svg/FarmSVG.jsx';
+import MonolithSVG from './svg/MonolithSVG.jsx';
+import OutpostSVG from './svg/OutpostSVG.jsx';
+import PortalSVG from './svg/PortalSVG.jsx';
+import RuinsSVG from './svg/RuinsSVG.jsx';
+import ShipwreckSVG from './svg/ShipwreckSVG.jsx';
 import Subscriber from '../common/Subscriber.jsx';
 import DeleteFromMapModal from '../map/DeleteFromMapModal.jsx';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
@@ -917,6 +925,14 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             <NaturalWonderSVG id="poi-naturalWonder" />
                             <SettlementSVG id="poi-settlement" />
                             <TowerSVG id="poi-tower" />
+                            <BridgeSVG id="poi-bridge" />
+                            <CavernSVG id="poi-cavern" />
+                            <FarmSVG id="poi-farm" />
+                            <MonolithSVG id="poi-monolith" />
+                            <OutpostSVG id="poi-outpost" />
+                            <PortalSVG id="poi-portal" />
+                            <RuinsSVG id="poi-ruins" />
+                            <ShipwreckSVG id="poi-shipwreck" />
                         </defs>
 
                         <TerrainLayer hexCols={hexCols} hexRows={hexRows} terrain={terrain} />

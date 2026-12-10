@@ -224,6 +224,48 @@ export function poiShapeSpec(typeId) {
         naturalWonder: [
             { shape: 'cone', r: 11, h: 20, cy: 10, color: 0x7FD4E8 },
         ],
+        // Phase 3 new types — primitive stand-ins in the diorama language
+        // (the Blender GLB swaps in per type once loaded; these are the
+        // fallback face and the census's per-type proof).
+        bridge: [
+            { shape: 'box', w: 22, h: 3, d: 8, cy: 6, color: 0xA8A8B0 },
+            { shape: 'cylinder', r: 2, h: 6, cy: 3, x: -8, color: 0x8A8A95 },
+            { shape: 'cylinder', r: 2, h: 6, cy: 3, x: 8, color: 0x8A8A95 },
+        ],
+        cavern: [
+            { shape: 'cone', r: 12, h: 12, cy: 6, color: 0x7A6A55 },
+            { shape: 'box', w: 5, h: 6, d: 3, cy: 3, z: 9, color: 0x14141A },
+        ],
+        farm: [
+            { shape: 'cylinder', r: 3, h: 14, cy: 7, x: 6, color: 0x8B6F47 },
+            { shape: 'cone', r: 5, h: 4, cy: 16, x: 6, color: 0xB89870 },
+            { shape: 'box', w: 10, h: 2, d: 6, cy: 1, x: -6, color: 0x6B4F35 },
+        ],
+        monolith: [
+            { shape: 'box', w: 6, h: 24, d: 4, cy: 12, color: 0x3A3A42 },
+        ],
+        outpost: [
+            { shape: 'box', w: 14, h: 2, d: 12, cy: 8, color: 0x8B6F47 },
+            { shape: 'cylinder', r: 1.5, h: 8, cy: 4, x: -5, color: 0x6B4F35 },
+            { shape: 'cylinder', r: 1.5, h: 8, cy: 4, x: 5, color: 0x6B4F35 },
+            { shape: 'cone', r: 1.5, h: 6, cy: 3, z: 8, color: 0x7A5C3A },
+        ],
+        portal: [
+            { shape: 'cylinder', r: 2, h: 14, cy: 7, x: -7, color: 0x8A8A95 },
+            { shape: 'cylinder', r: 2, h: 14, cy: 7, x: 7, color: 0x8A8A95 },
+            { shape: 'box', w: 18, h: 3, d: 4, cy: 15, color: 0x9AA0A8 },
+            { shape: 'cylinder', r: 5, h: 10, cy: 7, color: 0x8B5CF6 },
+        ],
+        ruins: [
+            { shape: 'cylinder', r: 2.5, h: 14, cy: 7, x: -6, color: 0xC4B49A },
+            { shape: 'cylinder', r: 2.5, h: 8, cy: 4, x: 0, color: 0xB8A88E },
+            { shape: 'box', w: 8, h: 5, d: 4, cy: 2.5, x: 7, color: 0xA89878 },
+        ],
+        shipwreck: [
+            { shape: 'box', w: 16, h: 3, d: 8, cy: 2, color: 0x6B4F35 },
+            { shape: 'cylinder', r: 1, h: 12, cy: 6, x: -2, color: 0x5D442C },
+            { shape: 'box', w: 6, h: 4, d: 1, cy: 6, x: 3, color: 0xE8E0C8 },
+        ],
     };
     return specs[typeId] || [{ shape: 'box', w: 8, h: 8, d: 8, cy: 4, color: 0x888888 }];
 }

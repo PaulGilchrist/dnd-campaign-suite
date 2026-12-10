@@ -1,21 +1,27 @@
 
 import { CELL_SIZE } from '../../config/mapConfig';
+import { floorPatternId } from '../../config/floorStyles.js';
 import { isWallRow } from '../../services/maps/effectiveWalls.js';
 
-const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill }) => {
+const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle }) => {
     const SVG_SIZE = gridSize * CELL_SIZE;
     const TILE = CELL_SIZE * 2;
     const STONE = CELL_SIZE - 4; // 2px mortar seam per side, as the 3D flagstones
+    // Authored material (owner ruling 2026-12-09): a KNOWN floorStyle inlines
+    // its pattern over both theme faces (content wins, bgFill still outranks
+    // it); absent/unknown falls through to the theme-owned CSS face.
+    const authoredPattern = floorPatternId(floorStyle);
 
     return (
         <>
-            {/* Flagstone floor pattern (map-visual-polish Phase 2 item 13): the
-                void-black face was the audit's biggest indoor finding. Two
-                stone tones in a checker over a mortar bed, cell-aligned so
-                floor stones and the gameplay grid agree — the same language
-                the 3D diorama's DataTexture floor carries. Theme law stays:
-                .grid-bg CSS picks the pattern (dark) or parchment (light);
-                an AUTHORED bgFill is map content and inlines over both. */}
+            {/* Flagstone floor patterns (map-visual-polish Phase 2 item 13 +
+                Phase 3 item 15): the void-black face was the audit's biggest
+                indoor finding; the four GM-authored styles (config/
+                floorStyles.js) are cell-aligned fill under the grid — the 5'
+                grid law keeps the distance/movement lines painting over all
+                of them. Theme law stays: .grid-bg CSS picks the stone pattern
+                (dark) or parchment (light); an AUTHORED bgFill is map content
+                and inlines over both. */}
             <defs>
                 <pattern id="map-floor-stone" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
                     <rect width={TILE} height={TILE} fill="#1f1f23" />
@@ -24,15 +30,73 @@ const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill }) => {
                     <rect x="2" y={CELL_SIZE + 2} width={STONE} height={STONE} fill="#2d2d34" />
                     <rect x={CELL_SIZE + 2} y={CELL_SIZE + 2} width={STONE} height={STONE} fill="#34343c" />
                 </pattern>
+                <pattern id="map-floor-tile" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
+                    <rect width={TILE} height={TILE} fill="#17171a" />
+                    <rect x="1" y="1" width={CELL_SIZE - 2} height={CELL_SIZE - 2} fill="#3d3d45" />
+                    <rect x={CELL_SIZE + 1} y="1" width={CELL_SIZE - 2} height={CELL_SIZE - 2} fill="#393941" />
+                    <rect x="1" y={CELL_SIZE + 1} width={CELL_SIZE - 2} height={CELL_SIZE - 2} fill="#393941" />
+                    <rect x={CELL_SIZE + 1} y={CELL_SIZE + 1} width={CELL_SIZE - 2} height={CELL_SIZE - 2} fill="#3d3d45" />
+                    {/* ceramic sheen: a lit top edge + shaded bottom edge per tile */}
+                    <rect x="1" y="1" width={CELL_SIZE - 2} height="2" fill="rgba(255,255,255,0.07)" />
+                    <rect x={CELL_SIZE + 1} y={CELL_SIZE + 1} width={CELL_SIZE - 2} height="2" fill="rgba(255,255,255,0.07)" />
+                    <rect x="1" y={CELL_SIZE - 3} width={CELL_SIZE - 2} height="2" fill="rgba(0,0,0,0.22)" />
+                    <rect x={CELL_SIZE + 1} y={TILE - 3} width={CELL_SIZE - 2} height="2" fill="rgba(0,0,0,0.22)" />
+                </pattern>
+                <pattern id="map-floor-wood" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
+                    {/* four half-cell planks with seam + grain (planks run east-west) */}
+                    <rect width={TILE} height="20" fill="#4a3a28" />
+                    <rect y="20" width={TILE} height="20" fill="#453626" />
+                    <rect y="40" width={TILE} height="20" fill="#4e3e2a" />
+                    <rect y="60" width={TILE} height="20" fill="#423425" />
+                    <rect y="19" width={TILE} height="1" fill="#2e2418" />
+                    <rect y="39" width={TILE} height="1" fill="#2e2418" />
+                    <rect y="59" width={TILE} height="1" fill="#2e2418" />
+                    <rect y="79" width={TILE} height="1" fill="#2e2418" />
+                    <rect x="12" y="6" width="30" height="1" fill="rgba(0,0,0,0.16)" />
+                    <rect x="48" y="14" width="26" height="1" fill="rgba(0,0,0,0.14)" />
+                    <rect x="6" y="27" width="34" height="1" fill="rgba(0,0,0,0.14)" />
+                    <rect x="40" y="34" width="30" height="1" fill="rgba(0,0,0,0.16)" />
+                    <rect x="10" y="47" width="28" height="1" fill="rgba(0,0,0,0.15)" />
+                    <rect x="46" y="54" width="26" height="1" fill="rgba(0,0,0,0.13)" />
+                    <rect x="8" y="67" width="32" height="1" fill="rgba(0,0,0,0.16)" />
+                    <rect x="44" y="74" width="28" height="1" fill="rgba(0,0,0,0.14)" />
+                </pattern>
+                <pattern id="map-floor-dirt" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
+                    <rect width={TILE} height={TILE} fill="#33291d" />
+                    <circle cx="10" cy="12" r="2.4" fill="#2a2216" />
+                    <circle cx="30" cy="7" r="1.7" fill="#3d3223" />
+                    <circle cx="52" cy="16" r="2.1" fill="#2a2216" />
+                    <circle cx="70" cy="9" r="1.5" fill="#3d3223" />
+                    <circle cx="18" cy="34" r="1.9" fill="#3d3223" />
+                    <circle cx="44" cy="30" r="2.3" fill="#2a2216" />
+                    <circle cx="64" cy="38" r="1.6" fill="#3d3223" />
+                    <circle cx="8" cy="56" r="2.0" fill="#2a2216" />
+                    <circle cx="28" cy="62" r="1.6" fill="#3d3223" />
+                    <circle cx="50" cy="58" r="2.2" fill="#2a2216" />
+                    <circle cx="72" cy="66" r="1.7" fill="#3d3223" />
+                    <circle cx="16" cy="74" r="1.8" fill="#2a2216" />
+                    <circle cx="38" cy="70" r="1.4" fill="#3d3223" />
+                    <circle cx="60" cy="76" r="2.0" fill="#2a2216" />
+                </pattern>
             </defs>
 
             {/* Grid background — an AUTHORED bgFill is map content and always
-                wins; with no authored fill the face is theme-owned CSS (.grid-bg,
-                Map.css): flagstone pattern in the dark theme, parchment paper
-                under light chrome (Item 7 F4 paper-face parity — the audit-era
+                wins; then an AUTHORED floorStyle (known set only); with
+                neither the face is theme-owned CSS (.grid-bg, Map.css):
+                flagstone pattern in the dark theme, parchment paper under
+                light chrome (Item 7 F4 paper-face parity — the audit-era
                 inline `bgFill || '#1a1a1a'` hardcode was what made the indoor
                 board ignore the light theme entirely). */}
-            <rect x="0" y="0" width={SVG_SIZE} height={SVG_SIZE} className="grid-bg" style={bgFill ? { fill: bgFill } : undefined} />
+            <rect
+                x="0"
+                y="0"
+                width={SVG_SIZE}
+                height={SVG_SIZE}
+                className="grid-bg"
+                style={bgFill
+                    ? { fill: bgFill }
+                    : authoredPattern ? { fill: `url(#${authoredPattern})` } : undefined}
+            />
 
             {/* Machine-readable cell hitboxes: data-cell="gx,gy" lets automation
                 locate a cell by id instead of measuring grid-bg viewBox math.

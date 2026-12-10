@@ -12,7 +12,9 @@ import FogOverlay from './FogOverlay.jsx';
 //   - mounted SVG + role wiring ............. Map.test.jsx ("Map - fog of war role rendering")
 //   - fill/opacity/pointer-events bytes ..... Map.css (.fog-cell rules)
 
-const rectFacts = (container) => Array.from(container.querySelectorAll('rect')).map((rect) => ({
+// Fog CELLS only: the player lane's <defs> carries a pattern base rect that
+// is veil material, not a fog cell (it carries no data-cell).
+const rectFacts = (container) => Array.from(container.querySelectorAll('rect[data-cell]')).map((rect) => ({
     x: Number(rect.getAttribute('x')),
     y: Number(rect.getAttribute('y')),
     width: Number(rect.getAttribute('width')),
@@ -62,5 +64,30 @@ describe('FogOverlay', () => {
         expect(fogged).toBeInTheDocument();
         expect(fogged).toHaveAttribute('x', '120');
         expect(fogged).toHaveAttribute('y', '280');
+    });
+
+    // Audit item 17 (map-visual-polish Phase 3): the visitor face is a
+    // textured, feathered mass — veil pattern + blur group; the GM veil stays
+    // sharp translucent rects with no defs.
+    it('visitor lane wraps the cells in the soften filter and defines the veil pattern', () => {
+        const { container } = render(<FogOverlay fog={new Set(['0,0', '1,0'])} isLocalhost={false} />);
+
+        const pattern = container.querySelector('pattern#fog-veil');
+        expect(pattern).not.toBeNull();
+        expect(pattern.getAttribute('patternUnits')).toBe('userSpaceOnUse');
+        const filter = container.querySelector('filter#fog-soften');
+        expect(filter).not.toBeNull();
+        const group = container.querySelector('g[filter="url(#fog-soften)"]');
+        expect(group).not.toBeNull();
+        expect(group.querySelectorAll('rect[data-cell]')).toHaveLength(2);
+    });
+
+    it('GM lane keeps sharp cells: no veil defs, no filter wrapper', () => {
+        const { container } = render(<FogOverlay fog={new Set(['0,0'])} isLocalhost />);
+
+        expect(container.querySelector('pattern#fog-veil')).toBeNull();
+        expect(container.querySelector('filter#fog-soften')).toBeNull();
+        expect(container.querySelector('g[filter]')).toBeNull();
+        expect(rectFacts(container)).toHaveLength(1);
     });
 });

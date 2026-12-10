@@ -757,6 +757,8 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 // outdoor maps never reach this branch (HexMap above).
                 lastKnownMode={!!mapData.lastKnownMode}
                 onToggleLastKnown={() => setMapData(prev => ({ ...prev, lastKnownMode: !prev.lastKnownMode }))}
+                floorStyle={mapData.floorStyle}
+                onFloorStyleChange={(v) => setMapData(prev => ({ ...prev, floorStyle: v }))}
                 lightingMode={!!mapData.lighting}
                 onToggleLighting={() => setMapData(prev => ({ ...prev, lighting: !prev.lighting }))}
                 spellOverlayState={{
@@ -793,6 +795,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 ref={svgRef}
                 viewBox={`${panX} ${panY} ${SVG_SIZE / zoom} ${SVG_SIZE / zoom}`}
                 className="grid-svg"
+                // 5' grid law (owner 2026-12-09): the authored floor material
+                // tints the grid lines per style so the distance/movement
+                // grid stays readable over every face (Map.css).
+                data-floor={mapData.floorStyle || undefined}
                 onPointerDown={(e) => { handleSpellPointerDown(e, spellMode, overlays); handleRulerPointerDown(e, { rulerMode, rulerStart, rulerEnd, getGridFromEvent, svgRef }); handleToolPanStart(e); }}
                 onPointerMove={handleToolPointerMove}
                 onPointerUp={handleToolPointerUp}
@@ -846,6 +852,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     isLocalhost={isLocalhost}
                     fog={fog}
                     bgFill={mapData.bgFill}
+                    floorStyle={mapData.floorStyle}
                 />
 
                 <Players

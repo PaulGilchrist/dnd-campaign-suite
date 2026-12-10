@@ -2,6 +2,7 @@ import { HEX_SIZE, POI_MINOR_LABEL_ZOOM } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 import { hexToPixel, offsetDistance } from '../../services/maps/hexMapUtils';
 import { poiSpriteHref } from '../../services/maps/poiSprites';
+import { poiTierScale } from '../../services/maps/poiTiers';
 
 // Label law (map-visual-polish Phase 1): POI names keep a CONSTANT screen size
 // (user units scale 1/zoom, clamped), wear a theme-aware halo via the
@@ -21,6 +22,38 @@ function labelFitsView(cx, cy, label, fontSize, viewBounds) {
         && cx + halfWidth <= viewBounds.x + viewBounds.w
         && cy + 24 + fontSize <= viewBounds.y + viewBounds.h
         && cy - 30 >= viewBounds.y;
+}
+
+// One POI's grounded sprite nodes: the feathered contact shadow (grounds the
+// sprite on the terrain — see the layer-level defs comment) plus the icon
+// itself (Blender-rendered sprite when available, real materials/lighting and
+// isometric framing; else the inline SVG symbol for legacy/unknown types).
+// Module scope so the per-POI callback stays under the eslint complexity cap.
+function poiGroundedNodes(cx, cy, poi) {
+    const shadow = (
+        <ellipse
+            cx={cx}
+            cy={cy + 16}
+            rx={17}
+            ry={6}
+            fill="url(#poi-contact-shadow)"
+            pointerEvents="none"
+        />
+    );
+    const icon = poiSpriteHref(poi.type) ? (
+        <image
+            href={poiSpriteHref(poi.type)}
+            x={cx - 23}
+            y={cy - 27}
+            width={46}
+            height={46}
+            className="poi-sprite"
+            pointerEvents="none"
+        />
+    ) : (
+        <use href={`#poi-${poi.type}`} x={cx - 18} y={cy - 18} />
+    );
+    return { shadow, icon };
 }
 
 function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom, viewBounds }) {
@@ -57,6 +90,8 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                 const cy = center.y;
                 const isDragging = poiDragging?.poiId === poi.id;
                 const enterable = isEnterable(poi);
+                const tierScale = poiTierScale(poi.type, zoom);
+                const { shadow, icon } = poiGroundedNodes(cx, cy, poi);
 
                 // Players cannot see hidden POIs at all
                 if (!isLocalhost && poi.visible === false) return null;
@@ -97,32 +132,22 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                             />
                         )}
 
-                        {/* Feathered contact shadow — grounds the sprite on the
-                            terrain (see the layer-level defs comment). */}
-                        <ellipse
-                            cx={cx}
-                            cy={cy + 16}
-                            rx={17}
-                            ry={6}
-                            fill="url(#poi-contact-shadow)"
-                            pointerEvents="none"
-                        />
-
-                        {/* The POI icon: Blender-rendered sprite when available
-                            (real materials/lighting, isometric framing), else the
-                            inline SVG symbol for legacy/unknown types. */}
-                        {poiSpriteHref(poi.type) ? (
-                            <image
-                                href={poiSpriteHref(poi.type)}
-                                x={cx - 23}
-                                y={cy - 27}
-                                width={46}
-                                height={46}
-                                className="poi-sprite"
-                                pointerEvents="none"
-                            />
+                        {/* Overview tier scale (audit item 18): below the
+                            overview threshold the sprite and its contact shadow
+                            scale about the POI center by the type's tier, so a
+                            fit-zoom atlas reads capitals > towns > waypoints
+                            instead of same-size confetti. At/above the threshold
+                            there is no wrapper — byte-identical world-size face. */}
+                        {tierScale === 1 ? (
+                            <>
+                                {shadow}
+                                {icon}
+                            </>
                         ) : (
-                            <use href={`#poi-${poi.type}`} x={cx - 18} y={cy - 18} />
+                            <g transform={`translate(${cx} ${cy}) scale(${tierScale}) translate(${-cx} ${-cy})`}>
+                                {shadow}
+                                {icon}
+                            </g>
                         )}
 
                         {/* Label text below the POI — cities always; every other

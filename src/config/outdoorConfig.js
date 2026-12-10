@@ -60,15 +60,25 @@ export function isKnownTerrain(id) {
 }
 
 // POI types
+// The panel stays SORTED (owner ruling 2026-12-09): rows are alphabetical by
+// id, new types insert in place rather than appending.
 export const POI_TYPES = [
+  { id: 'bridge',        name: 'Bridge',        label: 'Bridge',        svgId: 'poi-bridge',        description: 'Ford, crossing, rope bridge' },
   { id: 'camp',          name: 'Camp',          label: 'Camp',          svgId: 'poi-camp',          description: 'Campsite, waystation' },
+  { id: 'cavern',        name: 'Cavern',        label: 'Cavern',        svgId: 'poi-cavern',        description: 'Cave mouth, mine entrance' },
   { id: 'city',          name: 'City',          label: 'City',          svgId: 'poi-city',          description: 'Large city, metropolis' },
   { id: 'dungeon',       name: 'Dungeon',       label: 'Dungeon',       svgId: 'poi-dungeon',       description: 'Ruins, cave, crypt' },
+  { id: 'farm',          name: 'Farm',          label: 'Farm',          svgId: 'poi-farm',          description: 'Fields, mill, homestead' },
   { id: 'hazard',        name: 'Hazard',        label: 'Hazard',        svgId: 'poi-hazard',        description: 'Quicksand, toxic swamp' },
   { id: 'landmark',      name: 'Landmark',      label: 'Landmark',      svgId: 'poi-landmark',      description: 'Cliffs, monolith, lone tree' },
   { id: 'loreSite',      name: 'Lore Site',     label: 'Lore Site',     svgId: 'poi-lore-site',     description: 'Shrine, standing stones' },
+  { id: 'monolith',      name: 'Monolith',      label: 'Monolith',      svgId: 'poi-monolith',      description: 'Lone standing stone, menhir' },
   { id: 'naturalWonder', name: 'Natural Wonder', label: 'Natural Wonder', svgId: 'poi-natural-wonder', description: 'Waterfall, crystal formation' },
+  { id: 'outpost',       name: 'Outpost',       label: 'Outpost',       svgId: 'poi-outpost',       description: 'Watch post, patrol camp' },
+  { id: 'portal',        name: 'Portal',        label: 'Portal',        svgId: 'poi-portal',        description: 'Gate, planar rift, portal' },
+  { id: 'ruins',         name: 'Ruins',         label: 'Ruins',         svgId: 'poi-ruins',         description: 'Broken temple, old walls' },
   { id: 'settlement',    name: 'Settlement',    label: 'Settlement',    svgId: 'poi-settlement',    description: 'Village, town, keep' },
+  { id: 'shipwreck',     name: 'Shipwreck',     label: 'Shipwreck',     svgId: 'poi-shipwreck',     description: 'Wrecked hull, beach debris' },
   { id: 'tower',         name: 'Tower',         label: 'Tower',         svgId: 'poi-tower',         description: 'Watchtower, mage tower' },
 ];
 

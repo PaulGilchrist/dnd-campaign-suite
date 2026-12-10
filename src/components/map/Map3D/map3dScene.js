@@ -1,4 +1,5 @@
 import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
+import { knownFloorStyle } from '../../../config/floorStyles.js';
 import { getAssetUrl } from './map3dAssets.js';
 import { createOverlayGroup } from './map3dSpellOverlays.js';
 import { computeEffectiveWalls } from '../../../services/maps/effectiveWalls.js';
@@ -39,62 +40,117 @@ const LABEL = { canvasH: 128, fontPx: 64, minFontPx: 24, padX: 40, maxCanvasW: 1
 const LAST_KNOWN_LIFT = WALL_H + 16;
 const MATERIAL_TEXTURE_KEYS = ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'alphaMap'];
 
-// Flagstone floor palette + tile law (item 13): mortar bed, two stone tones in
-// a checker so the repeat never reads as a single flat slab. Tile = 4×4 cells
-// at 32px/cell; stone inset 2px per side leaves a 4px mortar seam on every
-// cell edge (cell-aligned, so floor stones and the gameplay grid agree).
+// Floor tile law (item 13 + item 15): tile = 4×4 cells at 32px/cell; cell
+// materials inset 2px per side so seams land on cell edges (the 5' grid stays
+// readable over any style — owner law 2026-12-09). Per-surface calibration
+// (item 13): the 2D patterns are UNLIT and ride the restrained tones in
+// GridAndWalls; a lit surface loses ~73% of its albedo to irradiance/π + ACES
+// (measured live: 0x34 albedo → 0x19 render), so the 3D albedos sit three
+// steps higher to RENDER at the same material read. Same languages, calibrated
+// per light path.
 export const FLOOR_TILE_CELLS = 4;
 const FLOOR_PX_PER_CELL = 32;
 const FLOOR_STONE = 2; // inset px per side
-// Per-surface calibration (item 13): the 2D pattern is UNLIT and rides the
-// restrained tones in GridAndWalls; a lit surface loses ~73% of its albedo to
-// irradiance/π + ACES (measured live: 0x34 albedo → 0x19 render), so the 3D
-// albedo sits three steps higher to RENDER at the same stone read. Same
-// flagstone language, calibrated per light path.
-const FLOOR_COLORS = {
-    mortar: [0x45, 0x45, 0x4D],
-    stoneA: [0x6E, 0x6E, 0x7A],
-    stoneB: [0x61, 0x61, 0x6C],
+const FLOOR_PLANK = 16; // wood plank band height (half a cell)
+const FLOOR_STYLE_PIXELS = {
+    stone: {
+        mortar: [0x45, 0x45, 0x4D],
+        a: [0x6E, 0x6E, 0x7A],
+        b: [0x61, 0x61, 0x6C],
+    },
+    tile: {
+        grout: [0x3A, 0x3A, 0x42],
+        face: [0x7A, 0x7A, 0x86],
+        sheen: [0x8C, 0x8C, 0x98],
+    },
+    wood: {
+        plankA: [0x8A, 0x6F, 0x52],
+        plankB: [0x7D, 0x64, 0x49],
+        seam: [0x5D, 0x4A, 0x36],
+        grain: [0x6B, 0x57, 0x41],
+    },
+    dirt: {
+        base: [0x6B, 0x5B, 0x45],
+        dark: [0x5D, 0x4E, 0x3A],
+        light: [0x77, 0x66, 0x4E],
+    },
 };
 
 /**
- * Pure RGBA pixels for the flagstone floor tile (no canvas, no THREE):
- * cell-aligned stones in a two-tone checker over a mortar bed. Exported so the
- * pattern is unit-testable as bytes in any environment.
+ * Pure RGBA pixels for a floor-style tile (no canvas, no THREE): the four
+ * GM-authored materials (config/floorStyles.js) as byte grids. Exported so
+ * every style is unit-testable as bytes in any environment.
+ * @param {string} [style] - floor style id (unknown falls to stone upstream;
+ *   direct calls with junk fall to stone here)
  * @param {number} [tileCells] - cells per tile edge
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
-export function flagstonePixels(tileCells = FLOOR_TILE_CELLS) {
+export function flagstonePixels(style = 'stone', tileCells = FLOOR_TILE_CELLS) {
     const size = tileCells * FLOOR_PX_PER_CELL;
     const data = new Uint8Array(size * size * 4);
-    for (let cy = 0; cy < tileCells; cy++) {
-        for (let cx = 0; cx < tileCells; cx++) {
-            const stone = (cx + cy) % 2 === 0 ? FLOOR_COLORS.stoneA : FLOOR_COLORS.stoneB;
-            const x0 = cx * FLOOR_PX_PER_CELL + FLOOR_STONE;
-            const y0 = cy * FLOOR_PX_PER_CELL + FLOOR_STONE;
-            const span = FLOOR_PX_PER_CELL - FLOOR_STONE * 2;
-            for (let y = y0; y < y0 + span; y++) {
-                for (let x = x0; x < x0 + span; x++) {
-                    const i = (y * size + x) * 4;
-                    data[i] = stone[0];
-                    data[i + 1] = stone[1];
-                    data[i + 2] = stone[2];
-                    data[i + 3] = 255;
-                }
+    const put = (x, y, c) => {
+        const i = (y * size + x) * 4;
+        data[i] = c[0];
+        data[i + 1] = c[1];
+        data[i + 2] = c[2];
+        data[i + 3] = 255;
+    };
+    const known = FLOOR_STYLE_PIXELS[style] ? style : 'stone';
+    if (known === 'wood') fillWoodPlanks(put, size);
+    else if (known === 'dirt') fillDirtSpeckle(put, size);
+    else fillCellMaterial(put, size, known === 'tile', FLOOR_STYLE_PIXELS[known]);
+    return { width: size, height: size, data };
+}
+
+// East-west planks: half-cell bands, seam row at each band edge, a
+// deterministic grain dash per band.
+function fillWoodPlanks(put, size) {
+    const p = FLOOR_STYLE_PIXELS.wood;
+    for (let y = 0; y < size; y++) {
+        const band = Math.floor(y / FLOOR_PLANK);
+        const inBand = y % FLOOR_PLANK;
+        for (let x = 0; x < size; x++) {
+            let c;
+            if (inBand === FLOOR_PLANK - 1) c = p.seam;
+            else if (inBand === 6 && (x + band * 7) % 24 < 10) c = p.grain;
+            else c = band % 2 === 0 ? p.plankA : p.plankB;
+            put(x, y, c);
+        }
+    }
+}
+
+// Tilled earth: deterministic dark + light flecks over the base tone.
+function fillDirtSpeckle(put, size) {
+    const p = FLOOR_STYLE_PIXELS.dirt;
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const h = (x * 31 + y * 17) % 29;
+            const h2 = (x * 13 + y * 41) % 37;
+            put(x, y, h < 2 ? p.dark : h2 < 2 ? p.light : p.base);
+        }
+    }
+}
+
+// Cell-inset materials: stone checker and ceramic tile share the inset
+// geometry; tile adds a lit top edge per cell.
+function fillCellMaterial(put, size, isTile, p) {
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const cx = Math.floor(x / FLOOR_PX_PER_CELL);
+            const cy = Math.floor(y / FLOOR_PX_PER_CELL);
+            const inCellX = x % FLOOR_PX_PER_CELL;
+            const inCellY = y % FLOOR_PX_PER_CELL;
+            const inset = inCellX >= FLOOR_STONE && inCellX < FLOOR_PX_PER_CELL - FLOOR_STONE
+                && inCellY >= FLOOR_STONE && inCellY < FLOOR_PX_PER_CELL - FLOOR_STONE;
+            if (!inset) {
+                put(x, y, isTile ? p.grout : p.mortar);
+            } else if (isTile) {
+                put(x, y, inCellY === FLOOR_STONE ? p.sheen : p.face);
+            } else {
+                put(x, y, (cx + cy) % 2 === 0 ? p.a : p.b);
             }
         }
     }
-    // Mortar bed first would overwrite nothing (stones only touch their span);
-    // fill the untouched seams with mortar in one pass.
-    for (let i = 0; i < data.length; i += 4) {
-        if (data[i + 3] === 0) {
-            data[i] = FLOOR_COLORS.mortar[0];
-            data[i + 1] = FLOOR_COLORS.mortar[1];
-            data[i + 2] = FLOOR_COLORS.mortar[2];
-            data[i + 3] = 255;
-        }
-    }
-    return { width: size, height: size, data };
 }
 
 // Per-origin visibility predicates (isItemVisible/isCreatureToken/isPlayerVisible)
@@ -510,7 +566,7 @@ export class Map3DScene {
         const gen = ++this.buildGen;
         const {
             gridSize, walls, items, players, fog, isLocalhost,
-            npcImages, playerAvatars, bgFill, lastKnown,
+            npcImages, playerAvatars, bgFill, floorStyle, lastKnown,
         } = data;
         this.gridSize = gridSize;
         this.half = (gridSize * CELL_SIZE) / 2;
@@ -518,7 +574,7 @@ export class Map3DScene {
         await this._loadWallTextures();
         await this._loadFlameTexture();
         if (gen !== this.buildGen || this.disposed) return false;
-        this._buildFloorAndGrid(gridSize, bgFill);
+        this._buildFloorAndGrid(gridSize, bgFill, floorStyle);
         const effectiveWalls = computeEffectiveWalls(walls, items);
         this._buildWalls(effectiveWalls, fog, isLocalhost);
         await this._buildPlacedItems(items, fog, isLocalhost, gen);
@@ -627,7 +683,7 @@ export class Map3DScene {
     // stub getContext without a 2D API, and a DataTexture is unit-testable as
     // bytes). Cell-aligned stones with 2px mortar read as flagstones on the
     // table; the 2D board carries the same language as an SVG pattern.
-    _buildFloorAndGrid(gridSize, bgFill) {
+    _buildFloorAndGrid(gridSize, bgFill, floorStyle) {
         const THREE = this.THREE;
         const size = gridSize * CELL_SIZE;
         const bg = new THREE.Color(bgFill || '#1a1a1a');
@@ -639,7 +695,9 @@ export class Map3DScene {
         this.scene.fog = new THREE.Fog(bg, size * 2.2, size * 5);
         const material = new THREE.MeshStandardMaterial({ color: bg, roughness: 1 });
         if (!bgFill) {
-            const { width, height, data } = flagstonePixels();
+            // Authored style rides the same content-wins law as 2D: known set
+            // only, junk/absent renders the stone face.
+            const { width, height, data } = flagstonePixels(knownFloorStyle(floorStyle) || 'stone');
             const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

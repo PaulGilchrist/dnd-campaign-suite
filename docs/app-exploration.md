@@ -14,6 +14,13 @@
 - Log view + SSE fan-out — client fan-out timing/tear classes (the server POST/persistence lane is deep): mid-action reload while rows stream; high-volume fan-out burst.
 - MonsterCardModal avatar lane — no-target refusal face *(carried)*; delegated-controller × card dwell while GM clears (partial legs lived BN/BF — the specific pair un-ridden).
 
+**MAP-VISUAL-POLISH completion depth seeds (appended 2026-12-09 — plan closed, steps 1–14):**
+- New POI types × road connectability: the eight Phase-3 ids (bridge, cavern, farm, monolith, outpost, portal, ruins, shipwreck) through `isRoadConnectable` + the road tool — pre-Phase-3 only city/settlement were the connectable pair; the new types' refusal/success faces were never ridden.
+- 3D phone perf: bounded FPS sample (rAF count over a fixed window) on a 150-row hex board AND a 60×60 indoor board at 390px width — the Phase 2 performance budget was documented, never measured on phone class.
+- Theme regression on new textures: light-theme faces over the four floor styles + the sixteen POI sprites + class rings (both themes × both map types).
+- Reduced-motion leg: weather particles + hex-3D ribbons/domes under `prefers-reduced-motion` (the no-timers guard pins timers, not motion).
+- Testids/locators: new POI types mount `#poi-<type>` symbols (HexMap defs + POIPanel icons); the before/after screenshot matrix lives at `tests/e2e/screenshots/visual-audit-2026-12/` (git-ignored; `01`–`41` audit era, `50`–`81` Phase 1, `90`–`99` Phases 2–3) — re-shoot per the plan's verification matrix if the owner wants a fresh pass.
+
 **SURVIVING SEEDS from the outgoing generation (carried — unverified):**
 - Zone-clock UNMARKED-clock round-seam MATURITY leg (30 mounted round-wraps; survival at all three sweep seams lived, count-maturity never mounted).
 - AoV RE-CAST popup copy census: does the free commit surface a `Free Cast — no spell slot consumed` line? (behaviorally proven free; line presence unconfirmed run CL).

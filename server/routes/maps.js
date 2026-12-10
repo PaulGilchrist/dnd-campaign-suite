@@ -472,7 +472,9 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //     cells the save seam prunes) + the flat view trio zoom/panX/panY;
 //   • indoor (buildIndoorMapData + editor spread): walls, placedItems,
 //     paintCells, items, players, fog, parentHex, parentTerrain, bgFill,
-//     and rooms — the dungeon layout room list legacy stored docs carry and
+//     floorStyle (the GM-authored floor material, map-visual-polish Phase 3
+//     item 15 — absent means the theme face, config/floorStyles.js guards the
+//     set), and rooms — the dungeon layout room list legacy stored docs carry and
 //     the whole-doc spread echoes (no current consumer strips it, so a
 //     GET→PUT round-trip must not 400 on it) + the two veil-toggle document
 //     flags lighting / lastKnownMode (Map.jsx toolbar presses spread them
@@ -490,7 +492,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'generationOpts', 'generationMode', 'draft', 'revealed',
   'zoom', 'panX', 'panY',
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
-  'parentHex', 'parentTerrain', 'bgFill', 'rooms',
+  'parentHex', 'parentTerrain', 'bgFill', 'rooms', 'floorStyle',
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',

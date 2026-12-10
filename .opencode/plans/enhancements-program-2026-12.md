@@ -14,8 +14,8 @@
 
 ## The plans
 
-- [ ] **1. `map-visual-polish.md`** — AAA look pass: Phase-0 asset audit (owner gate) → 2D hex terrain/edge/water/decoration upgrades → 3D GLB + lighting/material pass (Blender-assisted) → indoor polish → candidate new POI types.
-  Status: planned
+- [x] **1. `map-visual-polish.md`** — AAA look pass: Phase-0 asset audit (owner gate) → 2D hex terrain/edge/water/decoration upgrades → 3D GLB + lighting/material pass (Blender-assisted) → indoor polish → candidate new POI types.
+  Status: shipped 2026-12-09 (steps 1–14; owner asset-matrix review outstanding). Sources: `src/components/hex-map/` (TerrainLayer, TerrainDetailLayer, RiverLayer, RoadLayer, POILayer, POIPanel, HexMap3D/hex3dScene.js, svg/* 17 glyphs), `src/components/map/` (GridAndWalls, Map, MapToolbar, FogOverlay, PlacedItems, Players, Map3D/*), `src/services/maps/` (hexColors, hexMapUtils, poiTiers, poiSprites), `src/config/` (outdoorConfig POI_TYPES 17, tokenClassRings, floorStyles), `public/images/pois/` + `public/models/pois/` (17 sprite+GLB pairs). Coverage: `docs/app-exploration.md` → "MAP-VISUAL-POLISH completion depth seeds" (2026-12-09). Plan log + evidence: `.opencode/plans/map-visual-polish.md`, `tests/e2e/screenshots/visual-audit-2026-12/`.
 - [ ] **2. `travel-route-choices.md`** — point-crawl journey choices: 2–3 generated routes (Direct/Wary/Alternative) with names, danger ratings, challenge archetypes, and History/Religion/Survival knowledge hooks; GM commits; route biases wander events.
   Status: planned
 - [ ] **3. `travel-events-expansion.md`** — real travel encounter mechanics: one skill-challenge mechanic with puzzle/chase/social/hazard/set-piece skins, player-side approach rolls, per-campaign dedupe ledger + seeded re-skinning, GM Provoke Event button.

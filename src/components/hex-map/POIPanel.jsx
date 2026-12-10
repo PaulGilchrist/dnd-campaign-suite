@@ -8,6 +8,14 @@ import LoreSiteSVG from './svg/LoreSiteSVG';
 import HazardSVG from './svg/HazardSVG';
 import NaturalWonderSVG from './svg/NaturalWonderSVG';
 import LandmarkSVG from './svg/LandmarkSVG';
+import BridgeSVG from './svg/BridgeSVG';
+import CavernSVG from './svg/CavernSVG';
+import FarmSVG from './svg/FarmSVG';
+import MonolithSVG from './svg/MonolithSVG';
+import OutpostSVG from './svg/OutpostSVG';
+import PortalSVG from './svg/PortalSVG';
+import RuinsSVG from './svg/RuinsSVG';
+import ShipwreckSVG from './svg/ShipwreckSVG';
 
 function POIPanel({ onClose }) {
     const createDragGhost = (e) => {
@@ -45,6 +53,14 @@ function POIPanel({ onClose }) {
         naturalWonder: NaturalWonderSVG,
         settlement: SettlementSVG,
         tower: TowerSVG,
+        bridge: BridgeSVG,
+        cavern: CavernSVG,
+        farm: FarmSVG,
+        monolith: MonolithSVG,
+        outpost: OutpostSVG,
+        portal: PortalSVG,
+        ruins: RuinsSVG,
+        shipwreck: ShipwreckSVG,
     };
 
     return (

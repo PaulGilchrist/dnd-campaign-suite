@@ -37,6 +37,23 @@ const DRAG_SHAPES = [
     'web'].map((type) => [type, 'rect', 'rect']),
 ];
 
+describe('PlacedItems - contact shadows (grounding law, item 15)', () => {
+  it('grounds every placed prop with a feathered pool over the shared gradient', () => {
+    const { container } = renderItems([makeItem(), makeItem({ id: 'item-2', type: 'crate', gridX: 2, gridY: 2 })]);
+    const defs = container.querySelector('radialGradient#item-contact-shadow');
+    expect(defs).not.toBeNull();
+    const pools = container.querySelectorAll('ellipse[fill="url(#item-contact-shadow)"]');
+    expect(pools).toHaveLength(2);
+  });
+
+  it('dims with the item on the GM hidden tier (no bright halo under a hidden prop)', () => {
+    const { container } = renderItems([makeItem({ visible: false })]);
+    const pool = container.querySelector('ellipse[fill="url(#item-contact-shadow)"]');
+    expect(pool).not.toBeNull();
+    expect(pool.getAttribute('opacity')).toBeTruthy();
+  });
+});
+
 describe('PlacedItems - rendering', () => {
   it('renders nothing for an empty item list', () => {
     const { container } = renderItems([]);

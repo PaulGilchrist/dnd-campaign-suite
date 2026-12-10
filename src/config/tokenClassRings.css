@@ -1,0 +1,18 @@
+/* Class-colour rings (map-visual-polish Phase 3, audit item 16) — the CSS
+   half of config/tokenClassRings.js. Each class carries the SAME two custom
+   properties the cosmetics palette uses, so the disc stroke, the light-theme
+   deep variant and the drag/selected override order all ride tokenCosmetics.css
+   untouched; this file only defines the colour values. */
+
+.token-ring-class-barbarian { --token-ring: #c2410c; --token-ring-deep: #7c2d12; }
+.token-ring-class-bard      { --token-ring: #d946ef; --token-ring-deep: #86198f; }
+.token-ring-class-cleric    { --token-ring: #e8e0c8; --token-ring-deep: #6b6250; }
+.token-ring-class-druid     { --token-ring: #65a30d; --token-ring-deep: #3f6212; }
+.token-ring-class-fighter   { --token-ring: #b91c1c; --token-ring-deep: #7f1d1d; }
+.token-ring-class-monk      { --token-ring: #0d9488; --token-ring-deep: #115e59; }
+.token-ring-class-paladin   { --token-ring: #eab308; --token-ring-deep: #854d0e; }
+.token-ring-class-ranger    { --token-ring: #16a34a; --token-ring-deep: #14532d; }
+.token-ring-class-rogue     { --token-ring: #64748b; --token-ring-deep: #334155; }
+.token-ring-class-sorcerer  { --token-ring: #f472b6; --token-ring-deep: #9d174d; }
+.token-ring-class-warlock   { --token-ring: #7c3aed; --token-ring-deep: #4c1d95; }
+.token-ring-class-wizard    { --token-ring: #3b82f6; --token-ring-deep: #1e40af; }

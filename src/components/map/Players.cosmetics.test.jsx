@@ -83,6 +83,50 @@ describe('Players — ring color from the palette class', () => {
     });
 });
 
+// Audit item 16 (map-visual-polish Phase 3): the DERIVED class ring — one ring
+// per token, cosmetics winning over class, unknown classes wearing nothing.
+describe('Players — derived class ring', () => {
+    const ROSTER = [
+        { name: 'Thorin', class: { name: 'Barbarian' } },
+        { name: 'Gimli', class: { name: 'Mystery Order' } },
+    ];
+
+    // The runtime store outlives a single test in this file (the cosmetics
+    // describes above seed Thorin); this lane pins the UNSET face, so clear
+    // the row first.
+    beforeEach(() => {
+        act(() => {
+            getStore('Thorin').set(TOKEN_COSMETICS_KEY, null);
+            notify('Thorin');
+        });
+    });
+
+    it('wears the class ring when no cosmetics ring is set', () => {
+        const { container } = renderPlayers({ characters: ROSTER });
+        expect(disc(container).getAttribute('class')).toContain('token-ring-class-barbarian');
+    });
+
+    it('a personal cosmetics ring wins over the derived class ring', () => {
+        seedCosmetics('Thorin', { ringColor: 'ember', hideLabel: false });
+        const { container } = renderPlayers({ characters: ROSTER });
+        const cls = disc(container).getAttribute('class');
+        expect(cls).toContain('token-ring-ember');
+        expect(cls).not.toContain('token-ring-class-');
+    });
+
+    it('an unknown class wears no ring (neutral face, no invented palette)', () => {
+        const { container } = renderPlayers({ characters: ROSTER }, [
+            { id: 'player-3', name: 'Gimli', gridX: 4, gridY: 4 },
+        ]);
+        expect(disc(container).getAttribute('class')).not.toContain('token-ring');
+    });
+
+    it('a roster-less token wears no ring (name absent from the campaign)', () => {
+        const { container } = renderPlayers({ characters: [] });
+        expect(disc(container).getAttribute('class')).not.toContain('token-ring');
+    });
+});
+
 describe('Players — label visibility', () => {
     beforeEach(() => {
         getStore('Thorin').clear();

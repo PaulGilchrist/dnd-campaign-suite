@@ -58,6 +58,31 @@ const mapToolbarProps = (props = {}) => ({
 
 const renderMapToolbar = (props = {}) => render(<MapToolbar {...mapToolbarProps(props)} />);
 
+// Floor material picker (audit item 15 + owner ruling): GM-only control riding
+// the authored floorStyle doc field; no handler (visitor/outdoor) = no control.
+describe('MapToolbar — floor style picker', () => {
+    it('offers Theme default + the four styles and writes the choice', () => {
+        const onFloorStyleChange = vi.fn();
+        const { container } = renderMapToolbar({ onFloorStyleChange });
+        const select = container.querySelector('select[aria-label="Floor style"]');
+        expect(select).not.toBeNull();
+        expect(Array.from(select.options).map((o) => o.value))
+            .toEqual(['', 'stone', 'tile', 'wood', 'dirt']);
+        fireEvent.change(select, { target: { value: 'wood' } });
+        expect(onFloorStyleChange).toHaveBeenCalledWith('wood');
+    });
+
+    it('shows the authored style as the current value', () => {
+        const { container } = renderMapToolbar({ onFloorStyleChange: vi.fn(), floorStyle: 'tile' });
+        expect(container.querySelector('select[aria-label="Floor style"]').value).toBe('tile');
+    });
+
+    it('renders no picker without a handler (visitor/outdoor lanes untouched)', () => {
+        const { container } = renderMapToolbar();
+        expect(container.querySelector('select[aria-label="Floor style"]')).toBeNull();
+    });
+});
+
 describe('MapToolbar', () => {
     describe('rendering', () => {
         it('formats the map name when no displayName is provided', () => {

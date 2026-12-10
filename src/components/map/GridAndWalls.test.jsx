@@ -2,6 +2,7 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import GridAndWalls from './GridAndWalls.jsx';
+import { FLOOR_STYLES } from '../../config/floorStyles.js';
 
 // GridAndWalls unit lane: square-map grid + wall cells rendered from map-data
 // props, exact bytes. Pinned bytes assume CELL_SIZE === 40 (src/config/mapConfig.js).
@@ -92,6 +93,27 @@ describe('GridAndWalls', () => {
             { x: 2, y: 42, w: 36 },
             { x: 42, y: 42, w: 36 },
         ]);
+    });
+
+    // Floor material lane (audit item 15): all four authored patterns ride
+    // every mount; a KNOWN floorStyle inlines over the theme face and an
+    // authored bgFill still outranks it; junk falls to the theme face.
+    it('carries all four floor-style patterns', () => {
+        const { container } = renderComponent({ gridSize: 2 });
+        for (const style of FLOOR_STYLES) {
+            expect(container.querySelector(`pattern#map-floor-${style}`)).not.toBeNull();
+        }
+    });
+
+    it('inlines an authored known floorStyle; bgFill outranks it; junk falls through', () => {
+        const styled = renderComponent({ gridSize: 2, floorStyle: 'wood' });
+        expect(styled.container.querySelector('rect.grid-bg')).toHaveStyle({ fill: 'url(#map-floor-wood)' });
+
+        const both = renderComponent({ gridSize: 2, floorStyle: 'wood', bgFill: '#ff0000' });
+        expect(both.container.querySelector('rect.grid-bg')).toHaveStyle({ fill: '#ff0000' });
+
+        const junk = renderComponent({ gridSize: 2, floorStyle: 'marble' });
+        expect(junk.container.querySelector('rect.grid-bg').getAttribute('style') || '').not.toContain('fill');
     });
 
     it.each([
