@@ -397,6 +397,16 @@ const RIVER_BANK_Y = 1.0;
 const RIVER_WATER_Y = 1.8;
 const ROAD_BED_Y = 0.8;
 const ROAD_MAIN_Y = 1.6;
+// OWNER LAW 2026-12-10 (river-water occlusion), the 3D twin of the 2D WaterLayer:
+// over water hexes the river ribbons sink BELOW the lake sheen plane
+// (quantize(TERRAIN_BASE.water) + WATER_LIFT), so the river reads as flowing
+// into the water with zero overlap — the same occlusion the 2D board gets by
+// painting water fills above the river layer. The pool dome sinks far enough
+// that its crown (r * 0.35 scale) stays under the plane too. Over land the
+// look-law lifts above are unchanged.
+const RIVER_BANK_Y_UNDER_WATER = 0.1;
+const RIVER_WATER_Y_UNDER_WATER = 0.2;
+const POOL_Y_UNDER_WATER = -1.5;
 // The lake surface sits a hair above the water terrace so sheen catches the
  // sun without z-fighting the relief mesh underneath.
 const WATER_LIFT = 0.5;
@@ -1244,13 +1254,21 @@ export class Hex3DScene {
         // network — the old post-orderHexPath sum dropped every hex past a
         // junction (bug-river-branches-dropped-by-orderHexPath).
         this._riverHexes = chains.reduce((n, chain) => n + chain.length, 0);
+        // Owner law 2026-12-10: a river hex whose stored terrain is water sits
+        // under the lake sheen plane, not over it (the 3D twin of the 2D
+        // WaterLayer-above-RiverLayer occlusion).
+        const underWater = (col, row) => this._terrain[hexKey(col, row)] === 'water';
         for (const chain of chains) {
             if (chain.length === 1) {
                 const { x, z } = this._world(chain[0].col, chain[0].row);
                 const pool = new THREE.Mesh(
                     new THREE.SphereGeometry(5.5, 12, 8),
                     new THREE.MeshStandardMaterial({ color: RIVER_WATER, roughness: 0.2, metalness: 0.1 }));
-                pool.position.set(x, this._surface(chain[0].col, chain[0].row) + 1, z);
+                pool.position.set(
+                    x,
+                    this._surface(chain[0].col, chain[0].row)
+                        + (underWater(chain[0].col, chain[0].row) ? POOL_Y_UNDER_WATER : 1),
+                    z);
                 pool.scale.y = 0.35;
                 pool.userData.census = { kind: 'rivers' };
                 this.mapGroup.add(pool);
@@ -1267,11 +1285,21 @@ export class Hex3DScene {
                 if (wps.length < 2) continue;
                 const bankPts = wps.map((w) => {
                     const { x, z } = this._worldPixel(w.x, w.y);
-                    return { x, y: this._surface(w.col, w.row) + RIVER_BANK_Y, z };
+                    return {
+                        x,
+                        y: this._surface(w.col, w.row)
+                            + (underWater(w.col, w.row) ? RIVER_BANK_Y_UNDER_WATER : RIVER_BANK_Y),
+                        z,
+                    };
                 });
                 const waterPts = wps.map((w) => {
                     const { x, z } = this._worldPixel(w.x, w.y);
-                    return { x, y: this._surface(w.col, w.row) + RIVER_WATER_Y, z };
+                    return {
+                        x,
+                        y: this._surface(w.col, w.row)
+                            + (underWater(w.col, w.row) ? RIVER_WATER_Y_UNDER_WATER : RIVER_WATER_Y),
+                        z,
+                    };
                 });
                 // Bank underneath, water on top — the 2D river look law's 3D
                 // twin (wider dark stroke under the brighter water stroke).

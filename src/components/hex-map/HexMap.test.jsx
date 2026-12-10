@@ -22,11 +22,12 @@ if (!globalThis.PointerEvent) {
 // Capture props forwarded to each child so one render can verify container→child wiring
 // against the exact values HexMap.jsx computes from its hooks.
 const { childProps } = vi.hoisted(() => ({
-    childProps: { terrain: null, river: null, grid: null, road: null, poi: null, party: null, travelPath: null, subscriber: null },
+    childProps: { terrain: null, water: null, river: null, grid: null, road: null, poi: null, party: null, travelPath: null, subscriber: null },
 }));
 
 // ── Mock child components ──
 vi.mock('./TerrainLayer.jsx', () => ({ default: (props) => { childProps.terrain = props; return <g data-testid="terrain-layer" />; } }));
+vi.mock('./WaterLayer.jsx', () => ({ default: (props) => { childProps.water = props; return <g data-testid="water-layer" />; } }));
 vi.mock('./HexGridLayer.jsx', () => ({ default: (props) => { childProps.grid = props; return <g data-testid="hex-grid-layer" />; } }));
 vi.mock('./RiverLayer.jsx', () => ({ default: (props) => { childProps.river = props; return <g data-testid="river-layer" />; } }));
 vi.mock('./RoadLayer.jsx', () => ({ default: (props) => { childProps.road = props; return <g data-testid="road-layer" />; } }));
@@ -491,6 +492,7 @@ describe('HexMap', () => {
         // hexCols is derived from the config oracle, never hand-computed.
         const hexCols = hexColsForSquare(12);
         expect(childProps.terrain).toEqual({ hexCols, hexRows: 12, terrain: ml.terrain });
+        expect(childProps.water).toEqual({ hexCols, hexRows: 12, terrain: ml.terrain });
         expect(childProps.river).toEqual({ rivers: ml.rivers, hexCols, hexRows: 12 });
         expect(childProps.grid).toEqual({ hexCols, hexRows: 12 });
         expect(childProps.road).toEqual({ roads: ml.roads });
@@ -545,6 +547,29 @@ describe('HexMap', () => {
         const sseEvent = { key: 'map-data-test-test-map', data: {} };
         childProps.subscriber.handleEvent(sseEvent);
         expect(sse.handleSSEEvent).toHaveBeenCalledWith(sseEvent);
+    });
+
+    // Owner law 2026-12-10 (river-water occlusion): the water fill must paint
+    // ABOVE the river layer so a river entering a lake is occluded at the
+    // shoreline instead of overlapping it. DOM order IS the paint order in SVG.
+    it('stacks the water fill above the river layer and the grid above both', () => {
+        const ml = makeMapLoader({ gridSize: 12, terrain: { '3,4': 'water' } });
+        useMapLoader.mockReturnValue(ml);
+        usePoiManagement.mockReturnValue(makePoiManagement());
+        useTravelManagement.mockReturnValue(makeTravelMgmt());
+        useEncounterGeneration.mockReturnValue(makeEncounterGeneration());
+        useHexMapSSESync.mockReturnValue({ handleSSEEvent: vi.fn() });
+
+        const { container } = render(<HexMap campaignName="test" mapName="test-map" />);
+
+        const ids = [...container.querySelectorAll('[data-testid]')].map(n => n.getAttribute('data-testid'));
+        const at = (testId) => ids.indexOf(testId);
+        expect(at('terrain-layer'), 'terrain layer present').toBeGreaterThan(-1);
+        expect(at('river-layer'), 'river layer present').toBeGreaterThan(-1);
+        expect(at('water-layer'), 'water layer present').toBeGreaterThan(-1);
+        expect(at('terrain-layer')).toBeLessThan(at('river-layer'));
+        expect(at('river-layer')).toBeLessThan(at('water-layer'));
+        expect(at('water-layer')).toBeLessThan(at('hex-grid-layer'));
     });
 
     describe('POI drag and drop', () => {

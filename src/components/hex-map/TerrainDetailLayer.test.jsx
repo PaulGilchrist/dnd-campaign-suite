@@ -10,6 +10,7 @@ import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TerrainDetailLayer from './TerrainDetailLayer.jsx';
 import { hexToPixel } from '../../services/maps/hexMapUtils.js';
+import { detailMotifsForHex } from '../../services/maps/terrainDetail.js';
 import { HEX_SIZE } from '../../config/outdoorConfig.js';
 
 const host = (props) => (
@@ -73,5 +74,31 @@ describe('TerrainDetailLayer', () => {
         const layer = container.querySelector('.terrain-detail-layer');
         expect(layer).not.toBeNull();
         expect(layer.getAttribute('pointer-events')).toBe('none');
+    });
+
+    // Owner law 2026-12-10 (river-water occlusion): the default pass is the
+    // LAND pass (mounts below RiverLayer); the waterOnly pass mounts above
+    // WaterLayer's fill so wave dashes survive the occlusion. Each pass owns
+    // exactly one half of the board — oracle counts derive from the motif
+    // generators directly.
+    it('splits the board in half: default pass skips water hexes, waterOnly pass renders only water motifs', () => {
+        const props = {
+            hexCols: 2,
+            hexRows: 1,
+            terrain: { '0,0': 'plains', '1,0': 'water' },
+            zoom: 2,
+            viewBounds: BOARD_BOUNDS,
+        };
+        const land = render(host(props));
+        const water = render(host({ ...props, waterOnly: true }));
+
+        const landNodes = nodesOf(land.container);
+        const waterNodes = nodesOf(water.container);
+        expect(landNodes.length).toBe(detailMotifsForHex('plains', 0, 0, HEX_SIZE).length);
+        expect(waterNodes.length).toBe(detailMotifsForHex('water', 1, 0, HEX_SIZE).length);
+        expect(landNodes.length).toBeGreaterThan(0);
+        expect(waterNodes.length).toBeGreaterThan(0);
+        // Disjoint halves: no node rendered by one pass appears in the other.
+        expect(landNodes.filter(n => waterNodes.includes(n))).toEqual([]);
     });
 });

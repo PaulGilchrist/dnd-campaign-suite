@@ -10,6 +10,7 @@ import {
 import { hexKey, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
 import TerrainLayer from './TerrainLayer.jsx';
+import WaterLayer from './WaterLayer.jsx';
 import TerrainDetailLayer from './TerrainDetailLayer.jsx';
 import HexGridLayer from './HexGridLayer.jsx';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -1102,6 +1103,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             viewBounds={{ x: panX, y: panY, w: svgWidth / zoom, h: svgHeight / zoom }}
                         />
                         <RiverLayer rivers={rivers} hexCols={hexCols} hexRows={hexRows} />
+                        {/* OWNER LAW 2026-12-10 (river-water occlusion): the water
+                            fill renders ABOVE the river layer, so a river entering a
+                            lake is covered at the shoreline — it reads as flowing
+                            INTO the water with zero overlap of the two blues. The
+                            waterOnly detail pass above restores the wave dashes on
+                            the water surface (they live below the fill otherwise). */}
+                        <WaterLayer hexCols={hexCols} hexRows={hexRows} terrain={terrain} />
+                        <TerrainDetailLayer
+                            hexCols={hexCols}
+                            hexRows={hexRows}
+                            terrain={terrain}
+                            zoom={zoom}
+                            viewBounds={{ x: panX, y: panY, w: svgWidth / zoom, h: svgHeight / zoom }}
+                            waterOnly
+                        />
                         <HexGridLayer hexCols={hexCols} hexRows={hexRows} />
                         <RoadLayer roads={roads} />
                         {/* Journey-so-far trail (map-campaign-weave §4) — the

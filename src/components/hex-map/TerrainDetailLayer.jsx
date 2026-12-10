@@ -6,6 +6,12 @@
  // decorations bridge terrain seams organically — the 2D counterpart of the 3D
  // diorama's decoration density.
 //
+// OWNER LAW 2026-12-10 (river-water occlusion): two passes of this one component
+// bracket the water fill. The default pass skips water hexes (land motifs stay
+// BELOW the river layer); the `waterOnly` pass renders ONLY water motifs and is
+// mounted directly ABOVE WaterLayer, so the wave dashes keep reading on the water
+// surface after the water fill occludes the rivers underneath it.
+//
 // Performance law: 19.5k-hex boards pay NOTHING at overview zoom (zoom <
  // DETAIL_MIN_ZOOM renders null) and only the visible window at play zoom —
  // the row/col range is derived from the view bounds directly (no full-board
@@ -23,7 +29,7 @@ const COL_W = Math.sqrt(3) * HEX_SIZE;
 const ROW_H = 1.5 * HEX_SIZE;
 const MARGIN = HEX_SIZE * 2;
 
-function TerrainDetailLayer({ hexCols, hexRows, terrain, zoom, viewBounds }) {
+function TerrainDetailLayer({ hexCols, hexRows, terrain, zoom, viewBounds, waterOnly = false }) {
     const { x: vbX, y: vbY, w: vbW = 0, h: vbH = 0 } = viewBounds || {};
 
     const cells = useMemo(() => {
@@ -40,6 +46,10 @@ function TerrainDetailLayer({ hexCols, hexRows, terrain, zoom, viewBounds }) {
                 if (x < vbX - MARGIN || x > vbX + vbW + MARGIN) continue;
                 if (y < vbY - MARGIN || y > vbY + vbH + MARGIN) continue;
                 const id = terrain[hexKey(col, row)] || DEFAULT_TERRAIN;
+                // Each pass owns one half of the board: the default pass is the
+                // land pass (below rivers), waterOnly is the water-surface pass
+                // (above WaterLayer's fill) — owner law 2026-12-10.
+                if (waterOnly ? id !== 'water' : id === 'water') continue;
                 out.push({
                     key: hexKey(col, row),
                     motifs: detailMotifsForHex(id, col, row, HEX_SIZE),
@@ -47,7 +57,7 @@ function TerrainDetailLayer({ hexCols, hexRows, terrain, zoom, viewBounds }) {
             }
         }
         return out;
-    }, [hexCols, hexRows, terrain, zoom, vbX, vbY, vbW, vbH]);
+    }, [hexCols, hexRows, terrain, zoom, vbX, vbY, vbW, vbH, waterOnly]);
 
     if (cells.length === 0) return null;
 

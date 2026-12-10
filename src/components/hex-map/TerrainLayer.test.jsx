@@ -2,8 +2,8 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TerrainLayer from './TerrainLayer.jsx';
-import { getAllHexes, hexToPixel, hexToSVGPath, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
-import { tintedTerrainFill, shoreTerrainFill } from '../../services/maps/hexColors.js';
+import { getAllHexes, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
+import { tintedTerrainFill } from '../../services/maps/hexColors.js';
 import { HEX_SIZE, TERRAIN_TYPES, DEFAULT_TERRAIN } from '../../config/outdoorConfig.js';
 
 // Oracle discipline: ZERO module mocks. Expected bytes are DERIVED verbatim from the
@@ -41,26 +41,24 @@ const cellsWith = (cols, rows, shownIds) => {
 
 // Exact complete scene: every rendered path and marker must match an expected
 // node, and every expected node must exist — both-direction count closure.
-// Shore rule mirrored from TerrainLayer (map-visual-polish Phase 1): a water
-// cell whose in-board neighbours include any non-water cell paints the lifted
-// shore tint; water hemmed only by board edges stays open-water fill.
+// Owner law 2026-12-10 (river-water occlusion): water hexes belong to
+// WaterLayer (painted above the river layer) — the terrain layer must paint
+// NOTHING for them, and no water fill may appear here. The shore-tint oracle
+// lives in WaterLayer.test.jsx.
 function expectScene(container, { cells, warns }) {
-    const cellMap = Object.fromEntries(cells.map(({ col, row, id }) => [`${col},${row}`, id]));
-    const expectedFill = ({ col, row, id }) => {
-        if (id === 'water') {
-            for (const n of offsetNeighbors(col, row)) {
-                const nk = `${n.col},${n.row}`;
-                if (!(nk in cellMap)) continue; // outside the board: open water
-                if (cellMap[nk] !== 'water') return shoreTerrainFill(TERRAIN_FILLS.water, col, row);
-            }
-        }
-        return fillAt(id, col, row);
-    };
+    const landCells = cells.filter(({ id }) => id !== 'water');
     const paths = [...container.querySelectorAll('g.terrain-layer path')];
-    expect(paths).toHaveLength(cells.length);
-    cells.forEach((cell, i) => {
+    expect(paths).toHaveLength(landCells.length);
+    landCells.forEach((cell, i) => {
         expect(paths[i]).toHaveAttribute('d', dAt(cell.col, cell.row));
-        expect(paths[i]).toHaveAttribute('fill', expectedFill(cell));
+        expect(paths[i]).toHaveAttribute('fill', fillAt(cell.id, cell.col, cell.row));
+    });
+    cells.filter(({ id }) => id === 'water').forEach((cell) => {
+        const waterD = dAt(cell.col, cell.row);
+        expect(
+            paths.some(p => p.getAttribute('d') === waterD),
+            `water hex ${cell.col},${cell.row} must not paint in the terrain layer`,
+        ).toBe(false);
     });
 
     const markers = [...container.querySelectorAll('g.terrain-layer text.terrain-unknown-warning')];
@@ -152,7 +150,7 @@ describe('TerrainLayer', () => {
             warns: [],
         },
         {
-            name: 'paints every TERRAIN_TYPES swatch exactly; missing and unknown ids fall back to default fill',
+            name: 'paints every non-water TERRAIN_TYPES swatch exactly (water belongs to WaterLayer); missing and unknown ids fall back to default fill',
             cols: SWEEP_COLS,
             rows: 1,
             terrain: sweepTerrain,
