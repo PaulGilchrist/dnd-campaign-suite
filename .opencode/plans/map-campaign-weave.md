@@ -1,6 +1,6 @@
 # Plan: Map as the Story Hub — settlements, quests, NPCs woven onto the map
 
-**Status:** planned · **Written:** 2026-12-09 · **Owner request:** 2026-12-09 planning discussion
+**Status:** shipped 2026-12-10 · **Written:** 2026-12-09 · **Owner request:** 2026-12-09 planning discussion
 **Program:** map/travel enhancement set (see `enhancements-program-2026-12.md`) — suggested build order 5 of 6
 
 ## Goal
@@ -167,3 +167,184 @@ Click (or tap) any bound POI → popover card, consistent with existing modal/ca
 - Player-authored bindings or notes on POIs.
 - Auto-linking by AI (the designer drafts entities; bindings stay GM-confirmed).
 - Fast-travel / click-to-warp (travel remains hex-by-hex; Plan 1 owns route choice).
+
+## Implementation log (shipped 2026-12-10)
+
+### Sources
+
+- `server/routes/settlements.js` — NEW narrow visitor-open `GET /settlements/board`
+  lane (registered BEFORE the GM gate — the quests.js ordering law): field
+  whitelist `name, size, government, atmosphere, population, tags, services,
+  rumors, playerDescription`; draft rows dropped; GM `description`/`notes`/
+  `threat` never leave the server.
+- `server/routes/npcs.js` — NEW narrow `GET /npcs/board` chip lane: whitelist
+  `name, attitude, race, classRole`; the pre-existing open `GET /npcs`
+  (Initiative/attack-pipeline) stays byte-unchanged.
+- `server/routes/maps.js` — `poiBindingShapeError` (+ per-row helper): the
+  POI-row shape validator this plan's refresh section called for (none existed
+  — the register covered rivers/roads/players/terrain/walls only). Refuses
+  malformed binding rows in the plain-English register, capped list, on ALL
+  four pois-carrying write seams (create, carve, world-map refresh, whole-doc
+  PUT). `outdoorEditorDelta` + `MAP_DOC_TOP_LEVEL_KEYS` comments document the
+  deliberate coverage: bindings ride INSIDE the `pois` rows, so the deep-match
+  refuses visitor binding deltas with no guard change; `travelState` carries
+  the persistent trail (no new top-level key).
+- `server/services/ai/authoring/entitySchemas.js` — the settlement schema
+  (mirrors persisted row shapes, `additionalProperties: false`) gains
+  `playerDescription`; the AI-authoring mirror tests caught the new canonical
+  field same-change. The designer prompt deliberately does NOT draft it (the
+  player-facing line is a GM authoring act).
+- `src/services/maps/journeyTrail.js` — NEW. The ONE shape authority for
+  `travelState.visitedHexes`/`visitedPois`: normalize-on-read, ring-buffer
+  caps (`JOURNEY_TRAIL_HEX_CAP = 400`, `JOURNEY_TRAIL_POI_CAP = 200` — the
+  plan's "documented bound"), dedupe-on-visit for POIs, and
+  `syncTrailIntoTravelState` — the single seam where the trip-scoped publisher
+  snapshots meet the persistent trail (stamp onto snapshots; strip on reset;
+  null-exit over a non-empty trail becomes the trail-only object).
+- `src/services/maps/poiStory.js` — NEW. `hasAnyBinding` + `buildPoiStory`:
+  the story index (bound ids, resolved sections, quest-pin feed); dangling
+  bindings resolve to nothing (never ghosts).
+- `src/services/maps/hexViewMath.js` — `fitPointSetView` (the big-picture
+  atlas fit: window ⊇ padded point bounds, clamp-legal pan) +
+  `popoverScreenAnchor` (the meet-letterbox screen projection the card
+  tracks); both pinned in the sibling test file.
+- `src/services/campaign/settlementsService.js` / `src/services/npcs/npcsService.js`
+  — `loadSettlementBoard` / `loadNpcBoard` (board-lane loaders, the
+  loadQuestBoard/loadFactionStandings shape).
+- `src/components/hex-map/hooks/useMapLoader.js` — the journey-trail lane
+  (`useJourneyTrailLane` sub-hook, hoisted per the max-statements law): file
+  seeding, trip-carry adoption (a trip-less trail-only doc keeps its bytes —
+  the first save never drops it), append (advance seam) + reset + SSE adoption
+  (render state only — the quiet-board zero-PUT contract holds).
+- `src/components/hex-map/hooks/usePoiStoryData.js` — NEW. The four board
+  lanes + `<kind>-list` SSE frame → refetch-the-changed-lane liveness
+  (QuestBoard precedent — refetch, never merge the frame row); fail-soft per
+  lane; one-connection law (HexMap's existing Subscriber funnels the frames).
+- `src/components/hex-map/hooks/usePoiWeave.js` — NEW. The weave subsystem
+  (board lanes + story index, popover, bind door, big-picture mode, trail-reset
+  staging) hoisted out of HexMap's body per the ceiling law.
+- `src/components/hex-map/POIPopover.jsx` — NEW. The read-only card on every
+  origin: settlement face (playerDescription → atmosphere fallback, government,
+  population, services count, rumor teaser, GM-only deep link), quest section
+  (QuestStatusPill + objective first line + reward), NPC chips (CreatureBadge,
+  attitude class), faction chips, the enter lane for enterable bound POIs, the
+  honest empty face; anchored via popoverScreenAnchor; Escape/×/outside-click
+  dismiss.
+- `src/components/hex-map/POIBindModal.jsx` — NEW. The staged GM bind editor:
+  settlement search + pick + unbind, the one-click name-match assist, quest/
+  NPC/faction check rows, Apply → the ONE setPois merge (unbind DELETES the
+  keys — canonical unbound shape is absence), Cancel/Escape zero-write.
+- `src/components/hex-map/JourneyTrailLayer.jsx` / `QuestPinLayer.jsx` — NEW.
+  Breadcrumb trail dots (chrome, no hit target, no zoom gating) and the
+  status-colored quest pins (POI_MINOR_LABEL_ZOOM gate lifted in big-picture;
+  settled pins fade 0.45; multi-quest fan; composite keys).
+- `src/components/hex-map/POILayer.jsx` — bound-POI click routing (bound →
+  popover; unbound keeps today's semantics byte-for-byte) + the big-picture
+  label gate for bound POIs only (`poiLabelVisible`).
+- `src/components/hex-map/POIContextMenu.jsx` — the GM-only `Bind…` row
+  (`poi-bind-control`, offset math in `poiMenuMetrics`).
+- `src/components/hex-map/HexMapToolbar.jsx` — the `big-picture-toggle`
+  button (every origin).
+- `src/components/hex-map/HexMap.jsx` — the wiring: trail append at the
+  advance seam (`recordTrailStep`), SSE lane-frame funnel, the hoisted overlay
+  components (summary chip / reset confirm / bind mount — internal gates keep
+  the render branch-free), popover + pins + trail layers.
+- `src/components/common/MenuOption.jsx` — optional `testId` (the discoverability
+  contract on the Bind row).
+- `src/components/settlements/Settlements.jsx` — the `playerDescription`
+  editor field (PreviewToggle beside Description; absent-opens-blank; the
+  size-change refill never touches it — not a procedural pick).
+- `src/components/map/Map.jsx` + `src/App.jsx` — the `onOpenSettlements`
+  deep-link chain (popover GM button → Settlements planner view).
+- `src/components/hex-map/HexMap.css` — the weave styles (`.poi-popover-*`,
+  `.poi-bind-*`, `.journey-trail-*`, theme-aware chip/trail faces).
+
+### Decisions and deviations (owner-visible)
+
+1. **The plan's "no new fetches" premise did not survive contact with the code**
+   (drift, recorded per the trust-the-code law): no map surface loads entity
+   lanes today, and settlements/quests/factions lanes are GM-only READS
+   (403 to visitors) — a visitor popover could not read "already-loaded lane
+   data" that does not exist. Resolution: the codebase's own board-lane pattern
+   (quests `/board`, factions `/standings`) — two NEW narrow whitelisted lanes
+   (`/settlements/board`, `/npcs/board`) + refetch-on-`<kind>-list`-frame
+   liveness over the ONE shared SSE connection. GM and visitor tabs render from
+   one code path.
+2. **Owner rulings taken mid-implementation (2026-12-10):** settlements gain
+   an authored `playerDescription` (the board whitelist carries it; the current
+   `description`/`notes`/`threat` become strictly GM-only); NPC chips come from
+   the new narrow `/npcs/board` (the fat open `GET /npcs` stays as-is);
+   **no bulk backfill** of playerDescription from description and **no
+   copy-helper** (promotion is always an explicit GM act); faction presence
+   stays chips-only (territory tints remain a Phase 2 candidate); trail
+   persistence = map-document `travelState.visitedHexes/visitedPois`;
+   big-picture = a toggle on the existing map.
+3. **The trail outlives the trip by design** — the publisher's null-exit
+   (arrival/cancel) would have shed it with the trip keys; `syncTrailIntoTravelState`
+   turns a null-exit over a non-empty trail into the trail-only object, and the
+   loader carries trail bytes on trip-less docs. Cleared ONLY by the GM reset
+   (staged through the shared DeleteConfirmModal tier) or a document rewrite.
+   Concurrent append races resolve last-write-wins — the documented whole-doc
+   lane contract (the quiet-board zero-PUT contract wins over merge protection).
+4. **No new runtime keys** — the CAMPAIGN_KEYS law stayed untouched (the trail
+   is document state; the board lanes are fetches, not store keys).
+5. **Live-caught bug fixed same-change:** a quest bound to TWO POIs minted two
+   pins under one React key (`quest.id`) — duplicate-key errors in the console.
+   Composite keys (`poiId:questId` pins, `questId:index` card rows).
+6. **Stale-store artifact during the ride (not a bug):** test-campaign's store
+   carried an old `travel-accruedCost` (6/4 — the resting-state census never
+   listed accruedCost), so the first live travel attempt opened day-exhausted;
+   the panel's Camp button (the legitimate GM flow) reset it. Recorded here so
+   a future ride doesn't misread it.
+7. **Express does not watch `server/`** (baseline law) — restarted after the
+   route edits; the board lanes were curl-probed from a LAN Host before the
+   Playwright ride.
+8. **Two live-caught fixes folded in same-change.** (a) The React
+   duplicate-key collision (a quest bound to two POIs) got composite keys in
+   `QuestPinLayer`/`POIPopover`. (b) The summary chip wrapped into a
+   four-line column at 390px — absolute positioning with `left: 50%` shrinks
+   to fit HALF the canvas; `width: max-content` fixes it and the affected
+   matrix frames (05/06/10/11) were re-shot. (c) Every HexMap container
+   fixture now models the loader's trail-contract fields — the advance-seam
+   append threw on mocked hooks that predated the field, leaking unhandled
+   errors (vitest exit 1 with every assertion still passing).
+
+### Verification (matrix, live — test-campaign only, 2026-12-10)
+
+1. **Bind → popover, both origins** ✓ — Thornhold bound (settlement + quest +
+   NPC + faction) via the Bind… modal; the card renders the settlement face
+   (playerDescription blurb, Town badge, government, population, 1 service,
+   rumor teaser), quest pill + objective + reward, NPC/faction chips on the GM
+   tab AND the LAN-visitor tab (isolated context, `192.168.0.44:5173`); the GM
+   deep link renders GM-only. Wanderer's Rest quest-only card ✓.
+2. **Quest flip live via SSE, no reload** ✓ — GM flipped The Lost Artifact to
+   completed in the planner; the visitor tab's open popover pill flipped
+   active→completed and its pin flipped to the completed blue + 0.45 fade with
+   no reload (board-lane refetch on the `quests-list` frame).
+3. **Unbound regression** ✓ — The Seeping Mire click opens nothing (today's
+   dead drag-area click); the Enter lane is unit-pinned unchanged.
+4. **Trail** ✓ — three hexes advanced across two trips (camp seams; wander
+   interrupts dismissed GM-side), reload → trail intact (document persistence),
+   big-picture frames trail + party + anchors at desktop and 390px; the GM
+   reset (confirm modal, honest copy) cleared it to 0.
+5. **World-board perf** ✓ — Faerûn overview (751 POIs) pan/zoom: 245 frames /
+   2.77s ≈ 88 FPS, no thrash.
+6. **Visitor law** ✓ — LAN tab: popover + pins render, context menu has NO
+   Bind… row; a crafted binding-delta PUT from the visitor origin 403s with the
+   doc byte-unchanged (unit-pinned too, incl. the visitor trail ride-along 200).
+7. **Screenshot matrix** ✓ — `tests/e2e/screenshots/map-campaign-weave-2026-12/`:
+   01 settlement dark desktop, 02/02b quest dark/light desktop, 03/03b unbound
+   dark/light desktop, 04 settlement light desktop, 05/06 settlement dark/light
+   phone, 07–09 pins at fit/mid/deep zoom, 10/11 big-picture dark desktop/phone,
+   12 trail advance, 13 visitor popover, 14 bind modal, 15 quest-flip live
+   visitor, 16 trail-reset confirm.
+8. **Gates** ✓ — `npm run lint` (0 warnings), `npm run test:run` (3897 files
+   green), no-timers guard OK.
+
+### Resting state left behind (test-campaign)
+
+Active map icewind-dale, theme dark, quest active, trail empty, trip keys
+retired (session-scoped keys persist by design). Deliberate artifacts: the
+poi-showcase bindings (Thornhold full bind + Wanderer's Rest quest) and the
+enriched Ironhaven row (playerDescription + 1 service + 1 rumor) — the
+discoverability demo a future `/e2e-explore` run can ride.

@@ -131,6 +131,13 @@ function makeMapLoader(overrides = {}) {
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
+        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
+        // appends through appendJourneyTrail — the fixture must model the loader's
+        // real return shape or handleAdvance throws on a mocked hook.
+        journeyTrail: { visitedHexes: [], visitedPois: [] },
+        appendJourneyTrail: vi.fn(),
+        resetJourneyTrail: vi.fn(),
+        adoptJourneyTrailFromDoc: vi.fn(),
         zoom: 2, setZoom: vi.fn(),
         panX: 0, setPanX: vi.fn(),
         panY: 0, setPanY: vi.fn(),
@@ -503,6 +510,12 @@ describe('HexMap', () => {
             // Label-law edge culling (Phase 1): the view window from the zoom/pan
             // mock (svgWidth 1039 × svgHeight 519 at zoom 2, pan 0,0).
             viewBounds: { x: 0, y: 0, w: 1039 / 2, h: 519 / 2 },
+            // Story weave (map-campaign-weave): bound-POI click routing +
+            // the big-picture label gate. No bindings on the fixture's POIs,
+            // atlas mode off — the empty Set / false faces.
+            boundPoiIds: new Set(),
+            onPoiActivate: expect.any(Function),
+            bigPicture: false,
         });
         expect(childProps.party).toEqual({
             position: ml.partyPosition,

@@ -2241,7 +2241,611 @@
     stroke: rgba(255, 255, 255, 0.7);
 }
 
-/* ── Narrow-screen map chrome (map-visual-polish Phase 1, step 4) ──────────
+/* ── Map story weave (map-campaign-weave plan) ─────────────────────────────
+   Journey-trail breadcrumbs, the big-picture summary chip, the read-only POI
+   popover and the GM bind editor. Chrome law: the popover card + bind modal
+   are ALWAYS-DARK surfaces on both themes (the travel panel / challenge
+   modal theme-agnostic precedent — their light screenshots show dark chrome
+   over light terrain by design); the trail dots and summary chip sit ON the
+   map and carry theme-aware faces like .poi-label. Quest pins paint their own
+   status fills (QuestStatusPill.css ink tones) and need no theme variant. */
+
+/* Journey-so-far trail: muted amber-brown breadcrumbs — distinct from the
+   active trip path's bright gold line (TravelPathLayer). */
+.journey-trail-dot {
+    fill: #c9a86a;
+    fill-opacity: 0.6;
+    stroke: rgba(0, 0, 0, 0.35);
+    stroke-width: 0.5;
+}
+
+[data-theme="light"] .journey-trail-dot {
+    fill: #a8854a;
+    stroke: rgba(255, 255, 255, 0.45);
+}
+
+/* Big-picture summary chip — top-center of the canvas while the atlas mode
+   is on; every origin reads the count, the GM additionally gets Reset.
+   `width: max-content` defeats the absolute-positioning shrink-to-fit (with
+   left:50% the available width is half the canvas, which wrapped the count
+   into a four-line column at 390px — live-caught 2026-12-10); max-width is
+   the safety net for narrow containers. */
+.journey-trail-summary {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 24px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(20, 20, 24, 0.88);
+    border: 1px solid #4a4a52;
+    border-radius: 16px;
+    padding: 6px 14px;
+    color: #d8d4c8;
+    font-size: 12px;
+    z-index: 24;
+}
+
+[data-theme="light"] .journey-trail-summary {
+    background: rgba(250, 248, 240, 0.92);
+    border-color: #c9c2b2;
+    color: #4a4438;
+}
+
+.journey-trail-summary .fa-shoe-prints {
+    color: #c9a86a;
+}
+
+.journey-trail-reset {
+    background: transparent;
+    border: 1px solid #6a5a3a;
+    border-radius: 10px;
+    color: #e8c87a;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.journey-trail-reset:hover {
+    background: rgba(201, 168, 106, 0.18);
+}
+
+[data-theme="light"] .journey-trail-reset {
+    border-color: #b09a6a;
+    color: #7a5c22;
+}
+
+/* ── POI story popover (read-only, every origin) ────────────────────────── */
+
+.poi-popover {
+    position: absolute;
+    width: 300px;
+    max-width: calc(100% - 16px);
+    max-height: 70%;
+    display: flex;
+    flex-direction: column;
+    background: #1e1e1e;
+    border: 1px solid #4d8f86;
+    border-radius: 10px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+    z-index: 25;
+}
+
+.poi-popover-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #2a2a2a;
+    border-left: 4px solid #5ec8b8;
+    flex: 0 0 auto;
+}
+
+.poi-popover-type {
+    font-size: 10px;
+    color: #8be0d4;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+.poi-popover-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #e0e0e0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-popover-close {
+    flex: 0 0 auto;
+    background: transparent;
+    border: none;
+    color: #999;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 2px 4px;
+}
+
+.poi-popover-close:hover {
+    color: #e0e0e0;
+}
+
+.poi-popover-body {
+    padding: 4px 0;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.poi-popover-section {
+    padding: 8px 12px;
+    border-bottom: 1px solid #333;
+}
+
+.poi-popover-section:last-child {
+    border-bottom: none;
+}
+
+.poi-popover-section-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.poi-popover-settlement-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f0ead8;
+}
+
+.poi-popover-size-badge {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #8be0d4;
+    border: 1px solid rgba(94, 200, 184, 0.5);
+    border-radius: 8px;
+    padding: 1px 6px;
+    white-space: nowrap;
+}
+
+.poi-popover-blurb {
+    color: #ccc;
+    font-size: 12px;
+    line-height: 1.45;
+    font-style: italic;
+    margin: 0 0 6px 0;
+}
+
+.poi-popover-fact {
+    color: #b8b8b8;
+    font-size: 12px;
+    margin: 0 0 4px 0;
+}
+
+.poi-popover-fact span {
+    color: #8a8a8a;
+    text-transform: uppercase;
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    margin-right: 4px;
+}
+
+.poi-popover-fact .fa-store {
+    color: #8be0d4;
+    margin-right: 4px;
+}
+
+.poi-popover-rumor {
+    color: #d8c8a0;
+    font-size: 12px;
+    font-style: italic;
+    margin: 4px 0 0 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.poi-popover-rumor .fa-comment-dots {
+    margin-right: 4px;
+    color: #d8c8a0;
+}
+
+.poi-popover-deeplink {
+    margin-top: 8px;
+    background: transparent;
+    border: 1px solid #4d8f86;
+    border-radius: 6px;
+    color: #8be0d4;
+    font-size: 11px;
+    padding: 4px 10px;
+    cursor: pointer;
+}
+
+.poi-popover-deeplink:hover {
+    background: rgba(94, 200, 184, 0.12);
+}
+
+.poi-popover-quest {
+    margin-bottom: 8px;
+}
+
+.poi-popover-quest:last-child {
+    margin-bottom: 0;
+}
+
+.poi-popover-quest-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.poi-popover-quest-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e0e0e0;
+}
+
+.poi-popover-quest-objective {
+    color: #b8b8b8;
+    font-size: 12px;
+    line-height: 1.4;
+    margin: 0 0 2px 0;
+}
+
+.poi-popover-quest-reward {
+    color: #d8c8a0;
+    font-size: 11px;
+    margin: 0;
+}
+
+.poi-popover-quest-reward span {
+    color: #8a8a8a;
+    text-transform: uppercase;
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    margin-right: 4px;
+}
+
+.poi-popover-section-label {
+    display: block;
+    font-size: 10px;
+    color: #8a8a8a;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+}
+
+.poi-popover-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+
+/* The chips ride CreatureBadge's 0.55em scale — bump the wrapper's base so
+    the card's chips read at popover size (badge geometry untouched). */
+.poi-popover-chips .creature-badge {
+    font-size: 0.68em;
+}
+
+.poi-popover-enter {
+    display: block;
+    width: calc(100% - 24px);
+    margin: 8px 12px;
+    background: rgba(255, 215, 0, 0.12);
+    border: 1px solid rgba(255, 215, 0, 0.55);
+    border-radius: 6px;
+    color: #ffd700;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    cursor: pointer;
+}
+
+.poi-popover-enter:hover {
+    background: rgba(255, 215, 0, 0.22);
+}
+
+.poi-popover-empty {
+    color: #8a8a8a;
+    font-size: 12px;
+    font-style: italic;
+    padding: 8px 12px;
+    margin: 0;
+}
+
+/* ── POI bind editor (GM only) ──────────────────────────────────────────── */
+
+.poi-bind-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.66);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 33;
+    padding: 12px;
+}
+
+.poi-bind-modal {
+    background: #1e1e1e;
+    border: 1px solid #5ec8b8;
+    border-radius: 10px;
+    width: 520px;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+}
+
+.poi-bind-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: #2a2a2a;
+    border-left: 4px solid #5ec8b8;
+    flex: 0 0 auto;
+}
+
+.poi-bind-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.poi-bind-kind {
+    font-size: 10px;
+    color: #999;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.poi-bind-kind .fa-link {
+    color: #8be0d4;
+}
+
+.poi-bind-title {
+    font-size: 16px;
+    color: #e0e0e0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-bind-close {
+    flex: 0 0 auto;
+    background: transparent;
+    border: none;
+    color: #999;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 2px 4px;
+}
+
+.poi-bind-close:hover {
+    color: #e0e0e0;
+}
+
+.poi-bind-body {
+    padding: 10px 16px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.poi-bind-loading {
+    color: #999;
+    font-size: 12px;
+    font-style: italic;
+    margin: 0;
+}
+
+.poi-bind-section {
+    margin-bottom: 14px;
+}
+
+.poi-bind-section-title {
+    display: block;
+    font-size: 10px;
+    color: #8be0d4;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+}
+
+.poi-bind-current {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: #ccc;
+    font-size: 12px;
+    margin-bottom: 6px;
+}
+
+.poi-bind-unbind {
+    background: transparent;
+    border: 1px solid #7a4a4a;
+    border-radius: 6px;
+    color: #e08a8a;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.poi-bind-unbind:hover {
+    background: rgba(224, 138, 138, 0.12);
+}
+
+.poi-bind-name-match {
+    display: block;
+    width: 100%;
+    margin-bottom: 6px;
+    background: rgba(255, 215, 0, 0.1);
+    border: 1px solid rgba(255, 215, 0, 0.5);
+    border-radius: 6px;
+    color: #ffd700;
+    font-size: 12px;
+    padding: 6px 10px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.poi-bind-name-match:hover {
+    background: rgba(255, 215, 0, 0.2);
+}
+
+.poi-bind-search {
+    width: 100%;
+    box-sizing: border-box;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    color: #e0e0e0;
+    font-size: 12px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+}
+
+.poi-bind-search:focus {
+    outline: none;
+    border-color: #5ec8b8;
+}
+
+.poi-bind-list {
+    max-height: 132px;
+    overflow-y: auto;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.poi-bind-empty {
+    color: #8a8a8a;
+    font-size: 11px;
+    font-style: italic;
+    padding: 4px 6px;
+}
+
+.poi-bind-pick {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: #ccc;
+    font-size: 12px;
+    padding: 4px 8px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.poi-bind-pick:hover {
+    background: #2f2f2f;
+}
+
+.poi-bind-pick.selected {
+    border-color: #5ec8b8;
+    background: rgba(94, 200, 184, 0.12);
+    color: #8be0d4;
+}
+
+.poi-bind-pick-meta {
+    color: #8a8a8a;
+    font-size: 10px;
+    text-transform: capitalize;
+}
+
+.poi-bind-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    color: #ccc;
+    font-size: 12px;
+}
+
+.poi-bind-check:hover {
+    background: #2f2f2f;
+}
+
+.poi-bind-check input {
+    accent-color: #5ec8b8;
+    cursor: pointer;
+}
+
+.poi-bind-check-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-bind-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    background: #2a2a2a;
+    border-top: 1px solid #3a3a3a;
+    flex: 0 0 auto;
+}
+
+.poi-bind-cancel {
+    background: transparent;
+    border: 1px solid #4a4a4a;
+    border-radius: 6px;
+    color: #b8b8b8;
+    font-size: 12px;
+    padding: 6px 14px;
+    cursor: pointer;
+}
+
+.poi-bind-cancel:hover {
+    background: #333;
+}
+
+.poi-bind-apply {
+    background: rgba(94, 200, 184, 0.15);
+    border: 1px solid #5ec8b8;
+    border-radius: 6px;
+    color: #8be0d4;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 14px;
+    cursor: pointer;
+}
+
+.poi-bind-apply:hover {
+    background: rgba(94, 200, 184, 0.28);
+}
+
+/* Narrow-screen map chrome (map-visual-polish Phase 1, step 4) ─────────────
    At 390px the toolbar overflowed off-screen (3D/print/zoom unreachable),
    the map title wrapped to three lines, and the keyboard-hint chip burned two
    rows of vertical space. Fixes: the toolbar wraps onto multiple rows with

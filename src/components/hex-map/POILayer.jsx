@@ -56,7 +56,20 @@ function poiGroundedNodes(cx, cy, poi) {
     return { shadow, icon };
 }
 
-function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom, viewBounds }) {
+// Label gating (map-visual-polish Phase 1 + map-campaign-weave §4): cities
+// always; every other type waits for POI_MINOR_LABEL_ZOOM so world-scale
+// boards (hundreds of POIs) stay readable at fit-zoom instead of piling
+// labels into mush. Big-picture mode lifts the gate for STORY-BOUND POIs
+// only — the atlas view's whole point is legible story anchors; unbound
+// minor labels stay gated. Hoisted module pure (the complexity-ceiling law).
+function poiLabelVisible(poi, zoom, bigPicture, boundPoiIds) {
+    if (!poi.label) return false;
+    if (poi.type === 'city') return true;
+    if (zoom >= POI_MINOR_LABEL_ZOOM) return true;
+    return bigPicture && !!boundPoiIds && boundPoiIds.has(poi.id);
+}
+
+function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom, viewBounds, boundPoiIds = null, onPoiActivate, bigPicture = false }) {
     const isAdjacentToParty = (poi) => {
         if (!partyPosition) return false;
         const dist = offsetDistance(partyPosition, { col: poi.col, row: poi.row });
@@ -69,6 +82,14 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
         if (!validLinkedMaps || !validLinkedMaps.has(poi.linkedMap)) return false;
         return isAdjacentToParty(poi);
     };
+
+    // Story-bound POIs (map-campaign-weave §2): the row carries ≥1 binding
+    // field, so a click opens the read-only popover instead of the dead-drag /
+    // enter behavior. UNBOUND POIs keep today's click semantics byte-for-byte
+    // (the plan's zero-regression law): enterable → Enter, else inert drag.
+    // A bound AND enterable POI opens the popover, which carries the Enter
+    // button inside (the enter lane itself is unchanged).
+    const isBound = (poi) => !!boundPoiIds && boundPoiIds.has(poi.id);
 
     return (
         <g className="poi-layer">
@@ -150,12 +171,12 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                             </g>
                         )}
 
-                        {/* Label text below the POI — cities always; every other
-                            type waits for POI_MINOR_LABEL_ZOOM so world-scale
-                            boards (hundreds of POIs) stay readable at fit-zoom
-                            instead of piling labels into mush. Label law: constant
+                        {/* Label text below the POI — gating in poiLabelVisible
+                            above (cities always; minor types at
+                            POI_MINOR_LABEL_ZOOM; big-picture mode lifts the
+                            gate for story-bound POIs only). Label law: constant
                             screen size, CSS halo, edge-clamped (helpers above). */}
-                        {poi.label && (poi.type === 'city' || zoom >= POI_MINOR_LABEL_ZOOM) && (() => {
+                        {poiLabelVisible(poi, zoom, bigPicture, boundPoiIds) && (() => {
                             const fontSize = labelFontSize(zoom);
                             if (!labelFitsView(cx, cy, poi.label, fontSize, viewBounds)) return null;
                             return (
@@ -215,7 +236,11 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                                 className="placed-hit-area"
                                 style={{ cursor: 'pointer' }}
                                 onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => { e.stopPropagation(); onPoiEnter(poi); }}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (isBound(poi) && onPoiActivate) onPoiActivate(poi);
+                                    else onPoiEnter(poi);
+                                }}
                                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onPoiContextMenu(poi.id, e); }}
                             />
                         ) : (
@@ -227,7 +252,10 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                                 fill="transparent"
                                 className="placed-hit-area"
                                 onPointerDown={(e) => onPoiPointerDown(poi.id, e)}
-                                onClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (isBound(poi) && onPoiActivate) onPoiActivate(poi);
+                                }}
                                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onPoiContextMenu(poi.id, e); }}
                                 style={{ cursor: 'grab' }}
                             />

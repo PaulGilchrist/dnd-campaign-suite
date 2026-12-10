@@ -11,6 +11,7 @@
 // Arithmetic order mirrors the original component code token-for-token so
 // results stay bit-identical with previously persisted pan values.
 import { HEX_SIZE, MIN_ZOOM, MAX_ZOOM } from '../../config/outdoorConfig.js';
+import { hexToPixel } from './hexMapUtils.js';
 
 // Zoom level every view-reset pass targets (the old literal `centerView(2)` in
 // HexMap's needsResetViewRef layout effect and useZoomPan's resetView). Kept
@@ -164,4 +165,86 @@ export function fitHexView(hexCols, hexRows, viewportWidth, viewportHeight, inse
     const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, fitZoom));
     const pan = centerHexView(hexCols, hexRows, zoom);
     return { zoom, panX: pan.x, panY: pan.y };
+}
+
+// Big-picture fit (map-campaign-weave plan §4): frame an arbitrary point set
+// — the visited trail hexes + the party marker + the story-anchor POIs, in
+// SVG user units — the "where am I in the story" atlas view. The renderer's
+// viewBox is `bounds/zoom` with meet letterboxing, so the ENTIRE window is
+// always visible: fitting the points needs only window ⊇ padded point bounds,
+// i.e. zoom ≤ min(boardWidth/bw, boardHeight/bh), with the pan centering the
+// bounds in the window. (No container-px math like fitHexView's: letterbox
+// bars never crop the window, so the container aspect is irrelevant here.)
+// The result runs through clampHexPan — the same bracket the per-commit view
+// pass applies — so the returned bytes are already legal to persist. Padding
+// is one hex (labels sit ~20px below their sprite) so edge sprites are never
+// cropped. Empty/unusable point set → null: the caller falls back to the
+// whole-board fitHexView.
+export function fitPointSetView(points, boardBounds) {
+    if (!Array.isArray(points) || points.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of points) {
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+    }
+    if (!Number.isFinite(minX)) return null;
+    minX -= HEX_SIZE;
+    maxX += HEX_SIZE;
+    minY -= HEX_SIZE;
+    maxY += HEX_SIZE * 1.5;
+    const boundsW = Math.max(1, maxX - minX);
+    const boundsH = Math.max(1, maxY - minY);
+    const fitZoom = Math.min(boardBounds.width / boundsW, boardBounds.height / boundsH);
+    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, fitZoom));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    const pan = clampHexPan(
+        boardBounds,
+        zoom,
+        centerX - boardBounds.width / (2 * zoom),
+        centerY - boardBounds.height / (2 * zoom),
+    );
+    return { zoom, panX: pan.x, panY: pan.y };
+}
+
+// POI popover screen anchor (map-campaign-weave §2): the card's left/top in
+// CONTAINER CSS px, anchored beside a POI's screen position. The renderer's
+// viewBox (`panX panY svgWidth/zoom svgHeight/zoom`) is meet-letterboxed into
+// the container, so the projection is: scale = min(rect.w/windowW,
+// rect.h/windowH) with the leftover split as letterbox offsets, then the hex
+// center mapped through (user - pan) * scale + offset. The card sits to the
+// RIGHT of the marker when `cardWidthPx` fits, else to the LEFT, clamped
+// inside the container on both axes (top biased above the marker, the card's
+// natural reading position). A zero-size rect (jsdom harnesses, hidden
+// mounts) answers the container corner — the card still renders and tests
+// assert content, not pixels. Pure, so the component owns no math of its own.
+export function popoverScreenAnchor(poi, view, rect, cardWidthPx) {
+    const margin = 8;
+    if (!poi || !rect || rect.width <= 0 || rect.height <= 0) {
+        return { left: margin, top: margin };
+    }
+    const { panX, panY, zoom, svgWidth, svgHeight } = view;
+    const windowW = svgWidth / zoom;
+    const windowH = svgHeight / zoom;
+    const scale = Math.min(rect.width / windowW, rect.height / windowH);
+    const offsetX = (rect.width - windowW * scale) / 2;
+    const offsetY = (rect.height - windowH * scale) / 2;
+    const center = hexToPixel(poi.col, poi.row, HEX_SIZE);
+    const sx = (center.x - panX) * scale + offsetX;
+    const sy = (center.y - panY) * scale + offsetY;
+
+    const gap = 16;
+    let left = sx + gap;
+    if (left + cardWidthPx > rect.width - margin) {
+        left = sx - gap - cardWidthPx;
+    }
+    left = Math.max(margin, Math.min(left, rect.width - margin - cardWidthPx));
+    const top = Math.max(margin, Math.min(sy - 48, rect.height - margin - 120));
+    return { left, top };
 }

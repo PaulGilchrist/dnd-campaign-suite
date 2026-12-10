@@ -18,6 +18,11 @@ import { useDressMount } from '../../hooks/ui/useDressMount.js';
 import POILayer from './POILayer.jsx';
 import POIPanel from './POIPanel.jsx';
 import POIContextMenu from './POIContextMenu.jsx';
+import POIPopover from './POIPopover.jsx';
+import POIBindModal from './POIBindModal.jsx';
+import JourneyTrailLayer from './JourneyTrailLayer.jsx';
+import QuestPinLayer from './QuestPinLayer.jsx';
+import usePoiWeave from './hooks/usePoiWeave.js';
 import MarchingOrderPanel from './MarchingOrderPanel.jsx';
 import PartyMarkerLayer from './PartyMarkerLayer.jsx';
 import HexMap3D from './HexMap3D/HexMap3D.jsx';
@@ -42,6 +47,7 @@ import RuinsSVG from './svg/RuinsSVG.jsx';
 import ShipwreckSVG from './svg/ShipwreckSVG.jsx';
 import Subscriber from '../common/Subscriber.jsx';
 import DeleteFromMapModal from '../map/DeleteFromMapModal.jsx';
+import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
@@ -265,7 +271,78 @@ function isVisitorCombatAccept(pendingEvent, isLocalhost) {
     return !!pendingEvent && pendingEvent.type === 'combat' && !isLocalhost;
 }
 
-function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName }) {
+// Journey-trail append at the advance seam (map-campaign-weave §4): the hex
+// just entered joins the persistent record (+ any POI standing on it —
+// landmarks the party passed). Hoisted module pair so handleAdvance carries
+// zero branches of its own; appended at the ADVANCE seam only (the plan's
+// no-timers law: never a clock), covering the arrival hex too (arrival IS a
+// moved press). The loader stamps the trail onto the document's travelState
+// and one autosave PUT rides the debounce.
+function poisOnHex(pois, hex) {
+    return pois.filter(p => p.col === hex.col && p.row === hex.row).map(p => p.id);
+}
+
+function recordTrailStep(result, nextHex, pois, appendJourneyTrail) {
+    if (!result.moved || !nextHex) return;
+    appendJourneyTrail({ hex: nextHex, poiIds: poisOnHex(pois, nextHex) });
+}
+
+// Journey-so-far summary chip (map-campaign-weave §4): the trail count every
+// origin reads while big-picture mode is on + the GM-only reset button (the
+// deliberate trail action, staged through the shared confirm tier). Internal
+// `open` gate — HexMap's render stays branch-free (the ceiling law).
+function JourneyTrailSummary({ open, journeyTrail, isLocalhost, journeyTrailSize, onReset }) {
+    if (!open) return null;
+    const hexCount = Array.isArray(journeyTrail?.visitedHexes) ? journeyTrail.visitedHexes.length : 0;
+    const poiCount = Array.isArray(journeyTrail?.visitedPois) ? journeyTrail.visitedPois.length : 0;
+    return (
+        <div className="journey-trail-summary no-print" data-testid="journey-trail-summary">
+            <i className="fa-solid fa-shoe-prints"></i>
+            <span>Journey so far — {hexCount} hexes · {poiCount} landmarks</span>
+            {isLocalhost && journeyTrailSize > 0 && (
+                <button
+                    type="button"
+                    className="journey-trail-reset"
+                    data-testid="journey-trail-reset"
+                    onClick={onReset}
+                    title="Reset the journey trail (GM)"
+                >
+                    <i className="fa-solid fa-rotate-left"></i> Reset trail
+                </button>
+            )}
+        </div>
+    );
+}
+
+// Journey-trail reset confirm — the shared DeleteConfirmModal tier with the
+// trail's own copy (DeleteFromMapModal's copy is map-removal-specific). The
+// internal pending gate is the DeleteFromMapModal precedent.
+function JourneyTrailResetConfirm({ pending, journeyTrail, onCancel, onConfirm }) {
+    if (!pending) return null;
+    const hexCount = Array.isArray(journeyTrail?.visitedHexes) ? journeyTrail.visitedHexes.length : 0;
+    const poiCount = Array.isArray(journeyTrail?.visitedPois) ? journeyTrail.visitedPois.length : 0;
+    return (
+        <DeleteConfirmModal
+            titleId="journey-trail-reset-title"
+            title="Reset Journey Trail"
+            confirmLabel="Yes, Reset"
+            onCancel={onCancel}
+            onConfirm={onConfirm}
+        >
+            Reset the journey trail ({hexCount} hexes, {poiCount} landmarks visited)? Every other map field is kept — only the trail record clears, and this cannot be undone.
+        </DeleteConfirmModal>
+    );
+}
+
+// Bind-modal mount: the internal poi gate keeps POIBindModal's lane-load
+// hooks from running on every board open (an always-mounted modal would
+// fetch the four GM lanes per mount) — and keeps HexMap's render branch-free.
+function BindModalMount({ campaignName, poi, onClose, onApply }) {
+    if (!poi) return null;
+    return <POIBindModal campaignName={campaignName} poi={poi} onClose={onClose} onApply={onApply} />;
+}
+
+function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
     // inside its max-statements ceiling.
@@ -316,6 +393,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         weather, setWeather,
         travelInit, setTravelInit,
         setTravelStateRef,
+        journeyTrail, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
         zoom, setZoom,
         panX, setPanX,
         panY, setPanY,
@@ -347,8 +425,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const [tool, setTool] = useState(TOOL_NONE);
     const [selectedTerrain, setSelectedTerrain] = useState(TERRAIN_TYPES[0].id);
     const [poiPanelOpen, setPoiPanelOpen] = useState(false);
-    const [marchingOpen, setMarchingOpen] = useState(false);
-    const [partyContextMenu, setPartyContextMenu] = useState(null);
+    // The two overlay-open flags share ONE declarator statement (the
+    // svgRef/autoFitArmedRef precedent) — the hex board body lives at its
+    // max-statements ceiling and every new statement has to earn its place.
+    const [marchingOpen, setMarchingOpen] = useState(false),
+        [partyContextMenu, setPartyContextMenu] = useState(null);
 
     // ── Terrain painting ──
     const terrainPainting = useTerrainPainting({ hexCols, hexRows, getHexFromEvent, selectedTerrain, setTerrain, setRivers });
@@ -530,6 +611,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             const tileTerrain = terrainKey ? terrain[terrainKey] || 'plains' : null;
             const action = result.event ? 'advance_with_event' : (result.arrived ? 'arrived' : 'advance');
             logTravel(action, nextHex, tileTerrain, weather, { evt: result.event });
+            recordTrailStep(result, nextHex, pois, appendJourneyTrail);
             // A fired CHALLENGE rides a plain 'advance' row (the party moved) +
             // its own challenge_opened row (the narration stub speaks the
             // challenge — never the event descriptor's double speak).
@@ -558,7 +640,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         }
 
         return result;
-    }, [travelMgmt, weather, terrain, partyPosition, logTravel, showMapToast, logChallengeOpened]);
+    }, [travelMgmt, weather, terrain, partyPosition, logTravel, showMapToast, logChallengeOpened, pois, appendJourneyTrail]);
 
     // ── Indoor map linking ──
     const [indoorMaps, setIndoorMaps] = useState([]);
@@ -602,6 +684,28 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         return () => { cancelled = true; };
     }, [campaignName, pois, mapsListVersion]);
 
+    // ── Map story weave (map-campaign-weave plan) ──
+    // The WHOLE weave subsystem lives in usePoiWeave (board lanes + resolved
+    // story index, the read-only POI popover, the GM bind editor, big-picture
+    // mode, trail-reset staging) — hoisted out of this body per the
+    // rejectedNoticeName max-statements precedent. HexMap wires the hook's
+    // faces into the render and routes the SSE lane frames through
+    // handleLaneFrame below (ONE connection, ONE funnel).
+    const {
+        poiStory, handleLaneFrame,
+        popoverPoi, popoverStory, popoverView, popoverEnterable,
+        handlePoiActivate, closePopover,
+        bindPoi, handleOpenBind, handleApplyBinding, closeBind,
+        bigPicture, handleToggleBigPicture,
+        trailReset, journeyTrailSize, handleRequestTrailReset,
+    } = usePoiWeave({
+        campaignName, pois, setPois,
+        journeyTrail, resetJourneyTrail,
+        partyPosition, validLinkedMaps,
+        hexCols, hexRows, setZoom, setPanX, setPanY, svgRef,
+        panX, panY, zoom, svgWidth, svgHeight,
+    });
+
     // ── SSE sync ──
     const { handleSSEEvent: handleMapDataEvent } = useHexMapSSESync({
         campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois,
@@ -612,17 +716,27 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             if (ts) {
                 setTravelInit(ts);
             }
+            // Journey trail adoption (map-campaign-weave §4): the frame's
+            // travelState carries the document's trail bytes — a foreign
+            // append (or another tab's GM reset) converges every tab's render
+            // state here. The save lane is untouched by adoption (the
+            // quiet-board zero-PUT contract); the next local write stamps the
+            // adopted trail through syncTrailIntoTravelState.
+            adoptJourneyTrailFromDoc(ts);
         },
     });
 
     // Maps-list events (another tab created/deleted/renamed/activated a map)
     // invalidate the linked-map probe; the own-map map-data lane is unchanged.
+    // The four story-lane list frames (map-campaign-weave §2) refresh their
+    // board lane through the SAME handler — one SSE connection, one funnel.
     const handleSSEEvent = useCallback((event) => {
         handleMapDataEvent(event);
         if (event && event.key === `maps-list-${campaignName}`) {
             setMapsListVersion(v => v + 1);
         }
-    }, [campaignName, handleMapDataEvent]);
+        handleLaneFrame(event);
+    }, [campaignName, handleMapDataEvent, handleLaneFrame]);
 
     // ── View reset on grid size change ──
     // Mount auto-fit (XF backlog 2026-11-16 + fitVersion law, YG backlog
@@ -875,6 +989,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 marchingOrderOpen={marchingOpen} setMarchingOrderOpen={setMarchingOpen}
                 marchingOrder={marchingOrder}
                 travelActive={travelPanelOpen}
+                // Big-picture atlas toggle (map-campaign-weave §4) — every
+                // origin; the trail-reset control inside the mode is the only
+                // GM-gated piece.
+                bigPicture={bigPicture}
+                onToggleBigPicture={handleToggleBigPicture}
                 onEnter3D={() => setViewMode('3d')}
                 isLocalhost={isLocalhost}
                 // AI Dress in the hex toolbar (GM-only, POI/q,r lane) — the
@@ -945,6 +1064,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                                 setSelectedPoiMenu(null);
                                 setShowRename(null);
                                 setPartyContextMenu(null);
+                                closePopover();
                                 if (tool === TOOL_ROAD) {
                                     setRoadStartPoiId(null);
                                 } else if (tool === TOOL_TRAVEL) {
@@ -984,6 +1104,10 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         <RiverLayer rivers={rivers} hexCols={hexCols} hexRows={hexRows} />
                         <HexGridLayer hexCols={hexCols} hexRows={hexRows} />
                         <RoadLayer roads={roads} />
+                        {/* Journey-so-far trail (map-campaign-weave §4) — the
+                            PERSISTENT breadcrumb record under the POI sprites:
+                            chrome, never a hit target, no zoom gating. */}
+                        <JourneyTrailLayer trail={journeyTrail} />
                         <POILayer
                             pois={pois}
                             onPoiPointerDown={handlePoiPointerDown}
@@ -997,6 +1121,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             roadStartPoiId={roadStartPoiId}
                             zoom={zoom}
                             viewBounds={{ x: panX, y: panY, w: svgWidth / zoom, h: svgHeight / zoom }}
+                            // Story weave: bound POIs route their click to the
+                            // read-only popover (unbound POIs keep today's
+                            // behavior byte-for-byte), and big-picture mode
+                            // lifts the label gate for bound POIs only.
+                            boundPoiIds={poiStory.boundPoiIds}
+                            onPoiActivate={handlePoiActivate}
+                            bigPicture={bigPicture}
+                        />
+                        {/* Quest status pins (map-campaign-weave §3) — above
+                            the sprites, zoom-gated like minor labels except in
+                            big-picture mode (the atlas view is the point). */}
+                        <QuestPinLayer
+                            questPins={poiStory.questPins}
+                            zoom={zoom}
+                            bigPicture={bigPicture}
                         />
                         <PartyMarkerLayer
                             position={partyPosition}
@@ -1050,6 +1189,10 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             indoorMaps={indoorMaps}
                             viewPortBounds={viewPortBounds}
                             roads={roads}
+                            // Bind… row (map-campaign-weave §1) — GM only:
+                            // bindings are GM-authored map content.
+                            isLocalhost={isLocalhost}
+                            onBind={handleOpenBind}
                         />
                     </svg>
 
@@ -1063,6 +1206,40 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         pending={pendingDelete}
                         onCancel={cancelDelete}
                         onConfirm={confirmDelete}
+                    />
+
+                    {/* Journey-trail reset confirm + the story popover + the
+                        big-picture summary chip (map-campaign-weave §2/§4) —
+                        each gate lives INSIDE its hoisted component (the
+                        DeleteFromMapModal pending precedent), so this render
+                        stays branch-free: the confirm stages through the
+                        shared DeleteConfirmModal tier, the popover is the
+                        read-only card on EVERY origin (unbound POIs never arm
+                        it — their click keeps today's behavior), and the chip
+                        carries the journey count + the GM-only reset. */}
+                    <JourneyTrailResetConfirm
+                        pending={trailReset.pendingDelete}
+                        journeyTrail={journeyTrail}
+                        onCancel={trailReset.cancelDelete}
+                        onConfirm={trailReset.confirmDelete}
+                    />
+                    <POIPopover
+                        poi={popoverPoi}
+                        story={popoverStory}
+                        view={popoverView}
+                        svgRef={svgRef}
+                        isLocalhost={isLocalhost}
+                        onOpenSettlements={onOpenSettlements}
+                        enterable={popoverEnterable}
+                        onEnter={() => handlePoiEnter(popoverPoi)}
+                        onClose={closePopover}
+                    />
+                    <JourneyTrailSummary
+                        open={bigPicture}
+                        journeyTrail={journeyTrail}
+                        isLocalhost={isLocalhost}
+                        journeyTrailSize={journeyTrailSize}
+                        onReset={handleRequestTrailReset}
                     />
 
                     <div className="hex-map-compass no-print">
@@ -1185,6 +1362,17 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     isLocalhost={isLocalhost}
                     onRoll={handleChallengeRoll}
                     onResolve={handleChallengeResolve}
+                />
+
+                {/* Bind editor (map-campaign-weave §1) — GM only (the context
+                    menu's Bind… row is the only door). Staged draft: Apply
+                    writes the bindings through the ONE setPois merge and the
+                    autosave PUT carries them. */}
+                <BindModalMount
+                    campaignName={campaignName}
+                    poi={bindPoi}
+                    onClose={closeBind}
+                    onApply={handleApplyBinding}
                 />
             </div>
             </HexMapStage>

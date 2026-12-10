@@ -6,6 +6,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 import { campaignDataFile, campaignImagesDir, ensureDataDir } from '../utils/campaignPaths.js';
 import {
   createJsonEntityRouter,
+  loadEntityList,
   conflictErrorBody,
   hasUpdateConflict,
   isResurrectionAttempt,
@@ -186,7 +187,34 @@ function refuseUnlessGm(req, res) {
   return false;
 }
 
+// ---------------------------------------------------------------------------
+// Player-facing board read lane (map-campaign-weave plan): the narrow chip
+// lane for the map's POI popover "present here" NPC chips. GET /npcs above is
+// already origin-open (the initiative/attack lanes consume full rows), but a
+// map board must not pull full stat blocks for name+attitude chips — this
+// whitelist (owner ruling 2026-12-10, mirroring /quests/board and
+// /factions/standings) carries ONLY { name, attitude, race, classRole };
+// secrets/goals/notes never cross THIS lane, and unapproved AI draft rows are
+// dropped for every origin. Updates reach players via the existing
+// `npcs-list-<campaign>` SSE broadcast. Registered BEFORE the gate use() —
+// the quests.js ordering law (explicit read wins over the factory's /:id).
+// ---------------------------------------------------------------------------
+const BOARD_FIELDS = ['name', 'attitude', 'race', 'classRole'];
+
+function toBoardRow(npc) {
+  return BOARD_FIELDS.reduce((picked, field) => {
+    if (npc[field] !== undefined) picked[field] = npc[field];
+    return picked;
+  }, {});
+}
+
 const router = Router();
+router.get('/api/campaigns/:campaign/npcs/board', asyncHandler((req, res) => {
+  const npcs = loadEntityList(req.params.campaign, 'npcs')
+    .filter(row => row && row.draft !== true)
+    .map(toBoardRow);
+  res.json({ npcs });
+}));
 router.use('/api/campaigns/:campaign/npcs', (req, res, next) => {
   if (req.method !== 'GET' && !refuseUnlessGm(req, res)) return;
   next();

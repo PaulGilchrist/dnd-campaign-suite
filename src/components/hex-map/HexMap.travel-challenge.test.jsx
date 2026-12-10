@@ -163,6 +163,13 @@ function renderHex({ isLocalhost = true, tm }) {
         weather: { label: 'Clear', icon: 'sun' }, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
+        // Journey-trail contract fields (map-campaign-weave §4): the advance
+        // seam appends through appendJourneyTrail — the fixture must model the
+        // loader's real return shape or handleAdvance throws on a mocked hook.
+        journeyTrail: { visitedHexes: [], visitedPois: [] },
+        appendJourneyTrail: vi.fn(),
+        resetJourneyTrail: vi.fn(),
+        adoptJourneyTrailFromDoc: vi.fn(),
         zoom: 2, setZoom: vi.fn(),
         panX: 0, setPanX: vi.fn(),
         panY: 0, setPanY: vi.fn(),

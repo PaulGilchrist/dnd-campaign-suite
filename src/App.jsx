@@ -737,7 +737,7 @@ function useCampaignScopeRescope(campaignName, showCampaignSelection) {
   }, [campaignName, showCampaignSelection]);
 }
 
-function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, activeMapName, activeCharacter, onBackFromMap, backMapTarget, onEncounterCreated, setMapsView, setActiveMapName, onRetryActiveMap }) {
+function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, activeMapName, activeCharacter, onBackFromMap, backMapTarget, onEncounterCreated, setMapsView, setActiveMapName, onRetryActiveMap, onOpenSettlements }) {
   if (mapsView.type === 'manager') {
     return (
       <MapsManager
@@ -794,6 +794,9 @@ function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, a
           backMapTarget={backMapTarget}
           onEncounterCreated={onEncounterCreated}
           onPoiEntered={onEncounterCreated}
+          // POI popover deep link (map-campaign-weave §2): the GM-only
+          // "Open in Settlements" button navigates to the Settlements planner.
+          onOpenSettlements={onOpenSettlements}
         />
       </ErrorBoundary>
     );
@@ -1482,6 +1485,9 @@ function App() {
             setMapsView={setMapsView}
             setActiveMapName={setActiveMapName}
             onRetryActiveMap={loadActiveMapAndOpen}
+            // POI popover deep link (map-campaign-weave §2) — the same view
+            // switch the sidebar's Settlements handler performs.
+            onOpenSettlements={() => setActiveView('settlements')}
           />
         )}
         <OverlayViews

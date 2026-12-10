@@ -99,9 +99,9 @@ function LinkOption({ menuX, menuY, hasLink, linkedMap, onUnlinkMap, onShowPicke
     );
 }
 
-function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, indoorMaps, onPickMap }) {
+function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, indoorMaps, onPickMap, topOffset = 0 }) {
     if (!showLinkPicker) return null;
-    const pickerStart = menuY + 86;
+    const pickerStart = menuY + 86 + topOffset;
     const pickerBgHeight = layout.count * PICKER_ITEM_HEIGHT + 8;
     return (
         <g>
@@ -123,7 +123,17 @@ function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, indoorMap
     );
 }
 
-function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onDelete, onRename, onLinkMap, onUnlinkMap, onRemoveRoads, setShowRename, onClose, indoorMaps = [], viewPortBounds, roads = [] }) {
+// Menu row metrics (map-campaign-weave §1): the Bind… row (GM only) shifts
+// every row below it down one slot — the offsets and the height live in ONE
+// pure helper so the component body stays under the complexity ceiling and
+// the row math can never drift between the height calc and the y positions.
+function poiMenuMetrics(hasLink, hasRoads, showBindRow) {
+    const bindRowOffset = showBindRow ? 22 : 0;
+    const rowCount = (hasLink ? 5 : 4) + (hasRoads ? 1 : 0) + (showBindRow ? 1 : 0);
+    return { bindRowOffset, rowCount };
+}
+
+function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onDelete, onRename, onLinkMap, onUnlinkMap, onRemoveRoads, setShowRename, onClose, indoorMaps = [], viewPortBounds, roads = [], isLocalhost = false, onBind }) {
     const [showLinkPicker, setShowLinkPicker] = useState(false);
 
     // Escape = dismiss-zero-write (backlog 2026-11-13, REPLACING the
@@ -181,7 +191,12 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
     const hasLink = !!selectedItem.linkedMap;
     const connectedRoads = roads.filter(r => r.fromPoiId === selectedPoi.id || r.toPoiId === selectedPoi.id);
     const hasRoads = connectedRoads.length > 0;
-    const rowCount = (hasLink ? 5 : 4) + (hasRoads ? 1 : 0);
+    // Bind… row (map-campaign-weave §1): GM-only — bindings are GM-authored
+    // map content, so a visitor menu never offers it (the server's
+    // outdoorEditorDelta refuses the write anyway; the lane simply doesn't
+    // advertise it). The row offsets live in poiMenuMetrics above.
+    const showBindRow = isLocalhost && typeof onBind === 'function';
+    const { bindRowOffset, rowCount } = poiMenuMetrics(hasLink, hasRoads, showBindRow);
     const baseMenuHeight = rowCount * 22 + 8; // 22px per row + padding
     const pickerLayout = getLinkPickerLayout(showLinkPicker, indoorMaps);
     const menuHeight = baseMenuHeight + pickerLayout.extraHeight;
@@ -250,6 +265,26 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                     onShowPicker={() => setShowLinkPicker(true)}
                 />
 
+                {/* Bind… — the story-binding editor (settlement / quests /
+                    NPCs / factions). Opens the staged POIBindModal; the menu
+                    closes at the request (the modal owns the decision now,
+                    the Delete-row precedent). */}
+                {showBindRow && (
+                    <MenuOption
+                        x={menuX + 8}
+                        y={menuY + 86}
+                        fill="#8be0d4"
+                        testId="poi-bind-control"
+                        onActivate={() => {
+                            onBind(selectedPoi.id);
+                            setShowLinkPicker(false);
+                            onClose();
+                        }}
+                    >
+                        Bind…
+                    </MenuOption>
+                )}
+
                 {/* Link picker dropdown (option rows carry the same
                     menuitem/keyboard treatment as the named actions) */}
                 <LinkPicker
@@ -260,12 +295,13 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                     layout={pickerLayout}
                     indoorMaps={indoorMaps}
                     onPickMap={handleLinkMap}
+                    topOffset={bindRowOffset}
                 />
 
                 {/* Delete */}
                 <MenuOption
                     x={menuX + 8}
-                    y={menuY + 86 + pickerLayout.offset}
+                    y={menuY + 86 + bindRowOffset + pickerLayout.offset}
                     fill="#ccc"
                     onActivate={() => {
                         // Delete stages through the shared requestDelete seam:
@@ -291,7 +327,7 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                 {hasRoads && (
                     <MenuOption
                         x={menuX + 8}
-                        y={menuY + 108 + pickerLayout.offset}
+                        y={menuY + 108 + bindRowOffset + pickerLayout.offset}
                         fill="#e8a040"
                         onActivate={() => { onRemoveRoads(selectedPoi.id); onClose(); }}
                     >

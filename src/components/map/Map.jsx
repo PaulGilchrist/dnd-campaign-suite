@@ -171,7 +171,7 @@ function mergeNewlyRevealed(visible, revealed) {
 // (App-level activeCharacter — per-client local state only, never synced).
 // Threaded to Players for the visitor ownership tint (roadmap Item 6);
 // undefined on the GM lane keeps every token neutral.
-function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered }) {
+function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements }) {
     const [gridSize, setGridSize] = useState(30);
     const SVG_SIZE = gridSize * CELL_SIZE;
     const svgRef = useRef(null);
@@ -686,6 +686,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 // character (travel-events-expansion plan §1: "their character,
                 // their bonus", from their own device).
                 localCharacterName={localCharacterName}
+                // POI popover deep link (map-campaign-weave §2): the GM-only
+                // "Open in Settlements" button on a settlement-bound POI's card
+                // navigates to the Settlements planner (the sidebar's view
+                // handler — the popover renders the button GM-only, matching
+                // the planner's localhostOnly lane).
+                onOpenSettlements={onOpenSettlements}
             />
         );
     }

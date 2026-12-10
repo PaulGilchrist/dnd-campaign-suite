@@ -64,6 +64,26 @@ function EditorTools({ tool, setTool, selectedTerrain, setSelectedTerrain, terra
     </>);
 }
 
+// Big-picture atlas toggle (map-campaign-weave §4) — hoisted module component
+// (the EditorTools precedent): every origin's read-only view feature; the
+// trail-reset control INSIDE the mode is the only GM-gated piece. The host
+// renders it only when it supplies the handler (the 3D button's host gate).
+function BigPictureToggle({ bigPicture, onToggle }) {
+    const label = bigPicture ? 'Exit big-picture mode' : 'Big-picture mode — frame the whole journey';
+    return (
+        <button
+            onClick={onToggle}
+            title={label}
+            aria-label={label}
+            aria-pressed={bigPicture}
+            data-testid="big-picture-toggle"
+            className={bigPicture ? 'active no-print' : 'no-print'}
+        >
+            <i className="fa-solid fa-mountain-sun"></i>
+        </button>
+    );
+}
+
 function HexMapToolbar({
     onBack,
     // Current map-history top ({ mapName, mapDisplayName } | null) — while
@@ -92,6 +112,12 @@ function HexMapToolbar({
     // TravelPanel mount one-for-one. Hosts without the prop (legacy renders)
     // get a never-pressed face.
     travelActive = false,
+    // Big-picture mode (map-campaign-weave §4): the atlas toggle — every
+    // origin's read-only view feature (players included; only the trail-reset
+    // control inside it is GM-gated). Hosts without the handlers render no
+    // button (the 3D button's host-gate precedent).
+    bigPicture = false,
+    onToggleBigPicture,
     dressButton,
     onEnter3D,
     isLocalhost = false,
@@ -174,6 +200,14 @@ function HexMapToolbar({
                 POIs via q,r addressing) so the GM instructs with the grid in
                 view. Players/hosts without the prop pass nothing → no button. */}
             {dressButton}
+
+            {/* Big-picture toggle (map-campaign-weave §4) — frames the whole
+                journey (visited trail + party + story anchors) and lifts the
+                pin/label gates for bound POIs. Read-only view feature: every
+                origin gets it. */}
+            {onToggleBigPicture && (
+                <BigPictureToggle bigPicture={bigPicture} onToggle={onToggleBigPicture} />
+            )}
 
             {/* 3D diorama entry — the indoor MapToolbar.jsx twin (title AND
                 aria-label mirror; button renders only when the host provides

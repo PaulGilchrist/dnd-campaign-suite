@@ -25,6 +25,47 @@ What a player *wants* that we should verify and likely strengthen:
 - Sheet is the largest component surface (933 files); sidebar docks off-canvas on small screens; no TypeScript; co-located CSS per component.
 - Chronicle (`chronicleService.js`) composes the log as a readable story with session recaps; world keeper writes recaps when AI is on (works with AI off too — recaps can also be manual).
 
+### Current-state refresh (grounded 2026-12-10 — program items 1–5 SHIPPED; this is 6 of 6, the last)
+
+Items 1 (`map-visual-polish`), 4 (`travel-narration`), 2 (`travel-route-choices`),
+3 (`travel-events-expansion`) and 5 (`map-campaign-weave`) have all shipped since
+this plan was written. What the finished program leaves this plan:
+
+- **The flourish/card-chrome language is now concrete.** The shared motion + card
+  palette the plan's "coordinate the motion palette once" line pointed at exists:
+  `map-visual-polish`'s palette constants, and two dark theme-agnostic card precedents
+  every polished surface should match — the travel challenge modal
+  (`TravelChallengeModal.jsx` + `HexMap.css` `.travel-challenge-*`) and the weave POI
+  popover / bind modal (`.poi-popover-*`, `.poi-bind-*`). Badge language for the
+  conditions/exhaustion legibility pass is the `CreatureBadge` + `QuestStatusPill`
+  family (one canon, dark-first faces + light-context overrides).
+- **New player-moment surfaces the Phase 0 audit must cover** (this plan predates
+  them): the travel CHALLENGE modal (a shared read/act overlay — own-device approach
+  rolls, GM adjudication; the highest-stakes-click sibling of the save prompts), the
+  travel route card + narration control (travel panel), and the weave surfaces
+  (POI popover, quest pins, GM bind chrome). The audit table should list them and
+  judge them with the same friction lens; the polish scope stays owner-picked.
+- **Phase 3 grounding (no new lane needed):** the Chronicle recap composes
+  client-side from the campaign log, and `GET /api/campaigns/:campaign/log` is
+  origin-OPEN (writes are origin-gated per type) — the "Previously…" card can read
+  recaps through the existing lane. Unlike weave's settlements/quests reads, there
+  is no GM-only-read problem to solve with a board lane.
+- **Live-verification baseline (refreshed 2026-12-10).** test-campaign rests:
+  icewind-dale ACTIVE (party marker on the beach row), theme dark, narration off,
+  journeyChoices gate ON, quest "The Lost Artifact" active, poi-showcase journey
+  trail empty. Deliberate artifacts from the weave ride (leave them; the audit may
+  ride them): the poi-showcase story bindings (Thornhold full bind + Wanderer's Rest
+  quest bind) and the enriched Ironhaven row (playerDescription + 1 service + 1
+  rumor). TRAP: the store carries a stale `travel-accruedCost` (0.75) — any
+  travel-facing surface opens day-exhausted until the Camp seam resets it (the
+  documented same-day budget pool, not a bug; weave plan decision #6).
+- **Harness notes** for the Phase 0 screenshot pass live in
+  `enhancements-program-2026-12.md` → "Live-verification harness notes" (held-key
+  pans, inert phone sidebar, visitor context recipe, cwd-relative screenshots, the
+  vitest unhandled-leak exit-1 class). Screenshot evidence lives in
+  `tests/e2e/screenshots/<plan>-2026-12/` (git-ignored); the weave matrix (01–16)
+  is the look/consistency reference for this plan's before/after matrices.
+
 ## Design
 
 ### Phase 0 — Player-moment audit (owner gate before any polish)

@@ -136,6 +136,14 @@ export const settlementSchema = {
         name: NAME,
         size: { type: 'string', enum: ['village', 'town', 'city', 'metropolis'] },
         description: TEXT,
+        // Player-facing authored line (map-campaign-weave, owner ruling
+        // 2026-12-10): the Settlements editor binds it; the /settlements/board
+        // lane whitelists it to players while description/notes/threat stay
+        // GM-only. The schema mirrors the PERSISTED row shape, so it must
+        // accept the field — GM-authored rows validate. The designer prompt
+        // deliberately does NOT draft it: the player-facing line is a GM
+        // authoring act (the ruling's no-backfill spirit), not AI content.
+        playerDescription: TEXT,
         atmosphere: TEXT,
         government: TEXT,
         population: SHORT,
