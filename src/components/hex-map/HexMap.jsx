@@ -48,7 +48,9 @@ import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import TravelPanel from './TravelPanel.jsx';
 import TravelToast from './TravelToast.jsx';
 import TravelPathLayer from './TravelPathLayer.jsx';
+import TravelRouteCandidatesLayer from './TravelRouteCandidatesLayer.jsx';
 import useLog from '../../hooks/runtime/useLog.js';
+import useTravelRoutePlanning from './hooks/useTravelRoutePlanning.js';
 import WeatherOverlay from './WeatherOverlay.jsx';
 import WeatherAmbience from './WeatherAmbience.jsx';
 import EventDialog from './EventDialog.jsx';
@@ -150,11 +152,14 @@ const AWAITING_DESTINATION_TOAST_MESSAGE = 'Select a destination hex on the map'
 
 // The panel awaits a destination when the committed travel face is open, the
 // mode is PLANNING, and no hex is armed yet — the only face whose absorbed
-// grid clicks are dead (traveling/paused chrome stays feedback-free). Mode is
-// compared on the literal like the PartyMarkerLayer 'inactive' gate. Hoisted
-// to keep the HexMap body inside the statement/complexity ceilings.
-const travelAwaitingDestination = (panelOpen, travelMode, destination) =>
-    panelOpen && travelMode === 'planning' && !destination;
+// grid clicks are dead (traveling/paused chrome stays feedback-free). An
+// OPEN route picker is not "awaiting a destination": the GM is choosing a
+// road, not staring at a dead grid (travel-route-choices plan §3), so the
+// candidate count joins the predicate. Mode is compared on the literal like
+// the PartyMarkerLayer 'inactive' gate. Hoisted to keep the HexMap body
+// inside the statement/complexity ceilings.
+const travelAwaitingDestination = (panelOpen, travelMode, destination, candidateCount = 0) =>
+    panelOpen && travelMode === 'planning' && !destination && candidateCount === 0;
 
 // Mount auto-fit branch of the view-normalize layout pass (XF backlog
 // 2026-11-16): ONLY an UNSTAMPED-or-stale document (heldFitVersion differs
@@ -468,6 +473,19 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         });
     }, [addEntry]);
 
+    // ── Journey route choices (travel-route-choices plan) ──
+    // The picker orchestration: campaign-meta gate read + ephemeral GM-side
+    // candidates + the destination-click branching (feature off / visitor
+    // refusal / single auto-commit / picker) + the commit and the knowledge
+    // rolls. The hook owns its audit rows (route_committed / knowledge_check
+    // / route_refused) — they carry route identity fields the generic
+    // logTravel shape does not.
+    const routePlanning = useTravelRoutePlanning({
+        campaignName, mapName, isLocalhost,
+        partyPosition, hexCols, hexRows, terrain, pois, weather,
+        travelMgmt, addEntry, showMapToast,
+    });
+
     const handleForceCamp = useCallback(() => {
         // Roll the new day's weather FIRST and hand it to forceCamp explicitly
         // — setWeather above is not visible to the hook's weather closure in
@@ -763,6 +781,9 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // ── Travel destination selection (SVG click) ──
     // Own-hex clicks stay a machine-lane no-op (zero change-data/log writes);
     // they only flip the local hint flag so the panel explains the dead click.
+    // The commit itself delegates to the route-planning hook (journey route
+    // choices): feature off → today's single A* commit; visitor → named
+    // refusal; GM → generate/commit/picker.
     const handleTravelHexClick = useCallback((hex) => {
         if (!partyPosition || !hex) return;
         if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
@@ -774,8 +795,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         if (!travelMgmt.isTravelActive) {
             travelMgmt.startPlanning();
         }
-        travelMgmt.setDestinationAndPath(hex);
-    }, [partyPosition, hexCols, hexRows, travelMgmt]);
+        routePlanning.planRouteChoice(hex);
+    }, [partyPosition, hexCols, hexRows, travelMgmt, routePlanning]);
 
     // ── POI drop from panel ──
     const handleDrop = useCallback((e) => {
@@ -978,6 +999,17 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             pathIndex={travelMgmt.pathIndex}
                             partyPosition={partyPosition}
                         />
+                        {/* Pre-commit route candidates (travel-route-choices
+                            plan §3): dashed hues + name labels + click-to-
+                            commit hit-strokes. GM-side only by construction —
+                            candidates are generated in the planning hook under
+                            the isLocalhost gate, so a visitor board never
+                            carries any. */}
+                        <TravelRouteCandidatesLayer
+                            candidates={routePlanning.routeCandidates}
+                            zoom={zoom}
+                            onCommit={routePlanning.commitRoute}
+                        />
 
                         <HexHoverPreview hoveredHex={hoveredHex} tool={tool} rivers={rivers} />
 
@@ -1081,8 +1113,10 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     showOwnHexHint={ownHexHint}
                     // Chrome-click feedback (backlog 2026-11-11 JU): dead panel
                     // clicks while awaiting a destination ride the shared
-                    // .travel-toast lane (guards live in TravelPanel).
-                    awaitingDestination={travelAwaitingDestination(travelPanelOpen, travelMgmt.travelMode, travelMgmt.destination)}
+                    // .travel-toast lane (guards live in TravelPanel). An OPEN
+                    // route picker is not "awaiting" (the GM is choosing a
+                    // road), so the candidate count joins the predicate.
+                    awaitingDestination={travelAwaitingDestination(travelPanelOpen, travelMgmt.travelMode, travelMgmt.destination, routePlanning.routeCandidates.length)}
                     onNoDestinationClick={() => showMapToast(AWAITING_DESTINATION_TOAST_MESSAGE)}
                     onChangePace={travelMgmt.changePace}
                     onAdvance={handleAdvance}
@@ -1096,6 +1130,14 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     onToggleHorseback={travelMgmt.toggleHorseback}
                     forcedMarchHours={travelMgmt.forcedMarchHours}
                     partyHasMaxExhaustion={travelMgmt.partyHasMaxExhaustion}
+                    // Journey route choices (travel-route-choices plan §3):
+                    // GM picker + committed route card + knowledge rolls.
+                    isLocalhost={isLocalhost}
+                    routeCandidates={routePlanning.routeCandidates}
+                    travelRoute={travelMgmt.travelRoute}
+                    onCommitRoute={routePlanning.commitRoute}
+                    onRollCandidateKnowledge={routePlanning.rollCandidateKnowledge}
+                    onRollCommittedKnowledge={routePlanning.rollCommittedKnowledge}
                 />
 
                 <EventDialog

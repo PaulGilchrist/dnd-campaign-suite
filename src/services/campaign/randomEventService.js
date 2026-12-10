@@ -19,25 +19,32 @@ const TERRAIN_EVENT_MODS = {
 // Invalid/zero frequency returns an all-zero breakdown — no roll, no mods.
 // Non-numeric encounterMod keeps the original NaN-poisoning semantics (the
 // roll fail-closes; the display detects it and falls back to the base label).
-export function eventChanceBreakdown(terrainType, weather, frequencyKey) {
+// `routeArchetype` (travel-route-choices plan §4): the COMMITTED route's
+// archetype biases the roll exactly like terrain/weather — its eventChanceBias
+// rides the SAME breakdown as a `routeMod` field so the TravelPanel Events row
+// attributes it honestly (owner law: the roll and the display share ONE
+// formula). Absent archetype = no route mod (a journeyChoices-off trip and a
+// visitor-read trip roll exactly as before).
+export function eventChanceBreakdown(terrainType, weather, frequencyKey, routeArchetype = null) {
   const freq = EVENT_FREQUENCIES[frequencyKey];
   const base = freq ? freq.chance : 0;
-  if (!base) return { base: 0, terrainMod: 0, weatherMod: 0, total: 0 };
+  if (!base) return { base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, total: 0 };
 
   const terrainMod = TERRAIN_EVENT_MODS[terrainType] || 0;
   const weatherMod = (weather?.encounterMod || 0) / 100;
-  return { base, terrainMod, weatherMod, total: base + terrainMod + weatherMod };
+  const routeMod = Number.isFinite(routeArchetype?.eventChanceBias) ? routeArchetype.eventChanceBias : 0;
+  return { base, terrainMod, weatherMod, routeMod, total: base + terrainMod + weatherMod + routeMod };
 }
 
-export function effectiveEventChance(terrainType, weather, frequencyKey) {
-  return eventChanceBreakdown(terrainType, weather, frequencyKey).total;
+export function effectiveEventChance(terrainType, weather, frequencyKey, routeArchetype = null) {
+  return eventChanceBreakdown(terrainType, weather, frequencyKey, routeArchetype).total;
 }
 
-export function shouldTriggerEvent(terrainType, weather, frequencyKey) {
+export function shouldTriggerEvent(terrainType, weather, frequencyKey, routeArchetype = null) {
   const freq = EVENT_FREQUENCIES[frequencyKey];
   if (!freq || freq.chance === 0) return false;
 
-  return Math.random() < effectiveEventChance(terrainType, weather, frequencyKey);
+  return Math.random() < effectiveEventChance(terrainType, weather, frequencyKey, routeArchetype);
 }
 
 function pickWeighted(entries) {
@@ -215,8 +222,23 @@ const TERRAIN_EVENT_TABLES = {
   ],
 };
 
-export function generateRandomEvent(terrainType) {
+/**
+ * One travel event from its terrain table. `routeArchetype` (travel-route-
+ * choices plan §4): the committed route's archetype SHIFTS the event-type
+ * weights (e.g. infiltration ↑combat/npc, environmental ↑hazard/weather) —
+ * each table entry's weight is multiplied by its type's bias (absent type =
+ * ×1). The archetype never adds or removes entries, so the table stays the
+ * one source of event content.
+ */
+export function generateRandomEvent(terrainType, routeArchetype = null) {
   const table = TERRAIN_EVENT_TABLES[terrainType] || TERRAIN_EVENT_TABLES.plains;
-  const picked = pickWeighted(table);
+  const weights = routeArchetype?.eventWeights;
+  const entries = (weights && typeof weights === 'object')
+    ? table.map(e => ({
+      ...e,
+      weight: e.weight * (Number.isFinite(weights[e.type]) ? weights[e.type] : 1),
+    }))
+    : table;
+  const picked = pickWeighted(entries);
   return { ...picked, terrain: terrainType };
 }

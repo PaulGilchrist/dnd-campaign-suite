@@ -16,10 +16,11 @@ import {
 } from '../../services/campaign/randomEventService.js';
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
 import { buildCombatEventProse } from '../../services/campaign/travelEventProse.js';
-import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject } from '../runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject, getStore } from '../runtime/useRuntimeState.js';
 import { offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
+import { rollD20 } from '../../services/dice/diceRoller.js';
 import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 
 const MODES = {
@@ -52,6 +53,14 @@ const lazyDailyBudget = () => getDailyHexBudget('normal');
 // post-exit snapshot falls through to null and the map file sheds the
 // finished trip too (improve 2026-10-26-D arrival-stale-destination).
 const COMPLETED_TRIP_KEYS = ['travel-destination', 'travel-path', 'travel-pathIndex'];
+
+// Route-identity key (travel-route-choices plan): the committed route rides
+// the trip's lifetime in change-data and clears with the trip on BOTH exits.
+// It is retired PROBE-FIRST on both exits (not in the unconditional trio):
+// a journeyChoices-off trip never wrote it, and an unconditional DELETE would
+// honestly 404 on every arrival (changedata honesty law 2026-10-30-AO) — the
+// probe keeps the arrival census byte-identical for trips without a route.
+const TRIP_ROUTE_KEY = 'travel-route';
 
 // Max-exhaustion message lane (backlog 2026-10-26-C / 2026-10-30-AN). The
 // forcedMarch() refusal wording agrees with the panel's FM_MAX_EXHAUSTION_TITLE
@@ -106,6 +115,14 @@ const resolveInitialTravelState = (initialTravelState) => {
   };
 };
 
+// The committed route's archetype (travel-route-choices plan §4): a shape
+// read for the event-bias lanes — no travel-route key (journeyChoices off,
+// file-resumed trip) answers null and the roll/display run exactly as before.
+// Hoisted so the `?.` branch stays out of advanceOneHex's complexity budget.
+function committedRouteArchetype(travelRoute) {
+    return travelRoute && typeof travelRoute === 'object' && travelRoute.archetype ? travelRoute.archetype : null;
+}
+
 // L5 §10.1 session orchestration: the single phase seam every travel-mode
 // transition flows through. TRAVELING engages the travel phase, INACTIVE
 // returns to exploration (planning/paused keep the current phase — nothing
@@ -150,17 +167,30 @@ function syncSessionPhaseForMode(campaignName, mode) {
 // keys (changedata honesty fix 2026-10-30-AO) — loud but correct noise for
 // an exit with nothing to remove, so Cancel probes the mirrored store and
 // deletes only keys it actually carries. Arrival always follows a committed
-// route, so it keeps the original unconditional trio. The refs arrive as
-// parameters (the hook's own pathRef/pathIndexRef) so this lane stays a
-// module function, not a hook-body statement.
+// route, so it keeps the original unconditional trio. The route-identity key
+// (TRIP_ROUTE_KEY) retires PROBE-FIRST on BOTH exits: a journeyChoices-off
+// trip never wrote it, so an unconditional DELETE would 404 on every arrival.
+// The refs arrive as parameters (the hook's own pathRef/pathIndexRef) so this
+// lane stays a module function, not a hook-body statement.
 function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnly) {
-  const deletable = presentOnly
+  // NEVER mutate COMPLETED_TRIP_KEYS: the non-presentOnly arm used to take the
+  // constant BY REFERENCE and `.push(TRIP_ROUTE_KEY)` permanently appended the
+  // route key to the module constant — the NEXT exit's filter then carried it
+  // too and the probe pushed it a second time (double DELETE). Both arms now
+  // build a fresh array.
+  const carried = presentOnly
     ? COMPLETED_TRIP_KEYS.filter((key) => hasRuntimeValue('campaign', key))
-    : COMPLETED_TRIP_KEYS;
+    : [...COMPLETED_TRIP_KEYS];
+  // VALUE-aware route probe: a parked null (a plain plan commit's retire) is
+  // not a live identity — only a real committed route leaves via DELETE.
+  const routeRetirable = hasRuntimeValue('campaign', TRIP_ROUTE_KEY)
+    && getStore('campaign').get(TRIP_ROUTE_KEY) != null;
+  const deletable = routeRetirable ? [...carried, TRIP_ROUTE_KEY] : carried;
   setRuntimeObject('campaign', {
     'travel-destination': null,
     'travel-path': [],
     'travel-pathIndex': 0,
+    [TRIP_ROUTE_KEY]: null,
   }, campaignName, true);
   pathRef.current = [];
   pathIndexRef.current = 0;
@@ -201,6 +231,16 @@ export default function useTravelManagement({
   const [eventFrequency, setEventFrequency] = useSyncedState('campaign', 'travel-eventFrequency', 'normal', campaignName);
   const [rerollsRemaining, setRerollsRemaining] = useSyncedState('campaign', 'travel-rerollsRemaining', 3, campaignName);
   const [horseback, setHorseback] = useSyncedState('campaign', 'travel-horseback', false, campaignName);
+  // Committed route identity (travel-route-choices plan): { id, name,
+  // archetype, danger, knowledge, journeyChallenge } — written by commitRoute
+  // at the picker commit, read by the panel's route card + the event-bias
+  // lanes below. change-data ONLY (the map-file travelState shape is
+  // untouched — the plan's no-migration law): the store is the resume
+  // authority, and a file-resumed trip without the key simply carries no
+  // route identity (no card, no bias — the same honest shape a
+  // journeyChoices-off trip has). Cleared with the trip by
+  // removeCompletedTripKeys (probe-first, both exits).
+  const [travelRoute, setTravelRoute] = useSyncedState('campaign', TRIP_ROUTE_KEY, null, campaignName);
 
   // Proposer attribution (improve 2026-12-05 run-AY): the shared trip-owner
   // stamp { token, label } written at arming. Read-only here — startPlanning
@@ -570,6 +610,14 @@ export default function useTravelManagement({
     if (!partyPosition) return;
     const newPath = calculatePath(partyPosition, to, { hexCols, hexRows, terrain, roads });
     if (newPath.length === 0) return;
+    // A plain (feature-off) commit carries NO route identity: a previous
+    // trip's travel-route retires HERE — the proven DELETE lane for the
+    // server (null-POST ghosts are the retired idiom, run-AZ) + a skipSync
+    // null park so the card/bias vanish in this commit instead of flickering
+    // on the echo. The exits' route probe is VALUE-aware, so a parked null
+    // never re-mints a DELETE.
+    const carriedRoute = hasRuntimeValue('campaign', TRIP_ROUTE_KEY)
+      && getStore('campaign').get(TRIP_ROUTE_KEY) != null;
     setRuntimeObject('campaign', {
       'travel-destination': to,
       'travel-path': newPath,
@@ -577,12 +625,71 @@ export default function useTravelManagement({
       'travel-lastMessage': null,
       'travel-mode': MODES.PLANNING,
     }, campaignName);
+    if (carriedRoute) {
+      setRuntimeObject('campaign', { [TRIP_ROUTE_KEY]: null }, campaignName, true);
+      fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(TRIP_ROUTE_KEY)}`, { method: 'DELETE' })
+        .catch((e) => console.error('[useTravelManagement] Failed to retire the route identity:', e));
+    }
     // advanceOneHex drives off the REFS — update them with the same bytes the
     // batch write just parked in the store (a local press must not wait on
     // its own echo).
     pathRef.current = newPath;
     pathIndexRef.current = 0;
   }, [partyPosition, hexCols, hexRows, terrain, roads, campaignName]);
+
+  // Route-commit (travel-route-choices plan): the picker's commit leg — the
+  // chosen corridor's hexes ride the EXISTING travel-path lane unchanged
+  // (advance/budget/events all keep working on them byte-for-byte), and the
+  // route IDENTITY lands in the same ONE batched campaign-bucket write as
+  // setDestinationAndPath's (the quiet-arming deferred resets ride here too —
+  // a mid-trip re-plan replaces the previous route identity in the same
+  // single write). The persisted identity is exactly the plan's shape —
+  // { id, name, archetype, danger, knowledge, journeyChallenge } — the
+  // generator's ephemeral fields (hexes/kind/estHours) stay out: the hexes
+  // ARE travel-path, and the card reads live trip rows for hexes/hours.
+  const commitRoute = useCallback((route) => {
+    if (!partyPosition) return false;
+    if (!route || typeof route !== 'object' || !Array.isArray(route.hexes) || route.hexes.length < 2) return false;
+    const destination = route.hexes[route.hexes.length - 1];
+    setRuntimeObject('campaign', {
+      'travel-destination': { col: destination.col, row: destination.row },
+      'travel-path': route.hexes,
+      'travel-pathIndex': 0,
+      'travel-lastMessage': null,
+      'travel-mode': MODES.PLANNING,
+      [TRIP_ROUTE_KEY]: {
+        id: route.id,
+        name: route.name,
+        archetype: route.archetype,
+        danger: route.danger,
+        knowledge: Array.isArray(route.knowledge) ? route.knowledge : [],
+        journeyChallenge: route.journeyChallenge ?? null,
+      },
+    }, campaignName);
+    pathRef.current = route.hexes;
+    pathIndexRef.current = 0;
+    return true;
+  }, [partyPosition, campaignName]);
+
+  // Knowledge-hook roll (plan §2, Phase 1: the GM rolls on behalf of the
+  // party — a logged group check through the canonical dice lane, one roll
+  // per hook). Returns the stamped { hook, roll, success } for the caller's
+  // audit row, or null when there is nothing to roll (no committed route,
+  // unknown index, or the hook already carries a roll — a failed check stays
+  // failed; re-rolling a revealed hook would let the table farm revelations).
+  const rollRouteKnowledge = useCallback((hookIndex) => {
+    const route = travelRoute;
+    if (!route || typeof route !== 'object' || !Array.isArray(route.knowledge)) return null;
+    const hook = route.knowledge[hookIndex];
+    if (!hook || typeof hook.roll === 'number') return null;
+    const roll = rollD20();
+    const success = roll >= hook.dc;
+    const knowledge = route.knowledge.map((h, i) => (
+      i === hookIndex ? { ...h, roll, success } : h
+    ));
+    setTravelRoute({ ...route, knowledge });
+    return { hook, roll, success };
+  }, [travelRoute, setTravelRoute]);
 
   // Takes the post-regen weather EXPLICITLY (same idiom as the hours param
   // above): the weather-regen seams (camp / manual re-roll / weatherChange
@@ -670,8 +777,13 @@ export default function useTravelManagement({
     pathIndexRef.current = nextIdx;
     setLastMessage(null);
 
-    if (shouldTriggerEvent(tileTerrain, weather, eventFrequency)) {
-      let event = generateRandomEvent(tileTerrain);
+    // Route-archetype bias (travel-route-choices plan §4): the COMMITTED
+    // route's archetype rides the SAME roll the terrain/weather mods ride —
+    // one formula, honest attribution (eventChanceBreakdown.routeMod). A
+    // journeyChoices-off trip (no travel-route key) rolls exactly as before.
+    const routeArchetype = committedRouteArchetype(travelRoute);
+    if (shouldTriggerEvent(tileTerrain, weather, eventFrequency, routeArchetype)) {
+      let event = generateRandomEvent(tileTerrain, routeArchetype);
       event = enhanceCombatEvent(event, tileTerrain);
       pauseForEvent(event);
       setLastMessage(`⚡ ${event.title}`);
@@ -689,7 +801,7 @@ export default function useTravelManagement({
     if (travelMode !== MODES.TRAVELING) setTravelMode(MODES.TRAVELING);
 
     return { moved: true };
-  }, [accruedCost, dailyBudget, terrain, onPartyMove, weather, eventFrequency, enhanceCombatEvent, effectiveHexCost, horseback, travelMode, pauseForEvent, clearCompletedTripKeys]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [accruedCost, dailyBudget, terrain, onPartyMove, weather, eventFrequency, enhanceCombatEvent, effectiveHexCost, horseback, travelMode, pauseForEvent, clearCompletedTripKeys, travelRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // weatherOverride: see changePace above — Camp regenerates weather in the
   // same tick, so the caller passes the NEW day's roll for the budget write.
@@ -817,11 +929,13 @@ export default function useTravelManagement({
     if (!pos) return;
     const key = `${pos.col},${pos.row}`;
     const tileTerrain = terrain[key] || 'plains';
-    let newEvent = generateRandomEvent(tileTerrain);
+    // Same archetype bias as the advance roll (one formula, both seams).
+    const routeArchetype = committedRouteArchetype(travelRoute);
+    let newEvent = generateRandomEvent(tileTerrain, routeArchetype);
     newEvent = enhanceCombatEvent(newEvent, tileTerrain);
     setPendingEvent(newEvent);
     setLastMessage(`⚡ ${newEvent.title}`);
-  }, [rerollsRemaining, currentPosition, partyPosition, terrain, enhanceCombatEvent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rerollsRemaining, currentPosition, partyPosition, terrain, enhanceCombatEvent, travelRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSetEventFrequency = useCallback((freq) => {
     setEventFrequency(freq);
@@ -850,11 +964,14 @@ export default function useTravelManagement({
     forcedMarchHours,
     partyHasMaxExhaustion: partyAtMax,
     isTravelActive,
+    travelRoute,
     proposedBy: tripStampLabel(tripOwnerStampValue),
     MODES,
     startPlanning,
     cancelTravel,
     setDestinationAndPath,
+    commitRoute,
+    rollRouteKnowledge,
     toggleHorseback,
     changePace,
     advanceOneHex,

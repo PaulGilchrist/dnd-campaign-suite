@@ -77,6 +77,14 @@ vi.mock('./hooks/useTravelToolSync.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useEncounterGeneration.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useHexMapSSESync.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/management/useTravelManagement.js', () => ({ default: vi.fn() }));
+// Journey route choices (travel-route-choices plan): this suite pins the
+// FEATURE-OFF commit lane — "Off = destination click commits the single A*
+// path exactly as today" (the plan's own contract). The feature-ON lanes
+// (GM picker / single-corridor auto-commit / visitor refusal) live in
+// HexMap.travel-route-choices.test.jsx + useTravelRoutePlanning.test.js.
+vi.mock('../../hooks/management/useJourneyChoices.js', () => ({
+    default: () => ({ journeyChoices: false, saveJourneyChoices: vi.fn() }),
+}));
 vi.mock('../../hooks/ui/useMonstersData.js', () => ({ useMonstersData: vi.fn() }));
 vi.mock('../../hooks/runtime/useLog.js', () => ({ default: vi.fn() }));
 // Only the mapsService calls HexMap.jsx makes at render time (formatMapName in the header);

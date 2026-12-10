@@ -6,6 +6,7 @@ import { CAMPAIGN_TYPE_BADGES } from '../../services/campaign/campaignMetaServic
 import { VIEW_LABELS, NAV_ITEMS, getViewLabel } from '../../services/ui/sidebarNav.js';
 import { canCreateCharacter } from '../../services/ui/characterPermissions.js';
 import { useSmallScreen } from '../../hooks/ui/useSmallScreen.js';
+import useJourneyChoices from '../../hooks/management/useJourneyChoices.js';
 import './Sidebar.css';
 
 const RULES_URL = 'https://paulgilchrist.github.io/dnd-tools/rules/general';
@@ -160,8 +161,12 @@ function CharacterList({ characters, activeView, activeCharacter, onAddCharacter
 // as a module-level renderer (NavButton/CharacterList precedent) so the
 // toolbelt's conditional rows live HERE and Sidebar stays inside its
 // complexity budget. The dialog open flag is per-client UI state.
-function SidebarFooter({ isLocalhost, activeView, hiddenViews = [], onRepairClick, onSaveHiddenViews }) {
+function SidebarFooter({ campaignName, isLocalhost, activeView, hiddenViews = [], onRepairClick, onSaveHiddenViews }) {
     const [toolbeltOpen, setToolbeltOpen] = useState(false);
+    // Journey-choices gate (travel-route-choices plan): the campaign-meta
+    // toggle rides the same hook HexMap's picker gate reads, so the dialog
+    // and the map lane converge on the same live byte.
+    const { journeyChoices, saveJourneyChoices } = useJourneyChoices(campaignName);
     if (!isLocalhost) return null;
     return (
         <>
@@ -193,6 +198,8 @@ function SidebarFooter({ isLocalhost, activeView, hiddenViews = [], onRepairClic
                     hiddenViews={hiddenViews}
                     onClose={() => setToolbeltOpen(false)}
                     onSave={onSaveHiddenViews}
+                    journeyChoices={journeyChoices}
+                    onSaveJourneyChoices={saveJourneyChoices}
                 />
             )}
         </>
@@ -359,6 +366,7 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
                     />
                 ))}
                 <SidebarFooter
+                    campaignName={campaignName}
                     isLocalhost={isLocalhost}
                     activeView={activeView}
                     hiddenViews={hiddenViews}

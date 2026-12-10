@@ -403,6 +403,7 @@ describe('useTravelManagement', () => {
         'travel-destination': null,
         'travel-path': [],
         'travel-pathIndex': 0,
+        'travel-route': null,
       }, 'test-campaign', true);
       expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-destination', expect.anything(), expect.anything());
       expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-path', expect.anything(), expect.anything());

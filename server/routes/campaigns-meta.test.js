@@ -62,7 +62,7 @@ describe('campaign meta GET', () => {
     it('answers standard when nothing marks the campaign', async () => {
         const res = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] } });
+        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] }, journeyChoices: true });
     });
 
     it('returns the stored type (open to LAN readers too)', async () => {
@@ -71,14 +71,14 @@ describe('campaign meta GET', () => {
             .get('/api/campaigns/test-campaign/meta')
             .set('Host', FOREIGN_HOST);
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ type: 'arena', toolbelt: { hiddenViews: [] } });
+        expect(res.body).toEqual({ type: 'arena', toolbelt: { hiddenViews: [] }, journeyChoices: true });
     });
 
     it('a starter-seed document does NOT type the campaign (meta file is the only channel)', async () => {
         mockFsState.exists.add(SEED_FILE);
         expect(resolveCampaignType('test-campaign')).toBe('standard');
         const res = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
-        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] } });
+        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] }, journeyChoices: true });
     });
 
     it('reads a corrupt meta file as absent and still answers a type', async () => {
@@ -86,7 +86,7 @@ describe('campaign meta GET', () => {
         mockFsState.exists.add(SEED_FILE);
         const res = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] } });
+        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] }, journeyChoices: true });
     });
 
     it('ignores an unknown stored type (standard default wins)', () => {
@@ -135,7 +135,7 @@ describe('campaign meta toolbelt lane', () => {
         }));
         const res = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: ['music', 'partyInventory'] } });
+        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: ['music', 'partyInventory'] }, journeyChoices: true });
     });
 
     it('a corrupt stored toolbelt degrades to the all-visible default (never 500)', async () => {
@@ -155,6 +155,7 @@ describe('campaign meta toolbelt lane', () => {
             message: 'Campaign meta saved successfully',
             type: 'starter',
             toolbelt: { hiddenViews: ['music', 'campaignLog'] },
+            journeyChoices: true,
         });
         expect(JSON.parse(mockFsState.files.get(META_FILE))).toEqual({
             type: 'starter',
@@ -254,6 +255,62 @@ describe('campaign meta toolbelt lane', () => {
             { action: 'updated', campaign: 'test-campaign' },
             'test-campaign'
         );
+    });
+});
+
+describe('campaign meta journey-choices lane', () => {
+    // The travel-route-choices feature gate (boolean, default ON): an absent
+    // or non-boolean stored value degrades to ON on read (resolveJourneyChoices
+    // twin of resolveCampaignType), and the PUT is the same partial upsert —
+    // a journey write never clobbers the type or the toolbelt.
+    it('GET resolves the ON default for an absent field and passes a stored false', async () => {
+        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', journeyChoices: false }));
+        const off = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
+        expect(off.body.journeyChoices).toBe(false);
+        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', journeyChoices: 'yes' }));
+        const bogus = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
+        expect(bogus.body.journeyChoices).toBe(true);
+    });
+
+    it('PUT journeyChoices writes the boolean and keeps the stored type + toolbelt', async () => {
+        mockFsState.files.set(META_FILE, JSON.stringify({
+            type: 'starter',
+            toolbelt: { hiddenViews: ['music'] },
+        }));
+        const res = await request(createTestApp())
+            .put('/api/campaigns/test-campaign/meta')
+            .send({ journeyChoices: false });
+        expect(res.status).toBe(200);
+        expect(res.body.journeyChoices).toBe(false);
+        expect(JSON.parse(mockFsState.files.get(META_FILE))).toEqual({
+            type: 'starter',
+            toolbelt: { hiddenViews: ['music'] },
+            journeyChoices: false,
+        });
+        expect(publishSpy).toHaveBeenCalledWith(
+            'campaigns-list',
+            { action: 'updated', campaign: 'test-campaign' },
+            'test-campaign'
+        );
+    });
+
+    it.each([['non-boolean', { journeyChoices: 'yes' }], ['number', { journeyChoices: 1 }]])(
+        'refuses a %s journeyChoices payload with 400 and leaves disk untouched',
+        async (_label, body) => {
+            const res = await request(createTestApp()).put('/api/campaigns/test-campaign/meta').send(body);
+            expect(res.status).toBe(400);
+            expect(res.body.error).toMatch(/journeyChoices: boolean/);
+            expect(fs.writeFileSync).not.toHaveBeenCalled();
+        },
+    );
+
+    it('403s a network client writing the gate and leaves disk untouched', async () => {
+        const res = await request(createTestApp())
+            .put('/api/campaigns/test-campaign/meta')
+            .set('Host', FOREIGN_HOST)
+            .send({ journeyChoices: false });
+        expect(res.status).toBe(403);
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
     });
 });
 

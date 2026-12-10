@@ -310,9 +310,29 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(step.state).toEqual(state);
     });
 
-    it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused)', () => {
+    it('route_committed speaks the route NAME through the route descriptor (the stub seam, travel-route-choices plan)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 2 };
+        const step = travelNarrationStep(state, {
+            type: 'travel', action: 'route_committed', terrain: 'plains', routeName: 'Bleak Expanse',
+            message: 'Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).',
+        });
+        // The density bag is untouched: the march continues, only the road
+        // changed name.
+        expect(step.events).toEqual([{ type: 'route', routeName: 'Bleak Expanse' }]);
+        expect(step.state).toEqual(state);
+        expect(buildTemplateSentence(step.events[0])).toBe('The party takes the Bleak Expanse.');
+    });
+
+    it('a route_committed row without a name is silence (the descriptor needs its leg)', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel']) {
+        const step = travelNarrationStep(state, { type: 'travel', action: 'route_committed', terrain: 'plains' });
+        expect(step.events).toEqual([]);
+        expect(step.state).toEqual(state);
+    });
+
+    it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused/knowledge/refusal)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused']) {
             const step = travelNarrationStep(state, { type: 'travel', action, terrain: 'plains' });
             expect(step.events).toEqual([]);
             expect(step.state).toEqual(state);
@@ -356,7 +376,7 @@ describe('buildTemplateSentence — travel lines', () => {
         expect(buildTemplateSentence({ type: 'event', phase: 'accepted' })).toBe('The party rises to meet it.');
     });
 
-    it('route / challenge stub lines (seams arrive with the route-choices / events plans)', () => {
+    it('route line (seam shipped with the route-choices plan) / challenge stub line (seam awaits events-expansion)', () => {
         expect(buildTemplateSentence({ type: 'route', routeName: 'High Pass' })).toBe('The party takes the High Pass.');
         expect(buildTemplateSentence({ type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' }))
             .toBe('A challenge stands before the party: The Door of Three Minds.');

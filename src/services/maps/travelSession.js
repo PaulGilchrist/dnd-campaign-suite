@@ -109,3 +109,17 @@ export const VISITOR_COMBAT_ACCEPT_REFUSAL =
     'Access denied: GM-only feature — only the GM can Accept a combat encounter. Nothing was changed.';
 export const VISITOR_COMBAT_ACCEPT_HINT =
     'Only the GM can Accept a combat encounter — the battle-map spawn and initiative start are GM-only. Skip and Re-roll are available to everyone at the table.';
+
+/**
+ * Visitor-origin route-choice refusal (travel-route-choices plan, owner ruling
+ * 2026-12-09: route choice is GM-only on outdoor maps). With journey choices
+ * enabled, a destination click IS the route-commit affordance, so a network
+ * origin refuses it with a named toast + one advisory audit row instead of
+ * silently committing the single A* path (the pre-feature behavior every
+ * origin keeps while the feature is OFF). The anchor wording matches the
+ * server's lane refusal ("Access denied: GM-only feature") — the app's
+ * posture on every visitor-denied affordance (VISITOR_COMBAT_ACCEPT_REFUSAL
+ * precedent above).
+ */
+export const ROUTE_CHOICE_VISITOR_REFUSAL =
+    'Access denied: GM-only feature — only the GM can choose a route. Ask the GM to pick the road for the party.';

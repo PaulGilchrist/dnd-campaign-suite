@@ -181,10 +181,11 @@ export function narrateSeamsFromCombatSummary(prev, next) {
 //
 // Travel speech READS the travel log family (type:'travel' rows written by
 // HexMap's logTravel — advance/advance_with_event/arrived/camp/
-// extreme_weather/event_accept) and NEVER writes new rows (ephemeral law).
-// The `route`/`challenge` descriptor kinds are plan-sanctioned STUBS for the
-// route-choices / events-expansion plans: template + server validator +
-// prompt facts ship now, the log seams arrive with those plans.
+// extreme_weather/event_accept/route_committed) and NEVER writes new rows
+// (ephemeral law). The `route` descriptor's log seam shipped with the
+// route-choices plan (the `route_committed` row below — the stub's template +
+// server validator + prompt facts were built for it); the `challenge` kind
+// remains a plan-sanctioned STUB awaiting the events-expansion plan.
 
 // Density law (plan §3, anti-chatter): advance/terrain lines fire on terrain
 // change or every Nth hex. N counts SEAMS (log rows), never wall-clock — the
@@ -231,6 +232,16 @@ function advanceDensityStep(state, terrain) {
     return { events: [], state: { lastTerrain: state.lastTerrain, sinceSpoken } };
 }
 
+// The route-commit seam's step (travel-route-choices plan): the commit row
+// speaks through the `route` descriptor stub as built — no reshape. The
+// density bag is untouched: the march continues, the route just changed
+// name. Hoisted to keep travelNarrationStep under the complexity ceiling.
+function routeCommittedStep(state, entry) {
+    const routeName = trimmedName(entry.routeName);
+    if (!routeName) return { events: [], state };
+    return { events: [{ type: 'route', routeName }], state };
+}
+
 /**
  * One travel log row → the spoken descriptors it earns + the next density
  * state. PURE — the hook (useNarration.js) owns the state bag and the queue.
@@ -243,10 +254,13 @@ function advanceDensityStep(state, terrain) {
  *  - `camp` always speaks and restarts the march count (a camped day ends the
  *    every-Nth law); `arrived` always speaks and resets the bag FRESH (the
  *    next trip seeds its own terrain memory); `extreme_weather`/`event_accept`
- *    always speak and leave the bag alone.
+ *    always speak and leave the bag alone; `route_committed` speaks the route
+ *    NAME through the `route` descriptor and leaves the bag alone (the march
+ *    continues — only the road changed name).
  *  - Every other travel row (forced_march, event_skip, event_reroll,
- *    day_exhausted, enter_refused) is silence — the plan's descriptor table
- *    is the contract, and the log row still tells the table the truth.
+ *    day_exhausted, enter_refused, knowledge_check, route_refused) is silence
+ *    — the plan's descriptor table is the contract, and the log row still
+ *    tells the table the truth.
  */
 export function travelNarrationStep(state, entry) {
     if (!entry || typeof entry !== 'object') return { events: [], state };
@@ -278,6 +292,8 @@ export function travelNarrationStep(state, entry) {
             if (weather) descriptor.weather = weather;
             return { events: [descriptor], state };
         }
+        case 'route_committed':
+            return routeCommittedStep(state, entry);
         default:
             return { events: [], state };
     }

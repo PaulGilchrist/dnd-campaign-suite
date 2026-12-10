@@ -10,4 +10,11 @@ export const TRAVEL_ACTION_CONFIG = {
   extreme_weather:   { icon: 'fa-triangle-exclamation', label: 'Weather halted travel at', color: '#f44336' },
   day_exhausted:     { icon: 'fa-tent',               label: 'Budget exhausted at', color: '#e87040' },
   cancel:            { icon: 'fa-ban',                label: 'Travel cancelled at', color: '#888' },
+  // Journey route choices (travel-route-choices plan): the commit row speaks
+  // the route name through its authored `message` (TravelEntry's message
+  // line); the knowledge row is the GM's rolled group check; the refusal row
+  // is the visitor-origin named refusal (route choice is GM-only).
+  route_committed:   { icon: 'fa-route',              label: 'Route committed',    color: '#6ec6ff' },
+  knowledge_check:   { icon: 'fa-book-open',          label: 'Route knowledge',    color: '#b388ff' },
+  route_refused:     { icon: 'fa-ban',                label: 'Route choice refused', color: '#888' },
 };

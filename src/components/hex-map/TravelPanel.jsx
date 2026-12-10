@@ -4,6 +4,7 @@ import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign
 import { TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import { hexKey } from '../../services/maps/hexMapUtils.js';
 import NarrationControl from '../initiative/NarrationControl.jsx';
+import TravelRouteCard from './TravelRouteCard.jsx';
 
 // Stale-arrival prose gate (improve 2026-12-05 run-AY quiet arming):
 // travel-lastMessage survives arrival BY DESIGN (the arrival toast + the
@@ -170,18 +171,25 @@ const frequencyChance = (f) => `${Math.round((f ? f.chance : 0) * 100)}% chance 
 const lookupFrequency = (key) => EVENT_FREQUENCIES[key] || EVENT_FREQUENCIES.none;
 const modPart = (value, label) =>
   `${value > 0 ? '+' : '-'}${Math.abs(Math.round(value * 100))} ${label}`;
-const activeFrequencyChance = (frequencyKey, terrainType, weather) => {
+// The committed route's archetype attributes its chance bias exactly like the
+// terrain/weather mods (travel-route-choices plan §4 honest-attribution law —
+// the roll and this readout share eventChanceBreakdown, so they cannot drift).
+const activeFrequencyChance = (frequencyKey, terrainType, weather, routeArchetype = null) => {
   const baseLabel = frequencyChance(lookupFrequency(frequencyKey));
   if (!terrainType) return baseLabel;
-  const { base, terrainMod, weatherMod, total } =
-    eventChanceBreakdown(terrainType, weather, frequencyKey);
+  const { base, terrainMod, weatherMod, routeMod, total } =
+    eventChanceBreakdown(terrainType, weather, frequencyKey, routeArchetype);
   if (!Number.isFinite(total)) return baseLabel;
-  if (terrainMod === 0 && weatherMod === 0) return baseLabel;
+  if (terrainMod === 0 && weatherMod === 0 && routeMod === 0) return baseLabel;
   // Negative totals (fog on Sparse) never fire the roll — read them honestly as 0%.
   const shown = Math.max(0, Math.round(total * 100));
   const mods = [];
   if (terrainMod !== 0) mods.push(modPart(terrainMod, terrainType));
   if (weatherMod !== 0) mods.push(modPart(weatherMod, (weather?.label || 'weather').toLowerCase()));
+  if (routeMod !== 0) {
+    const routeLabel = (routeArchetype?.label || 'route').toLowerCase();
+    mods.push(modPart(routeMod, routeLabel));
+  }
   return `${shown}% chance per hex (base ${Math.round(base * 100)}%${mods.length ? ', ' + mods.join(', ') : ''})`;
 };
 
@@ -301,6 +309,62 @@ function TravelBudgetContextHint({ dayExhausted, accruedCost, dailyBudget, carri
   );
 }
 
+// The committed route's archetype for the Events-row attribution (hoisted —
+// keeps the `?.` branch out of TravelPanel's render complexity; one formula,
+// eventChanceBreakdown, owns the math).
+const committedArchetype = (travelRoute) => (travelRoute && travelRoute.archetype) || null;
+
+// Journey route-choice sections (travel-route-choices plan §3) — hoisted out
+// of TravelPanel's render to keep it under the complexity ceiling (the
+// TravelHeaderMessage/TravelProposedByLine pattern). The picker is GM-only and
+// ephemeral (candidates live in HexMap's planning hook — never game state);
+// the committed card reads the travel-route key and is the plan's read-only
+// player view (its roll buttons stay GM-gated inside the card).
+function TravelRouteSections({
+    isLocalhost, routeCandidates, travelRoute,
+    onCommitRoute, onRollCandidateKnowledge, onRollCommittedKnowledge,
+}) {
+    // The candidate list arrives from HexMap's planning hook (or not at all —
+    // the pre-feature panel faces render TravelPanel without the prop); the
+    // array guard lives HERE so TravelPanel's own prop face stays default-free
+    // (ESLint 9 counts every defaulted parameter toward the function's
+    // complexity, and TravelPanel sits at its ceiling).
+    const candidates = Array.isArray(routeCandidates) ? routeCandidates : [];
+    return (
+        <>
+            {isLocalhost && candidates.length > 0 && (
+                <div className="travel-route-picker" data-testid="travel-route-picker">
+                    <span className="travel-panel-label">Route choices:</span>
+                    <span className="travel-route-picker-hint">
+                        Pick a road — each is a different journey. Click a line or a card to commit.
+                    </span>
+                    {candidates.map((candidate, index) => (
+                        <TravelRouteCard
+                            key={candidate.id}
+                            route={candidate}
+                            colorIndex={index}
+                            mode="picker"
+                            isLocalhost={isLocalhost}
+                            onCommit={onCommitRoute}
+                            onRollKnowledge={(hookIndex) => {
+                                if (onRollCandidateKnowledge) onRollCandidateKnowledge(candidate.id, hookIndex);
+                            }}
+                        />
+                    ))}
+                </div>
+            )}
+            {travelRoute && (
+                <TravelRouteCard
+                    route={travelRoute}
+                    mode="committed"
+                    isLocalhost={isLocalhost}
+                    onRollKnowledge={onRollCommittedKnowledge}
+                />
+            )}
+        </>
+    );
+}
+
 function TravelPanel({
   travelPace,
   path,
@@ -330,6 +394,18 @@ function TravelPanel({
   onToggleHorseback,
   forcedMarchHours,
   partyHasMaxExhaustion,
+  // Journey route choices (travel-route-choices plan §3): the GM-only picker
+  // (ephemeral candidates), the committed route readout (every origin), and
+  // the knowledge-roll callbacks. No parameter defaults (ESLint 9 counts them
+  // toward complexity and TravelPanel sits at its ceiling) — every face below
+  // is undefined-safe: TravelRouteSections array-guards the candidates, the
+  // falsy faces short-circuit, and the card guards its own callbacks.
+  isLocalhost,
+  routeCandidates,
+  travelRoute,
+  onCommitRoute,
+  onRollCandidateKnowledge,
+  onRollCommittedKnowledge,
 }) {
   const panelRef = useRef(null);
   // eslint-disable-next-line server-first/no-local-game-state
@@ -434,6 +510,15 @@ function TravelPanel({
 
       <TravelProposedByLine proposedBy={proposedBy} />
 
+      <TravelRouteSections
+        isLocalhost={isLocalhost}
+        routeCandidates={routeCandidates}
+        travelRoute={travelRoute}
+        onCommitRoute={onCommitRoute}
+        onRollCandidateKnowledge={onRollCandidateKnowledge}
+        onRollCommittedKnowledge={onRollCommittedKnowledge}
+      />
+
       <TravelMaxExhaustionHint visible={partyHasMaxExhaustion} />
       <TravelOwnHexHint visible={showOwnHexHint} />
 
@@ -468,7 +553,7 @@ function TravelPanel({
       <div className="travel-panel-frequency">
         <span className="travel-panel-label">Events:</span>
         <span className="travel-frequency-active">{activeFrequency.label}</span>
-        <span className="travel-frequency-desc">{activeFrequencyChance(eventFrequency, currentTerrain, weather)}</span>
+        <span className="travel-frequency-desc">{activeFrequencyChance(eventFrequency, currentTerrain, weather, committedArchetype(travelRoute))}</span>
         <div className="travel-frequency-buttons">
           {Object.entries(EVENT_FREQUENCIES).map(([key, f]) => (
             <button

@@ -24,10 +24,18 @@ import { Router } from 'express';
 // (`toolbelt: { hiddenViews: [...] }`). An absent toolbelt field is the
 // canonical all-visible default — nothing migrates, nothing infers.
 //
+// It also carries the JOURNEY CHOICES feature gate (travel-route-choices
+// plan): `journeyChoices` (boolean, default ON — an absent field answers
+// true). Off = an outdoor destination click commits the single A* path
+// exactly as the pre-feature app did. Like the other two fields it degrades
+// on read (a non-boolean stored value answers the default) and is guarded on
+// write (PUT refuses a non-boolean with 400).
+//
 // GET stays open (every tab, LAN included, needs the badge and the hidden
-// set); PUT is GM-only (localhost) and is a PARTIAL upsert: `type` and
-// `toolbelt` may each ride alone, and an absent field is left untouched on
-// disk (a toolbelt write never clobbers the type, and vice versa).
+// set); PUT is GM-only (localhost) and is a PARTIAL upsert: `type`,
+// `toolbelt` and `journeyChoices` may each ride alone, and an absent field is
+// left untouched on disk (a toolbelt write never clobbers the type, and vice
+// versa).
 //
 // Mounted BEFORE campaigns-changedata.js in server.js so the generic
 // `/:key` wildcard can never capture `meta` (same trap as starter-seed).
@@ -101,58 +109,97 @@ export function resolveCampaignType(campaign) {
     return 'standard';
 }
 
-// GET /api/campaigns/:campaign/meta — always 200 with the resolved type and
-// the toolbelt (absent/malformed stored toolbelt answers the all-visible
-// `{ hiddenViews: [] }` default, never a 404 or a missing field).
+/** Resolve the journey-choices gate: explicit boolean, else the ON default
+ *  (an absent or non-boolean stored value answers true — the feature gate is
+ *  a switch, never a compat branch). Never throws. */
+export function resolveJourneyChoices(campaign) {
+    const { journeyChoices } = readCampaignMeta(campaign);
+    return journeyChoices === false ? false : true;
+}
+
+// GET /api/campaigns/:campaign/meta — always 200 with the resolved type, the
+// toolbelt (absent/malformed stored toolbelt answers the all-visible
+// `{ hiddenViews: [] }` default, never a 404 or a missing field) and the
+// journey-choices gate (absent = ON).
 router.get('/api/campaigns/:campaign/meta', asyncHandler((req, res) => {
     const meta = readCampaignMeta(req.params.campaign);
     res.json({
         type: resolveCampaignType(req.params.campaign),
         toolbelt: normalizeToolbelt(meta.toolbelt),
+        journeyChoices: resolveJourneyChoices(req.params.campaign),
     });
 }));
 
-// PUT /api/campaigns/:campaign/meta — partial upsert of { type } and/or
-// { toolbelt } (GM-only). Each field rides alone; absent fields keep their
-// stored values. Payloads naming neither field, or carrying a malformed one,
-// 400 with the expected shape named in plain English.
+/**
+ * null when the toolbelt payload is canonical, else the plain-English refusal
+ * (hoisted out of the PUT handler — the complexity-ceiling law; the checks
+ * are byte-identical to the inline guards this replaces).
+ */
+function toolbeltRefusal(toolbelt) {
+    const views = toolbelt?.hiddenViews;
+    if (!Array.isArray(views) || views.some((v) => typeof v !== 'string' || v.trim() === '')) {
+        return 'campaign meta toolbelt payload must be { toolbelt: { hiddenViews: [ ...view names... ] } }';
+    }
+    if (views.some((v) => !TOOLBELT_VIEW_NAMES.includes(v.trim()))) {
+        return `campaign meta toolbelt hiddenViews must be one of ${TOOLBELT_VIEW_NAMES.join(', ')}`;
+    }
+    return null;
+}
+
+/**
+ * The ONE payload validator for the partial-upsert PUT: null when the payload
+ * names at least one field and every named field is canonical, else the
+ * plain-English refusal (hoisted out of the route handler — the
+ * complexity-ceiling law; the checks are byte-identical to the inline guards
+ * this replaces, journey-choices field included).
+ */
+function metaPayloadRefusal({ type, toolbelt, journeyChoices }) {
+    if (type === undefined && toolbelt === undefined && journeyChoices === undefined) {
+        return 'campaign meta payload must include { type } and/or { toolbelt } and/or { journeyChoices }';
+    }
+    if (type !== undefined && !CAMPAIGN_TYPES.includes(type)) {
+        return `campaign meta payload must be { type: one of ${CAMPAIGN_TYPES.join(', ')} }`;
+    }
+    if (journeyChoices !== undefined && typeof journeyChoices !== 'boolean') {
+        return 'campaign meta payload must be { journeyChoices: boolean }';
+    }
+    if (toolbelt !== undefined) {
+        return toolbeltRefusal(toolbelt);
+    }
+    return null;
+}
+
+// PUT /api/campaigns/:campaign/meta — partial upsert of { type }, { toolbelt }
+// and/or { journeyChoices } (GM-only). Each field rides alone; absent fields
+// keep their stored values. Payloads naming none of the fields, or carrying a
+// malformed one, 400 with the expected shape named in plain English.
 router.put('/api/campaigns/:campaign/meta', asyncHandler((req, res) => {
     const { campaign } = req.params;
     if (!isLocalHost(req)) {
         return res.status(403).json({ error: 'Only the GM (localhost) can set the campaign meta' });
     }
-    const { type, toolbelt } = req.body ?? {};
-    if (type === undefined && toolbelt === undefined) {
-        return res.status(400).json({ error: 'campaign meta payload must include { type } and/or { toolbelt }' });
-    }
-    if (type !== undefined && !CAMPAIGN_TYPES.includes(type)) {
-        return res.status(400).json({ error: `campaign meta payload must be { type: one of ${CAMPAIGN_TYPES.join(', ')} }` });
-    }
-    if (toolbelt !== undefined) {
-        const views = toolbelt?.hiddenViews;
-        if (!Array.isArray(views) || views.some((v) => typeof v !== 'string' || v.trim() === '')) {
-            return res.status(400).json({ error: 'campaign meta toolbelt payload must be { toolbelt: { hiddenViews: [ ...view names... ] } }' });
-        }
-        if (views.some((v) => !TOOLBELT_VIEW_NAMES.includes(v.trim()))) {
-            return res.status(400).json({ error: `campaign meta toolbelt hiddenViews must be one of ${TOOLBELT_VIEW_NAMES.join(', ')}` });
-        }
-    }
+    const { type, toolbelt, journeyChoices } = req.body ?? {};
+    const refusal = metaPayloadRefusal(req.body ?? {});
+    if (refusal) return res.status(400).json({ error: refusal });
 
     ensureDataDir(campaign);
     const meta = { ...readCampaignMeta(campaign) };
     if (type !== undefined) meta.type = type;
     if (toolbelt !== undefined) meta.toolbelt = normalizeToolbelt(toolbelt);
+    if (journeyChoices !== undefined) meta.journeyChoices = journeyChoices;
     fs.writeFileSync(metaPath(campaign), JSON.stringify(meta, null, 2));
 
     // Live-sync (campaigns-list doctrine): every surface that reads the meta
     // lane refreshes on this event — the campaign-selection badge rows AND
     // mounted campaign tabs (publish targets this campaign's SSE clients, so
-    // the whole table's sidebar converges live, not just at reload).
+    // the whole table's sidebar converges live, not just at reload). The
+    // journey-choices gate rides the same event (useJourneyChoices re-reads).
     publish('campaigns-list', { action: 'updated', campaign }, campaign);
     res.json({
         message: 'Campaign meta saved successfully',
         type: CAMPAIGN_TYPES.includes(meta.type) ? meta.type : 'standard',
         toolbelt: normalizeToolbelt(meta.toolbelt),
+        journeyChoices: resolveJourneyChoices(campaign),
     });
 }));
 

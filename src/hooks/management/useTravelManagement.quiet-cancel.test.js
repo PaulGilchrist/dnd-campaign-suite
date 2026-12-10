@@ -161,17 +161,20 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     expect(properties['travel-lastMessage']).toBeNull();
     expect(properties[TRIP_OWNER_KEY]).toBeNull();
     // The route trio rides the SKIP_SYNC park (no POST) — the DELETEs below
-    // are its only server writes.
+    // are its only server writes. The route-identity key (travel-route)
+    // parks in the same batch but DELETEs PROBE-FIRST (a journeyChoices-off
+    // trip never wrote it — this test commits no route, so the trio stands).
     const parks = parkedBucketWrites();
     expect(parks).toHaveLength(1);
     expect(parks[0][1]).toEqual({
       'travel-destination': null,
       'travel-path': [],
       'travel-pathIndex': 0,
+      'travel-route': null,
     });
     // Batch partial + park together cover EVERY retired travel key.
     expect([...Object.keys(properties), ...Object.keys(parks[0][1])].sort())
-      .toEqual([...ROUTE_KEYS, 'travel-lastMessage', 'travel-mode', TRIP_OWNER_KEY].sort());
+      .toEqual([...ROUTE_KEYS, 'travel-route', 'travel-lastMessage', 'travel-mode', TRIP_OWNER_KEY].sort());
   });
 
   it('Cancel writes ZERO per-key POSTs and fetches exactly arrival\'s DELETE trio', () => {

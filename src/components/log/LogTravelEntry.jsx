@@ -29,6 +29,13 @@ export function TravelEntry({ entry }) {
           </span>
         )}
       </div>
+      {/* Authored prose line (travel-route-choices plan): the route/
+          knowledge/refusal rows carry their own canonical `message` (route
+          name, rolled check, refusal reason) — the generic travel rows carry
+          none and render exactly as before. */}
+      {entry.message && (
+        <div className="log-travel-message">{entry.message}</div>
+      )}
       {entry.eventTitle && (
         <div className="log-travel-event">
           <span className="log-travel-event-type">{entry.eventType}</span>

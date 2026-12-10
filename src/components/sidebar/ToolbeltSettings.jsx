@@ -20,8 +20,14 @@ const TOOLBELT_PERSIST_DEBOUNCE_MS = 600;
  * editable before and after a pill click). Writes ride the campaign-meta
  * lane (App → useCampaignMeta → PUT /meta); this dialog owns only its
  * optimistic draft and its honest success/failure line.
+ *
+ * The journey-choices fieldset (travel-route-choices plan) is the campaign-
+ * meta lane's travel gate: a single boolean on the SAME PUT /meta lane
+ * (partial upsert — a toolbelt write never clobbers it and vice versa). It
+ * renders only when the host supplies the save callback, so the pre-feature
+ * harness faces stay byte-identical.
  */
-export function ToolbeltSettings({ hiddenViews, onSave, onClose }) {
+export function ToolbeltSettings({ hiddenViews, onSave, onClose, journeyChoices = false, onSaveJourneyChoices = null }) {
     const [draft, setDraft] = useState(() => [...hiddenViews]);
     const [status, setStatus] = useState(null);
     const panelRef = useRef(null);
@@ -86,6 +92,26 @@ export function ToolbeltSettings({ hiddenViews, onSave, onClose }) {
     const applyPreset = (preset) => {
         if (activePreset?.id === preset.id) return;
         writeDebounced([...preset.hidden]);
+    };
+    // Journey-choices toggle (travel-route-choices plan): a single deliberate
+    // boolean — an immediate write on the host's save lane (no burst to
+    // coalesce), with the dialog's honest status line. The prop-controlled
+    // checkbox converges through the hook's optimistic set + the SSE echo; a
+    // failed save simply never moves the prop (the box reverts by itself).
+    const handleJourneyToggle = (e) => {
+        if (!onSaveJourneyChoices) return;
+        setStatus(null);
+        onSaveJourneyChoices(e.target.checked)
+            .then(() => {
+                if (mountedRef.current) {
+                    setStatus({ kind: 'success', message: 'Journey choices updated — every device in this campaign follows.' });
+                }
+            })
+            .catch((error) => {
+                if (mountedRef.current) {
+                    setStatus({ kind: 'error', message: `Save failed: ${error.message}` });
+                }
+            });
     };
 
     // Portal to <body>: the sidebar is a position:fixed z-index:100 STACKING
@@ -160,6 +186,26 @@ export function ToolbeltSettings({ hiddenViews, onSave, onClose }) {
                             GM-only views (Admin, Drafts, Factions, GM Screen, Notes, NPCs, Quests, Sessions,
                             Settlements, Encounters) never appear to players, whatever is ticked here.
                         </p>
+
+                        {onSaveJourneyChoices && (
+                            <fieldset className="toolbelt-journey" aria-label="Journey choices">
+                                <legend>Journey choices</legend>
+                                <label className="enforcement-toggle">
+                                    <input
+                                        type="checkbox"
+                                        data-testid="journey-choices-toggle"
+                                        checked={journeyChoices}
+                                        onChange={(e) => handleJourneyToggle(e)}
+                                    />
+                                    <span>Offer route choices on outdoor travel</span>
+                                </label>
+                                <p className="toolbelt-note">
+                                    When on, the GM picks from 2–3 named routes when planning an outdoor
+                                    journey, and every player sees the committed route. When off, a
+                                    destination click commits the direct path as before.
+                                </p>
+                            </fieldset>
+                        )}
 
                         {status && (
                             <div className={`toolbelt-status toolbelt-status--${status.kind}`} role="status" aria-live="polite">

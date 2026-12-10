@@ -29,13 +29,13 @@ describe('effectiveEventChance (shared display/roll formula)', () => {
     it('splits base + terrain + weather contributions for the live repro case', () => {
       // The exact session that reproduced the bug: Normal + plains + rain(+10)
       expect(eventChanceBreakdown('plains', RAIN, 'normal')).toEqual({
-        base: 0.12, terrainMod: 0, weatherMod: 0.1, total: expect.closeTo(0.22, 10),
+        base: 0.12, terrainMod: 0, weatherMod: 0.1, routeMod: 0, total: expect.closeTo(0.22, 10),
       });
     });
 
     it('adds the swamp terrain mod on top of the weather mod', () => {
       expect(eventChanceBreakdown('swamp', RAIN, 'normal')).toEqual({
-        base: 0.12, terrainMod: 0.08, weatherMod: 0.1, total: expect.closeTo(0.3, 10),
+        base: 0.12, terrainMod: 0.08, weatherMod: 0.1, routeMod: 0, total: expect.closeTo(0.3, 10),
       });
     });
 
@@ -44,7 +44,7 @@ describe('effectiveEventChance (shared display/roll formula)', () => {
     });
 
     it('returns an all-zero breakdown for none/invalid frequencies — mods never resurrect a none roll', () => {
-      expect(eventChanceBreakdown('swamp', RAIN, 'none')).toEqual({ base: 0, terrainMod: 0, weatherMod: 0, total: 0 });
+      expect(eventChanceBreakdown('swamp', RAIN, 'none')).toEqual({ base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, total: 0 });
       expect(eventChanceBreakdown('swamp', RAIN, undefined).total).toBe(0);
       expect(eventChanceBreakdown('swamp', RAIN, 'bogus').total).toBe(0);
     });

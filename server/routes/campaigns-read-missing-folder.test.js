@@ -140,7 +140,7 @@ describe('existing-but-empty campaign folder stays 200 with its defaults', () =>
     it('meta resolves the standard default (with the all-visible toolbelt twin)', async () => {
         const res = await request(createTestApp()).get(`/api/campaigns/${EMPTY}/meta`);
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] } });
+        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: [] }, journeyChoices: true });
     });
 
     it('change-data is an empty object, log an empty array', async () => {

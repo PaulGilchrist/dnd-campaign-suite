@@ -535,6 +535,17 @@
     margin-top: 2px;
 }
 
+/* Authored prose line (travel-route-choices plan): route/knowledge/refusal
+   rows carry their own canonical `message`; theme-token styled like the
+   details row, one step brighter than the muted meta chips. */
+.log-travel-message {
+    padding-left: 28px;
+    margin-top: 3px;
+    font-size: 0.83rem;
+    color: var(--color-text);
+    word-break: break-word;
+}
+
 .log-travel-terrain,
 .log-travel-weather {
     font-size: 0.8rem;

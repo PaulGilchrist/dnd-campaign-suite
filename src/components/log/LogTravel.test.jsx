@@ -40,6 +40,11 @@ describe('TravelEntry (Log)', () => {
     ['extreme_weather', 'Weather halted travel at', 'fa-triangle-exclamation'],
     ['day_exhausted', 'Budget exhausted at', 'fa-tent'],
     ['cancel', 'Travel cancelled at', 'fa-ban'],
+    // Journey route choices (travel-route-choices plan): the commit row, the
+    // GM's rolled group check, and the visitor-origin named refusal.
+    ['route_committed', 'Route committed', 'fa-route'],
+    ['knowledge_check', 'Route knowledge', 'fa-book-open'],
+    ['route_refused', 'Route choice refused', 'fa-ban'],
     ['not_a_real_action', 'Advanced to', 'fa-person-walking'],
   ])('action %s renders exact label "%s" with icon .%s', (action, label, icon) => {
     setup(Log, [travel({ action })]);
@@ -91,5 +96,36 @@ describe('TravelEntry (Log)', () => {
     expect(q('.log-travel-terrain')).not.toBeInTheDocument();
     expect(q('.log-travel-weather')).not.toBeInTheDocument();
     expect(q('.log-travel-event')).not.toBeInTheDocument();
+    // The generic travel rows carry no authored message — the prose lane
+    // stays absent for them (byte-identical pre-feature face).
+    expect(q('.log-travel-message')).not.toBeInTheDocument();
+  });
+
+  // Journey route choices (travel-route-choices plan): the route/knowledge/
+  // refusal rows author their own canonical `message` (route name, rolled
+  // check, refusal reason) — TravelEntry renders it verbatim.
+  it('renders the authored message line verbatim when the row carries one', () => {
+    setup(Log, [travel({
+      action: 'route_committed',
+      routeName: 'Bleak Expanse',
+      message: 'Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).',
+    })]);
+    expect(q('.log-travel-action').textContent).toBe('Route committed');
+    expect(q('.log-travel-message')).toBeInTheDocument();
+    expect(q('.log-travel-message').textContent)
+      .toBe('Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).');
+  });
+
+  it('the knowledge row carries its rolled group check in the message lane', () => {
+    setup(Log, [travel({
+      action: 'knowledge_check',
+      ability: 'History',
+      dc: 13,
+      roll: 14,
+      success: true,
+      message: 'Route knowledge — History DC 13 on "Bleak Expanse": rolled 14, success.',
+    })]);
+    expect(q('.log-travel-action').textContent).toBe('Route knowledge');
+    expect(q('.log-travel-message')).toHaveTextContent('rolled 14, success.');
   });
 });

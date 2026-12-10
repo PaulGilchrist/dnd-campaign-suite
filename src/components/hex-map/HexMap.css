@@ -909,6 +909,259 @@
     color: #fff;
 }
 
+/* ── Journey Route Choices (travel-route-choices plan) ────────
+   The travel panel is theme-agnostic DARK chrome (both themes), so these
+   cards carry the same hardcoded dark literals as the panel's own rows —
+   no light-theme token inversion here (NarrationControl.css's travel-panel
+   override law). Route hues mirror ROUTE_CANDIDATE_COLORS in
+   src/services/maps/travelRouteService.js (the SVG layer strokes with the
+   JS constant; the swatches read the data-color index) — keep the two in
+   step. No !important, no inline styles. */
+
+.travel-route-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0 2px;
+    border-top: 1px solid #3a3a3a;
+}
+
+.travel-route-picker-hint {
+    color: #9ab4cc;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    background: #262626;
+    border: 1px solid #444;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.travel-route-card-picker {
+    cursor: pointer;
+}
+
+.travel-route-card-picker:hover {
+    border-color: #666;
+    background: #2b2b2b;
+}
+
+.travel-route-card-committed {
+    border-color: #5a4a1a;
+}
+
+.travel-route-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.travel-route-swatch {
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    flex: 0 0 auto;
+}
+
+/* Mirror of ROUTE_CANDIDATE_COLORS ['#6ec6ff', '#b388ff', '#ff8a65']. */
+.travel-route-swatch[data-color="0"] {
+    background: #6ec6ff;
+}
+
+.travel-route-swatch[data-color="1"] {
+    background: #b388ff;
+}
+
+.travel-route-swatch[data-color="2"] {
+    background: #ff8a65;
+}
+
+.travel-route-name {
+    color: #eee;
+    font-size: 12px;
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+}
+
+.travel-route-stars {
+    display: inline-flex;
+    gap: 2px;
+    color: #FFD700;
+    font-size: 10px;
+    flex: 0 0 auto;
+}
+
+.travel-route-star-empty {
+    color: #555;
+}
+
+.travel-route-archetype {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.travel-route-archetype-label {
+    color: #8cf;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.travel-route-archetype-desc {
+    color: #999;
+    font-size: 10px;
+}
+
+.travel-route-stats {
+    display: flex;
+    gap: 12px;
+}
+
+.travel-route-stat {
+    color: #ccc;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.travel-route-stat i {
+    color: #888;
+    font-size: 10px;
+}
+
+.travel-route-hooks {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px dashed #3a3a3a;
+    padding-top: 5px;
+}
+
+.travel-route-hook {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.travel-route-hook-head {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+.travel-route-hook-head i {
+    color: #b388ff;
+    font-size: 10px;
+}
+
+.travel-route-hook-ability {
+    color: #ddd;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.travel-route-hook-dc {
+    color: #999;
+    font-size: 10px;
+}
+
+.travel-route-hook-roll {
+    background: #333;
+    border: 1px solid #555;
+    color: #aaa;
+    padding: 1px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.travel-route-hook-roll:hover {
+    background: #3d3d3d;
+    color: #eee;
+}
+
+.travel-route-hook-locked {
+    color: #777;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-hook-result {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.travel-route-hook-revelation {
+    color: #c9d7db;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-hook-effect {
+    color: #8ab;
+    font-size: 10px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+}
+
+.travel-route-hook-failed {
+    color: #b99;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-commit {
+    align-self: flex-start;
+    background: #2d5a2d;
+    border: 1px solid #3a8a3a;
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.travel-route-commit:hover {
+    background: #3a7a3a;
+}
+
+/* SVG candidate labels: constant on-screen size is the layer's inverse-zoom
+   fontSize; the halo keeps the name legible over any terrain (POILayer's
+   paint-order stroke law). */
+.travel-route-candidate-label {
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.65);
+    stroke-linejoin: round;
+    stroke-width: 3px;
+    pointer-events: none;
+}
+
+.travel-route-candidate-hit {
+    cursor: pointer;
+}
+
 /* ── Weather Overlay ──────────────────────────────────────── */
 
 .weather-overlay {
@@ -1471,6 +1724,7 @@
     .poi-panel,
     .travel-panel,
     .travel-toast,
+    .travel-route-candidates-layer,
     .event-dialog-overlay {
         display: none;
     }

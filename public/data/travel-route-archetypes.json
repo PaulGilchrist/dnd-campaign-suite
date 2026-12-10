@@ -1,0 +1,62 @@
+[
+  {
+    "id": "environmental",
+    "label": "Environmental Hazard",
+    "description": "Raw country — weather, terrain, and distance are the enemy.",
+    "dangerBias": 1,
+    "eventChanceBias": 0.02,
+    "eventWeights": { "hazard": 2, "weatherChange": 1.8 },
+    "terrains": ["mountains", "tundra", "swamp", "desert"],
+    "poiTypes": ["hazard", "cavern"],
+    "namePrefixes": ["Bleak", "Frozen", "Storm-blasted", "Sun-scorched", "Mired", "Howling", "Barren"],
+    "nameSuffixes": ["Crossing", "Expanse", "Pass", "Reach", "Flats", "Barrens", "Waste"]
+  },
+  {
+    "id": "infiltration",
+    "label": "Enemy Territory",
+    "description": "Watched country — patrols, outposts, and ambush lanes.",
+    "dangerBias": 1,
+    "eventChanceBias": 0.03,
+    "eventWeights": { "combat": 1.8, "npc": 1.4 },
+    "terrains": ["forest", "hills"],
+    "poiTypes": ["outpost", "tower"],
+    "namePrefixes": ["Watched", "Shadowed", "Patrolled", "Silent", "Ambush", "War-wary"],
+    "nameSuffixes": ["Lands", "Marches", "Trace", "Run", "Country", "Border"]
+  },
+  {
+    "id": "dungeon",
+    "label": "Ruins & Underplaces",
+    "description": "A short cut through old places — ruins, crypts, and worse.",
+    "dangerBias": 2,
+    "eventChanceBias": 0.02,
+    "eventWeights": { "combat": 1.4, "discovery": 1.8 },
+    "terrains": [],
+    "poiTypes": ["dungeon", "ruins", "cavern", "portal"],
+    "namePrefixes": ["Sunken", "Forgotten", "Crypt-lit", "Broken", "Hollow", "Root-black"],
+    "nameSuffixes": ["Shortcut", "Underpass", "Deep Road", "Vault Way", "Rootway", "Sunken Road"]
+  },
+  {
+    "id": "social",
+    "label": "Social Friction",
+    "description": "Settlement country — tolls, taxes, curious eyes, and local customs.",
+    "dangerBias": 0,
+    "eventChanceBias": 0.01,
+    "eventWeights": { "npc": 2 },
+    "terrains": [],
+    "poiTypes": ["city", "settlement", "farm"],
+    "namePrefixes": ["Toll", "Market", "Border", "Pilgrim", "Charter", "Tithe"],
+    "nameSuffixes": ["Road", "March", "Circuit", "Way", "Trail", "Row"]
+  },
+  {
+    "id": "wilderness",
+    "label": "Wilderness",
+    "description": "Open country — long skies, loose ground, and few landmarks.",
+    "dangerBias": 0,
+    "eventChanceBias": 0,
+    "eventWeights": { "navigation": 2 },
+    "terrains": ["plains", "forest", "beach", "hills"],
+    "poiTypes": [],
+    "namePrefixes": ["Open", "Wide", "Quiet", "Far", "Windbleak", "Green"],
+    "nameSuffixes": ["Verge", "Downs", "Trail", "Span", "Field", "March"]
+  }
+]

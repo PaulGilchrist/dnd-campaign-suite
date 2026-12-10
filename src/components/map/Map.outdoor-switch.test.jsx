@@ -62,6 +62,11 @@ vi.mock('../../services/maps/mapsService.js', () => ({
 // ── Map.jsx subtree: inert (each is owned by its own lane) ──
 vi.mock('../../services/ui/dataLoader.js', () => ({
     loadMonsters: () => Promise.resolve([]),
+    // Journey route-choice content pools (travel-route-choices plan) — the
+    // outdoor HexMap subtree preloads them at mount; inert [] here (the
+    // route-lane faces are owned by the hex-map suites).
+    loadTravelRouteArchetypes: () => Promise.resolve([]),
+    loadTravelRouteKnowledge: () => Promise.resolve([]),
 }));
 vi.mock('./hooks/useMapLoader.js', () => ({
     default: vi.fn(() => ({
