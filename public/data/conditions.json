@@ -12,7 +12,7 @@
     {
         "index": "deafened",
         "name": "Deafened",
-        "description": "While you have the Deafened condition, your experience the following effect.<br/><br/><ul><li><b>Can't Hear:</b> You can't hear and automatically fail any ability check that requires hearing.</li></ul>"
+        "description": "While you have the Deafened condition, you experience the following effect.<br/><br/><ul><li><b>Can't Hear:</b> You can't hear and automatically fail any ability check that requires hearing.</li></ul>"
     },
     {
         "index": "exhaustion",
@@ -23,7 +23,7 @@
     {
         "index": "exhaustion",
         "name": "Exhaustion",
-        "description": "While you have the Exhaustion condition vou experience the following effects.<br/><br/><ul><li><b>Exhaistion Levels:</b> This condition is cumulative.  Each time you receive it, you gain 1 Exhaustion level. You die if your Exhaustion level is 6.</li><li><b>D20 Tests Affected:</b> When you make a D20 Test, the roll is reduced by 2 times your Exhaustion level.</li><li><b>Speed Reduced:</b> Your Speed is reduced by a number of feet equal to 5 times your· Exhaustion level.</li><li><b>Removing Exhaustion Levels:</b> Finishing a Long Rest removes 1 of your Exhaustion levels. When your Exhaustion level reaches 0, the condition ends.</li></ul>",
+        "description": "While you have the Exhaustion condition you experience the following effects.<br/><br/><ul><li><b>Exhaustion Levels:</b> This condition is cumulative.  Each time you receive it, you gain 1 Exhaustion level. You die if your Exhaustion level is 6.</li><li><b>D20 Tests Affected:</b> When you make a D20 Test, the roll is reduced by 2 times your Exhaustion level.</li><li><b>Speed Reduced:</b> Your Speed is reduced by a number of feet equal to 5 times your Exhaustion level.</li><li><b>Removing Exhaustion Levels:</b> Finishing a Long Rest removes 1 of your Exhaustion levels. When your Exhaustion level reaches 0, the condition ends.</li></ul>",
         "rules": "2024"
     },
     {
