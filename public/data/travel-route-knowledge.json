@@ -1,0 +1,248 @@
+[
+  {
+    "id": "mountain-passes-history",
+    "ability": "History",
+    "dc": 13,
+    "revelation": "Old charters mark this corridor as a smuggler road — wardens once taxed it, and the tunnels beneath the passes are known to robbers.",
+    "effect": "firstChallengeSuccess",
+    "effectHint": "The party knows the land — their first journey challenge on this route starts with 1 success.",
+    "terrains": ["mountains", "hills"],
+    "poiTypes": []
+  },
+  {
+    "id": "mountain-slopes-survival",
+    "ability": "Survival",
+    "dc": 12,
+    "revelation": "The stable slopes and the sheltered clefts are known ground — an avalanche face reads differently from a safe traverse once you've watched the snow lie.",
+    "terrains": ["mountains"],
+    "poiTypes": []
+  },
+  {
+    "id": "mountain-shrines-religion",
+    "ability": "Religion",
+    "dc": 14,
+    "revelation": "Old powers were propitiated at high places — the shrines on these peaks were never meant to be climbed in winter, and the rites that kept them polite are half-remembered.",
+    "terrains": ["mountains", "tundra"],
+    "poiTypes": ["loreSite", "monolith"]
+  },
+  {
+    "id": "swamp-fords-nature",
+    "ability": "Nature",
+    "dc": 12,
+    "revelation": "The dry islands and the root-mats shift with the seasons, but the deep fords hold — a careful reader of the water knows where the ground keeps its promise.",
+    "effect": "firstChallengeSuccess",
+    "effectHint": "The party knows the land — their first journey challenge on this route starts with 1 success.",
+    "terrains": ["swamp"],
+    "poiTypes": []
+  },
+  {
+    "id": "swamp-quagmire-survival",
+    "ability": "Survival",
+    "dc": 13,
+    "revelation": "Probe ahead with a pole and walk the reed clusters, not the open water — the peat shows its teeth only where the grass grows thick.",
+    "terrains": ["swamp"],
+    "poiTypes": ["hazard"]
+  },
+  {
+    "id": "swamp-sunken-history",
+    "ability": "History",
+    "dc": 14,
+    "revelation": "What stands in the water was built on dry land once — a temple order drowned with its own cause, and the stair under the silt still leads somewhere.",
+    "terrains": ["swamp"],
+    "poiTypes": ["ruins", "dungeon"]
+  },
+  {
+    "id": "desert-wells-survival",
+    "ability": "Survival",
+    "dc": 13,
+    "revelation": "The wells are known but not kind — some hold, some are poisoned, and the dune field resets its landmarks every storm. Ration the water by the star, not the cask.",
+    "effect": "firstChallengeSuccess",
+    "effectHint": "The party knows the land — their first journey challenge on this route starts with 1 success.",
+    "terrains": ["desert"],
+    "poiTypes": []
+  },
+  {
+    "id": "desert-buried-history",
+    "ability": "History",
+    "dc": 14,
+    "revelation": "A civilization was buried here by its own hubris — the wind-worn pillars mark a road that once ran trade to the oases, and its wealth is said to stay buried.",
+    "terrains": ["desert"],
+    "poiTypes": ["ruins"]
+  },
+  {
+    "id": "desert-wards-arcana",
+    "ability": "Arcana",
+    "dc": 15,
+    "revelation": "The old wards still hum under the sand — whoever raised them feared what they sealed, and the sigils read like a warning to anyone who breaks the circle.",
+    "terrains": ["desert"],
+    "poiTypes": ["portal", "monolith"]
+  },
+  {
+    "id": "forest-trails-nature",
+    "ability": "Nature",
+    "dc": 11,
+    "revelation": "The game trails braided here are older than any road — follow the game and you follow water, and the wood's own people mind the crossing places.",
+    "terrains": ["forest"],
+    "poiTypes": []
+  },
+  {
+    "id": "forest-tracking-survival",
+    "ability": "Survival",
+    "dc": 12,
+    "revelation": "Soft duff over hard root is the wood's quiet trap, and the sign of a patrol reads in broken twigs long before the patrol reads in the party.",
+    "terrains": ["forest", "hills"],
+    "poiTypes": ["outpost", "tower"]
+  },
+  {
+    "id": "forest-groves-religion",
+    "ability": "Religion",
+    "dc": 13,
+    "revelation": "The green places were consecrated before any temple claimed them — the old rites still hold the groves polite, and the fey remember which roads were treated with respect.",
+    "terrains": ["forest"],
+    "poiTypes": ["loreSite", "naturalWonder"]
+  },
+  {
+    "id": "hills-barrow-history",
+    "ability": "History",
+    "dc": 13,
+    "revelation": "The barrows on these ridges were sealed with a warding word, and the battles fought along this line are remembered in three incompatible versions.",
+    "terrains": ["hills"],
+    "poiTypes": ["ruins", "dungeon"]
+  },
+  {
+    "id": "hills-passes-survival",
+    "ability": "Survival",
+    "dc": 11,
+    "revelation": "One ridge looks like another only to the careless — the windward slopes hold the last of the water, and the herder's paths cross the passes at the gentlest grade.",
+    "terrains": ["hills", "plains"],
+    "poiTypes": []
+  },
+  {
+    "id": "tundra-ice-survival",
+    "ability": "Survival",
+    "dc": 14,
+    "revelation": "The ice lies thickest over the moving water, and a whiteout swallows the horizon whole — the safe lane hugs the stone ridges where the wind never settles.",
+    "terrains": ["tundra"],
+    "poiTypes": []
+  },
+  {
+    "id": "tundra-game-nature",
+    "ability": "Nature",
+    "dc": 12,
+    "revelation": "The great herds still cross here at the turn of the season, and what follows them — the white predators, the hungrier ones — reads the same ground differently.",
+    "terrains": ["tundra"],
+    "poiTypes": []
+  },
+  {
+    "id": "plains-waystones-history",
+    "ability": "History",
+    "dc": 12,
+    "revelation": "The waystones mark an old trade road with a standard history — and the stretched ground between them remembers every army that ever marched this way.",
+    "terrains": ["plains"],
+    "poiTypes": ["landmark", "monolith"]
+  },
+  {
+    "id": "plains-signals-nature",
+    "ability": "Nature",
+    "dc": 11,
+    "revelation": "Grassland speaks in smoke and in herds — the open country reads a storm an hour early to anyone who watches the birds instead of the sky.",
+    "terrains": ["plains", "beach"],
+    "poiTypes": []
+  },
+  {
+    "id": "coastal-tides-survival",
+    "ability": "Survival",
+    "dc": 12,
+    "revelation": "The tide cut-off at the headland is real, and the shore paths shift with every winter storm — the fisherfolk know the stones that stay above water.",
+    "terrains": ["beach"],
+    "poiTypes": ["shipwreck", "bridge"]
+  },
+  {
+    "id": "coastal-wrecks-history",
+    "ability": "History",
+    "dc": 13,
+    "revelation": "This coast is a graveyard with good anchorage — the wrecks run from three empires, and the salvage laws they died by are still posted, ironically, at the crossroads.",
+    "terrains": ["beach", "water"],
+    "poiTypes": ["shipwreck"]
+  },
+  {
+    "id": "crossing-currents-survival",
+    "ability": "Survival",
+    "dc": 13,
+    "revelation": "Every crossing has a seam — the current that narrows and quickens, and the far bank that looks the same but isn't. Ferries know it; so can a careful reader of the water.",
+    "terrains": ["water"],
+    "poiTypes": ["bridge"]
+  },
+  {
+    "id": "crossing-weather-nature",
+    "ability": "Nature",
+    "dc": 12,
+    "revelation": "The squalls that form over this water run with the evening heat — a crossing made at dawn makes the far shore by noon, the same crossing made at dusk makes a story.",
+    "terrains": ["water"],
+    "poiTypes": []
+  },
+  {
+    "id": "old-places-history",
+    "ability": "History",
+    "dc": 14,
+    "revelation": "This corridor was cut through older works than the ones that stand — the masons' marks don't match, and what the ground was used for before is best left under inquiry.",
+    "terrains": [],
+    "poiTypes": ["dungeon", "ruins", "cavern"]
+  },
+  {
+    "id": "old-places-religion",
+    "ability": "Religion",
+    "dc": 15,
+    "revelation": "The deep places were consecration-ground turned inside out — the wards hold, but they hold outward, and whatever they keep down there remembers being let in.",
+    "terrains": [],
+    "poiTypes": ["dungeon", "cavern", "portal"]
+  },
+  {
+    "id": "old-places-arcana",
+    "ability": "Arcana",
+    "dc": 15,
+    "revelation": "There is old magic in the stonework — not the kind that sleeps, the kind that waits, and it reads the party's spellcraft the way a trap reads a footstep.",
+    "terrains": [],
+    "poiTypes": ["portal", "monolith", "cavern"]
+  },
+  {
+    "id": "settlement-roads-history",
+    "ability": "History",
+    "dc": 12,
+    "revelation": "The towns on this road keep their own law and their own grudges — the toll is customary, the curfew is real, and the road's maintenance has been someone else's problem for a generation.",
+    "terrains": [],
+    "poiTypes": ["city", "settlement"]
+  },
+  {
+    "id": "settlement-customs-survival",
+    "ability": "Survival",
+    "dc": 11,
+    "revelation": "Where the farms cluster, the crossroads keep inn-and-market rhythm — water, fodder, and a rumor board within a day's march, if the party travels like customers and not like conquerors.",
+    "terrains": [],
+    "poiTypes": ["farm", "settlement", "camp"]
+  },
+  {
+    "id": "held-lands-history",
+    "ability": "History",
+    "dc": 13,
+    "revelation": "Whoever holds the towers on this march holds the road with them — the garrisons turn over with the season's pay, and the last captain who let travelers pass unmolested is a byword.",
+    "terrains": [],
+    "poiTypes": ["outpost", "tower"]
+  },
+  {
+    "id": "marked-ground-survival",
+    "ability": "Survival",
+    "dc": 13,
+    "revelation": "The marked ground earned its marks — the locals route around it by custom, and the custom is older than any map that records it.",
+    "terrains": [],
+    "poiTypes": ["hazard"]
+  },
+  {
+    "id": "lore-sites-religion",
+    "ability": "Religion",
+    "dc": 14,
+    "revelation": "The standing stones kept a calendar older than the kingdom — what was offered at the turn of each season is half-remembered, and the reminders that survived are not gentle.",
+    "terrains": [],
+    "poiTypes": ["loreSite", "monolith", "landmark"]
+  }
+]

@@ -116,6 +116,13 @@ function makeMapLoader(overrides = {}) {
         weather: WEATHER, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
+        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
+        // appends through appendJourneyTrail — the fixture must model the loader's
+        // real return shape or handleAdvance throws on a mocked hook.
+        journeyTrail: { visitedHexes: [], visitedPois: [] },
+        appendJourneyTrail: vi.fn(),
+        resetJourneyTrail: vi.fn(),
+        adoptJourneyTrailFromDoc: vi.fn(),
         // Set by the real loader's load path ONLY when the map FILE carries a
         // live trip — the adoption flag HexMap threads into the sync hook.
         resumedTripRef: { current: false },

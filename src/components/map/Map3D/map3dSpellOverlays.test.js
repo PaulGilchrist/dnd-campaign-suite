@@ -39,17 +39,22 @@ const makeOverlay = (overrides = {}) => ({
 
 // Each row: fixture overrides + every byte the builder must emit in local space
 // (+X east, +Z south, +Y up; ft x 8 = units; cones: apex at origin, opens +X).
+// `lit` marks the sphere lane (MeshLambertMaterial — the volume-shading fix,
+// map-visual-polish Phase 2 item 14); `rim` is the grounding line: the sphere
+// gets a floor ring (the 2D circle stroke's 3D twin), everything else the
+// EdgesGeometry outline.
 const SHAPE_CASES = [
     {
-        name: 'sphere (no outline, floor-centered)',
+        name: 'sphere (lit volume dome + base rim ring, floor-seated)',
         overlay: {},
         x: 100, z: -50,
         rotationY: 0,
         meshType: 'SphereGeometry',
-        params: { radius: 160 }, // 20 ft
-        bboxMin: [-160, -160, -160],
+        params: { radius: 160, thetaStart: 0, thetaLength: Math.PI / 2 }, // 20 ft, upper hemisphere
+        bboxMin: [-160, 0, -160],
         bboxMax: [160, 160, 160],
-        outline: false,
+        lit: true,
+        rim: 'ring',
     },
     {
         name: 'cylinder (floor to EFFECT_HEIGHT, outlined)',
@@ -60,7 +65,7 @@ const SHAPE_CASES = [
         params: { radiusTop: 160, radiusBottom: 160, height: 80 },
         bboxMin: [-160, 0, -160],
         bboxMax: [160, 80, 160],
-        outline: true,
+        rim: 'edges',
     },
     {
         name: 'cube (size^3 on floor, angle 90 -> rotation.y = -PI/2)',
@@ -71,7 +76,7 @@ const SHAPE_CASES = [
         params: { width: 120, height: 120, depth: 120 }, // 15 ft
         bboxMin: [-60, 0, -60],
         bboxMax: [60, 120, 60],
-        outline: true,
+        rim: 'edges',
     },
     {
         name: 'cone 60deg (apex at origin)',
@@ -82,7 +87,7 @@ const SHAPE_CASES = [
         params: { height: 480, radius: 277.12813 }, // 480 x tan(30deg)
         bboxMin: [0, -277.128, -277.128],
         bboxMax: [480, 277.128, 277.128],
-        outline: true,
+        rim: 'edges',
     },
     {
         name: 'cone 270deg (base radius capped at distance)',
@@ -93,7 +98,7 @@ const SHAPE_CASES = [
         params: { height: 480, radius: 480 },
         bboxMin: [0, -480, -480],
         bboxMax: [480, 480, 480],
-        outline: true,
+        rim: 'edges',
     },
     {
         name: 'cone 360deg (full cylinder fallback)',
@@ -104,7 +109,7 @@ const SHAPE_CASES = [
         params: { radiusTop: 480, radiusBottom: 480, height: 80 },
         bboxMin: [-480, 0, -480],
         bboxMax: [480, 80, 480],
-        outline: true,
+        rim: 'edges',
     },
     {
         name: 'line (beam along +X)',
@@ -115,14 +120,14 @@ const SHAPE_CASES = [
         params: { width: 480, height: 80, depth: 40 }, // 60 ft long, 5 ft wide
         bboxMin: [0, 0, -20],
         bboxMax: [480, 80, 20],
-        outline: true,
+        rim: 'edges',
     },
 ];
 
 describe('createOverlayGroup', () => {
     it.each(SHAPE_CASES)(
         'builds $name with exact geometry, material, outline, and group bytes',
-        ({ overlay, x, z, rotationY, meshType, params, bboxMin, bboxMax, outline }) => {
+        ({ overlay, x, z, rotationY, meshType, params, bboxMin, bboxMax, lit, rim }) => {
             const group = createOverlayGroup(THREE, makeOverlay(overlay), x, z);
 
             expect(group.position.toArray()).toEqual([x, 0, z]);
@@ -141,7 +146,7 @@ describe('createOverlayGroup', () => {
             bboxMax.forEach((v, i) => expect(max[i]).toBeCloseTo(v, 3));
 
             const material = mesh.material;
-            expect(material).toBeInstanceOf(THREE.MeshBasicMaterial);
+            expect(material).toBeInstanceOf(lit ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial);
             expectGoldenColor(material.color);
             expect(material.transparent).toBe(true);
             expect(material.opacity).toBeCloseTo(0.35);
@@ -149,17 +154,30 @@ describe('createOverlayGroup', () => {
             expect(material.depthWrite).toBe(false);
             expect(material.side).toBe(THREE.DoubleSide);
             expect(mesh.renderOrder).toBe(1001);
+            if (lit) {
+                // Volume shading: lit material + a self-glow so the dome reads
+                // in unlit dungeon corners.
+                expectGoldenColor(material.emissive);
+                expect(material.emissiveIntensity).toBeCloseTo(0.35);
+            }
 
-            if (outline) {
-                expect(group.children).toHaveLength(2);
-                const line = group.children[1];
-                expect(line).toBeInstanceOf(THREE.LineSegments);
-                expect(line.geometry.type).toBe('EdgesGeometry');
-                expectGoldenColor(line.material.color);
-                expect(line.material.opacity).toBeCloseTo(0.2);
-                expect(line.renderOrder).toBe(1002);
+            expect(group.children).toHaveLength(2);
+            const rimLine = group.children[1];
+            expectGoldenColor(rimLine.material.color);
+            expect(rimLine.material.opacity).toBeCloseTo(0.2);
+            expect(rimLine.renderOrder).toBe(1002);
+            if (rim === 'edges') {
+                expect(rimLine).toBeInstanceOf(THREE.LineSegments);
+                expect(rimLine.geometry.type).toBe('EdgesGeometry');
             } else {
-                expect(group.children).toHaveLength(1);
+                // Base ring: a flat circle on the floor at the dome radius.
+                expect(rimLine).toBeInstanceOf(THREE.Line);
+                rimLine.geometry.computeBoundingBox();
+                const rmin = rimLine.geometry.boundingBox.min.toArray();
+                const rmax = rimLine.geometry.boundingBox.max.toArray();
+                expect(rmin[1]).toBeCloseTo(0.5, 6);
+                expect(rmax[1]).toBeCloseTo(0.5, 6);
+                expect(rmax[0]).toBeCloseTo(160, 3);
             }
         }
     );

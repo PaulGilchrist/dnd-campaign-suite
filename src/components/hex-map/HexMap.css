@@ -909,6 +909,259 @@
     color: #fff;
 }
 
+/* ── Journey Route Choices (travel-route-choices plan) ────────
+   The travel panel is theme-agnostic DARK chrome (both themes), so these
+   cards carry the same hardcoded dark literals as the panel's own rows —
+   no light-theme token inversion here (NarrationControl.css's travel-panel
+   override law). Route hues mirror ROUTE_CANDIDATE_COLORS in
+   src/services/maps/travelRouteService.js (the SVG layer strokes with the
+   JS constant; the swatches read the data-color index) — keep the two in
+   step. No !important, no inline styles. */
+
+.travel-route-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0 2px;
+    border-top: 1px solid #3a3a3a;
+}
+
+.travel-route-picker-hint {
+    color: #9ab4cc;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    background: #262626;
+    border: 1px solid #444;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.travel-route-card-picker {
+    cursor: pointer;
+}
+
+.travel-route-card-picker:hover {
+    border-color: #666;
+    background: #2b2b2b;
+}
+
+.travel-route-card-committed {
+    border-color: #5a4a1a;
+}
+
+.travel-route-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.travel-route-swatch {
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    flex: 0 0 auto;
+}
+
+/* Mirror of ROUTE_CANDIDATE_COLORS ['#6ec6ff', '#b388ff', '#ff8a65']. */
+.travel-route-swatch[data-color="0"] {
+    background: #6ec6ff;
+}
+
+.travel-route-swatch[data-color="1"] {
+    background: #b388ff;
+}
+
+.travel-route-swatch[data-color="2"] {
+    background: #ff8a65;
+}
+
+.travel-route-name {
+    color: #eee;
+    font-size: 12px;
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+}
+
+.travel-route-stars {
+    display: inline-flex;
+    gap: 2px;
+    color: #FFD700;
+    font-size: 10px;
+    flex: 0 0 auto;
+}
+
+.travel-route-star-empty {
+    color: #555;
+}
+
+.travel-route-archetype {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.travel-route-archetype-label {
+    color: #8cf;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.travel-route-archetype-desc {
+    color: #999;
+    font-size: 10px;
+}
+
+.travel-route-stats {
+    display: flex;
+    gap: 12px;
+}
+
+.travel-route-stat {
+    color: #ccc;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.travel-route-stat i {
+    color: #888;
+    font-size: 10px;
+}
+
+.travel-route-hooks {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px dashed #3a3a3a;
+    padding-top: 5px;
+}
+
+.travel-route-hook {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.travel-route-hook-head {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+.travel-route-hook-head i {
+    color: #b388ff;
+    font-size: 10px;
+}
+
+.travel-route-hook-ability {
+    color: #ddd;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.travel-route-hook-dc {
+    color: #999;
+    font-size: 10px;
+}
+
+.travel-route-hook-roll {
+    background: #333;
+    border: 1px solid #555;
+    color: #aaa;
+    padding: 1px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.travel-route-hook-roll:hover {
+    background: #3d3d3d;
+    color: #eee;
+}
+
+.travel-route-hook-locked {
+    color: #777;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-hook-result {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.travel-route-hook-revelation {
+    color: #c9d7db;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-hook-effect {
+    color: #8ab;
+    font-size: 10px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+}
+
+.travel-route-hook-failed {
+    color: #b99;
+    font-size: 10px;
+    font-style: italic;
+}
+
+.travel-route-commit {
+    align-self: flex-start;
+    background: #2d5a2d;
+    border: 1px solid #3a8a3a;
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.travel-route-commit:hover {
+    background: #3a7a3a;
+}
+
+/* SVG candidate labels: constant on-screen size is the layer's inverse-zoom
+   fontSize; the halo keeps the name legible over any terrain (POILayer's
+   paint-order stroke law). */
+.travel-route-candidate-label {
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.65);
+    stroke-linejoin: round;
+    stroke-width: 3px;
+    pointer-events: none;
+}
+
+.travel-route-candidate-hit {
+    cursor: pointer;
+}
+
 /* ── Weather Overlay ──────────────────────────────────────── */
 
 .weather-overlay {
@@ -952,8 +1205,10 @@
 }
 
 .weather-extreme {
-    background: radial-gradient(ellipse at 50% 50%, rgba(230, 235, 245, 0.5) 0%, rgba(200, 215, 230, 0.25) 70%, transparent 100%);
-    animation: extremeSurge 3s ease-in-out infinite;
+    /* Directional blown tint (Phase 1 weather pass): a storm front sweeping
+       across the board, not the old centered fog-like wash. */
+    background: linear-gradient(100deg, rgba(235, 242, 252, 0.6) 0%, rgba(215, 228, 242, 0.4) 45%, rgba(235, 242, 252, 0.55) 100%);
+    animation: extremeSurge 2.2s ease-in-out infinite;
 }
 
 @keyframes fogPulse {
@@ -984,9 +1239,11 @@
     animation: rainFall linear infinite;
 }
 
+/* Phase 1 weather pass: constant wind slant on every drop — vertical-only
+   rain read as static noise, not weather. */
 @keyframes rainFall {
-    0% { transform: translateY(0); }
-    100% { transform: translateY(105vh); }
+    0% { transform: translateY(0) rotate(9deg); }
+    100% { transform: translateY(105vh) rotate(9deg); }
 }
 
 /* ── Snow ─────────────────────────────────────────────────── */
@@ -1046,8 +1303,10 @@
 .wind-line {
     position: absolute;
     left: -150px;
-    height: 2px;
-    background: linear-gradient(90deg, transparent 0%, rgba(210, 230, 200, 0.6) 30%, rgba(210, 230, 200, 0.7) 60%, transparent 100%);
+    height: 2.5px;
+    /* Phase 1 weather pass: bright near-white streaks — the old green-tinted
+       lines vanished on green terrain (the audit's illegibility finding). */
+    background: linear-gradient(90deg, transparent 0%, rgba(240, 248, 255, 0.7) 30%, rgba(240, 248, 255, 0.8) 60%, transparent 100%);
     border-radius: 1px;
     animation: windBlow linear infinite;
 }
@@ -1073,12 +1332,32 @@
     animation: lightningFlash ease-out infinite;
 }
 
+/* Phase 1 weather pass: the old flash window was ~12ms of an 8s cycle — a
+   still frame (or a glance) almost never caught it. Wider window, three peaks. */
 @keyframes lightningFlash {
-    0%, 95%, 100% { opacity: 0; }
-    95.15% { opacity: 0.85; }
-    95.3% { opacity: 0.3; }
-    95.45% { opacity: 0.65; }
-    95.6% { opacity: 0; }
+    0%, 94.5%, 100% { opacity: 0; }
+    94.8% { opacity: 0.9; }
+    95.0% { opacity: 0.35; }
+    95.3% { opacity: 0.8; }
+    95.6% { opacity: 0.5; }
+    96.2% { opacity: 0; }
+}
+
+/* ── Extreme — blizzard/sandstorm streaks (Phase 1 weather pass) ────────── */
+
+.extreme-streak {
+    position: absolute;
+    left: -240px;
+    height: 3px;
+    background: linear-gradient(90deg, transparent 0%, rgba(245, 250, 255, 0.85) 25%, rgba(245, 250, 255, 0.9) 60%, transparent 100%);
+    border-radius: 2px;
+    animation: extremeBlow linear infinite;
+}
+
+@keyframes extremeBlow {
+    0% { transform: translateX(0) translateY(0); }
+    50% { transform: translateX(60vw) translateY(14px); }
+    100% { transform: translateX(calc(100vw + 440px)) translateY(0); }
 }
 
 /* ── Event Frequency ─────────────────────────────────────── */
@@ -1130,6 +1409,40 @@
     background: #8a5a3a;
     border-color: #b87a4a;
     color: #fff;
+}
+
+/* Travel-events-expansion plan §4: the GM-only Provoke Event button + the
+   per-campaign dedupe ledger row (same dark-chrome Events-row family). */
+.travel-provoke-btn {
+    background: #5a3a1a;
+    border: 1px solid #8a6a2a;
+    color: #ffd700;
+    padding: 3px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s;
+}
+
+.travel-provoke-btn:hover:not(:disabled) {
+    background: #7a4a2a;
+}
+
+.travel-provoke-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.travel-events-ledger {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #777;
+    font-size: 10px;
+    white-space: nowrap;
 }
 
 /* ── Event Dialog ────────────────────────────────────────── */
@@ -1370,6 +1683,433 @@
     opacity: 0.8;
 }
 
+/* ── Travel challenge modal (travel-events-expansion plan §1) ──────────────
+   The shared skill-challenge resolution surface (rides travel-activeChallenge
+   on every device). Dark chrome throughout — the travel panel's theme-agnostic
+   dark law (the modal is a sibling surface; the board behind it dims like the
+   event dialog's overlay). Phone-friendly by construction: max-width/max-height
+   + internal scroll, so the 390px screenshot leg needs no extra breakpoint. */
+
+.travel-challenge-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.66);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 32;
+    padding: 12px;
+}
+
+.travel-challenge-modal {
+    background: #1e1e1e;
+    border: 1px solid #b388ff;
+    border-radius: 10px;
+    width: 560px;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+}
+
+.travel-challenge-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    background: #2a2a2a;
+    border-left: 4px solid #b388ff;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-kind-icon {
+    font-size: 22px;
+    width: 32px;
+    text-align: center;
+    color: #b388ff;
+}
+
+.travel-challenge-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.travel-challenge-kind-label {
+    font-size: 10px;
+    color: #999;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.travel-challenge-source {
+    color: #ffd700;
+}
+
+.travel-challenge-title {
+    font-size: 16px;
+    color: #e0e0e0;
+    font-weight: 600;
+}
+
+.travel-challenge-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.travel-challenge-description {
+    color: #ccc;
+    font-size: 13px;
+    line-height: 1.5;
+    margin: 0 0 10px 0;
+}
+
+.travel-challenge-granted {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    background: #1f2733;
+    border: 1px solid #34445a;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 0 0 10px 0;
+    color: #9ab4cc;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.travel-challenge-granted .fa-circle-info {
+    margin-top: 2px;
+}
+
+.travel-challenge-tally {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+}
+
+.travel-challenge-tally-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.travel-challenge-tally-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    width: 72px;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-tally-success {
+    color: #6a6;
+}
+
+.travel-challenge-tally-fail {
+    color: #d66;
+}
+
+.travel-challenge-pips {
+    display: flex;
+    gap: 4px;
+    flex: 1 1 auto;
+}
+
+.travel-challenge-pip {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid #555;
+    background: transparent;
+}
+
+.travel-challenge-pip-success.filled {
+    background: #4a4;
+    border-color: #6a6;
+}
+
+.travel-challenge-pip-fail.filled {
+    background: #a44;
+    border-color: #d66;
+}
+
+.travel-challenge-tally-count {
+    font-size: 12px;
+    color: #aaa;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.travel-challenge-outcome {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    font-size: 12px;
+}
+
+.travel-challenge-outcome-success {
+    background: #1c2a1c;
+    border: 1px solid #3a6a3a;
+}
+
+.travel-challenge-outcome-partial {
+    background: #2a2416;
+    border: 1px solid #6a5a2a;
+}
+
+.travel-challenge-outcome-fail {
+    background: #2a1c1c;
+    border: 1px solid #6a3a3a;
+}
+
+.travel-challenge-outcome-label {
+    font-weight: 600;
+    color: #e0e0e0;
+}
+
+.travel-challenge-outcome-effects {
+    color: #bbb;
+}
+
+.travel-challenge-outcome-waiting {
+    color: #999;
+    font-style: italic;
+}
+
+.travel-challenge-approaches {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.travel-challenge-approach {
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.travel-challenge-approach-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.travel-challenge-approach-label {
+    color: #ddd;
+    font-size: 13px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.travel-challenge-approach-dc {
+    color: #9ab4cc;
+    font-size: 11px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.travel-challenge-roll {
+    padding: 5px 12px;
+    border-radius: 5px;
+    border: 1px solid #8a6a2a;
+    background: #5a3a1a;
+    color: #ffd700;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    transition: all 0.15s;
+}
+
+.travel-challenge-roll:hover:not(:disabled) {
+    background: #7a4a2a;
+}
+
+.travel-challenge-roll:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.travel-challenge-attempts {
+    list-style: none;
+    margin: 8px 0 0 0;
+    padding: 6px 0 0 0;
+    border-top: 1px solid #333;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.travel-challenge-attempt {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12px;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-attempt-character {
+    color: #6ec6ff;
+    font-weight: 600;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-attempt-math {
+    color: #ccc;
+    font-variant-numeric: tabular-nums;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-attempt-result {
+    flex: 0 0 auto;
+    font-weight: 600;
+}
+
+.travel-challenge-attempt.success .travel-challenge-attempt-result {
+    color: #6a6;
+}
+
+.travel-challenge-attempt.failure .travel-challenge-attempt-result {
+    color: #d66;
+}
+
+.travel-challenge-attempt-text {
+    color: #999;
+    font-style: italic;
+    flex: 1 1 100%;
+}
+
+.travel-challenge-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid #333;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-roller {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9ab4cc;
+    font-size: 12px;
+}
+
+.travel-challenge-roller strong {
+    color: #e0e0e0;
+}
+
+.travel-challenge-roller-select select {
+    background: #2a2a2a;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 12px;
+}
+
+.travel-challenge-roller-empty {
+    color: #999;
+    font-size: 12px;
+    font-style: italic;
+}
+
+.travel-challenge-terrain {
+    color: #777;
+    font-size: 11px;
+    font-style: italic;
+}
+
+.travel-challenge-adjudicate {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid #333;
+    background: #242424;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-adjudicate-label {
+    color: #999;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    flex: 0 0 auto;
+}
+
+.travel-challenge-resolve {
+    padding: 6px 12px;
+    border-radius: 5px;
+    border: 1px solid #555;
+    background: #333;
+    color: #ddd;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+}
+
+.travel-challenge-resolve-success:hover {
+    background: #2d5a2d;
+    border-color: #3a8a3a;
+}
+
+.travel-challenge-resolve-partial:hover {
+    background: #5a4a1a;
+    border-color: #8a7a2a;
+}
+
+.travel-challenge-resolve-fail:hover {
+    background: #5a2d2d;
+    border-color: #8a3a3a;
+}
+
+/* The determined outcome's button is the CONFIRM press — highlighted so the
+   GM's next click is the obvious one (override stays one click away). */
+.travel-challenge-resolve.ready {
+    border-width: 2px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.travel-challenge-resolve-success.ready {
+    background: #2d5a2d;
+    border-color: #4aba4a;
+}
+
+.travel-challenge-resolve-partial.ready {
+    background: #5a4a1a;
+    border-color: #baaa4a;
+}
+
+.travel-challenge-resolve-fail.ready {
+    background: #5a2d2d;
+    border-color: #ba4a4a;
+}
+
 /* ── Road Layer ──────────────────────────────────────────── */
 
 .road-layer {
@@ -1445,6 +2185,7 @@
     .poi-panel,
     .travel-panel,
     .travel-toast,
+    .travel-route-candidates-layer,
     .event-dialog-overlay {
         display: none;
     }
@@ -1479,4 +2220,664 @@
 
 .hex-map .hex-map-keyboard-hint .hex-map-hint-pan-pinned {
     opacity: 0.4;
+}
+
+/* ── POI name label law (map-visual-polish Phase 1) ────────────────────────
+   Theme-aware halo via paint-order stroke (replaces the old inline textShadow
+   style); font-size and halo width are set per-zoom by POILayer so the label
+   keeps a constant on-screen size. Light theme flips to dark ink on a light
+   halo — white-on-pale terrain was the audit's illegibility finding. */
+.poi-label {
+    fill: #ffffff;
+    stroke: rgba(0, 0, 0, 0.62);
+    paint-order: stroke;
+    stroke-linejoin: round;
+    font-weight: bold;
+    pointer-events: none;
+}
+
+[data-theme="light"] .poi-label {
+    fill: #23262b;
+    stroke: rgba(255, 255, 255, 0.7);
+}
+
+/* ── Map story weave (map-campaign-weave plan) ─────────────────────────────
+   Journey-trail breadcrumbs, the big-picture summary chip, the read-only POI
+   popover and the GM bind editor. Chrome law: the popover card + bind modal
+   are ALWAYS-DARK surfaces on both themes (the travel panel / challenge
+   modal theme-agnostic precedent — their light screenshots show dark chrome
+   over light terrain by design); the trail dots and summary chip sit ON the
+   map and carry theme-aware faces like .poi-label. Quest pins paint their own
+   status fills (QuestStatusPill.css ink tones) and need no theme variant. */
+
+/* Journey-so-far trail: muted amber-brown breadcrumbs — distinct from the
+   active trip path's bright gold line (TravelPathLayer). */
+.journey-trail-dot {
+    fill: #c9a86a;
+    fill-opacity: 0.6;
+    stroke: rgba(0, 0, 0, 0.35);
+    stroke-width: 0.5;
+}
+
+[data-theme="light"] .journey-trail-dot {
+    fill: #a8854a;
+    stroke: rgba(255, 255, 255, 0.45);
+}
+
+/* Big-picture summary chip — top-center of the canvas while the atlas mode
+   is on; every origin reads the count, the GM additionally gets Reset.
+   `width: max-content` defeats the absolute-positioning shrink-to-fit (with
+   left:50% the available width is half the canvas, which wrapped the count
+   into a four-line column at 390px — live-caught 2026-12-10); max-width is
+   the safety net for narrow containers. */
+.journey-trail-summary {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 24px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(20, 20, 24, 0.88);
+    border: 1px solid #4a4a52;
+    border-radius: 16px;
+    padding: 6px 14px;
+    color: #d8d4c8;
+    font-size: 12px;
+    z-index: 24;
+}
+
+[data-theme="light"] .journey-trail-summary {
+    background: rgba(250, 248, 240, 0.92);
+    border-color: #c9c2b2;
+    color: #4a4438;
+}
+
+.journey-trail-summary .fa-shoe-prints {
+    color: #c9a86a;
+}
+
+.journey-trail-reset {
+    background: transparent;
+    border: 1px solid #6a5a3a;
+    border-radius: 10px;
+    color: #e8c87a;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.journey-trail-reset:hover {
+    background: rgba(201, 168, 106, 0.18);
+}
+
+[data-theme="light"] .journey-trail-reset {
+    border-color: #b09a6a;
+    color: #7a5c22;
+}
+
+/* ── POI story popover (read-only, every origin) ────────────────────────── */
+
+.poi-popover {
+    position: absolute;
+    width: 300px;
+    max-width: calc(100% - 16px);
+    max-height: 70%;
+    display: flex;
+    flex-direction: column;
+    background: #1e1e1e;
+    border: 1px solid #4d8f86;
+    border-radius: 10px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+    z-index: 25;
+}
+
+.poi-popover-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #2a2a2a;
+    border-left: 4px solid #5ec8b8;
+    flex: 0 0 auto;
+}
+
+.poi-popover-type {
+    font-size: 10px;
+    color: #8be0d4;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+.poi-popover-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #e0e0e0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-popover-close {
+    flex: 0 0 auto;
+    background: transparent;
+    border: none;
+    color: #999;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 2px 4px;
+}
+
+.poi-popover-close:hover {
+    color: #e0e0e0;
+}
+
+.poi-popover-body {
+    padding: 4px 0;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.poi-popover-section {
+    padding: 8px 12px;
+    border-bottom: 1px solid #333;
+}
+
+.poi-popover-section:last-child {
+    border-bottom: none;
+}
+
+.poi-popover-section-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.poi-popover-settlement-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f0ead8;
+}
+
+.poi-popover-size-badge {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #8be0d4;
+    border: 1px solid rgba(94, 200, 184, 0.5);
+    border-radius: 8px;
+    padding: 1px 6px;
+    white-space: nowrap;
+}
+
+.poi-popover-blurb {
+    color: #ccc;
+    font-size: 12px;
+    line-height: 1.45;
+    font-style: italic;
+    margin: 0 0 6px 0;
+}
+
+.poi-popover-fact {
+    color: #b8b8b8;
+    font-size: 12px;
+    margin: 0 0 4px 0;
+}
+
+.poi-popover-fact span {
+    color: #8a8a8a;
+    text-transform: uppercase;
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    margin-right: 4px;
+}
+
+.poi-popover-fact .fa-store {
+    color: #8be0d4;
+    margin-right: 4px;
+}
+
+.poi-popover-rumor {
+    color: #d8c8a0;
+    font-size: 12px;
+    font-style: italic;
+    margin: 4px 0 0 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.poi-popover-rumor .fa-comment-dots {
+    margin-right: 4px;
+    color: #d8c8a0;
+}
+
+.poi-popover-deeplink {
+    margin-top: 8px;
+    background: transparent;
+    border: 1px solid #4d8f86;
+    border-radius: 6px;
+    color: #8be0d4;
+    font-size: 11px;
+    padding: 4px 10px;
+    cursor: pointer;
+}
+
+.poi-popover-deeplink:hover {
+    background: rgba(94, 200, 184, 0.12);
+}
+
+.poi-popover-quest {
+    margin-bottom: 8px;
+}
+
+.poi-popover-quest:last-child {
+    margin-bottom: 0;
+}
+
+.poi-popover-quest-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.poi-popover-quest-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e0e0e0;
+}
+
+.poi-popover-quest-objective {
+    color: #b8b8b8;
+    font-size: 12px;
+    line-height: 1.4;
+    margin: 0 0 2px 0;
+}
+
+.poi-popover-quest-reward {
+    color: #d8c8a0;
+    font-size: 11px;
+    margin: 0;
+}
+
+.poi-popover-quest-reward span {
+    color: #8a8a8a;
+    text-transform: uppercase;
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    margin-right: 4px;
+}
+
+.poi-popover-section-label {
+    display: block;
+    font-size: 10px;
+    color: #8a8a8a;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+}
+
+.poi-popover-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+
+/* The chips ride CreatureBadge's 0.55em scale — bump the wrapper's base so
+    the card's chips read at popover size (badge geometry untouched). */
+.poi-popover-chips .creature-badge {
+    font-size: 0.68em;
+}
+
+.poi-popover-enter {
+    display: block;
+    width: calc(100% - 24px);
+    margin: 8px 12px;
+    background: rgba(255, 215, 0, 0.12);
+    border: 1px solid rgba(255, 215, 0, 0.55);
+    border-radius: 6px;
+    color: #ffd700;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    cursor: pointer;
+}
+
+.poi-popover-enter:hover {
+    background: rgba(255, 215, 0, 0.22);
+}
+
+.poi-popover-empty {
+    color: #8a8a8a;
+    font-size: 12px;
+    font-style: italic;
+    padding: 8px 12px;
+    margin: 0;
+}
+
+/* ── POI bind editor (GM only) ──────────────────────────────────────────── */
+
+.poi-bind-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.66);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 33;
+    padding: 12px;
+}
+
+.poi-bind-modal {
+    background: #1e1e1e;
+    border: 1px solid #5ec8b8;
+    border-radius: 10px;
+    width: 520px;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+}
+
+.poi-bind-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: #2a2a2a;
+    border-left: 4px solid #5ec8b8;
+    flex: 0 0 auto;
+}
+
+.poi-bind-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.poi-bind-kind {
+    font-size: 10px;
+    color: #999;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.poi-bind-kind .fa-link {
+    color: #8be0d4;
+}
+
+.poi-bind-title {
+    font-size: 16px;
+    color: #e0e0e0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-bind-close {
+    flex: 0 0 auto;
+    background: transparent;
+    border: none;
+    color: #999;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 2px 4px;
+}
+
+.poi-bind-close:hover {
+    color: #e0e0e0;
+}
+
+.poi-bind-body {
+    padding: 10px 16px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.poi-bind-loading {
+    color: #999;
+    font-size: 12px;
+    font-style: italic;
+    margin: 0;
+}
+
+.poi-bind-section {
+    margin-bottom: 14px;
+}
+
+.poi-bind-section-title {
+    display: block;
+    font-size: 10px;
+    color: #8be0d4;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+}
+
+.poi-bind-current {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: #ccc;
+    font-size: 12px;
+    margin-bottom: 6px;
+}
+
+.poi-bind-unbind {
+    background: transparent;
+    border: 1px solid #7a4a4a;
+    border-radius: 6px;
+    color: #e08a8a;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.poi-bind-unbind:hover {
+    background: rgba(224, 138, 138, 0.12);
+}
+
+.poi-bind-name-match {
+    display: block;
+    width: 100%;
+    margin-bottom: 6px;
+    background: rgba(255, 215, 0, 0.1);
+    border: 1px solid rgba(255, 215, 0, 0.5);
+    border-radius: 6px;
+    color: #ffd700;
+    font-size: 12px;
+    padding: 6px 10px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.poi-bind-name-match:hover {
+    background: rgba(255, 215, 0, 0.2);
+}
+
+.poi-bind-search {
+    width: 100%;
+    box-sizing: border-box;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    color: #e0e0e0;
+    font-size: 12px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+}
+
+.poi-bind-search:focus {
+    outline: none;
+    border-color: #5ec8b8;
+}
+
+.poi-bind-list {
+    max-height: 132px;
+    overflow-y: auto;
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.poi-bind-empty {
+    color: #8a8a8a;
+    font-size: 11px;
+    font-style: italic;
+    padding: 4px 6px;
+}
+
+.poi-bind-pick {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: #ccc;
+    font-size: 12px;
+    padding: 4px 8px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.poi-bind-pick:hover {
+    background: #2f2f2f;
+}
+
+.poi-bind-pick.selected {
+    border-color: #5ec8b8;
+    background: rgba(94, 200, 184, 0.12);
+    color: #8be0d4;
+}
+
+.poi-bind-pick-meta {
+    color: #8a8a8a;
+    font-size: 10px;
+    text-transform: capitalize;
+}
+
+.poi-bind-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    color: #ccc;
+    font-size: 12px;
+}
+
+.poi-bind-check:hover {
+    background: #2f2f2f;
+}
+
+.poi-bind-check input {
+    accent-color: #5ec8b8;
+    cursor: pointer;
+}
+
+.poi-bind-check-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-bind-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    background: #2a2a2a;
+    border-top: 1px solid #3a3a3a;
+    flex: 0 0 auto;
+}
+
+.poi-bind-cancel {
+    background: transparent;
+    border: 1px solid #4a4a4a;
+    border-radius: 6px;
+    color: #b8b8b8;
+    font-size: 12px;
+    padding: 6px 14px;
+    cursor: pointer;
+}
+
+.poi-bind-cancel:hover {
+    background: #333;
+}
+
+.poi-bind-apply {
+    background: rgba(94, 200, 184, 0.15);
+    border: 1px solid #5ec8b8;
+    border-radius: 6px;
+    color: #8be0d4;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 14px;
+    cursor: pointer;
+}
+
+.poi-bind-apply:hover {
+    background: rgba(94, 200, 184, 0.28);
+}
+
+/* Narrow-screen map chrome (map-visual-polish Phase 1, step 4) ─────────────
+   At 390px the toolbar overflowed off-screen (3D/print/zoom unreachable),
+   the map title wrapped to three lines, and the keyboard-hint chip burned two
+   rows of vertical space. Fixes: the toolbar wraps onto multiple rows with
+   tightened buttons; the title truncates with an ellipsis instead of wrapping
+   (min-width:0 lets the flex item shrink); the hint chip hides — phones have
+   no keyboard, so it advertises nothing usable.
+   MUST stay at END OF FILE: the hint chip's base rule (display:flex) sits
+   further down with equal specificity, and source order decides ties. */
+@media (max-width: 700px) {
+    .hex-map-toolbar {
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px;
+    }
+
+    .hex-map-toolbar button {
+        padding: 6px 8px;
+        font-size: 12px;
+    }
+
+    .hex-map-title {
+        /* Own row next to the back button (basis leaves room for it), so the
+           map name keeps identity on phones instead of shrinking to zero. */
+        flex: 1 1 calc(100% - 52px);
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-left: 4px;
+    }
+
+    .hex-map .hex-map-keyboard-hint {
+        display: none;
+    }
 }

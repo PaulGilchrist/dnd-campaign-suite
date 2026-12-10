@@ -168,6 +168,19 @@ function PlacedItems({
         );
         return (
             <g key={item.id} className="placed-item" title={placedItemLabel(item)}>
+                {/* Contact shadow — the grounding law's indoor twin (the POI
+                    layer's radial pool): a feathered dark halo behind the
+                    sprite so the prop sits ON the floor material instead of
+                    floating over it (audit item 15: furniture floated). */}
+                <ellipse
+                    cx={g.cx}
+                    cy={g.cy}
+                    rx={Math.max(g.bw, g.bh) * 0.58}
+                    ry={Math.max(g.bw, g.bh) * 0.46}
+                    fill="url(#item-contact-shadow)"
+                    opacity={itemOpacity(item)}
+                    pointerEvents="none"
+                />
                 {visual}
                 {isHidden(item) && hiddenRing(g.cx, g.cy, g.boxW + 8, g.boxH + 8, opts.circle || opts.circleHl)}
                 {isLocalhost && dragChrome}
@@ -393,6 +406,15 @@ function PlacedItems({
 
     return (
         <>
+            {/* Contact-shadow pool for every placed prop (renderProp) — one
+                shared gradient, the indoor twin of POILayer's poi-contact-shadow. */}
+            <defs>
+                <radialGradient id="item-contact-shadow">
+                    <stop offset="0%" stopColor="rgba(0,0,0,0.34)" />
+                    <stop offset="65%" stopColor="rgba(0,0,0,0.15)" />
+                    <stop offset="100%" stopColor="rgba(0,0,0,0)" />
+                </radialGradient>
+            </defs>
             {renderItems('altar', i => renderProp(i, propRenderers.altar))}
             {renderItems('arrowSlitWall', i => renderProp(i, propRenderers.arrowSlitWall))}
             {renderItems('barrel', i => renderProp(i, propRenderers.barrel))}

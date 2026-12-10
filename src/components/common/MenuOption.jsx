@@ -12,7 +12,7 @@
 // reaches onActivate); menu-level Escape DISMISS is the host menu's job
 // (modal-family law from 3f41dc16b: dismiss routes to the plain close
 // handler, never activating the focused option).
-function MenuOption({ x, y, fill, fontSize = '11', className = 'menu-option', onActivate, children }) {
+function MenuOption({ x, y, fill, fontSize = '11', className = 'menu-option', testId, onActivate, children }) {
     const handleKeyDown = (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -21,7 +21,7 @@ function MenuOption({ x, y, fill, fontSize = '11', className = 'menu-option', on
         }
     };
     return (
-        <g role="menuitem" tabIndex={0} className="menu-option-item" onKeyDown={handleKeyDown}>
+        <g role="menuitem" tabIndex={0} className="menu-option-item" data-testid={testId} onKeyDown={handleKeyDown}>
             <text x={x} y={y} fill={fill} fontSize={fontSize} className={className} onClick={onActivate}>
                 {children}
             </text>

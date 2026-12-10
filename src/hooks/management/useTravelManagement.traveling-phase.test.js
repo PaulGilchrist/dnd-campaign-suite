@@ -30,8 +30,28 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
+
+// Travel-events-expansion: the fire lane's event SOURCE is the pool picker
+// (pickTravelEvent); mock it to the legacy fixture (everything else in
+// travelEventPool stays REAL). The dataLoader mock keeps the lanes hook's
+// mount pool warm-up from fetching.
+vi.mock('../../services/campaign/travelEventPool.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    pickTravelEvent: vi.fn(() => ({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false })),
+  };
+});
+
+vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    loadTravelEvents: vi.fn(() => Promise.resolve([])),
+    loadTravelChallenges: vi.fn(() => Promise.resolve([])),
+  };
+});
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),

@@ -220,3 +220,106 @@ describe('POST /ai/narrate — the ephemeral law + sanitizing', () => {
         expect(fetchFn).toHaveBeenCalledTimes(events.length);
     });
 });
+
+// Travel narration lane (travel-narration plan §2) — the travel descriptor
+// kinds join the SAME allowlist, validators, and ephemeral law; the prompt
+// picks the road-worn chronicler system for them and the combat narrator
+// stays byte-identical for combat types.
+describe('POST /ai/narrate — the travel family (validation + facts)', () => {
+    beforeEach(() => { setStore(CFG); stubModel('The road wears on.'); });
+
+    const userMessageOf = (fetchFn, callIndex = -1) => {
+        const sentBody = JSON.parse(fetchFn.mock.calls.at(callIndex)[1].body);
+        return {
+            user: sentBody.messages.find((m) => m.role === 'user').content,
+            system: sentBody.messages.find((m) => m.role === 'system').content,
+        };
+    };
+
+    it('every travel type reaches the model with its facts', async () => {
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'The road wears on.' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        const events = [
+            { type: 'advance', terrain: 'plains' },
+            { type: 'advance' },
+            { type: 'terrain', terrain: 'forest', fromTerrain: 'plains' },
+            { type: 'weather', weather: 'Extreme' },
+            { type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Wolves on the Hunt', terrain: 'forest' },
+            { type: 'event', phase: 'accepted', eventTitle: 'Travelling Merchant' },
+            { type: 'route', routeName: 'High Pass' },
+            { type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' },
+            { type: 'challenge', phase: 'resolved' },
+            { type: 'camp', terrain: 'plains', weather: 'Clear' },
+            { type: 'arrival', terrain: 'plains' },
+        ];
+        for (const event of events) {
+            const res = await post(createTestApp(), { event });
+            expect(res.status).toBe(200);
+            expect(res.body.ok).toBe(true);
+        }
+        expect(fetchFn).toHaveBeenCalledTimes(events.length);
+        // Spot-check the facts legs the chronicler receives.
+        expect(userMessageOf(fetchFn, 2).user).toContain('New terrain: forest');
+        expect(userMessageOf(fetchFn, 2).user).toContain('Previous terrain: plains');
+        expect(userMessageOf(fetchFn, 4).user).toContain('travel event triggered');
+        expect(userMessageOf(fetchFn, 4).user).toContain('Title: Wolves on the Hunt');
+        expect(userMessageOf(fetchFn, 6).user).toContain('Route: High Pass');
+        expect(userMessageOf(fetchFn, 9).user).toContain('Event: camp');
+    });
+
+    it('travel events get the road-worn chronicler system; combat keeps the Phase 1 narrator', async () => {
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'x' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        await post(createTestApp(), { event: { type: 'terrain', terrain: 'forest' } });
+        expect(userMessageOf(fetchFn).system).toContain('road-worn chronicler');
+        expect(userMessageOf(fetchFn).system).toContain('Never mention dice');
+        await post(createTestApp(), { event: { type: 'round', round: 1 } });
+        expect(userMessageOf(fetchFn).system).toContain('narrator of a D&D combat tracker');
+    });
+
+    it('terrain without the new terrain ⇒ 400 (a terrain change says WHAT changed)', async () => {
+        const res = await post(createTestApp(), { event: { type: 'terrain' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('event with a phase outside triggered/accepted ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'event', phase: 'resolved' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('challenge with a phase outside opened/resolved ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'challenge', phase: 'skipped' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('route without routeName ⇒ 400', async () => {
+        const res = await post(createTestApp(), { event: { type: 'route' } });
+        expect(res.status).toBe(400);
+    });
+
+    it('oversized travel name (>120 chars) ⇒ 400 — never silently truncated', async () => {
+        const res = await post(createTestApp(), { event: { type: 'route', routeName: 'x'.repeat(121) } });
+        expect(res.status).toBe(400);
+    });
+
+    it('unknown extra fields on travel events are dropped (no-legacy law)', async () => {
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'x' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        const res = await post(createTestApp(), {
+            event: { type: 'camp', terrain: 'plains', weather: 'Clear', injected: 'evil' },
+        });
+        expect(res.status).toBe(200);
+        expect(JSON.stringify(fetchFn.mock.calls[0][1].body)).not.toContain('evil');
+    });
+
+    it('travel narration is EPHEMERAL too — zero log rows written', async () => {
+        await post(createTestApp(), { event: { type: 'arrival', terrain: 'plains' } });
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('AI-off campaigns 403 travel events for EVERY origin (the hard gate is type-blind)', async () => {
+        setStore({ ...CFG, mode: 'off' });
+        const res = await post(createTestApp(), { event: { type: 'advance', terrain: 'plains' } }, { Host: '192.168.0.44:5173' });
+        expect(res.status).toBe(403);
+    });
+});

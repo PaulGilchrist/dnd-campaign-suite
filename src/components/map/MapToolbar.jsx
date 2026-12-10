@@ -1,5 +1,6 @@
 import * as mapsService from '../../services/maps/mapsService.js';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
+import { FLOOR_STYLES } from '../../config/floorStyles.js';
 import SpellOverlayControls from './SpellOverlayControls.jsx';
 import { OverlayShape } from '../../models/SpellOverlay.js';
 
@@ -97,6 +98,49 @@ const LightingToggle = ({ isLocalhost, active, onToggle }) =>
 // MapDeactivatedHint for the toolbar's complexity cap. NOT localhost-gated:
 // the legend is per-client view state (Map.jsx local useState, zero server
 // traffic), so every origin toggles its own.
+// GM-only document controls (map-visual-polish Phase 3, audit item 15 +
+// owner ruling): grid size + the authored floorStyle picker (rides the same
+// autosave PUT as every other map-doc edit). Extracted as ONE component to
+// keep the toolbar host under the eslint complexity cap; visitors and the
+// outdoor lane render neither control.
+const MapDocControls = ({ isLocalhost, gridSize, setGridSize, floorStyle, onFloorStyleChange }) => {
+    if (!isLocalhost) return null;
+    return (
+        <>
+            <label className="grid-size-label no-print">
+                Grid Size&nbsp;&nbsp;
+                <input
+                    type="number"
+                    min="5"
+                    max="100"
+                    value={gridSize}
+                    onChange={(e) => setGridSize(Number(e.target.value))}
+                    className="grid-size-input"
+                />
+            </label>
+            {onFloorStyleChange && (
+                <label className="grid-size-label no-print">
+                    Floor&nbsp;&nbsp;
+                    <select
+                        className="grid-size-input"
+                        value={floorStyle || ''}
+                        onChange={(e) => onFloorStyleChange(e.target.value)}
+                        aria-label="Floor style"
+                        title="Indoor floor material — map content; Theme default follows the board theme"
+                    >
+                        <option value="">Theme default</option>
+                        {FLOOR_STYLES.map((style) => (
+                            <option key={style} value={style}>
+                                {style[0].toUpperCase() + style.slice(1)}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
+        </>
+    );
+};
+
 const CoordsModeToggle = ({ active, onToggle }) => (
     <button
         className={active ? 'active' : ''}
@@ -150,6 +194,10 @@ const MapToolbar = ({
     // lastKnownMode — no handler means no button.
     lightingMode,
     onToggleLighting,
+    // GM-only floor material picker (audit item 15): the authored floorStyle
+    // doc field; no handler means no control (visitor/outdoor lanes untouched).
+    floorStyle,
+    onFloorStyleChange,
 }) => {
     const {
         spellMode,
@@ -205,19 +253,13 @@ const MapToolbar = ({
                 )}
                 <h4>{displayName || mapsService.formatMapName(mapName) || 'Map'}</h4>
                 <MapDeactivatedHint mapIsActive={mapIsActive} onViewNewMap={onViewNewMap} />
-                {isLocalhost && (
-                    <label className="grid-size-label no-print">
-                        Grid Size&nbsp;&nbsp;
-                        <input
-                            type="number"
-                            min="5"
-                            max="100"
-                            value={gridSize}
-                            onChange={(e) => setGridSize(Number(e.target.value))}
-                            className="grid-size-input"
-                        />
-                    </label>
-                )}
+                <MapDocControls
+                    isLocalhost={isLocalhost}
+                    gridSize={gridSize}
+                    setGridSize={setGridSize}
+                    floorStyle={floorStyle}
+                    onFloorStyleChange={onFloorStyleChange}
+                />
                 <div className="toolbar no-print">
                     {/* Paint-family tools (Paint/Erase/Select) — toggle buttons
                         in the Spell/Ruler idiom: aria-pressed mirrors the

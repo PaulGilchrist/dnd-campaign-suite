@@ -1,0 +1,3918 @@
+[
+  {
+    "id": "plains-puzzle-broken-wagon",
+    "title": "The Broken Wagon",
+    "description": "A merchant's ox-wagon has snapped its axle across the trail, wheels wedged in a ditch. The load spills into the grass, and the only way forward is a narrow cut in the ground beyond.",
+    "kind": "puzzle",
+    "terrains": [
+      "plains",
+      "hills"
+    ],
+    "approaches": [
+      {
+        "label": "Lever the axle free",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "The axle pops loose and the wagon rolls aside.",
+        "failureText": "The lever slips — the wagon settles deeper into the ditch."
+      },
+      {
+        "label": "Read the load's balance",
+        "ability": "Intelligence",
+        "dc": 12,
+        "successText": "You spot the counterweight and shift it in one move.",
+        "failureText": "The load fights you; nothing moves but dust."
+      },
+      {
+        "label": "Find the old drover's ramp",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "A faded drover's ramp nearby clears the way around the wreck.",
+        "failureText": "The ground offers no easier line than the wreck itself."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-puzzle-starless-ford",
+    "title": "The Starless Ford",
+    "description": "Night has erased the horizon. A river runs somewhere in the dark, wide and unmarked, and the fords the locals warned about are exactly the kind that drown oxen.",
+    "kind": "puzzle",
+    "terrains": [
+      "plains"
+    ],
+    "approaches": [
+      {
+        "label": "Read the current by feel",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The slower water tells you where the bed is shallow.",
+        "failureText": "The dark gives up nothing; you feel your way blind."
+      },
+      {
+        "label": "Follow the birds' line",
+        "ability": "Nature",
+        "dc": 12,
+        "successText": "Night herons rise from a shallow bank — the ford is there.",
+        "failureText": "The night is silent; no wings mark the crossing."
+      },
+      {
+        "label": "Sound the bed with a spear",
+        "ability": "Dexterity",
+        "dc": 11,
+        "successText": "Step by sound step, the party crosses without a wet boot.",
+        "failureText": "The spear finds no bottom where you thought it did."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-chase-cattle-rustlers",
+    "title": "The Cattle Rustlers",
+    "description": "Half a mile off, riders are driving stolen cattle off the open ground — and they have not noticed the party yet. The herd is worth saving, and the riders are fast.",
+    "kind": "chase",
+    "terrains": [
+      "plains"
+    ],
+    "approaches": [
+      {
+        "label": "Run the flank",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "You cut the riders off before the herd turns.",
+        "failureText": "The herd scatters the wrong way in the confusion."
+      },
+      {
+        "label": "Outride them in the open",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "Fresh legs break the line and the riders wheel to face you.",
+        "failureText": "The riders know this ground better than any fresh legs."
+      },
+      {
+        "label": "Cut the herd's running line",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "You read where the herd will run and close the gate.",
+        "failureText": "The herd feints; the riders slip through the gap."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-chase-prairie-fire",
+    "title": "The Prairie Fire",
+    "description": "A fire started by lightning — or by ill care — races a wind-driven wall of flame across the dry grass. The party is between it and the river, and the wind is not your friend.",
+    "kind": "chase",
+    "terrains": [
+      "plains"
+    ],
+    "approaches": [
+      {
+        "label": "Push through the smoke line",
+        "ability": "Constitution",
+        "dc": 13,
+        "successText": "Coughing and burning-eyed, you reach the burnt ground ahead of it.",
+        "failureText": "The smoke takes hold; the party breaks apart in the grey."
+      },
+      {
+        "label": "Find the already-burnt patch",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The black ground ahead is safe — the fire cannot follow itself.",
+        "failureText": "What looks burnt is only scorched; the flame jumps it."
+      },
+      {
+        "label": "Race the flame front",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "You sprint the gap between tongues of fire and clear it.",
+        "failureText": "A tongue of fire cuts you off; gear smolders."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-social-toll-farm",
+    "title": "The Toll Farm",
+    "description": "A homestead with a claim stake driven at the crossroads. Its foreman steps onto the trail with a ledgers-book open: everything that moves on this ground, he says, pays the landholder's toll.",
+    "kind": "social",
+    "terrains": [
+      "plains",
+      "hills"
+    ],
+    "approaches": [
+      {
+        "label": "Argue the old custom",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The foreman checks his book, mutters, and waves you through.",
+        "failureText": "Custom cuts both ways — and his book is thicker than yours."
+      },
+      {
+        "label": "Parley for safe passage",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "A word about mutual benefit and the ledger closes.",
+        "failureText": "Charm on open ground is just loud talking."
+      },
+      {
+        "label": "Cite the charter's road-clause",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The road was chartered before the claim — the foreman knows it.",
+        "failureText": "The charter's wording is not what the foreman remembers."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-hazard-cracked-ground",
+    "title": "The Cracked Ground",
+    "description": "The trail crosses a flat where the earth has split into a hundred cracks — a dried lakebed, or something under it that moved. The only sure footing is a guess at the crust's temper.",
+    "kind": "hazard",
+    "terrains": [
+      "plains"
+    ],
+    "approaches": [
+      {
+        "label": "Probe ahead with staves",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The staves mark the crust that holds; the party crosses on it.",
+        "failureText": "One stave goes through to the wrist — the crust is thinner than it looked."
+      },
+      {
+        "label": "Leap the worst of it",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "You run the gaps lightly and reach firm ground.",
+        "failureText": "A crack opens under a landing; boots and ankles soak."
+      },
+      {
+        "label": "Bridge it with the spare plank",
+        "ability": "Strength",
+        "dc": 12,
+        "successText": "The plank spans the worst cracks; the party walks it one by one.",
+        "failureText": "The plank bows and splits — the crossing reopens."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-hazard-adder-grass",
+    "title": "The Adder Grass",
+    "description": "Sun-warmed grass, and in it a dozen coiled adders that rise as the party enters — striking at anything that moves within reach of a coil. There is no clear path through, only choices.",
+    "kind": "hazard",
+    "terrains": [
+      "plains"
+    ],
+    "approaches": [
+      {
+        "label": "Pick the calm ground",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "You spot the cool patch where the adders bask undisturbed and skirt it.",
+        "failureText": "The calm ground was a lie of the light — coils rise all around."
+      },
+      {
+        "label": "Move fast and low",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "Quick, low, and quiet — the strikes come at empty air.",
+        "failureText": "A snap of jaws too close; venom in the calf."
+      },
+      {
+        "label": "Smoke them out",
+        "ability": "Nature",
+        "dc": 12,
+        "successText": "A green smoke drives the adders from the grass before the crossing.",
+        "failureText": "Smoke offends them — and they rise angrier."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "plains-setpiece-storm-on-grass",
+    "title": "The Storm on the Grass Sea",
+    "description": "The sky from horizon to horizon is one anvil-shaped wall, and it is closer than any hearth-light. On the open grass there is no shelter — only what the party can make, and the minutes it has.",
+    "kind": "setpiece",
+    "terrains": [
+      "plains"
+    ],
+    "approaches": [
+      {
+        "label": "Secure the wagons and line",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The line holds; the wagons ride it out anchored.",
+        "failureText": "A wagon breaks loose and goes skipping into the dark."
+      },
+      {
+        "label": "Read the storm's true vector",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "You find the gap the storm will skirt and position the party in it.",
+        "failureText": "The storm bends around you; the worst of it finds the camp."
+      },
+      {
+        "label": "Anchor everyone low",
+        "ability": "Constitution",
+        "dc": 13,
+        "successText": "Crouched and lashed down, the party endures the first hours.",
+        "failureText": "The wind takes people off their feet in the dark."
+      },
+      {
+        "label": "Stake the lightning line",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The grounded rods take the strike; the party does not.",
+        "failureText": "The strike finds what it was not staked against."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "eventMod",
+          "shift": -0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-puzzle-fae-ring",
+    "title": "The Fae Ring",
+    "description": "A perfect ring of mushrooms closes the trail ahead, and the birds have gone quiet inside it. Every path seems to bend back to the ring's edge — the wood is keeping its own arithmetic.",
+    "kind": "puzzle",
+    "terrains": [
+      "forest"
+    ],
+    "approaches": [
+      {
+        "label": "Trace the ring's pattern",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "The pattern has a seam — you step where the wood does not expect.",
+        "failureText": "The pattern rewrites itself as you read it."
+      },
+      {
+        "label": "Give the ring its due",
+        "ability": "Religion",
+        "dc": 12,
+        "successText": "A word of old respect and the ring opens like a curtain.",
+        "failureText": "The wrong word, or none — the quiet deepens."
+      },
+      {
+        "label": "Walk the ring's outer edge",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The edge holds true ground; the ring is a door, not a wall.",
+        "failureText": "The edge curves back; the wood counts your steps for you."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-puzzle-drowned-bridge",
+    "title": "The Drowned Bridge",
+    "description": "An old plank bridge has fallen into a black pond, and only its drowned skeleton shows. The far bank holds the only dry ground for a day's march — the crossing must be made from what floats.",
+    "kind": "puzzle",
+    "terrains": [
+      "forest",
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Read which planks still hold",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "You mark the sound timbers and cross on them alone.",
+        "failureText": "A marked plank goes under with a bootful of black water."
+      },
+      {
+        "label": "Pole across from the reeds",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "The pole finds bottom and the party inches across, dry and slow.",
+        "failureText": "The pole slides off the silt; the crossing starts again."
+      },
+      {
+        "label": "Find the old survey marks",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "A felled surveyor's line still spans the pond at waist height.",
+        "failureText": "The marks lead to a crossing that is no longer there."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-chase-green-cloak",
+    "title": "The Green Cloak",
+    "description": "Something has been walking the party's trail since the last ridge — never seen, always close. The wood's own signs say it is being watched, and the watcher is patient.",
+    "kind": "chase",
+    "terrains": [
+      "forest"
+    ],
+    "approaches": [
+      {
+        "label": "Counter-track the watcher",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "You find its camp and circle wide of it by nightfall.",
+        "failureText": "It reads your counter-track — and answers it."
+      },
+      {
+        "label": "Spot it in the still places",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "You mark the watcher's perch and the wood holds its breath — no closer.",
+        "failureText": "You mark empty air; the real watcher moves behind you."
+      },
+      {
+        "label": "Vanish into the thorn",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "The party slips into a thicket the watcher will not enter.",
+        "failureText": "The thicket holds you, not it — scratches and a lost pack."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-chase-boar-run",
+    "title": "The Boar Run",
+    "description": "A sounder of great tusked boars explodes out of the bracken directly into the party's line of march — and they are not stopping for anyone.",
+    "kind": "chase",
+    "terrains": [
+      "forest",
+      "hills"
+    ],
+    "approaches": [
+      {
+        "label": "Scatter up the hard slopes",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "The party breaks uphill where the boars will not follow.",
+        "failureText": "A root takes a foot; the run becomes a scramble."
+      },
+      {
+        "label": "Stand the line and brace",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Braced behind the stacked packs, the party takes the glancing hits and holds.",
+        "failureText": "The line folds; tusk and shoulder solve the argument."
+      },
+      {
+        "label": "Climb the standing stone",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "The old standing stone is climbable — and the boars are not.",
+        "failureText": "The stone is faster than it looked; the party is not above the run."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 3,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-social-woodcutters-blockade",
+    "title": "The Woodcutters' Blockade",
+    "description": "A felling-camp has blocked the old trail, its crew suspended between the woodcutters' pay and the grove-keepers' curses. Both sides are watching to see what the party is.",
+    "kind": "social",
+    "terrains": [
+      "forest"
+    ],
+    "approaches": [
+      {
+        "label": "Mediate between the crews",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "A path is agreed — the grove-keepers bless the cutting, and the trail opens.",
+        "failureText": "Mediation offends both sides; the blockade hardens."
+      },
+      {
+        "label": "Hear what the grove-keepers say",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "Their grievance is heard and answered; the trail opens with an old rite observed.",
+        "failureText": "The grove-keepers take silence for the woodcutters' side."
+      },
+      {
+        "label": "Speak the grove's own rite",
+        "ability": "Religion",
+        "dc": 14,
+        "successText": "The rite spoken true — the crew stands aside in sudden hush.",
+        "failureText": "The rite half-remembered; the wood takes offence."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-hazard-thorn-wall",
+    "title": "The Thorn Wall",
+    "description": "Overnight the trail has been closed by a wall of blackthorn and bramble — or it was always here, and the wood only now decided. It is thick as a house wall and barbed as a fisher's net.",
+    "kind": "hazard",
+    "terrains": [
+      "forest"
+    ],
+    "approaches": [
+      {
+        "label": "Hack a breach",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "The breach is wide enough to pass — barbed as it is.",
+        "failureText": "The blade bites wood; the thorn closes as fast as it opens."
+      },
+      {
+        "label": "Find the wood's own gap",
+        "ability": "Intelligence",
+        "dc": 12,
+        "successText": "A game-trail threads the wall where the deer pass; so can the party.",
+        "failureText": "The gap you found was a deer-trap of the wood — it closes behind."
+      },
+      {
+        "label": "Push through as one",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Binding eyes and arms, the party crosses trailing blood and thorns.",
+        "failureText": "The wall takes its toll in tears and lacerations."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-hazard-will-o-wisp-bog",
+    "title": "The Cold Lights",
+    "description": "Pale lights drift at the edge of the trees, just out of arm's reach, leading politely away from the trail. The ground they lead toward is soft, dark, and very still.",
+    "kind": "hazard",
+    "terrains": [
+      "forest",
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Refuse the lights",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "Eyes on the trail and not the glow — the party passes them by.",
+        "failureText": "One light follows a wandering eye a step too far."
+      },
+      {
+        "label": "Name them for what they are",
+        "ability": "Arcana",
+        "dc": 14,
+        "successText": "The true name spoken — the lights gutter and die to ordinary fireflies.",
+        "failureText": "The half-remembered name amuses them; they lead brighter."
+      },
+      {
+        "label": "Ward the line of march",
+        "ability": "Religion",
+        "dc": 13,
+        "successText": "An old ward drawn at the threshold — the bog keeps to itself.",
+        "failureText": "The ward falters; the bog reaches up to test it."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "forest-setpiece-hollow-kings-court",
+    "title": "The Hollow King's Court",
+    "description": "The trees open on a green chapel older than any road, and it is occupied: figures of leaf and antler and something older still, turning to watch the party approach. A judgment is convening, and the party is the case.",
+    "kind": "setpiece",
+    "terrains": [
+      "forest"
+    ],
+    "approaches": [
+      {
+        "label": "Answer their questions true",
+        "ability": "Charisma",
+        "dc": 14,
+        "successText": "True answers in a true place — the court stands aside with something like respect.",
+        "failureText": "A question dodged; the court's patience thins to a wire."
+      },
+      {
+        "label": "Read what the court wants",
+        "ability": "Insight",
+        "dc": 14,
+        "successText": "You name the court's own desire before it is asked — the case dissolves.",
+        "failureText": "You read the wrong want; the court takes offence at the guess."
+      },
+      {
+        "label": "Speak the older rite",
+        "ability": "Religion",
+        "dc": 15,
+        "successText": "The rite of the green court, spoken as it was spoken before roads — the judgment closes.",
+        "failureText": "The rite is older than your learning; the court leans in, hungry."
+      },
+      {
+        "label": "Unbind the warding sigils",
+        "ability": "Arcana",
+        "dc": 15,
+        "successText": "The chapel's older wards come unwritten — the court disperses into the trees.",
+        "failureText": "A sigil misread; the chapel's doors close without hinges."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "reroll",
+          "count": 1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.05,
+          "hexes": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-puzzle-barrow-door",
+    "title": "The Barrow Door",
+    "description": "A burial-mound of the old kings has opened a door in its side — or has always had one, under the grass. The stone lock is intact, and the seal around it is not weathering. It is waiting.",
+    "kind": "puzzle",
+    "terrains": [
+      "hills"
+    ],
+    "approaches": [
+      {
+        "label": "Work the stone lock",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The lock turns on its old counterweight; the door swings inward.",
+        "failureText": "The lock grinds — and reseals itself behind your hands."
+      },
+      {
+        "label": "Force the door",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The door gives on its hinges of ten thousand years.",
+        "failureText": "The door does not give; the hill notices."
+      },
+      {
+        "label": "Speak the warding word",
+        "ability": "Religion",
+        "dc": 13,
+        "successText": "The word the barrows were sealed with — spoken in reverse — opens them.",
+        "failureText": "The word is half-right; the seal holds and tightens."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-puzzle-cairn-map",
+    "title": "The Cairn That Lies",
+    "description": "The cairns on this ridge were built to guide, but the guide and the country disagree — the markers point at valleys that are not there, or the passes they name closed long ago. Someone is re-marking the range.",
+    "kind": "puzzle",
+    "terrains": [
+      "hills",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Read the stones' true ages",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The older cairns are honest — you follow them off the liar's line.",
+        "failureText": "The ages argue with each other; the line still lies."
+      },
+      {
+        "label": "Survey the hidden pass",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "From the high stone the true pass shows itself — and the false ones.",
+        "failureText": "The view is honest; the ground beneath it is not mapped."
+      },
+      {
+        "label": "Follow the herder'sgrade",
+        "ability": "Survival",
+        "dc": 12,
+        "successText": "The herders ignored the cairns generations ago; their grade still works.",
+        "failureText": "The herder's grade ends at a fold no one has walked in years."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-chase-race-the-pass",
+    "title": "The Race for the Pass",
+    "description": "The storm that has been leaning on the range all afternoon is about to break over the high pass — and the pass closes first, hard, when it does. Below, the only sheltered ground is a day's walk back.",
+    "kind": "chase",
+    "terrains": [
+      "hills",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "March through the first rain",
+        "ability": "Constitution",
+        "dc": 13,
+        "successText": "Wet and grim but moving — the party reaches the pass before it seals.",
+        "failureText": "The rain turns the grade to grease; the march stalls."
+      },
+      {
+        "label": "Take the sheltered fold",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The fold the herders use skips the worst of it; the pass is reached dry.",
+        "failureText": "The fold is sheltered from the wrong direction."
+      },
+      {
+        "label": "Cut the switchbacks short",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The short grade is steep and loose — and it holds, barely.",
+        "failureText": "A switchback lets go under a boot; the line halts."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-chase-hound-line",
+    "title": "The Hound Line",
+    "description": "At the cross of the old drover's roads, a line of hounds stands muzzled and waiting — and behind them, a rider in another house's colours. The party has been entered in something without knowing it.",
+    "kind": "chase",
+    "terrains": [
+      "hills"
+    ],
+    "approaches": [
+      {
+        "label": "Break the hound line",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The line breaks; the hounds scatter and the run is yours to lose.",
+        "failureText": "The line holds; a hound takes an ankle in the gap."
+      },
+      {
+        "label": "Double back on the rider",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "You slip the hounds' line and meet the rider where she least expects — terms are offered.",
+        "failureText": "The rider was expected; the hounds were not muzzled by accident."
+      },
+      {
+        "label": "Outrun them to the high ground",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "The hounds lose you on the scree; the party is gone over the ridge.",
+        "failureText": "The scree betrays a boot at the critical step."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-social-prospectors-claim",
+    "title": "The Prospector's Claim",
+    "description": "Dwarven prospectors have staked the only water for a day's march and posted a claim that covers the trail as well. Their foreman is not hostile — but neither is he moving, and his cousins are on the ridge.",
+    "kind": "social",
+    "terrains": [
+      "hills",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Trade for the water's use",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "A fair trade and a shared fire — the trail and the water both pass.",
+        "failureText": "The trade insults the claim; the foreman's cousins dismount."
+      },
+      {
+        "label": "Argue the claim's terms",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The claim covers water, not road — the foreman reads it the same way.",
+        "failureText": "The claim's wording is the foreman's to read, not yours."
+      },
+      {
+        "label": " Appeal to the old mining law",
+        "ability": "History",
+        "dc": 13,
+        "successText": "The range's old charter is quoted back — and honoured.",
+        "failureText": "The old law is quoted wrong, or the foreman never learned it."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-hazard-loose-shale",
+    "title": "The Shale Slope",
+    "description": "The only way down from the col is a slope of ancient shale, each step a new argument with gravity. The slope has spoken recently — the scree below is freshly rearranged.",
+    "kind": "hazard",
+    "terrains": [
+      "hills",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Take the sure-footed line",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "You find the spine of bedrock among the shale and ride it down.",
+        "failureText": "The line shifts under a careful boot; the slope answers."
+      },
+      {
+        "label": "Belay the party on one rope",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "Roped and anchored, the party goes down one at a time, safe.",
+        "failureText": "The anchor pulls; the rope and the party go together."
+      },
+      {
+        "label": "Find the old drainage gully",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The gully drains the slope and holds firm rock — the way down is clean.",
+        "failureText": "The gully is the slope's drain for the storm to come."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-hazard-coulis-flood",
+    "title": "The Dry Coulis",
+    "description": "The trail follows a dry coulis between the hills — and the hills have had their rain. The water is coming, and it will come down the one channel the party is standing in.",
+    "kind": "hazard",
+    "terrains": [
+      "hills",
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Read the flood's first signs",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The roar upstream and the darkening wall — you are out of the coulis before it arrives.",
+        "failureText": "The signs were there, and misread; the water is faster."
+      },
+      {
+        "label": "Cross at the stone stepping",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "The old stepping-stones hold above the water line; the party crosses dry.",
+        "failureText": "The stepping-stones are under; the crossing is a swim with rocks."
+      },
+      {
+        "label": "Climb the coulis' wall",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The party climbs the shelf above the flood-line and waits it out in safety.",
+        "failureText": "The shelf crumbles at a handhold; the climb starts again, wet."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "hills-setpiece-summit-shrine",
+    "title": "The Summit Shrine",
+    "description": "The pass's peak carries a shrine the storm has kept for itself — or the shrine has kept the storm. The old rite is half-observed here, and the mountain is in no mood for half-measures.",
+    "kind": "setpiece",
+    "terrains": [
+      "hills",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Complete the half-kept rite",
+        "ability": "Religion",
+        "dc": 15,
+        "successText": "The rite finished as it was first kept — the storm stands off the peak.",
+        "failureText": "The rite refused or botched; the mountain answers directly."
+      },
+      {
+        "label": "Leave the offering right",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "The offering laid at the stone with the old courtesy — the pass is granted.",
+        "failureText": "The offering is slighted, or the courtesy is read as claim."
+      },
+      {
+        "label": "Read the mountain's mood",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "You read when the storm will spend itself and move the party through the calm.",
+        "failureText": "The mountain's mood is not a thing to be read wrong."
+      },
+      {
+        "label": "Make the climb in the teeth",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Through the worst of it, unmoving — the shrine is reached and the rite done.",
+        "failureText": "The cold takes hold; the climb is won at a cost."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "eventMod",
+          "shift": -0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-puzzle-ice-bridge",
+    "title": "The Ice Bridge",
+    "description": "A crevasse the width of a barn is spanned by an ice bridge built by no mason — or by masons who worked in ice. It sings under a boot, and the song changes pitch along its span.",
+    "kind": "puzzle",
+    "terrains": [
+      "mountains",
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Read the ice's grain",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The grain shows the sound span; the party crosses on it alone.",
+        "failureText": "The grain lies smooth over a flaw; the bridge argues."
+      },
+      {
+        "label": "Test the anchor points",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The old anchors hold — roped across, the bridge is a tool, not a gamble.",
+        "failureText": "An anchor gives its rope; the crossing is re-thought."
+      },
+      {
+        "label": "Commit to the short step",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "One committed leap from shelf to shelf — the crevasse keeps its secret.",
+        "failureText": "The step is judged a hand-width long; the party is not."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-puzzle-thundergate",
+    "title": "The Thundergate",
+    "description": "A cliff-door of cut stone, older than any road over the range, sealed with a mechanism that only thunder could have loosened. Behind it, the map says a road. The map is often right.",
+    "kind": "puzzle",
+    "terrains": [
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Find the keystone logic",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The door's logic yields — the counterweights answer and the gate rolls open.",
+        "failureText": "The logic resists; the gate keeps its arithmetic."
+      },
+      {
+        "label": "Read the ward of the seal",
+        "ability": "Arcana",
+        "dc": 15,
+        "successText": "The seal's ward is named and set aside — the gate recognizes the scholar's hand.",
+        "failureText": "The ward reads back at you; the gate is not convinced."
+      },
+      {
+        "label": "Split the seal's mortar",
+        "ability": "Strength",
+        "dc": 15,
+        "successText": "The mortar is older than the door — and it gives.",
+        "failureText": "The mortar is younger than it looks; the cliff keeps the door."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-chase-snowfield-run",
+    "title": "The Snowfield Run",
+    "description": "The weather has turned on the high snowfield, and the shelter the party needs is a descent away — but the descent crosses the open field, and the field is no longer empty of moving things.",
+    "kind": "chase",
+    "terrains": [
+      "mountains",
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Make the pace of the storm",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Head down, lungs burning — the shelter is reached ahead of the worst.",
+        "failureText": "The pace breaks the line; the party straggles in the white."
+      },
+      {
+        "label": "Follow the snowshoe grade",
+        "ability": "Survival",
+        "dc": 13,
+        "successText": "The old trappers' grade skips the open worst of the field.",
+        "failureText": "The grade is drifted; what it hides is not only snow."
+      },
+      {
+        "label": "Cross on the cornice's spine",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The cornice's spine is a knife-edge — and it holds the line across.",
+        "failureText": "The spine sheets over; the crossing is taken the long way."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-chase-sliding-slope",
+    "title": "The Moving Slope",
+    "description": "The slope above the party has begun to move — not an avalanche yet, but the range is deciding to become one. The stable shelves below are fewer than they were a minute ago.",
+    "kind": "chase",
+    "terrains": [
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Take the descent line fast",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The descent line is run, not walked — the party is on stable ground ahead of it.",
+        "failureText": "The line is run into a loose shelf; the slope accelerates."
+      },
+      {
+        "label": "Anchor and hold the line",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "Roped to the living rock, the party rides out the first surge unharmed.",
+        "failureText": "The anchor holds; the party's footing does not."
+      },
+      {
+        "label": "Find the shelf that will hold",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "You read the shelf's bedrock and plant the party on it before the slide arrives.",
+        "failureText": "The shelf you chose was already a sliding shelf."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 7
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-social-giants-tongue",
+    "title": "The Giant's Toll",
+    "description": "A stone giant's outpost guards the only through-road, and the giant's concept of toll is not coin. It is watching the party with the slow patience of something that has all the time in a mountain.",
+    "kind": "social",
+    "terrains": [
+      "mountains",
+      "hills"
+    ],
+    "approaches": [
+      {
+        "label": "Meet it with giant courtesy",
+        "ability": "Charisma",
+        "dc": 14,
+        "successText": "The old courtesy, rendered true — the giant stands aside, unimpressed but willing.",
+        "failureText": "The courtesy is rendered small; the giant is not moved."
+      },
+      {
+        "label": "Answer its riddle true",
+        "ability": "Intelligence",
+        "dc": 15,
+        "successText": "The riddle answered as the old ones were — the road is granted.",
+        "failureText": "The riddle is answered wrong, or not at all; the road stays shut."
+      },
+      {
+        "label": "Prove worth with the hands",
+        "ability": "Strength",
+        "dc": 15,
+        "successText": "A deed the giant respects — the toll is paid in full, early.",
+        "failureText": "The proof falls short; the giant's patience is a resource, not a virtue."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-hazard-cornice-walk",
+    "title": "The Cornice Walk",
+    "description": "The trail runs beneath a cornice of years' snow overhanging a drop with no bottom in sight. The cornice is not settled. The party is under it, or beside it — the choice is the trail's or the party's.",
+    "kind": "hazard",
+    "terrains": [
+      "mountains",
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Cross on the rock side",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The narrow rock-side ledge takes the party one by one, clear of the overhang.",
+        "failureText": "The ledge is narrower than the cornice's shadow suggested."
+      },
+      {
+        "label": "Sound the snow before each step",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "Probed and tested, the party learns where the cornice agrees to hold.",
+        "failureText": "The probing is too slow; the cornice decides first."
+      },
+      {
+        "label": "Rope across the open span",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "Roped to the rock spurs, the party crosses the span under the cornice safely.",
+        "failureText": "The span lets go; the rope does its terrible work."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-hazard-frost-snap",
+    "title": "The Frost Snap",
+    "description": "The temperature falls through a door that was not opened. The pass the party needs is an hour above them in what is becoming a whiteout, and the cold is already making arguments of fingers.",
+    "kind": "hazard",
+    "terrains": [
+      "mountains",
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "March through the snap",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Kept moving, kept whole — the pass is crossed before the whiteout seals.",
+        "failureText": "The cold wins the argument; the party halts, numbed."
+      },
+      {
+        "label": "Find the windbreak fold",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The fold out of the wind is found and used — the snap spends itself around them.",
+        "failureText": "The fold is in the wind's favour, not against it."
+      },
+      {
+        "label": "Cut the ice-cave shelter",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "A cave cut and warmed — the party waits out the snap in comparative comfort.",
+        "failureText": "The cave cuts slower than the cold arrives."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "mountains-setpiece-mountain-heart",
+    "title": "The Glacier's Sleeping Heart",
+    "description": "Inside the glacier, the ice is not empty. Something old and cold dreams in it, and the dream leaks out at the edges as frost that moves against the wind. The ice is thinning — and the dream is noticing.",
+    "kind": "setpiece",
+    "terrains": [
+      "mountains",
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Re-bind the old wards",
+        "ability": "Arcana",
+        "dc": 15,
+        "successText": "The wards are re-written in the old hand — the dream settles, the ice thickens.",
+        "failureText": "The ward is miswritten; the dream leans toward the leak."
+      },
+      {
+        "label": "Speak the rite of stillness",
+        "ability": "Religion",
+        "dc": 15,
+        "successText": "The rite of stillness, done as it was done before ice — the heart sleeps deeper.",
+        "failureText": "The rite wakes rather than stills; the glacier answers."
+      },
+      {
+        "label": "Seal the leak with the brazier",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The frozen brazier is dragged and lit — the dream retreats from the warmth it fears.",
+        "failureText": "The brazier will not light in the cold, or will not stay lit."
+      },
+      {
+        "label": "Hold the line against the frost",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "The party endures the frost's push long enough to finish the work.",
+        "failureText": "The frost takes hold of the party in return."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "reroll",
+          "count": 1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.05,
+          "hexes": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-puzzle-well-two-hands",
+    "title": "The Well of Two Hands",
+    "description": "The well at the crossroads is old work — cut stone, a stone lock, and a mechanism that wants two hands turning opposite ways, or one hand that knows the old story. The water is sweet and the shade is real. The lock is the only argument.",
+    "kind": "puzzle",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Work the lock's mechanism",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The mechanism turns as the old builders intended; water rises.",
+        "failureText": "The mechanism jams — the well keeps its water and its secret."
+      },
+      {
+        "label": "Unwrite the ward of the seal",
+        "ability": "Arcana",
+        "dc": 15,
+        "successText": "The seal's ward is read and set aside — the well opens to the party.",
+        "failureText": "The ward reads the party back; the seal tightens in warning."
+      },
+      {
+        "label": "Tell the well its own story",
+        "ability": "History",
+        "dc": 13,
+        "successText": "The story the well was cut for, spoken true — the lock recognizes its own history.",
+        "failureText": "The story is wrong in a detail the well cares about."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-puzzle-dune-maze",
+    "title": "The Dune Maze",
+    "description": "The dune field has erased every landmark the party carried — the storm resets the country nightly, and the buried road the maps promise is somewhere under all this moving sand.",
+    "kind": "puzzle",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Read the wind's pattern",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The wind piles against the buried road's spine — the line is found.",
+        "failureText": "The wind's pattern is last night's pattern; the road moved."
+      },
+      {
+        "label": "Fix the position by the stars",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "The stars fix the party's place — and the buried road's line becomes findable.",
+        "failureText": "The horizon haze eats the stars; the fix is a guess."
+      },
+      {
+        "label": "Follow the old cairn line",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The buried cairns mark the road for anyone who looks for absence, not stone.",
+        "failureText": "The cairn line is itself buried; the search restarts."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-chase-simoom",
+    "title": "The Simoom",
+    "description": "The hot wind arrives as a brown wall on the horizon, and it carries the oven's breath. Shelter is a ruin or a hollow a short race away — and the race is being run whether the party likes it or not.",
+    "kind": "chase",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Endure the first breath",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Cloth over face, low heads — the party reaches shelter ahead of the worst.",
+        "failureText": "The breath takes hold; the line breaks and scatters in the heat."
+      },
+      {
+        "label": "Find the lee of the dune",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The dune's lee takes the wind's edge; the party waits it out in shade.",
+        "failureText": "The lee is a trap of the wind — it funnels, not shelters."
+      },
+      {
+        "label": "Race it to the ruins",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The ruins are reached in the calm before — the party is inside when the wind arrives.",
+        "failureText": "The race is lost by a fumble of a boot in loose sand."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-chase-scarab-tide",
+    "title": "The Scarab Tide",
+    "description": "The sand ahead boils — a tide of armored scarab things, bright-shelled and many-legged, moving with the single purpose of everything in front of them. The only calm ground is the far side of the dune.",
+    "kind": "chase",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Run the gap before it closes",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The gap is run at the last honest moment — the tide closes behind, harmless.",
+        "failureText": "The gap closes early; the tide takes an heel and a pack."
+      },
+      {
+        "label": "Climb the dune's slipface",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "Up the loose face faster than anything with legs — the tide spends itself below.",
+        "failureText": "The slipface gives at the critical five steps."
+      },
+      {
+        "label": "Read where the tide will pass",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The tide's line is read and skirted — the party crosses behind it, safe.",
+        "failureText": "The tide feints; the party is in its line after all."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-social-caravan-well",
+    "title": "The Well-Master's Claim",
+    "description": "The nomads reached the well first, and they do not intend to share it with strangers who arrived on empty camels. Their well-master weighs the party's water against the party's manners, and finds the manners wanting.",
+    "kind": "social",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Invoke the guest-right",
+        "ability": "Charisma",
+        "dc": 14,
+        "successText": "The old guest-right, invoked properly — water is drawn and offered, as the desert demands.",
+        "failureText": "The guest-right is invoked poorly; the well-master is amused, not moved."
+      },
+      {
+        "label": "Offer the trade the nomads need",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "The trade is real and the nomads take it — water for what the party carries.",
+        "failureText": "The trade offends; the well-master counts the party's ignorance aloud."
+      },
+      {
+        "label": "Argue the well's own law",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The well's law is older than the claim — and the well-master knows it.",
+        "failureText": "The well's law is quoted from a desert that does not apply here."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-hazard-mirage-road",
+    "title": "The Mirage Road",
+    "description": "Ahead lies what is unmistakably a road — pale, straight, and leading to a grove of palms and the cool dark under them. The sun says otherwise, but the sun is not the only thing that can lie in the deep sand.",
+    "kind": "hazard",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Test the road with distance",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "Measured against the dunes' true positions, the road proves air — the party holds course.",
+        "failureText": "The mirage is patient; the party's certainty is not."
+      },
+      {
+        "label": "Read the sun's true angle",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The shadow-lengths fix the real ground — the grove is nowhere it appears.",
+        "failureText": "The calculation is right, but the ground it describes is already gone."
+      },
+      {
+        "label": "Follow the real landmark",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The one true landmark is found and followed — the grove is not needed.",
+        "failureText": "The landmark was the mirage's anchor; the party follows it in."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-hazard-salt-crust",
+    "title": "The Salt Flat",
+    "description": "The trail crosses a salt flat — white, cracked, and beautiful, and under the crust is brine and softness that does not forgive. The crust sings underfoot in places. The song is the warning.",
+    "kind": "hazard",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Read the crust's temper",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The cracked and sung places are marked; the party crosses on the white that agrees.",
+        "failureText": "The temper is misread; the crust opens under a stride."
+      },
+      {
+        "label": "Leap the worst seams",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The seams are leapt one by one — the flat is crossed lightly.",
+        "failureText": "A seam opens wider than the leap; the flat takes a leg."
+      },
+      {
+        "label": "Probe ahead with the camels",
+        "ability": "Survival",
+        "dc": 12,
+        "successText": "The beasts know the crust the party cannot read — the line is found by their feet.",
+        "failureText": "The camels refuse the line; the crossing is blind after all."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "desert-setpiece-buried-city-gate",
+    "title": "The Buried City's Gate",
+    "description": "The storm has scoured the dune back and the city is there — gates of black stone, intact after a thousand years, and a ward that was never meant to be walked up to. It asks. The party must answer, or turn away.",
+    "kind": "setpiece",
+    "terrains": [
+      "desert"
+    ],
+    "approaches": [
+      {
+        "label": "Answer the ward's question",
+        "ability": "Intelligence",
+        "dc": 15,
+        "successText": "The question answered as the city asked it — the gate recognizes a mind worth opening.",
+        "failureText": "The question is answered beside the point; the ward takes note."
+      },
+      {
+        "label": "Break the ward's grammar",
+        "ability": "Arcana",
+        "dc": 16,
+        "successText": "The ward's grammar is broken cleanly — the gate opens on its old hinges.",
+        "failureText": "The grammar resists; the ward reaches out to study the party."
+      },
+      {
+        "label": "Invoke the city's old faith",
+        "ability": "Religion",
+        "dc": 15,
+        "successText": "The faith the city died by, professed in the old form — the gate yields to belief.",
+        "failureText": "The faith is professed wrongly; the gate keeps its silence."
+      },
+      {
+        "label": "Bargain at the threshold",
+        "ability": "Charisma",
+        "dc": 14,
+        "successText": "A bargain struck at the threshold — the city keeps its side; the party keeps theirs.",
+        "failureText": "The bargain is read as a claim; the threshold hardens."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "reroll",
+          "count": 1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.05,
+          "hexes": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-puzzle-sunken-stair",
+    "title": "The Sunken Stair",
+    "description": "Under the silt, a stair leads down — the temple order drowned with its own cause, and the stair still leads somewhere. Which somewhere is the question, and the water does not give up its arithmetic.",
+    "kind": "puzzle",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Read the drowned masonry",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The masonry's logic is read — the true stair is marked and the false ones left.",
+        "failureText": "The masonry argues with itself; the stair stays a riddle."
+      },
+      {
+        "label": "Follow the current's hint",
+        "ability": "Nature",
+        "dc": 13,
+        "successText": "The current runs sweet over the true stair — the water marks what it covers.",
+        "failureText": "The current runs over everything alike; no hint survives."
+      },
+      {
+        "label": "Probe the silt line by line",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "Line by line the silt yields — the stair is walked where it was built to be.",
+        "failureText": "The silt gives way where it was not built; the probe restarts."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-puzzle-floating-meadow",
+    "title": "The Floating Meadow",
+    "description": "The open water is crossed by a meadow that floats — mats of reed and root that shift with the season, and the deep fords hold only where a careful reader of the water knows to look.",
+    "kind": "puzzle",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Probe ahead with the pole",
+        "ability": "Survival",
+        "dc": 13,
+        "successText": "The pole finds the mats that hold; the party crosses on them alone.",
+        "failureText": "A mat rolls under the pole's weight; the crossing restarts wet."
+      },
+      {
+        "label": "Walk the reed clusters",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The clusters are the meadow's bones — walked right, they carry weight.",
+        "failureText": "The clusters are this season's lie; the water closes over a step."
+      },
+      {
+        "label": "Read the season's shift",
+        "ability": "Nature",
+        "dc": 14,
+        "successText": "The meadow's shift is read a week ahead — the safe line is the one that will hold tomorrow.",
+        "failureText": "The season shifts again as the party reads it."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-chase-hunted",
+    "title": "The Hunted",
+    "description": "The lizardfolk hunting party has the party's scent and the swamp's patience. They are being herded, not chased — toward water the party should not enter and ground the party should not yield.",
+    "kind": "chase",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Mask the trail in the water",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The trail is drowned and the hounds of the hunt lose the line at the ford.",
+        "failureText": "The mask is imperfect; the hunt reads a false line and stays on it."
+      },
+      {
+        "label": "Break for the water escape",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The water exit is reached ahead of the spears — the swamp swallows the trail.",
+        "failureText": "The exit is a lizardfolk's kill-ground; the party is met in it."
+      },
+      {
+        "label": "Give the decoy the scent",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The decoy carries the hunt off the party's line — the herding is broken.",
+        "failureText": "The decoy is too good; the hunt takes it for the party itself."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-chase-flooded-burrows",
+    "title": "The Rising Water",
+    "description": "The rain upstream has decided the swamp's water level, and the level is rising through the old burrows — the only high ground for a day's march. The water is coming, and the burrows are a maze.",
+    "kind": "chase",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Take the high root line",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The root line runs above the water — the party crosses it dry and fast.",
+        "failureText": "The root line parts under weight; the water takes the gap."
+      },
+      {
+        "label": "Haul the broken beam across",
+        "ability": "Strength",
+        "dc": 13,
+        "successText": "The beam is hauled and laid — the burrow is crossed on the party's own bridge.",
+        "failureText": "The beam slips its hauling; the crossing is lost to the rise."
+      },
+      {
+        "label": "Swim the drowned gallery",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "The gallery is swum in one held breath of nerve — the high ground is reached.",
+        "failureText": "The gallery is longer than it looked; the swim costs everything."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-social-fenmoot",
+    "title": "The Fenmoot",
+    "description": "The marsh folk hold their moot at the old fording-stone, and the party's presence on fen-ground has summoned it. The moot is not hostile. It is deliberate, and it remembers every road that ever passed through.",
+    "kind": "social",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Petition the moot in order",
+        "ability": "Charisma",
+        "dc": 14,
+        "successText": "The petition heard in the old order — passage is granted with the fen's blessing.",
+        "failureText": "The petition is out of order; the moot's patience is fen-deep."
+      },
+      {
+        "label": "Answer by the fen's own law",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The fen's law answered in the fen's own terms — the moot stands aside.",
+        "failureText": "The fen's law is answered from another country's book."
+      },
+      {
+        "label": "Perform the old rite of passage",
+        "ability": "Religion",
+        "dc": 13,
+        "successText": "The rite of passage performed as the fen remembers it — the moot accepts the party as crossed-once.",
+        "failureText": "The rite is half-remembered; the moot is not satisfied."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-hazard-bloodbug-mire",
+    "title": "The Bloodbug Calm",
+    "description": "The false calm in the mire is perfect — no wind, no insects, no birds — and that is precisely the warning. Under the stillness the bloodbugs are waiting, and they are many.",
+    "kind": "hazard",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Smoke the calm before entering",
+        "ability": "Nature",
+        "dc": 13,
+        "successText": "The smoke drives the waiting things from the calm before the party enters it.",
+        "failureText": "The smoke offends them; the calm answers in a wave."
+      },
+      {
+        "label": "Cross fast and low",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The calm is crossed at speed — the bugs rise too slow to take hold.",
+        "failureText": "Speed is not enough; the calm takes hold at the ankles."
+      },
+      {
+        "label": "Endure and bind the bites",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "The bites are taken, bound, and outwalked — the calm is behind.",
+        "failureText": "The calm's toll is taken in blood and weakness."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-hazard-sinkhole-pool",
+    "title": "The False Island",
+    "description": "The island ahead is dry, green, and exactly where the party needs rest — and the water around it is pulling, softly, in a way islands do not. The island is a mouth, and it is open.",
+    "kind": "hazard",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Read the pull of the water",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The pull is read and skirted — the island is left to its appetite.",
+        "failureText": "The pull is read wrong; the island's edge closes a hand-width nearer."
+      },
+      {
+        "label": "Throw the line and anchor",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The line holds; the party is anchored clear of the mouth and crosses it safe.",
+        "failureText": "The line is pulled under; the mouth takes the rope and more."
+      },
+      {
+        "label": "Wriggle free and withdraw",
+        "ability": "Constitution",
+        "dc": 13,
+        "successText": "The first grip is broken and the party withdraws upright — the island keeps its meal.",
+        "failureText": "The grip holds fast; the withdrawal costs blood and air."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "swamp-setpiece-drowned-bell",
+    "title": "The Drowned Temple's Bell",
+    "description": "Under the water, the drowned temple's bell rings — once, and again — and with each stroke the fen reclaims a little more of what it is taking. The party stands at the last dry ground before the taking completes.",
+    "kind": "setpiece",
+    "terrains": [
+      "swamp"
+    ],
+    "approaches": [
+      {
+        "label": "Unwrite the bell's ward",
+        "ability": "Arcana",
+        "dc": 15,
+        "successText": "The bell's ward is unwritten mid-stroke — the ringing stops, the fen relents.",
+        "failureText": "The ward is miswritten; the bell rings once more, deeper."
+      },
+      {
+        "label": "Dive and still the clapper",
+        "ability": "Constitution",
+        "dc": 15,
+        "successText": "The dive is made and the clapper stillled — the bell sleeps, the water settles.",
+        "failureText": "The dive is made but the clapper will not still; the stroke repeats."
+      },
+      {
+        "label": "Answer the bell in kind",
+        "ability": "Religion",
+        "dc": 14,
+        "successText": "The bell is answered as it was answered when it was hung — the fen accepts the answer.",
+        "failureText": "The answer is wrong in a way the fen remembers."
+      },
+      {
+        "label": "Read the bell's lock",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The bell's lock is read and turned — the temple releases what it was holding.",
+        "failureText": "The lock is read wrong; the temple holds faster."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "reroll",
+          "count": 1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.05,
+          "hexes": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-puzzle-ice-door",
+    "title": "The Ice Carving",
+    "description": "The pass's shelter is a door cut in the ice — or the ice cut itself into a door — and its lock is thaw-work: a mechanism of frozen water that wants the right warmth, or the right force, applied in the right order.",
+    "kind": "puzzle",
+    "terrains": [
+      "tundra",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Find the fault in the ice",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The fault is found and worked — the door opens on its frozen hinges.",
+        "failureText": "The fault resists; the ice keeps its own arithmetic."
+      },
+      {
+        "label": "Break the frozen hinge",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The hinge breaks clean — the door swings, ice and all.",
+        "failureText": "The hinge breaks badly; the door jams in its own frame."
+      },
+      {
+        "label": "Read the thaw pattern",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The thaw pattern is read — the door opens as the sun's old hour would open it.",
+        "failureText": "The thaw pattern is last winter's; the door wants this season's."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-puzzle-aurora-path",
+    "title": "The Aurora Path",
+    "description": "The whiteout has swallowed the horizon whole, and the only guide is the light — the aurora moving over the ice in a pattern the old travelers read like a road. The safe lane hugs the stone ridges where the wind never settles.",
+    "kind": "puzzle",
+    "terrains": [
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Ride the stone ridge lane",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The ridge lane is found and followed — the wind spends itself below.",
+        "failureText": "The ridge lane drifts over; the safe lane is the hard lane now."
+      },
+      {
+        "label": "Read the light's lesson",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The aurora's pattern is read as a road — the party follows it true.",
+        "failureText": "The light is read as a road, but it is a weather, not a map."
+      },
+      {
+        "label": "Fix the course by survey",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The last survey-stones fix the course — the party walks the true line blind.",
+        "failureText": "The survey-stones are drifted; the course is a guess in white."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-chase-ice-tracker",
+    "title": "The Ice Tracker",
+    "description": "Something in white fur has been running the party's trail across the ice — never closer than a ridge, never farther than the next. It is not hunting the way animals hunt. It is herding.",
+    "kind": "chase",
+    "terrains": [
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Counter-track the tracker",
+        "ability": "Survival",
+        "dc": 15,
+        "successText": "The counter-track finds the tracker's own line — and turns it aside.",
+        "failureText": "The tracker reads the counter-track as an invitation."
+      },
+      {
+        "label": "Break the pace on the pressure ridge",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "The ridge is climbed at the pace that breaks the trail — the tracker loses the line.",
+        "failureText": "The pace breaks the party first; the ridge is won at a cost."
+      },
+      {
+        "label": "Cross the thin ice deliberately",
+        "ability": "Dexterity",
+        "dc": 15,
+        "successText": "The thin ice is crossed at the chosen points — the tracker cannot follow where it may not.",
+        "failureText": "The thin ice is crossed at the wrong point; the crossing is improvised."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-chase-ice-breakup",
+    "title": "The Breaking Floe",
+    "description": "The floe the party stands on is no longer a road — it is a raft of moving ice, splitting along lines older than the party's crossing, and the shore is a short, desperate distance away.",
+    "kind": "chase",
+    "terrains": [
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Leap for the stable floe",
+        "ability": "Dexterity",
+        "dc": 15,
+        "successText": "The leap is made to stable ice — the party is off the breaking floe.",
+        "failureText": "The leap falls short; the water takes a leg and a pack."
+      },
+      {
+        "label": "Haul the line across",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The line is hauled and the party is walked across on its own rope.",
+        "failureText": "The line parts under the haul; the floe keeps what it takes."
+      },
+      {
+        "label": "Read which floes will hold",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The holding floes are read and crossed in the right order — the breakup waits.",
+        "failureText": "The holding floes are read wrong; the order of crossing is wrong."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 7
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-social-trappers-fire",
+    "title": "The Trappers' Fire",
+    "description": "A camp of fur-traders burns at the cross of the ice roads, and the party's arrival on their ground is noted, weighed, and answered with the old hospitality that costs exactly what it costs. Their news is worth what their toll is.",
+    "kind": "social",
+    "terrains": [
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Parley at the fire in kind",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "The parley is held in the old kind — news and passage both change hands.",
+        "failureText": "The parley is held poorly; the fire grows colder by the minute."
+      },
+      {
+        "label": "Trade the truth they need",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The truth the traders need is real and traded — the toll is waived, twice over.",
+        "failureText": "The truth is traded wrong, or not at all; the toll stands."
+      },
+      {
+        "label": "Read the camp's old custom",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The camp's custom is read and rendered — the party is fed, warmed, and sent true.",
+        "failureText": "The custom is rendered from another country's book."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-hazard-crevasse-field",
+    "title": "The Crevasse Field",
+    "description": "The glacier's tongue is cracked into a field of crevasses — blue-lipped, wind-bridged, and arranged in a pattern that was honest a season ago. The bridges are the argument, and the argument is not settled.",
+    "kind": "hazard",
+    "terrains": [
+      "tundra",
+      "mountains"
+    ],
+    "approaches": [
+      {
+        "label": "Read the bridge signs",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The sag and the snow-bridge tell the truth — the party crosses on the honest spans.",
+        "failureText": "The bridge signs are this season's lie; the span argues back."
+      },
+      {
+        "label": "Span the worst on the rope",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "Roped and anchored across, the party crosses the worst span as a line, not a leap.",
+        "failureText": "The span fails under the line; the rope does its work."
+      },
+      {
+        "label": "Cross on the wind-slab",
+        "ability": "Dexterity",
+        "dc": 15,
+        "successText": "The wind-slab is found and run — the hard way is the fast way, once.",
+        "failureText": "The wind-slab is thinner than the wind made it look."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-hazard-deep-cold",
+    "title": "The Deep Cold",
+    "description": "The cold has stopped being weather and become a country of its own. The party's crossing is through its heart, and the country collects tolls in fingers, breath, and the will to take the next step.",
+    "kind": "hazard",
+    "terrains": [
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Keep the march pace",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Movement is the cold's only weakness — the party crosses it unbroken.",
+        "failureText": "The pace breaks; the cold collects its toll in stillness."
+      },
+      {
+        "label": "Find the ice-cave lee",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The cave is cut and warmed — the party waits the worst out in one piece.",
+        "failureText": "The cave cuts slower than the cold arrives; the lee is lost."
+      },
+      {
+        "label": "Share the last warmth evenly",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The warmth is shared as the old marches share it — no one is left behind.",
+        "failureText": "The sharing is uneven; the cold chooses whom it collects from."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "tundra-setpiece-glacier-heart",
+    "title": "The Glacier's Waking Dream",
+    "description": "The glacier is not sleeping — it is dreaming, and the dream is leaking into the weather, the water, and now the party. The ice is thinning over what dreams beneath, and the dreaming is noticing the thinness.",
+    "kind": "setpiece",
+    "terrains": [
+      "tundra"
+    ],
+    "approaches": [
+      {
+        "label": "Bind the dream in the old form",
+        "ability": "Arcana",
+        "dc": 16,
+        "successText": "The dream is bound in the form that bound it before — the glacier sleeps, truly.",
+        "failureText": "The binding frays; the dream leans out to see who tries."
+      },
+      {
+        "label": "Speak the rite of deep winter",
+        "ability": "Religion",
+        "dc": 15,
+        "successText": "The rite of deep winter, spoken as the ice keeps it — the dream folds back into itself.",
+        "failureText": "The rite is spoken to a dream that has other liturgies."
+      },
+      {
+        "label": "Endure the dream's touch",
+        "ability": "Constitution",
+        "dc": 15,
+        "successText": "The touch is endured unmoved — the dream loses interest in the party that does not flinch.",
+        "failureText": "The touch takes hold; the party dreams in turn, on the ice."
+      },
+      {
+        "label": "Seal the thinning with the cold work",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The seal is built against the thinning — the dream is locked in its own ice.",
+        "failureText": "The seal cracks in the building; the dream tests it once, twice."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "reroll",
+          "count": 1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.05,
+          "hexes": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-puzzle-tide-lock",
+    "title": "The Tide Lock",
+    "description": "The sea-cave's door is cut with a tide-lock — a mechanism of counterweighted stone that the sea itself works, twice a day, and only for those who know the sea's clock. The cave's prize is real. The clock is not kind.",
+    "kind": "puzzle",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Read the tide's clock",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The clock is read — the party enters on the tide's own hour, door open.",
+        "failureText": "The clock is read wrong; the door closes on the wrong hour."
+      },
+      {
+        "label": "Time the sea's rhythm",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The rhythm is timed by eye and foot — the party moves with the water, not against it.",
+        "failureText": "The rhythm is mistimed; the water moves without the party."
+      },
+      {
+        "label": "Force the counterweight",
+        "ability": "Strength",
+        "dc": 15,
+        "successText": "The counterweight is forced past its sea-worked stop — the door opens, grudging.",
+        "failureText": "The counterweight does not yield; the sea keeps its lock."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-puzzle-smugglers-cut",
+    "title": "The Smuggler's Cut",
+    "description": "The chart's channel is a lie, or the sea has redrawn it — the real cut through the shoals is hidden in plain sight, and the tides that matter are the ones the chart never learned.",
+    "kind": "puzzle",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Read the currents at the cut",
+        "ability": "Survival",
+        "dc": 14,
+        "successText": "The current's seam is found — the cut is run on the water's own road.",
+        "failureText": "The current's seam is a decoy of the ebb; the cut is missed."
+      },
+      {
+        "label": "Follow the birds' low line",
+        "ability": "Nature",
+        "dc": 13,
+        "successText": "The birds that feed in the cut show it — the party follows their low line.",
+        "failureText": "The birds feed everywhere but the cut; the line leads wide."
+      },
+      {
+        "label": "Sound the shoals by the chart's lie",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The chart's lie is sounded out and corrected — the true channel is found by its errors.",
+        "failureText": "The sounding contradicts the chart in every place at once."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-chase-pursuers-boat",
+    "title": "The Boat on the Coast Road",
+    "description": "A fast boat has been running the coast road behind the party for two days — keeping pace with the shore, not the tide. It means no ill yet. It means the party is being measured.",
+    "kind": "chase",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Take the cliff path the boat cannot",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The cliff path is taken — the boat is left measuring an empty shore.",
+        "failureText": "The cliff path is taken at the wrong point; the boat closes the gap."
+      },
+      {
+        "label": "Find the hiding place in the coves",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "The cove that hides is found and used — the party waits the boat out.",
+        "failureText": "The cove hides the party from the sea, not from the road above."
+      },
+      {
+        "label": "Outmarch to the headland",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "The headland is outmarched — the boat must round it, and the tides argue with rounding.",
+        "failureText": "The headland is reached a tide too late; the boat is already rounding."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-chase-breaking-wave",
+    "title": "The Breaking Wave",
+    "description": "The sea-stack the party has taken as its perch is being unmade by a set wave — the water that follows the first is the one that matters, and it is building behind the horizon with intent.",
+    "kind": "chase",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Climb the stack's back",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The stack's back is climbed — the party is above the water's argument.",
+        "failureText": "The back is climbed at the wet handholds; the party is not."
+      },
+      {
+        "label": "Time the trough and leap",
+        "ability": "Dexterity",
+        "dc": 15,
+        "successText": "The trough is timed and the leap made — the party is across before the set arrives.",
+        "failureText": "The trough is mistimed; the set arrives mid-leap."
+      },
+      {
+        "label": "Read the water's warning signs",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The signs are read early — the party is off the stack while the stack still agrees.",
+        "failureText": "The signs are read late; the sea stops asking."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 7
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-social-salvage-law",
+    "title": "The Salvage Law",
+    "description": "The wreck the party found is posted, ironically, at the crossroads: the salvage laws the empire died by are still standing, and a keeper in the dead empire's livery stands under them, claiming the wreck by a law nobody has read in a generation.",
+    "kind": "social",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Quote the posted law back",
+        "ability": "Intelligence",
+        "dc": 15,
+        "successText": "The law is quoted as it is posted — the keeper stands down, citation for citation.",
+        "failureText": "The law is quoted from memory; the keeper knows the posted text."
+      },
+      {
+        "label": "Strike an honest deal",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "An honest deal is struck and witnessed — the wreck is shared, the road is cleared.",
+        "failureText": "The deal is read as a claim on the keeper's livery."
+      },
+      {
+        "label": "Appeal to the coast's old custom",
+        "ability": "History",
+        "dc": 14,
+        "successText": "The coast's own custom is older than the posted law — and the keeper knows it.",
+        "failureText": "The custom is quoted from a coast the keeper does not claim."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-hazard-razor-shell",
+    "title": "The Razor Shelf",
+    "description": "The coastal path crosses a shelf of shell — a razor shelf, the locals call it — where the tide has left a pavement of edges fine as razors. The sand bridges are real, but they are narrow, and the tide is coming in.",
+    "kind": "hazard",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Take the sand bridges",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The sand bridges are taken one by one — the shelf is crossed without a cut.",
+        "failureText": "A bridge fails under a boot; the shelf takes its toll in edges."
+      },
+      {
+        "label": "Wrap the feet and commit",
+        "ability": "Constitution",
+        "dc": 13,
+        "successText": "The feet are wrapped and the party commits to the shelf — slow, cut-free, across.",
+        "failureText": "The wrapping works loose; the shelf works through it."
+      },
+      {
+        "label": "Find the tide's true line",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The tide's true line is read — the party crosses above it, on the older shelf.",
+        "failureText": "The tide's line is read from the wrong tide; the party is in it."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-hazard-jelly-bloom",
+    "title": "The Jelly Bloom",
+    "description": "The bloom has come in with the warm current — a soft confusion of stinging light in the water around the party's fording point. The clean channel exists. Finding it is the argument.",
+    "kind": "hazard",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Find the clean channel",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The clean channel is found and taken — the bloom is left behind, stinging nothing.",
+        "failureText": "The channel is found wrong; the bloom closes over the crossing."
+      },
+      {
+        "label": "Push through bound and fast",
+        "ability": "Constitution",
+        "dc": 14,
+        "successText": "Bound and quick, the party crosses the bloom's edge — stings taken, crossing made.",
+        "failureText": "The bound works loose in the water; the bloom takes its toll."
+      },
+      {
+        "label": "Wait the bloom's turn",
+        "ability": "Survival",
+        "dc": 13,
+        "successText": "The bloom's turn is read and waited out — the current carries it past the fording.",
+        "failureText": "The bloom's turn is misread; it arrives with the party in the water."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 3
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "beach-setpiece-light-undrowned",
+    "title": "The Light That Should Not Be",
+    "description": "The lighthouse drowned with its keeper a generation ago. Its light burns again — under the water, green and steady — and the dead keep their vigil. The party has come within the light's number, and the number is counting.",
+    "kind": "setpiece",
+    "terrains": [
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Answer the light with the rite",
+        "ability": "Religion",
+        "dc": 15,
+        "successText": "The rite of the drowned answered as it was answered in life — the light dims, satisfied.",
+        "failureText": "The rite is answered incomplete; the light burns steadier."
+      },
+      {
+        "label": "Unwrite the light's engine",
+        "ability": "Arcana",
+        "dc": 16,
+        "successText": "The light's drowned engine is unwritten — the vigil ends, the dead set down their watch.",
+        "failureText": "The engine resists unwriting; the light turns to count the party."
+      },
+      {
+        "label": "Speak the drowned keepers' names",
+        "ability": "Charisma",
+        "dc": 14,
+        "successText": "The names are spoken true — the keepers remember their own dead, and stand aside.",
+        "failureText": "A name is missed; the ledger of the sea notes the omission."
+      },
+      {
+        "label": "Read the sea's ledger",
+        "ability": "Wisdom",
+        "dc": 15,
+        "successText": "The sea's ledger is read — the party's number is found and balanced before it is called.",
+        "failureText": "The ledger is read wrong; the number is called early."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "reroll",
+          "count": 1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 6
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.05,
+          "hexes": 3
+        }
+      ]
+    }
+  }
+]

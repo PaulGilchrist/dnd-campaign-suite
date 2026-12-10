@@ -100,6 +100,7 @@ export default function HealingModals({
                 <MassCureWoundsModal
                     creatureTargets={massCureWoundsModal.creatureTargets}
                     maxTargets={massCureWoundsModal.maxTargets}
+                    campaignName={massCureWoundsModal.campaignName}
                     onConfirm={handleMassCureWoundsConfirm}
                     onSkip={() => setModalState({ massCureWoundsModal: null })}
                 />

@@ -8,43 +8,58 @@ import { hexToPixel, buildWindingPathDescriptor } from '../../services/maps/hexM
 // Oracle discipline: expected geometry is DERIVED from the real converter, never
 // hand-computed. Converter internals are owned by hexMapUtils.test.js — this file
 // owns only that RiverLayer wires the converted output through verbatim, with the
-// exact args it authors (HEX_SIZE, '#3A82D2', 2.5, wind 12). Everything asserted
-// here is RiverLayer's own behavior: exact styling bytes, chain/isolated split,
-// grid-boundary clamping, key dedup, no-op on empty input, and fail-soft skipping
-// of malformed rows (backlog 2026-11-02 BD — junk rows must skip themselves with
-// one console.error each, never throw and hard-lock the editor).
-const SOFT_FILL = 'rgba(60, 130, 210, 0.35)';
-const ISOLATED_FILL = 'rgba(60, 130, 210, 0.45)';
+// exact args it authors (HEX_SIZE, RIVER_WATER, RIVER_WATER_WIDTH, wind 12) plus
+// the bank stroke under each water stroke (river look law, Phase 1 2026-12-09).
+// Everything asserted here is RiverLayer's own behavior: exact styling bytes,
+// chain/isolated split, grid-boundary clamping, key dedup, no-op on empty input,
+// and fail-soft skipping of malformed rows (backlog 2026-11-02 BD — junk rows must
+// skip themselves with one console.error each, never throw and hard-lock the
+// editor).
+const RIVER_WATER = '#3A82D2';
+const RIVER_BANK = '#2E5E8C';
+const RIVER_WATER_WIDTH = '3';
+const RIVER_BANK_WIDTH = '4.6';
+const POND_FILL = 'rgba(74, 142, 214, 0.5)';
+const POND_STROKE = 'rgba(46, 94, 140, 0.5)';
 
 const windingOracle = hexes =>
-    buildWindingPathDescriptor(hexes, HEX_SIZE, '#3A82D2', 2.5, 12).path;
+    buildWindingPathDescriptor(hexes, HEX_SIZE, RIVER_WATER, 3, 12).path;
 
-const softChainFills = chain => chain.map(({ col, row }) => ({ col, row, fill: SOFT_FILL }));
-
-// Exact-scene assertion: every rendered path/circle must be accounted for and
-// every expected node must exist with its exact bytes.
-function expectScene(container, { paths = [], fills = [] }) {
+// Exact-scene assertion: every rendered path/pond must be accounted for and
+// every expected node must exist with its exact bytes. Each expected segment
+// renders as a bank stroke THEN a water stroke over the same geometry.
+function expectScene(container, { paths = [], ponds = [] }) {
     const actualPaths = [...container.querySelectorAll('g.river-layer path')];
-    const actualFills = [...container.querySelectorAll('g.river-layer circle')];
+    const actualPonds = [...container.querySelectorAll('g.river-layer circle')];
 
-    expect(actualPaths).toHaveLength(paths.length);
-    for (const [i, hexes] of paths.entries()) {
-        expect(actualPaths[i]).toHaveAttribute('d', windingOracle(hexes));
-        expect(actualPaths[i]).toHaveAttribute('stroke', '#3A82D2');
-        expect(actualPaths[i]).toHaveAttribute('stroke-width', '2.5');
-        expect(actualPaths[i]).toHaveAttribute('fill', 'none');
-        expect(actualPaths[i]).toHaveAttribute('stroke-linecap', 'round');
-        expect(actualPaths[i]).toHaveAttribute('stroke-linejoin', 'round');
-    }
+    expect(actualPaths).toHaveLength(paths.length * 2);
+    paths.forEach((hexes, i) => {
+        const d = windingOracle(hexes);
+        const bank = actualPaths[i * 2];
+        const water = actualPaths[i * 2 + 1];
+        expect(bank).toHaveAttribute('d', d);
+        expect(bank).toHaveAttribute('stroke', RIVER_BANK);
+        expect(bank).toHaveAttribute('stroke-width', RIVER_BANK_WIDTH);
+        expect(bank).toHaveAttribute('fill', 'none');
+        expect(bank).toHaveAttribute('stroke-linecap', 'round');
+        expect(bank).toHaveAttribute('stroke-linejoin', 'round');
+        expect(water).toHaveAttribute('d', d);
+        expect(water).toHaveAttribute('stroke', RIVER_WATER);
+        expect(water).toHaveAttribute('stroke-width', RIVER_WATER_WIDTH);
+        expect(water).toHaveAttribute('fill', 'none');
+        expect(water).toHaveAttribute('stroke-linecap', 'round');
+        expect(water).toHaveAttribute('stroke-linejoin', 'round');
+    });
 
-    expect(actualFills).toHaveLength(fills.length);
-    for (const { col, row, fill } of fills) {
+    expect(actualPonds).toHaveLength(ponds.length);
+    for (const { col, row } of ponds) {
         const { x, y } = hexToPixel(col, row, HEX_SIZE);
-        const circle = actualFills.find(c =>
+        const pond = actualPonds.find(c =>
             c.getAttribute('cx') === String(x) && c.getAttribute('cy') === String(y));
-        expect(circle, `soft-fill circle at hex ${col},${row}`).toBeTruthy();
-        expect(circle).toHaveAttribute('r', '4');
-        expect(circle).toHaveAttribute('fill', fill);
+        expect(pond, `pond circle at hex ${col},${row}`).toBeTruthy();
+        expect(pond).toHaveAttribute('r', '5.5');
+        expect(pond).toHaveAttribute('fill', POND_FILL);
+        expect(pond).toHaveAttribute('stroke', POND_STROKE);
     }
 }
 
@@ -78,27 +93,24 @@ describe('RiverLayer', () => {
     // console.error skips; every arm's full node list is checked exactly.
     it.each([
         {
-            label: 'connects adjacent hexes into one winding path with soft fills',
+            label: 'connects adjacent hexes into one winding path with bank+water strokes and no stain dots',
             props: {},
             scene: {
                 paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]],
-                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
+                ponds: [],
             },
         },
         {
-            label: 'draws an isolated hex as a standalone circle with no path',
+            label: 'draws an isolated hex as a pond circle with no path',
             props: { rivers: ['5,5'] },
-            scene: { paths: [], fills: [{ col: 5, row: 5, fill: ISOLATED_FILL }] },
+            scene: { paths: [], ponds: [{ col: 5, row: 5 }] },
         },
         {
-            label: 'renders disconnected chains as independent paths and fills',
+            label: 'renders disconnected chains as independent paths and a pond for the isolated hex',
             props: { rivers: ['0,0', '3,3', '4,3'] },
             scene: {
                 paths: [[{ col: 3, row: 3 }, { col: 4, row: 3 }]],
-                fills: [
-                    { col: 0, row: 0, fill: ISOLATED_FILL },
-                    ...softChainFills([{ col: 3, row: 3 }, { col: 4, row: 3 }]),
-                ],
+                ponds: [{ col: 0, row: 0 }],
             },
         },
         {
@@ -106,7 +118,7 @@ describe('RiverLayer', () => {
             props: { rivers: ['0,0', '0,0', '1,0'] },
             scene: {
                 paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
-                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
+                ponds: [],
             },
         },
         {
@@ -114,7 +126,7 @@ describe('RiverLayer', () => {
             props: { rivers: ['0,0', '1,0'], hexCols: 1 },
             scene: {
                 paths: [],
-                fills: [{ col: 0, row: 0, fill: ISOLATED_FILL }, { col: 1, row: 0, fill: ISOLATED_FILL }],
+                ponds: [{ col: 0, row: 0 }, { col: 1, row: 0 }],
             },
         },
         {
@@ -123,7 +135,7 @@ describe('RiverLayer', () => {
             errors: 1,
             scene: {
                 paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
-                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
+                ponds: [],
             },
         },
         {
@@ -132,7 +144,7 @@ describe('RiverLayer', () => {
             errors: 1,
             scene: {
                 paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
-                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
+                ponds: [],
             },
         },
         {
@@ -141,7 +153,7 @@ describe('RiverLayer', () => {
             errors: 1,
             scene: {
                 paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
-                fills: softChainFills([{ col: 0, row: 0 }, { col: 1, row: 0 }]),
+                ponds: [],
             },
         },
         {
@@ -183,10 +195,7 @@ describe('RiverLayer', () => {
                 [{ col: 5, row: 6 }, { col: 5, row: 5 }],
                 [{ col: 5, row: 5 }, { col: 6, row: 5 }],
             ],
-            fills: softChainFills([
-                { col: 3, row: 5 }, { col: 4, row: 5 }, { col: 5, row: 6 },
-                { col: 5, row: 7 }, { col: 5, row: 8 }, { col: 5, row: 5 }, { col: 6, row: 5 },
-            ]),
+            ponds: [],
         });
     });
 });

@@ -4,6 +4,7 @@ import { campaignDataFile, ensureDataDir } from '../utils/campaignPaths.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import {
   createJsonEntityRouter,
+  loadEntityList,
   conflictErrorBody,
   hasUpdateConflict,
   isResurrectionAttempt,
@@ -160,6 +161,27 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
 }));
 
 // ---------------------------------------------------------------------------
+// Player-facing board read lane (map-campaign-weave plan): the narrow
+// visitor-open door on this path, mirroring quests.js /quests/board and
+// factions.js /factions/standings. The response is a field WHITELIST —
+// owner ruling 2026-12-10: `description`, `notes` and `threat` are GM planning
+// text and never leave the server; `playerDescription` is the authored
+// player-facing line (Settlements editor), and the whitelisted public fields
+// (name/size/government/atmosphere/population/tags/services/rumors) are what
+// the map's POI popover renders for a bound settlement. Unapproved AI draft
+// rows are dropped for every origin (the board-lane doctrine). Updates reach
+// players via the existing `settlements-list-<campaign>` SSE broadcast.
+// ---------------------------------------------------------------------------
+const BOARD_FIELDS = ['name', 'size', 'government', 'atmosphere', 'population', 'tags', 'services', 'rumors', 'playerDescription'];
+
+function toBoardRow(row) {
+  return BOARD_FIELDS.reduce((picked, field) => {
+    if (row[field] !== undefined) picked[field] = row[field];
+    return picked;
+  }, {});
+}
+
+// ---------------------------------------------------------------------------
 // GM-only lane — the Settlements planner is a GM-authoring surface (sidebar
 // marks it localhostOnly; every client consumer of /settlements is a GM-only
 // view — Settlements.jsx, the Sessions planner's picker, Campaign Admin's
@@ -168,7 +190,9 @@ baseRouter.put('/api/campaigns/:campaign/settlements/:settlementName', asyncHand
 // non-localhost origins, mirroring the sessions.js / quests.js refuseUnlessGm
 // wrapper shape (same 403 copy + dev-log). The gate wraps the mounted router
 // with a path-scoped use() BEFORE baseRouter so the custom PUT lane is
-// covered too. bug-npcs-factions-settlements-lanes-no-origin-guard.
+// covered too. bug-npcs-factions-settlements-lanes-no-origin-guard. The board
+// GET above is registered BEFORE this gate — the quests.js ordering law: the
+// narrow open read must win over both the gate and the factory's /:id route.
 // ---------------------------------------------------------------------------
 function refuseUnlessGm(req, res) {
   if (isLocalhost(req)) return true;
@@ -178,6 +202,12 @@ function refuseUnlessGm(req, res) {
 }
 
 const router = Router();
+router.get('/api/campaigns/:campaign/settlements/board', asyncHandler((req, res) => {
+  const settlements = loadEntityList(req.params.campaign, 'settlements')
+    .filter(row => row && row.draft !== true)
+    .map(toBoardRow);
+  res.json({ settlements });
+}));
 router.use('/api/campaigns/:campaign/settlements', (req, res, next) => {
   if (!refuseUnlessGm(req, res)) return;
   next();

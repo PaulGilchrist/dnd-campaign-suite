@@ -10,6 +10,8 @@ import {
   QUICK_BUILD_SCORE_LADDER,
   getAbilityAdvice,
   getAbilityTier,
+  rankByClassPriority,
+  defaultBackgroundAssignments,
 } from './abilityAdvice.js';
 
 const ABILITY_NAMES = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'];
@@ -61,5 +63,27 @@ describe('abilityAdvice', () => {
     expect(getAbilityTier('Barbarian', 'Intelligence')).toBeNull();
     expect(getAbilityTier('Barbarian', 'Charisma')).toBe('least-useful');
     expect(getAbilityTier('Artificer', 'Strength')).toBeNull();
+  });
+
+  it('rankByClassPriority sorts best-to-worst and leaves unknown classes unranked', () => {
+    expect(rankByClassPriority('Wizard', ['Charisma', 'Intelligence', 'Wisdom']))
+      .toEqual(['Intelligence', 'Wisdom', 'Charisma']);
+    expect(rankByClassPriority('Fighter', ['Intelligence', 'Wisdom', 'Charisma']))
+      .toEqual(['Charisma', 'Wisdom', 'Intelligence']);
+    // Unknown class: input order passes through unchanged.
+    expect(rankByClassPriority('Artificer', ['Charisma', 'Intelligence', 'Wisdom']))
+      .toEqual(['Charisma', 'Intelligence', 'Wisdom']);
+  });
+
+  it('defaultBackgroundAssignments seeds the legal 3-point +2/+1/+0 by class priority', () => {
+    expect(defaultBackgroundAssignments('Wizard', ['Intelligence', 'Wisdom', 'Charisma']))
+      .toEqual({ Intelligence: 2, Wisdom: 1, Charisma: 0 });
+    const totals = Object.values(defaultBackgroundAssignments('Fighter', ['Intelligence', 'Wisdom', 'Charisma']));
+    expect(totals.reduce((sum, val) => sum + val, 0)).toBe(3);
+  });
+
+  it('defaultBackgroundAssignments falls back to the flat +1/+1/+1 alternative for unknown classes', () => {
+    expect(defaultBackgroundAssignments('Artificer', ['Intelligence', 'Wisdom', 'Charisma']))
+      .toEqual({ Intelligence: 1, Wisdom: 1, Charisma: 1 });
   });
 });

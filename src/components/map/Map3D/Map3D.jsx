@@ -34,7 +34,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
     const [showLabels, setShowLabels] = useState(true);
     const [showTorch, setShowTorch] = useState(true);
 
-    const { gridSize, walls, players, bgFill, displayName } = mapData || {};
+    const { gridSize, walls, players, bgFill, floorStyle, displayName } = mapData || {};
 
     const playerAvatars = useMemo(
         () => computePlayerAvatars(players, characters, campaignName),
@@ -99,6 +99,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             npcImages,
             playerAvatars,
             bgFill,
+            floorStyle,
             // Last-seen ghost lane (Item 7 3D parity): the SAME hoisted
             // ghostCells value the 2D PlacedItems lane consumes (computed in
             // Map.jsx above the viewMode conditional — no second position
@@ -113,7 +114,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             // build is an honest console.error, never a silent success.
             .then((filled) => { if (filled) setBuilt(true); })
             .catch((e) => console.error('[Map3D] 3D scene build failed:', e));
-    }, [ready, mapData, gridSize, walls, bgFill, placedItems, players, fog, isLocalhost, npcImages, playerAvatars, ghostCells]);
+    }, [ready, mapData, gridSize, walls, bgFill, floorStyle, placedItems, players, fog, isLocalhost, npcImages, playerAvatars, ghostCells]);
 
     // Labels/Torch are visibility flags applied by setToggles — no rebuild.
     // Declared after the build effect so the first build sees the flags set.

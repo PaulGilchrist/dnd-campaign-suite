@@ -136,9 +136,10 @@
     user-select: none;
 }
 
-/* Grid background */
+/* Grid background — flagstone pattern (item 13; defs live in GridAndWalls).
+   The light-theme rules below swap the face back to parchment paper. */
 .map .grid-bg {
-    fill: #1a1a1a;
+    fill: url(#map-floor-stone);
 }
 
 /* Invisible machine-readable cells (data-cell="gx,gy" for automation) */
@@ -150,6 +151,26 @@
 .map .grid-line {
     stroke: #333;
     stroke-width: 1;
+}
+
+/* 5' grid law (owner 2026-12-09): over the authored floor materials the
+   default #333 line sinks into the face — each known style tints its line to
+   a value that stays readable on that floor (distance/movement must never
+   depend on the material). Light-theme parchment keeps its own line rule. */
+.map .grid-svg[data-floor="stone"] .grid-line {
+    stroke: #3d3d45;
+}
+
+.map .grid-svg[data-floor="tile"] .grid-line {
+    stroke: #55555f;
+}
+
+.map .grid-svg[data-floor="wood"] .grid-line {
+    stroke: #6b5741;
+}
+
+.map .grid-svg[data-floor="dirt"] .grid-line {
+    stroke: #55483a;
 }
 
 /* Wall cells */
@@ -229,13 +250,19 @@
     pointer-events: none;
 }
 
-/* Creature initial (no image) */
+/* Creature initial (no image) — letter law (map-visual-polish Phase 3 item
+   16 typography pass): a paint-order stroke halo so the white initial stays
+   legible over ANY disc face (class rings, light-theme fills, drag states),
+   the same halo grammar the POI labels use. */
 .map .creature-initial {
     pointer-events: none;
     user-select: none;
     fill: #fff;
     font-size: 16;
     font-weight: bold;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.65);
+    stroke-width: 3;
 }
 
 /* Creature image */
@@ -674,13 +701,16 @@
     stroke: #a569bd;
 }
 
-/* NPC initial (no image) */
+/* NPC initial (no image) — same halo law as .creature-initial. */
 .map .npc-initial {
     pointer-events: none;
     user-select: none;
     fill: #fff;
     font-size: 16;
     font-weight: bold;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.65);
+    stroke-width: 3;
 }
 
 /* NPC name */
@@ -735,8 +765,10 @@
     fill: rgba(0, 0, 0, 0.45);
 }
 
+/* Visitor fog face: the speckle veil pattern (defs in FogOverlay.jsx) —
+   texture instead of a flat slab; the group's blur feathers the boundary. */
 .map .fog-cell-player {
-    fill: #3a3a42;
+    fill: url(#fog-veil);
 }
 
 /* Dynamic lighting veil (deferred plan C) — drawn immediately above the fog

@@ -30,8 +30,28 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
+
+// Travel-events-expansion: the fire lane's event SOURCE is the pool picker
+// (pickTravelEvent); mock it to the seeded combat fixture (everything else in
+// travelEventPool stays REAL). The dataLoader mock keeps the lanes hook's
+// mount pool warm-up from fetching.
+vi.mock('../../services/campaign/travelEventPool.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    pickTravelEvent: vi.fn(() => ({ instance: { type: 'encounter', title: 'Random Event' }, reskinned: false })),
+  };
+});
+
+vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    loadTravelEvents: vi.fn(() => Promise.resolve([])),
+    loadTravelChallenges: vi.fn(() => Promise.resolve([])),
+  };
+});
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),
@@ -74,7 +94,8 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
   hasSelfRestoration: vi.fn(() => false),
 }));
 
-const { shouldTriggerEvent, generateRandomEvent } = await import('../../services/campaign/randomEventService.js');
+const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
+const { pickTravelEvent } = await import('../../services/campaign/travelEventPool.js');
 const { generateEncounterSuggestions } = await import('../../services/encounters/encounterGenerator.js');
 
 // The Hill Giant seed the owner witnessed over a 4× cockatrice roster.
@@ -115,7 +136,7 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
     _stores.clear();
     _listeners.clear();
     shouldTriggerEvent.mockReturnValue(false);
-    generateRandomEvent.mockReturnValue(HILL_GIANT_SEED);
+    pickTravelEvent.mockReturnValue({ instance: HILL_GIANT_SEED, reskinned: false });
     generateEncounterSuggestions.mockReturnValue([{
       monsters: COCKATRICE_ROSTER,
       difficultyLabel: 'Easy',
@@ -180,10 +201,13 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
   });
 
   it('non-combat events keep their authored prose untouched', () => {
-    generateRandomEvent.mockReturnValue({
-      type: 'discovery',
-      title: 'Cave Entrance',
-      description: 'Behind a curtain of moss, the party finds the mouth of a cave.',
+    pickTravelEvent.mockReturnValue({
+      instance: {
+        type: 'discovery',
+        title: 'Cave Entrance',
+        description: 'Behind a curtain of moss, the party finds the mouth of a cave.',
+      },
+      reskinned: false,
     });
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     const res = advanceIntoEvent(result);

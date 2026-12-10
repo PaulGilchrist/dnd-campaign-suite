@@ -47,6 +47,25 @@
     margin: 4px 0;
 }
 
+/* Journey-choices fieldset (travel-route-choices plan) — the campaign-meta
+   lane's travel gate, same row kit (.enforcement-toggle) and note style as
+   the views list; a hairline separates the two concerns inside one dialog. */
+.toolbelt-section .toolbelt-journey {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: none;
+    border-top: 1px solid var(--border-color, #444);
+    padding: 10px 0 0;
+    margin: 8px 0 4px;
+}
+
+.toolbelt-section .toolbelt-journey legend {
+    font-weight: 600;
+    font-size: 0.9em;
+    padding: 0 4px 0 0;
+}
+
 .toolbelt-section .toolbelt-note {
     opacity: 0.75;
     font-size: 0.85em;

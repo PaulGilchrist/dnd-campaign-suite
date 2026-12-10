@@ -1,20 +1,32 @@
-// Combat narration control (Phase 1+2, owner decisions 2026-12-07) — the
-// three-state cycle button in the initiative header: Off → OS TTS → AI TTS →
-// Off, plus (Phase 2) a gear popover in AI TTS mode for the per-client TTS
-// engine prefs (endpoint + voice). PER-CLIENT listening choice: renders for
-// EVERY origin (GM and LAN visitors alike — the any-client narration decision
-// supersedes the original localhost-only idea). The AUDIO LANE lives above
-// the views (App mounts NarrationProvider — the MusicPlayer persistence law),
-// so this button is a pure consumer: sound keeps flowing while the GM works
-// in a monster card, a character sheet, or any other view. TV-ON hides it
-// with the tracker OPERATION cluster (owner decision 2026-11-23 display-only
-// tier) while the mode itself persists — narration keeps speaking in TV mode.
+// Narration control (combat Phase 1+2, owner decisions 2026-12-07; travel
+// extension per the travel-narration plan, 2026-12-09 program) — the
+// three-state cycle button: Off → OS TTS → AI TTS → Off, plus (Phase 2) a
+// gear popover in AI TTS mode for the per-client TTS engine prefs (endpoint
+// + voice). SHARED across surfaces via the `scope` prop: the initiative
+// tracker renders the default `combat` scope; the travel panel renders
+// `travel` — ONE global mode (the plan's recommended ruling): both faces
+// read/write the SAME per-client pref through the same NarrationContext, so
+// the tracker and the travel panel can never tell different stories.
+// PER-CLIENT listening choice: renders for EVERY origin (GM and LAN visitors
+// alike — the any-client narration decision supersedes the original
+// localhost-only idea). The AUDIO LANE lives above the views (App mounts
+// NarrationProvider — the MusicPlayer persistence law), so this button is a
+// pure consumer: sound keeps flowing while the GM works in a monster card, a
+// character sheet, or any other view. TV-ON hides the combat face with the
+// tracker OPERATION cluster (owner decision 2026-11-23 display-only tier)
+// while the mode itself persists — narration keeps speaking in TV mode.
 // The enabling click is also the browser autoplay-policy gesture for
 // speechSynthesis AND the Web Audio context. Prefs are UI prefs (localStorage,
 // ttsEngine.readTtsPrefs) — no validation on keystrokes; the engine answers
 // honestly at synthesis time with the OS-voice fallback. Saving the popover
 // re-runs the hook's one-shot engine probe (probeTtsEngine) so the tooltip's
 // engine face tracks the SAVED endpoint without a mode re-cycle.
+//
+// Travel-scope testids (plan §Discoverability): the wrap carries
+// `travel-narration-control`; the mode button carries `travel-narration-mode-
+// <mode>` — EXCEPT in the honest AI-unavailable face, where it becomes
+// `narration-ai-off-face` (the mode stays readable via the narration-mode-ai
+// class + aria-pressed). The combat scope ships no testids (byte-unchanged).
 
 import { useState } from 'react';
 import { useNarrationControl } from '../../hooks/ui/NarrationContext.js';
@@ -37,13 +49,15 @@ function buildTitle(mode, aiDown, engineDown, engineReady) {
     return `${meta.label}. ${tail}`
 }
 
-export default function NarrationControl() {
+export default function NarrationControl({ scope = 'combat' }) {
     const { mode, setNarrationMode, aiReady, ttsReady, probeTtsEngine } = useNarrationControl()
     const meta = MODE_META[mode]
     const aiDown = mode === 'ai' && aiReady === false
     const engineDown = mode === 'ai' && ttsReady === false
     const engineReady = mode === 'ai' && ttsReady === true
     const title = buildTitle(mode, aiDown, engineDown, engineReady)
+    const isTravel = scope === 'travel'
+    const modeTestid = aiDown ? 'narration-ai-off-face' : `travel-narration-mode-${mode}`
 
     // Gear popover (AI TTS mode only) — draft state lives here; Save writes
     // the per-client prefs, Cancel discards. Opening prefills from storage.
@@ -68,7 +82,7 @@ export default function NarrationControl() {
     }
 
     return (
-        <span className='narration-control-wrap'>
+        <span className='narration-control-wrap' data-testid={isTravel ? 'travel-narration-control' : undefined}>
             <button
                 type='button'
                 className={`no-print narration-control narration-mode-${mode}${aiDown ? ' narration-ai-down' : ''}`}
@@ -76,6 +90,7 @@ export default function NarrationControl() {
                 title={title}
                 aria-label={title}
                 aria-pressed={mode !== 'off'}
+                data-testid={isTravel ? modeTestid : undefined}
             >
                 <i className={`fa-solid ${meta.icon}`}></i>
             </button>

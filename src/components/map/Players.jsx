@@ -8,6 +8,7 @@ import {
     getTokenRingClass,
     normalizeTokenCosmetics,
 } from '../../config/tokenCosmetics.js';
+import { classRingClass } from '../../config/tokenClassRings.js';
 
 const RADIUS = 20;
 
@@ -88,10 +89,15 @@ function tokenDiscClass({ dragging, player, isSelected, ringClass }) {
     return cls;
 }
 
-function getPlayerImage(player, characters, campaignName) {
+function characterFor(player, characters) {
     if (!characters || !player) return null;
-    const character = characters.find((c) => c.name === player.name);
-    const relativePath = character?.imagePath;
+    return characters.find((c) => c.name === player.name) || null;
+}
+
+function getPlayerImage(player, characters, campaignName) {
+    const character = characterFor(player, characters);
+    if (!character) return null;
+    const relativePath = character.imagePath;
     if (!relativePath) return null;
     if (relativePath.startsWith('http')) return relativePath;
     if (!campaignName) return null;
@@ -109,7 +115,11 @@ function PlayerToken({ player, characters, gridCenterX, gridCenterY, isLocalhost
     const cosmetics = normalizeTokenCosmetics(
         useRuntimeValue(player.name, TOKEN_COSMETICS_KEY, campaignName),
     );
-    const ringClass = getTokenRingClass(cosmetics.ringColor);
+    // One ring per token: a personal cosmetics ring (deliberate choice) wins;
+    // otherwise the derived CLASS ring (audit item 16) so the board reads
+    // class identity instead of identical discs.
+    const ringClass = getTokenRingClass(cosmetics.ringColor)
+        || classRingClass(characterFor(player, characters));
     const cx = gridCenterX(player.gridX);
     const cy = gridCenterY(player.gridY);
     const img = getPlayerImage(player, characters, campaignName);

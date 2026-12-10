@@ -171,7 +171,7 @@ function mergeNewlyRevealed(visible, revealed) {
 // (App-level activeCharacter — per-client local state only, never synced).
 // Threaded to Players for the visitor ownership tint (roadmap Item 6);
 // undefined on the GM lane keeps every token neutral.
-function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered }) {
+function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements }) {
     const [gridSize, setGridSize] = useState(30);
     const SVG_SIZE = gridSize * CELL_SIZE;
     const svgRef = useRef(null);
@@ -681,6 +681,17 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 onEncounterCreated={onEncounterCreated}
                 isLocalhost={isLocalhost}
                 onPoiEntered={onPoiEntered}
+                // This device's sidebar-selected character (the ownership-tint
+                // identity) — the travel challenge modal rolls approaches AS this
+                // character (travel-events-expansion plan §1: "their character,
+                // their bonus", from their own device).
+                localCharacterName={localCharacterName}
+                // POI popover deep link (map-campaign-weave §2): the GM-only
+                // "Open in Settlements" button on a settlement-bound POI's card
+                // navigates to the Settlements planner (the sidebar's view
+                // handler — the popover renders the button GM-only, matching
+                // the planner's localhostOnly lane).
+                onOpenSettlements={onOpenSettlements}
             />
         );
     }
@@ -757,6 +768,8 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 // outdoor maps never reach this branch (HexMap above).
                 lastKnownMode={!!mapData.lastKnownMode}
                 onToggleLastKnown={() => setMapData(prev => ({ ...prev, lastKnownMode: !prev.lastKnownMode }))}
+                floorStyle={mapData.floorStyle}
+                onFloorStyleChange={(v) => setMapData(prev => ({ ...prev, floorStyle: v }))}
                 lightingMode={!!mapData.lighting}
                 onToggleLighting={() => setMapData(prev => ({ ...prev, lighting: !prev.lighting }))}
                 spellOverlayState={{
@@ -793,6 +806,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 ref={svgRef}
                 viewBox={`${panX} ${panY} ${SVG_SIZE / zoom} ${SVG_SIZE / zoom}`}
                 className="grid-svg"
+                // 5' grid law (owner 2026-12-09): the authored floor material
+                // tints the grid lines per style so the distance/movement
+                // grid stays readable over every face (Map.css).
+                data-floor={mapData.floorStyle || undefined}
                 onPointerDown={(e) => { handleSpellPointerDown(e, spellMode, overlays); handleRulerPointerDown(e, { rulerMode, rulerStart, rulerEnd, getGridFromEvent, svgRef }); handleToolPanStart(e); }}
                 onPointerMove={handleToolPointerMove}
                 onPointerUp={handleToolPointerUp}
@@ -846,6 +863,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     isLocalhost={isLocalhost}
                     fog={fog}
                     bgFill={mapData.bgFill}
+                    floorStyle={mapData.floorStyle}
                 />
 
                 <Players

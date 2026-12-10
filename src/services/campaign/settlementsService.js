@@ -120,6 +120,34 @@ export const loadSettlements = async (campaignName) => {
   }
 };
 
+/**
+ * Load the player-facing settlement board (server/routes/settlements.js
+ * /board lane — map-campaign-weave plan). Field-whitelisted rows only: the
+ * public settlement fields plus the authored `playerDescription`; GM
+ * `description`/`notes`/`threat` never arrive, and draft rows are dropped
+ * server-side. Read-only — the map's POI popover must never pair this with
+ * any write. Same lane shape as loadQuestBoard / loadFactionStandings.
+ * @param {string} campaignName
+ * @returns {Promise<Array>}
+ */
+export const loadSettlementBoard = async (campaignName) => {
+  try {
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/settlements/board`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      const { error } = await response.json();
+      throw new Error(error || 'Failed to load settlement board');
+    }
+    const body = await response.json();
+    return Array.isArray(body?.settlements) ? body.settlements : [];
+  } catch (error) {
+    console.error('Error loading settlement board:', error);
+    throw error;
+  }
+};
+
 export const saveSettlements = async (campaignName, settlements) => {
   try {
     // WRITE SEAM (whole-array lane) — same one-shape contract as the PUT leg.

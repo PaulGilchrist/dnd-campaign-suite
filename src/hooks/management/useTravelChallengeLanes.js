@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useSyncedState } from '../runtime/useSyncedState.js';
+import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
+import { EXHAUSTION_LEVELS } from '../../services/campaign/travelService.js';
+import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
+import { shouldTriggerEvent } from '../../services/campaign/randomEventService.js';
+import {
+  pickTravelEvent,
+  pickJourneyChallenge,
+  journeySlotHex,
+  promiseHookGranted,
+  buildChallengeInstance,
+  determineChallengeOutcome,
+  outcomeEffects,
+  summarizeEffects,
+  routeArchetypeOf,
+  readEventModShift,
+  eventModShiftValue,
+  abilityModifierFor,
+} from '../../services/campaign/travelEventPool.js';
+import { loadTravelEvents, loadTravelChallenges } from '../../services/ui/dataLoader.js';
+
+/**
+ * Travel challenge lanes (travel-events-expansion plan, 2026-12-10 program) —
+ * the shared-key state machine behind the wander-event expansion. Split out of
+ * useTravelManagement (its statement ceiling) because the challenge subsystem
+ * is one coherent concern: its three keys, the fire lane the advance/re-roll/
+ * provoke seams share, and the roll/resolve lanes the modal drives.
+ *
+ * Keys (all campaign-scoped change-data, SSE-synced to every device):
+ *  - `travel-activeChallenge` (object|null) — the TRIP-scoped interrupt: the
+ *    same one-interrupt-at-a-time seam as travel-pendingEvent. A challenge
+ *    open when the trip ends retires with it (the exits' probe-first lane).
+ *  - `travel-eventsUsed` (array) — the PER-CAMPAIGN dedupe ledger (§3): every
+ *    fired event/challenge id, appended at fire time. SURVIVES trips and camp
+ *    ("nothing repeats within a campaign" — a per-trip ledger would gut it);
+ *    only an Admin change-data wipe clears it.
+ *  - `travel-eventModShift` ({ shift, hexes }|null) — the trip-scoped
+ *    encounter-chance shift a challenge outcome grants "for the next N hexes"
+ *    (decremented at every advance seam; the roll reads it through the SAME
+ *    eventChanceBreakdown the TravelPanel Events row displays).
+ *
+ * The challenge WAITS INDEFINITELY (adjudication-prompt law): no timers, no
+ * auto-resolve. Rolls are event-driven writes to the shared key; the outcome
+ * is DETERMINED at a threshold but APPLIED only by the GM's adjudicate/confirm
+ * press (Phase 1: GM-driven — owner ruling 2026-12-09).
+ */
+export const TRAVEL_ACTIVE_CHALLENGE_KEY = 'travel-activeChallenge';
+export const TRAVEL_EVENTS_USED_KEY = 'travel-eventsUsed';
+export const TRAVEL_EVENT_MOD_SHIFT_KEY = 'travel-eventModShift';
+
+// The journey slot's challenge instance (pure reads — the writes stay in the
+// fire lane): the slot hex match + the set-piece pick (set-piece first, then
+// any unused challenge the terrain hosts; null declines) + the archetype-
+// knowledge promise hook's granted success. Module function — keeps the fire
+// lane inside its complexity ceiling.
+function journeySlotInstance({ travelRoute, nextHex, fireTerrain, challengeRows, usedIds }) {
+  const slot = nextHex ? journeySlotHex(travelRoute) : null;
+  if (!slot || slot.col !== nextHex.col || slot.row !== nextHex.row) return null;
+  const def = pickJourneyChallenge({ terrain: fireTerrain, challengeRows, usedIds });
+  if (!def) return null;
+  return buildChallengeInstance(def, {
+    source: 'journey',
+    terrain: fireTerrain,
+    startSuccesses: promiseHookGranted(travelRoute) ? 1 : 0,
+  });
+}
+
+// The attempt gate (module): the once-per-character-per-challenge law + the
+// roster/stats/roll-shape checks — { refused: reason } on any violation (the
+// refusal carries the VISIBLE reason the verification matrix demands), else
+// the resolved { approach, modifier }. Module function — the roll lane stays
+// inside its complexity ceiling.
+function gateAttempt(instance, approachIndex, roll, roster, characterName) {
+  if (!instance || typeof instance !== 'object') return { refused: 'No challenge is open.' };
+  if (instance.outcome) return { refused: 'The outcome is already determined.' };
+  const approach = Array.isArray(instance.approaches) ? instance.approaches[approachIndex] : null;
+  if (!approach) return { refused: 'Unknown approach.' };
+  if (!Number.isInteger(roll) || roll < 1 || roll > 20) return { refused: 'Malformed roll.' };
+  const character = roster.find((c) => (c?.name || c) === characterName);
+  if (!character) return { refused: `${characterName} is not in the party.` };
+  if ((instance.attempts || []).some((a) => a.character === characterName && a.approachIndex === approachIndex)) {
+    return { refused: `${characterName} has already tried this approach.` };
+  }
+  const modifier = abilityModifierFor(character.computedStats, approach.ability);
+  if (modifier === null) return { refused: `${characterName}'s stats are still loading.` };
+  return { approach, modifier };
+}
+
+export default function useTravelChallengeLanes({
+  campaignName, characters, weather, eventFrequency, travelRoute,
+  travelMode, MODES, modeBeforePauseRef,
+  setTravelMode, setPendingEvent, setTravelRoute, setLastMessage,
+  setAccruedCost, setRerollsRemaining,
+  enhanceCombatEvent,
+}) {
+  const [activeChallenge, setActiveChallenge] = useSyncedState('campaign', TRAVEL_ACTIVE_CHALLENGE_KEY, null, campaignName);
+  const [eventsUsed, setEventsUsed] = useSyncedState('campaign', TRAVEL_EVENTS_USED_KEY, [], campaignName);
+  const [eventModShift, setEventModShift] = useSyncedState('campaign', TRAVEL_EVENT_MOD_SHIFT_KEY, null, campaignName);
+
+  // The event content pools (plan §2): static /data/ content (not game state),
+  // warmed at mount through the cached loaders — fail-loud [] declines the
+  // feature honestly (no events fire on an unreadable pool; the console.error
+  // is the signal). A first advance inside the fetch window simply finds none.
+  const [eventPools, setEventPools] = useState({ events: [], challenges: [] });
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadTravelEvents(), loadTravelChallenges()]).then(([events, challenges]) => {
+      if (!cancelled) setEventPools({ events, challenges });
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Remember the mode an interrupt (event OR challenge) pauses — ONE law for
+  // both park lanes (the first interrupt of a pause records; a second while
+  // already PAUSED keeps the original memory, so the resume always returns to
+  // the mode BEFORE the first interruption).
+  const rememberInterruptedMode = useCallback(() => {
+    if (travelMode !== MODES.PAUSED) modeBeforePauseRef.current = travelMode;
+  }, [travelMode, MODES, modeBeforePauseRef]);
+
+  // Park travel for a spawned legacy event (the pendingEvent lane's seam).
+  const pauseForEvent = useCallback((event) => {
+    rememberInterruptedMode();
+    setPendingEvent(event);
+    setTravelMode(MODES.PAUSED);
+  }, [rememberInterruptedMode, setPendingEvent, setTravelMode, MODES]);
+
+  // Open a journey CHALLENGE (plan §1): the same one-interrupt-at-a-time seam
+  // — the mode is remembered and parked, but the interrupt rides
+  // travel-activeChallenge (the shared modal's source), never pendingEvent.
+  const openChallenge = useCallback((instance) => {
+    rememberInterruptedMode();
+    setActiveChallenge(instance);
+    setTravelMode(MODES.PAUSED);
+  }, [rememberInterruptedMode, setActiveChallenge, setTravelMode, MODES]);
+
+  // The per-campaign dedupe ledger (§3): every fired event/challenge id is
+  // recorded ONCE at fire time (the picker filters used ids, so a ledger id is
+  // never picked twice; the guard keeps a double-fire honest rather than
+  // duplicating the row).
+  const recordEventUsed = useCallback((id) => {
+    if (!id) return;
+    setEventsUsed((prev) => {
+      const used = Array.isArray(prev) ? prev : [];
+      return used.includes(id) ? prev : [...used, id];
+    });
+  }, [setEventsUsed]);
+
+  /**
+   * The ONE fire lane (plan §1/§4): pick + open, shared by the advance seam
+   * (journey-slot check + frequency-gated wander roll), the re-roll and the
+   * GM's Provoke (both bypass the frequency roll). Returns `{ challenge }`
+   * (the modal's instance — openChallenge parked the pause), `{ event }` (the
+   * legacy pendingEvent lane — pauseForEvent parked it), or null when nothing
+   * fired (pool declined / roll failed).
+   *
+   * The journeyChallenge slot (travel-route-choices plan §4 interlock) has
+   * PRIORITY over the wander roll: landing on the route's set-piece hex fires
+   * the slot's challenge, the promise hook grants its starting success, and
+   * the slot is stamped spent on the committed route (one fire per commit —
+   * the knowledge-stamp precedent). Logging belongs to the CALLER (HexMap owns
+   * the log lane); this lane writes only store state.
+   */
+  const fireTravelInterrupt = useCallback(({ terrain: fireTerrain, nextHex = null, bypassFrequency = false }) => {
+    // 1. Journey set-piece slot (advance only — nextHex is the hex just entered).
+    const slotInstance = journeySlotInstance({
+      travelRoute, nextHex, fireTerrain,
+      challengeRows: eventPools.challenges, usedIds: eventsUsed,
+    });
+    if (slotInstance) {
+      recordEventUsed(slotInstance.id);
+      if (travelRoute) setTravelRoute({ ...travelRoute, journeyChallenge: null });
+      openChallenge(slotInstance);
+      return { challenge: slotInstance };
+    }
+
+    // 2. The wander roll — the SAME shared formula the TravelPanel Events row
+    //    reads (frequency + terrain + weather + route archetype + the live
+    //    event-mod shift), then the dedupe/re-skin pool pick.
+    const routeArchetype = routeArchetypeOf(travelRoute);
+    const fires = bypassFrequency
+      || shouldTriggerEvent(fireTerrain, weather, eventFrequency, routeArchetype, eventModShiftValue(eventModShift));
+    if (!fires) return null;
+    const picked = pickTravelEvent({
+      terrain: fireTerrain,
+      routeArchetype,
+      eventRows: eventPools.events,
+      challengeRows: eventPools.challenges,
+      usedIds: eventsUsed,
+    });
+    if (!picked) return null;
+    const { instance } = picked;
+
+    if (instance.type === 'challenge') {
+      recordEventUsed(instance.id);
+      openChallenge(instance);
+      return { challenge: instance };
+    }
+    const event = enhanceCombatEvent(instance, fireTerrain);
+    recordEventUsed(instance.id);
+    pauseForEvent(event);
+    setLastMessage(`⚡ ${event.title}`);
+    return { event };
+  }, [
+    weather, eventFrequency, travelRoute, eventPools, eventsUsed, eventModShift,
+    enhanceCombatEvent, pauseForEvent, openChallenge, recordEventUsed,
+    setTravelRoute, setLastMessage,
+  ]);
+
+  // The eventModShift decrement (advance seam): one hex of the shift spent per
+  // successful move; the last hex consumed parks the key null (the exit probe
+  // is value-aware, so the parked null never re-mints a DELETE).
+  const consumeEventModShift = useCallback(() => {
+    const shift = readEventModShift(eventModShift);
+    if (!shift) return;
+    setEventModShift(shift.hexes > 1 ? { shift: shift.shift, hexes: shift.hexes - 1 } : null);
+  }, [eventModShift, setEventModShift]);
+
+  // Exhaustion ± lane (challenge outcome): mirrors useTravelManagement's
+  // addExhaustionToAll law — self-restoration characters manage their own
+  // exhaustion (skipped on BOTH signs, one law), the cap is EXHAUSTION_LEVELS,
+  // the floor is 0. Writes only on a real change.
+  const applyExhaustionDelta = useCallback((delta) => {
+    characters.forEach((char) => {
+      const name = char.name || char;
+      const hasSR = hasSelfRestoration(char.computedStats || char);
+      if (hasSR) return;
+      const current = getRuntimeValue(name, 'exhaustionLevel');
+      const level = typeof current === 'number' ? current : 0;
+      const next = delta > 0
+        ? Math.min(level + delta, EXHAUSTION_LEVELS)
+        : Math.max(level + delta, 0);
+      if (next !== level) {
+        setRuntimeValue(name, 'exhaustionLevel', next, campaignName);
+      }
+    });
+  }, [characters, campaignName]);
+
+  // HP lane (challenge outcome): the existing currentHitPoints lane every
+  // out-of-combat heal/damage surface writes (MassHealModal/HealingIllusion
+  // precedent) — clamped to the stored max ('hitPoints' row) for heals, to 0
+  // for damage. A character whose rows are absent is refused loudly (the
+  // universal seed guarantees both rows; a missing row is a store fault, never
+  // a silent +0).
+  const applyChallengeHp = useCallback((effect) => {
+    if (effect.amount <= 0) return;
+    characters.forEach((char) => {
+      const name = char.name || char;
+      const currentRaw = getRuntimeValue(name, 'currentHitPoints');
+      const maxRaw = getRuntimeValue(name, 'hitPoints');
+      const current = Number(currentRaw);
+      const max = Number(maxRaw);
+      if (currentRaw == null || maxRaw == null || !Number.isFinite(current) || !Number.isFinite(max)) {
+        console.error('[useTravelChallengeLanes] challenge HP effect refused — HP rows absent for', name);
+        return;
+      }
+      const next = effect.mode === 'heal'
+        ? Math.min(current + effect.amount, max)
+        : Math.max(current - effect.amount, 0);
+      if (next !== current) {
+        setRuntimeValue(name, 'currentHitPoints', next, campaignName);
+      }
+    });
+  }, [characters, campaignName]);
+
+  // Applies a resolved challenge's outcome effects — EXPRESSIBLE effects only
+  // (plan §1: no new subsystems): time loss rides the day's accrued cost (the
+  // over-budget flag re-arms itself through useTravelManagement's mount
+  // effect), exhaustion ± and HP ride the lanes above, the encounter-mod shift
+  // writes the trip-scoped shift key, and a re-roll grant tops up today's
+  // rerolls. The shape-read boundary guarantees every field finite; an unknown
+  // kind is refused loudly, never silently skipped.
+  const applyChallengeEffects = useCallback((effects) => {
+    if (!Array.isArray(effects)) return;
+    for (const effect of effects) {
+      switch (effect?.kind) {
+        case 'timeLoss':
+          if (effect.cost !== 0) setAccruedCost((prev) => prev + effect.cost);
+          break;
+        case 'exhaustion':
+          if (effect.delta !== 0) applyExhaustionDelta(effect.delta);
+          break;
+        case 'hp':
+          applyChallengeHp(effect);
+          break;
+        case 'eventMod':
+          if (effect.shift !== 0) setEventModShift({ shift: effect.shift, hexes: effect.hexes });
+          break;
+        case 'reroll':
+          if (effect.count !== 0) setRerollsRemaining((prev) => prev + effect.count);
+          break;
+        default:
+          console.error('[useTravelChallengeLanes] unknown challenge effect kind — refused:', effect);
+      }
+    }
+  }, [setAccruedCost, applyExhaustionDelta, applyChallengeHp, setEventModShift, setRerollsRemaining]);
+
+  /**
+   * One approach attempt from a party member's device (plan §1): the caller
+   * supplies this device's canonical d20 (rollD20 — the logged-roll lane's
+   * primitive, one roll per attempt); the lane owns the roll MATH (the
+   * character's computed PlayerStats modifier, the DC comparison, the tally)
+   * so every device writes the same bytes into the shared key. Reaching a
+   * threshold (or exhausting every approach × character pair) DETERMINES the
+   * outcome; applying it is the GM's adjudicate/confirm press (Phase 1).
+   * Returns { refused } or { attempt, instance, outcome } for the caller's
+   * audit row.
+   */
+  const rollChallengeApproach = useCallback((approachIndex, characterName, roll) => {
+    const instance = activeChallenge;
+    const roster = Array.isArray(characters) ? characters : [];
+    const gated = gateAttempt(instance, approachIndex, roll, roster, characterName);
+    if (gated.refused) return { refused: gated.refused };
+    const { approach, modifier } = gated;
+    const total = roll + modifier;
+    const success = total >= approach.dc;
+    const attempt = {
+      character: characterName, approachIndex, roll, modifier, total, success,
+      ability: approach.ability, dc: approach.dc,
+    };
+    const attempts = [...(instance.attempts || []), attempt];
+    const successes = (instance.successes || 0) + (success ? 1 : 0);
+    const failures = (instance.failures || 0) + (success ? 0 : 1);
+    const outcome = determineChallengeOutcome({ ...instance, successes, failures }, attempts.length, roster.length);
+    const updated = { ...instance, attempts, successes, failures, outcome };
+    setActiveChallenge(updated);
+    return { attempt, instance: updated, outcome };
+  }, [activeChallenge, characters, setActiveChallenge]);
+
+  /**
+   * Resolve the open challenge (Phase 1: the GM's adjudicate/confirm press —
+   * plan §1 "GM confirms the outcome"; the GM may also override the determined
+   * outcome with any of the three). Applies the outcome's effects, clears the
+   * shared key, and resumes the interrupted mode (the party rejoins the road).
+   * Returns { instance, outcome, effects, effectsSummary } for the caller's
+   * audit row, or null when there is nothing to resolve.
+   */
+  const resolveChallenge = useCallback((outcome) => {
+    const instance = activeChallenge;
+    if (!instance || typeof instance !== 'object') return null;
+    if (outcome !== 'success' && outcome !== 'partial' && outcome !== 'fail') return null;
+    const effects = outcomeEffects(instance, outcome);
+    applyChallengeEffects(effects);
+    setActiveChallenge(null);
+    if (travelMode === MODES.PAUSED) {
+      setTravelMode(modeBeforePauseRef.current || MODES.PLANNING);
+    }
+    return { instance, outcome, effects, effectsSummary: summarizeEffects(effects) };
+  }, [activeChallenge, travelMode, MODES, modeBeforePauseRef, applyChallengeEffects, setActiveChallenge, setTravelMode]);
+
+  /**
+   * The GM's Provoke Event (plan §4): force one event roll NOW on the party's
+   * current-hex terrain (the CALLER derives it — the same currentPosition ||
+   * partyPosition + hexTerrainAt derivation every HexMap audit row uses). The
+   * frequency roll is bypassed; the dedupe ledger and the re-skin pass still
+   * apply; the journey slot does NOT fire here (a provoked event is a wander
+   * event, not the route's set-piece). Returns { challenge } | { event } |
+   * null for the caller's audit row (the GM gate lives in the TravelPanel
+   * button face — a visitor never renders the affordance).
+   */
+  const provokeEvent = useCallback((tileTerrain) => {
+    if (!tileTerrain) return null;
+    return fireTravelInterrupt({ terrain: tileTerrain, bypassFrequency: true });
+  }, [fireTravelInterrupt]);
+
+  return {
+    activeChallenge,
+    eventsUsed,
+    eventModShift,
+    fireTravelInterrupt,
+    consumeEventModShift,
+    rollChallengeApproach,
+    resolveChallenge,
+    provokeEvent,
+  };
+}

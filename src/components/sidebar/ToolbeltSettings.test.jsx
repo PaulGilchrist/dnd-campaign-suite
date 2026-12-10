@@ -177,3 +177,57 @@ describe('ToolbeltSettings — kit dialog behaviour', () => {
     expect(dialog.textContent.toLowerCase()).not.toMatch(/\bmode\b|\blevel\b/);
   });
 });
+
+describe('ToolbeltSettings — journey-choices fieldset (travel-route-choices plan)', () => {
+  // The campaign-meta lane's travel gate rides the SAME dialog: a single
+  // boolean on the partial-upsert PUT /meta lane. The fieldset renders ONLY
+  // when the host supplies the save callback (the pre-feature harness faces
+  // stay byte-identical), the checkbox is a controlled read of the prop, and
+  // the write is IMMEDIATE (a deliberate boolean — no burst to coalesce) with
+  // the dialog's honest status line.
+  const journeyToggle = () => screen.getByTestId('journey-choices-toggle');
+
+  it('is absent when the host supplies no save callback', () => {
+    open({ hiddenViews: [] });
+    expect(screen.queryByTestId('journey-choices-toggle')).not.toBeInTheDocument();
+  });
+
+  it('renders the gate reflecting the prop, and a click writes immediately', async () => {
+    const onSaveJourneyChoices = vi.fn().mockResolvedValue({});
+    render(
+      <ToolbeltSettings
+        hiddenViews={[]}
+        onSave={vi.fn().mockResolvedValue({})}
+        onClose={vi.fn()}
+        journeyChoices={true}
+        onSaveJourneyChoices={onSaveJourneyChoices}
+      />,
+    );
+    expect(journeyToggle()).toBeChecked();
+    fireEvent.click(journeyToggle());
+    // Immediate — no debounce wait (the toolbelt checkboxes debounce; this
+    // single deliberate boolean does not).
+    expect(onSaveJourneyChoices).toHaveBeenCalledWith(false);
+    // The success line lands on the promise settle (microtask).
+    await act(async () => { await Promise.resolve(); });
+    expect(document.querySelector('.toolbelt-status--success')).toHaveTextContent('Journey choices updated');
+  });
+
+  it('a failed save names the problem honestly', async () => {
+    render(
+      <ToolbeltSettings
+        hiddenViews={[]}
+        onSave={vi.fn().mockResolvedValue({})}
+        onClose={vi.fn()}
+        journeyChoices={false}
+        onSaveJourneyChoices={vi.fn().mockRejectedValue(new Error('Only the GM (localhost) can set the campaign meta'))}
+      />,
+    );
+    expect(journeyToggle()).not.toBeChecked();
+    fireEvent.click(journeyToggle());
+    await act(async () => { await Promise.resolve(); });
+    expect(document.querySelector('.toolbelt-status--error')).toHaveTextContent(
+      'Save failed: Only the GM (localhost) can set the campaign meta',
+    );
+  });
+});

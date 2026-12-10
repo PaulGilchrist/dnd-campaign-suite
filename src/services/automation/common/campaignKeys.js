@@ -45,6 +45,28 @@ export const CAMPAIGN_KEYS = new Set([
     // viewer's toggle interactions may never reset/cancel a trip it does not
     // own. UI-ownership byte (session token), lives beside the travel keys.
     'travel-started-by',
+    // The committed route identity (travel-route-choices plan §4) — written
+    // campaign-level by commitRoute (setRuntimeObject('campaign', …)) and read
+    // campaign-level by the route card + the event-bias lanes. Registered here
+    // as a DRIFT FIX (travel-events-expansion 2026-12-10): the route-choices
+    // plan shipped it unregistered, so its OBJECT echo failed isCampaignKey in
+    // applyStoreUpdate and misrouted to a ghost CHARACTER store (the same
+    // family as bug-victory-stamp-not-sse-adopted-missing-campaign-key) —
+    // cross-device route-card sync only ever landed on reload hydration. The
+    // events-expansion journeyChallenge slot reads/writes this key, so the
+    // registration is load-bearing for the slot interlock.
+    'travel-route',
+    // Travel-events-expansion plan keys — all written campaign-level by
+    // useTravelChallengeLanes and read campaign-level by the challenge modal /
+    // TravelPanel. UNREGISTERED, their SSE echoes misroute to ghost CHARACTER
+    // stores (the family above): travel-eventsUsed is an ARRAY (the char-bucket
+    // replace path rejects arrays outright — a live console error on every
+    // ledger write) and travel-activeChallenge / travel-eventModShift are
+    // OBJECTs (misrouted to ghost stores, so a visitor's challenge modal never
+    // rendered). Registered so applyStoreUpdate's campaign branch adopts them.
+    'travel-activeChallenge',
+    'travel-eventsUsed',
+    'travel-eventModShift',
     // Improve 2026-10-29: GM loot-draft scratch state (panel text + generated
     // lootData) — survives Initiative view-switches like the travel keys.
     'loot-draft',

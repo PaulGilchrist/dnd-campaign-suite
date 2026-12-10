@@ -1,0 +1,263 @@
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { POI_TYPES } from '../../config/outdoorConfig';
+import { popoverScreenAnchor } from '../../services/maps/hexViewMath';
+import QuestStatusPill from '../common/QuestStatusPill.jsx';
+import CreatureBadge from '../common/CreatureBadge.jsx';
+
+/**
+ * POI story popover (map-campaign-weave plan §2) — the read-only card every
+ * origin gets when it clicks a BOUND POI: the settlement's published face,
+ * its anchored quests with live status badges, and the present NPCs/factions
+ * as chips. Unbound POIs never open this card (their click keeps today's
+ * behavior — Enter badge or dead drag area), so the regression surface is
+ * zero by construction.
+ *
+ * DATA LAW: renders ONLY resolved board-lane rows handed in by the caller
+ * (usePoiStoryData → buildPoiStory) — the popover fetches nothing itself and
+ * never reads GM-only fields (the board lanes are field-whitelisted
+ * server-side; GM description/notes/threat cannot arrive). A dangling binding
+ * resolves to nothing and its section is simply omitted. SSE keeps it live:
+ * a quest flipped to Completed flips its QuestStatusPill here with no reload.
+ *
+ * Chrome: the TravelChallengeModal precedent — dark theme-agnostic card,
+ * role=dialog, phone-legible (max-width/max-height + internal scroll, the
+ * 390px screenshot leg needs no extra breakpoint). Anchored beside the POI's
+ * screen position via the pure popoverScreenAnchor (hexViewMath); the
+ * computed left/top is the one dynamic value (the house inline-style
+ * exception for computed position — EventDialog's dynamic border color
+ * precedent); every other style lives in HexMap.css `.poi-popover-*`.
+ */
+
+// The card's CSS width (.poi-popover) — the anchor math needs it to decide
+// which side of the marker the card fits on.
+const CARD_WIDTH_PX = 300;
+
+// Attitude → CreatureBadge semantic class (the badge family the plan names).
+const ATTITUDE_CLS = {
+    positive: 'effect-buff',
+    negative: 'effect-debuff',
+};
+
+const attitudeCls = (attitude) => ATTITUDE_CLS[attitude] || 'effect-neutral';
+
+const typeName = (poi) => POI_TYPES.find((t) => t.id === poi.type)?.name || poi.type;
+
+const firstLine = (text) => (typeof text === 'string' ? text.split('\n')[0].trim() : '');
+
+const capitalize = (word) => (word ? word.charAt(0).toUpperCase() + word.slice(1) : '');
+
+// The settlement card's derived display values — ONE pure formatter so the
+// section component carries no arithmetic of its own (complexity-ceiling law).
+// Owner ruling 2026-12-10: playerDescription is the authored player-facing
+// line; atmosphere (whitelisted) is the fallback so existing settlements never
+// render an empty card. description/notes/threat never arrive (server-side
+// whitelist) — the formatter cannot read them even by accident.
+function settlementCardFacts(settlement) {
+    const services = Array.isArray(settlement.services) ? settlement.services : [];
+    const rumors = Array.isArray(settlement.rumors) ? settlement.rumors : [];
+    return {
+        serviceCount: services.length,
+        servicePlural: services.length === 1 ? '' : 's',
+        rumor: rumors.length > 0 ? String(rumors[0] || '') : '',
+        blurb: (settlement.playerDescription || '').trim() || (settlement.atmosphere || '').trim(),
+    };
+}
+
+// True when the card has at least one section (or the Enter lane) — a bound
+// POI whose every binding dangles still opens an honest header-only card
+// rather than a blank rectangle.
+function popoverHasContent(resolved, enterable) {
+    return !!resolved.settlement
+        || resolved.quests.length > 0
+        || resolved.npcs.length > 0
+        || resolved.factions.length > 0
+        || enterable;
+}
+
+function SettlementSection({ settlement, isLocalhost, onOpenSettlements }) {
+    const facts = settlementCardFacts(settlement);
+    return (
+        <div className="poi-popover-section" data-testid="poi-popover-settlement">
+            <div className="poi-popover-section-head">
+                <span className="poi-popover-settlement-name">{settlement.name}</span>
+                {settlement.size && (
+                    <span className="poi-popover-size-badge">{capitalize(settlement.size)}</span>
+                )}
+            </div>
+            {facts.blurb && <p className="poi-popover-blurb">{facts.blurb}</p>}
+            {settlement.government && (
+                <p className="poi-popover-fact"><span>Government:</span> {settlement.government}</p>
+            )}
+            {settlement.population && (
+                <p className="poi-popover-fact"><span>Population:</span> {settlement.population}</p>
+            )}
+            {facts.serviceCount > 0 && (
+                <p className="poi-popover-fact">
+                    <i className="fa-solid fa-store"></i> {facts.serviceCount} service{facts.servicePlural}
+                </p>
+            )}
+            {facts.rumor && (
+                <p className="poi-popover-rumor" title={facts.rumor}>
+                    <i className="fa-solid fa-comment-dots"></i> {facts.rumor}
+                </p>
+            )}
+            {isLocalhost && typeof onOpenSettlements === 'function' && (
+                <button
+                    type="button"
+                    className="poi-popover-deeplink"
+                    data-testid="poi-popover-open-settlement"
+                    onClick={onOpenSettlements}
+                    title={`Open ${settlement.name} in the Settlements planner`}
+                >
+                    <i className="fa-solid fa-arrow-up-right-from-square"></i> Open in Settlements
+                </button>
+            )}
+        </div>
+    );
+}
+
+function QuestSection({ quests }) {
+    return (
+        <div className="poi-popover-section" data-testid="poi-popover-quests">
+            {quests.map((quest, index) => (
+                <div key={`${quest.id}:${index}`} className="poi-popover-quest">
+                    <div className="poi-popover-quest-head">
+                        <QuestStatusPill status={quest.status} />
+                        <span className="poi-popover-quest-name">{quest.name}</span>
+                    </div>
+                    {firstLine(quest.description) && (
+                        <p className="poi-popover-quest-objective">{firstLine(quest.description)}</p>
+                    )}
+                    {quest.rewards && (
+                        <p className="poi-popover-quest-reward"><span>Reward:</span> {quest.rewards}</p>
+                    )}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function NpcSection({ npcs }) {
+    return (
+        <div className="poi-popover-section" data-testid="poi-popover-npcs">
+            <span className="poi-popover-section-label">Present here</span>
+            <div className="poi-popover-chips">
+                {npcs.map((npc) => (
+                    <CreatureBadge
+                        key={npc.name}
+                        icon="fa-user"
+                        label={npc.name}
+                        cls={attitudeCls(npc.attitude)}
+                        tooltip={npc.attitude ? `Attitude: ${npc.attitude}` : npc.name}
+                        ariaLabel={`${npc.name}${npc.attitude ? `, attitude ${npc.attitude}` : ''}`}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function FactionSection({ factions }) {
+    return (
+        <div className="poi-popover-section" data-testid="poi-popover-factions">
+            <span className="poi-popover-section-label">Faction interest</span>
+            <div className="poi-popover-chips">
+                {factions.map((faction) => (
+                    <CreatureBadge
+                        key={faction.id}
+                        icon="fa-flag"
+                        label={faction.name}
+                        cls="effect-neutral"
+                        tooltip={faction.name}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, enterable = false, onEnter, onClose }) {
+    const [anchor, setAnchor] = useState(null);
+
+    // Re-measure on every view change (pan/zoom/map-switch) so the card tracks
+    // its POI; the resize listener covers container resizes. No game state —
+    // pure display positioning.
+    useLayoutEffect(() => {
+        if (!poi || !svgRef?.current) { setAnchor(null); return undefined; }
+        const measure = () => {
+            setAnchor(popoverScreenAnchor(poi, view, svgRef.current.getBoundingClientRect(), CARD_WIDTH_PX));
+        };
+        measure();
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
+    }, [poi, view, svgRef]);
+
+    // Escape closes (the modal-family dismiss law: plain close, zero writes).
+    useEffect(() => {
+        if (!poi) return undefined;
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [poi, onClose]);
+
+    if (!poi) return null;
+
+    const resolved = story || { settlement: null, quests: [], npcs: [], factions: [] };
+    const hasContent = popoverHasContent(resolved, enterable);
+
+    return (
+        <div
+            className="poi-popover no-print"
+            data-testid="poi-popover"
+            role="dialog"
+            aria-label={`${poi.label || typeName(poi)} details`}
+            style={anchor ? { left: `${anchor.left}px`, top: `${anchor.top}px` } : undefined}
+        >
+            <div className="poi-popover-header">
+                <span className="poi-popover-type">
+                    <i className="fa-solid fa-location-dot"></i> {typeName(poi)}
+                </span>
+                <span className="poi-popover-label">{poi.label}</span>
+                <button
+                    type="button"
+                    className="poi-popover-close"
+                    data-testid="poi-popover-close"
+                    onClick={onClose}
+                    title="Close"
+                    aria-label="Close"
+                >
+                    <i className="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div className="poi-popover-body">
+                {resolved.settlement && (
+                    <SettlementSection
+                        settlement={resolved.settlement}
+                        isLocalhost={isLocalhost}
+                        onOpenSettlements={onOpenSettlements}
+                    />
+                )}
+                {resolved.quests.length > 0 && <QuestSection quests={resolved.quests} />}
+                {resolved.npcs.length > 0 && <NpcSection npcs={resolved.npcs} />}
+                {resolved.factions.length > 0 && <FactionSection factions={resolved.factions} />}
+                {enterable && (
+                    <button
+                        type="button"
+                        className="poi-popover-enter"
+                        data-testid="poi-popover-enter"
+                        onClick={onEnter}
+                    >
+                        <i className="fa-solid fa-door-open"></i> Enter {poi.linkedMap}
+                    </button>
+                )}
+                {!hasContent && (
+                    <p className="poi-popover-empty">No published details here yet.</p>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export default POIPopover;

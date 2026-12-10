@@ -102,6 +102,14 @@ function refuseUnlessGm(req, res) {
 // gated). miPerHex rides this scope (2026-12-08 canonical-shape change): the
 // board's scale is authored content, so a visitor echo carries it and a
 // visitor MUTATION of it is refused exactly like a terrain paint.
+// POI story bindings (map-campaign-weave, owner ruling 2026-12-10) ride this
+// scope DELIBERATELY with no guard change: the binding fields
+// (settlementId/questIds/npcIds/factionTags) live INSIDE the `pois` rows, and
+// the deep-match below compares whole rows — a visitor PUT carrying any
+// binding delta (bind, unbind, or a crafted row) is refused exactly like a
+// terrain paint. Bindings are GM-authored content; the player-facing
+// popover/pins are read-only renders off the synced map doc + the open board
+// lanes, never a write lane.
 const outdoorEditorDelta = (storedData, body) => {
   if (!storedData) return true;
   const editorView = (doc) => ({
@@ -472,25 +480,31 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //     cells the save seam prunes) + the flat view trio zoom/panX/panY;
 //   • indoor (buildIndoorMapData + editor spread): walls, placedItems,
 //     paintCells, items, players, fog, parentHex, parentTerrain, bgFill,
-//     and rooms — the dungeon layout room list legacy stored docs carry and
+//     floorStyle (the GM-authored floor material, map-visual-polish Phase 3
+//     item 15 — absent means the theme face, config/floorStyles.js guards the
+//     set), and rooms — the dungeon layout room list legacy stored docs carry and
 //     the whole-doc spread echoes (no current consumer strips it, so a
 //     GET→PUT round-trip must not 400 on it) + the two veil-toggle document
 //     flags lighting / lastKnownMode (Map.jsx toolbar presses spread them
 //     into mapData so they ride the autosave PUT by design — a GM-authored
 //     boolean, absent-means-OFF);
 //   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
-//     roads, marchingOrder, partyPosition, weather, travelState, hexCols (the
-//     offset board's OWN column count — square-law docs and the 2:1 Faerûn
-//     overview coexist, so it is stored, never derived from gridSize),
-//     miPerHex (the board's OWN miles-per-hex scale — create/carve stamp it,
-//     the overview master carries 24, so it is stored, never derived) + the
-//     mount-fit stamp fitVersion (hexViewMath.js).
+//     roads, marchingOrder, partyPosition, weather, travelState (which also
+//     carries the PERSISTENT journey trail — visitedHexes/visitedPois,
+//     map-campaign-weave: trip-scoped keys shed on arrival, the trail does
+//     not), hexCols (the offset board's OWN column count — square-law docs
+//     and the 2:1 Faerûn overview coexist, so it is stored, never derived
+//     from gridSize), miPerHex (the board's OWN miles-per-hex scale — create/
+//     carve stamp it, the overview master carries 24, so it is stored, never
+//     derived) + the mount-fit stamp fitVersion (hexViewMath.js). POI story
+//     bindings (settlementId/questIds/npcIds/factionTags) ride INSIDE the
+//     pois rows — no top-level key of their own (map-campaign-weave).
 export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'displayName', 'name', 'type', 'gridSize', 'description', 'seed',
   'generationOpts', 'generationMode', 'draft', 'revealed',
   'zoom', 'panX', 'panY',
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
-  'parentHex', 'parentTerrain', 'bgFill', 'rooms',
+  'parentHex', 'parentTerrain', 'bgFill', 'rooms', 'floorStyle',
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',
@@ -621,6 +635,85 @@ function roadsShapeError(roads) {
 // honest outdoor travel lane always does).
 export function outdoorRowsShapeError(body) {
   return riversShapeError(body?.rivers) || roadsShapeError(body?.roads);
+}
+
+// ---------------------------------------------------------------------------
+// POI story-binding guard (map-campaign-weave plan, no-legacy same-change
+// validator update). POI rows gained OPTIONAL binding fields — the GM-authored
+// story links a row carries into the entity lanes:
+//   settlementId?  string   — the settlements lane row's name (idField 'name')
+//   questIds?      string[] — quests lane row ids (uuids)
+//   npcIds?        string[] — npcs lane row names (idField 'name')
+//   factionTags?   string[] — factions lane row ids
+// The canonical UNBOUND shape is the key's ABSENCE (JSON drops undefined); an
+// empty string or a non-string entry is a second "empty" shape the doctrine
+// forbids, so the guard refuses it with the register's plain-English 400
+// naming every offending row (capped, rest counted). Runs on EVERY lane that
+// writes a document carrying `pois` (create, carve, world-map refresh,
+// whole-doc PUT) — the same single-rule law as outdoorRowsShapeError.
+// Absent/null `pois` passes (the erasure guard owns the omission protocol).
+// ---------------------------------------------------------------------------
+const POI_BINDING_FIELDS = ['settlementId', 'questIds', 'npcIds', 'factionTags'];
+
+const poiBindingLabel = (row, i) => {
+  const label = typeof row?.label === 'string' && row.label.trim() !== '' ? row.label.trim() : '';
+  const id = typeof row?.id === 'string' && row.id.trim() !== '' ? row.id.trim() : '';
+  return label || id ? `POI "${label || id}" (entry ${i})` : `POI entry ${i}`;
+};
+
+// Per-row verdict: null when the row (or its binding fields) are clean, else
+// the plain-English reason. A non-object row is named with the register's
+// rowKind; a binding field is policed only on PRESENCE (absent = the canonical
+// unbound shape and always passes).
+function poiRowBindingError(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    return `POIs are objects — entry was ${rowKind(row)}`;
+  }
+  for (const field of POI_BINDING_FIELDS) {
+    const value = row[field];
+    if (value === undefined) continue;
+    if (field === 'settlementId') {
+      if (typeof value !== 'string' || value.trim() === '') {
+        return '"settlementId" must be a non-empty settlement name';
+      }
+      continue;
+    }
+    if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
+      return `"${field}" must be a list of non-empty strings`;
+    }
+  }
+  return null;
+}
+
+export function poiBindingShapeError(mapData) {
+  const pois = mapData?.pois;
+  if (pois === undefined || pois === null) return null;
+  if (!Array.isArray(pois)) {
+    return 'Map save rejected: "pois" must be a list of POI objects — got ' + rowKind(pois) + '.';
+  }
+  const offenders = pois
+    .map((row, i) => ({ row, i }))
+    .map(({ row, i }) => ({ row, i, error: poiRowBindingError(row) }))
+    .filter(({ error }) => error)
+    .map(({ row, i, error }) => `${poiBindingLabel(row, i)}: ${error}`);
+  if (offenders.length === 0) return null;
+  const listed = offenders.slice(0, 5).join('; ');
+  const more = offenders.length > 5 ? ` (+${offenders.length - 5} more)` : '';
+  return `Map save rejected: ${listed}${more}.`;
+}
+
+// The create lane's row-shape refusal gate (ONE call → one 400 → one audit
+// row): rivers/roads + the POI story bindings, first offender wins. No file
+// is written on refusal. (The PUT lane keeps its two guards as separate
+// blocks — its handler carries the complexity headroom and each leg stamps
+// its own console label.)
+function refuseCreateRowsError(res, campaign, name, fileName, body) {
+  const error = outdoorRowsShapeError(body) || poiBindingShapeError(body);
+  if (!error) return false;
+  console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${error}`);
+  auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, error);
+  res.status(400).json({ error });
+  return true;
 }
 
 // players[] ENTRY-shape guard (backlog 2026-12-06 run BF): the top-level
@@ -965,12 +1058,10 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   // drops rivers/roads from create bodies today, but "silently accepts
   // anything" hides authoring bugs — refuse malformed rows with the
   // canonical shape instead of shrugging. No file is written on refusal.
-  const createRowsError = outdoorRowsShapeError(body);
-  if (createRowsError) {
-    console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${createRowsError}`);
-    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, createRowsError);
-    return res.status(400).json({ error: createRowsError });
-  }
+  // The create lane's TWO row-shape guards (rivers/roads + the POI story
+  // bindings, map-campaign-weave) fold into ONE gate call — first offender
+  // wins, one audit row, one 400 (the handler's complexity-ceiling law).
+  if (refuseCreateRowsError(res, campaign, name, fileName, body)) return;
 
   const isOutdoorCreate = (body.type ?? 'indoor') === 'outdoor';
   const defaultMapData = isOutdoorCreate
@@ -1235,6 +1326,15 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, rowsError);
     return res.status(400).json({ error: rowsError });
   }
+  // POI story-binding shape guard (map-campaign-weave): the carve slice
+  // spreads the atlas POI rows verbatim (bindings included), so a poisoned
+  // atlas row must not propagate into the carved doc either.
+  const carvePoiBindingError = poiBindingShapeError(mapData);
+  if (carvePoiBindingError) {
+    console.log(`[maps] BLOCKED POST ${campaign} (carve "${name}") — ${carvePoiBindingError}`);
+    auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, carvePoiBindingError);
+    return res.status(400).json({ error: carvePoiBindingError });
+  }
   if (refuseCreateBoundsError(res, campaign, name, mapData, true)) return;
 
   fs.writeFileSync(filePath, JSON.stringify(mapData, null, 2));
@@ -1298,6 +1398,14 @@ router.post('/api/campaigns/:campaign/maps/world-map', asyncHandler((req, res) =
   if (rowsError) {
     console.log(`[maps] BLOCKED POST ${campaign} (world-map) — ${rowsError}`);
     return res.status(400).json({ error: rowsError });
+  }
+  // POI story-binding shape guard (map-campaign-weave) — the refresh lane's
+  // twin: the published atlas POIs ride verbatim, police them like every
+  // other pois-carrying write.
+  const worldPoiBindingError = poiBindingShapeError(mapData);
+  if (worldPoiBindingError) {
+    console.log(`[maps] BLOCKED POST ${campaign} (world-map) — ${worldPoiBindingError}`);
+    return res.status(400).json({ error: worldPoiBindingError });
   }
 
   fs.writeFileSync(filePath, JSON.stringify(mapData, null, 2));
@@ -1550,6 +1658,18 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${rowsError}`);
     auditWriteRejected(audit, rowsError);
     return res.status(400).json({ error: rowsError });
+  }
+
+  // POI story-binding shape guard (map-campaign-weave): the same single-rule
+  // law as the rows guard above, on the optional binding fields a POI row
+  // carries into the entity lanes. Runs on BOTH origins — shape validity, not
+  // authority (the visitor lane cannot change `pois` at all: outdoorEditorDelta
+  // deep-matches the rows, bindings included).
+  const poiBindingError = poiBindingShapeError(req.body);
+  if (poiBindingError) {
+    console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${poiBindingError}`);
+    auditWriteRejected(audit, poiBindingError);
+    return res.status(400).json({ error: poiBindingError });
   }
 
   // players[] token-id normalization (backlog 2026-11-04 CQ) — BEFORE the

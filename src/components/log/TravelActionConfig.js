@@ -10,4 +10,20 @@ export const TRAVEL_ACTION_CONFIG = {
   extreme_weather:   { icon: 'fa-triangle-exclamation', label: 'Weather halted travel at', color: '#f44336' },
   day_exhausted:     { icon: 'fa-tent',               label: 'Budget exhausted at', color: '#e87040' },
   cancel:            { icon: 'fa-ban',                label: 'Travel cancelled at', color: '#888' },
+  // Journey route choices (travel-route-choices plan): the commit row speaks
+  // the route name through its authored `message` (TravelEntry's message
+  // line); the knowledge row is the GM's rolled group check; the refusal row
+  // is the visitor-origin named refusal (route choice is GM-only).
+  route_committed:   { icon: 'fa-route',              label: 'Route committed',    color: '#6ec6ff' },
+  knowledge_check:   { icon: 'fa-book-open',          label: 'Route knowledge',    color: '#b388ff' },
+  route_refused:     { icon: 'fa-ban',                label: 'Route choice refused', color: '#888' },
+  // Travel-events-expansion plan: the challenge lifecycle rows (opened / one
+  // row per approach roll / resolved — the opened + resolved rows speak through
+  // the narration lane's `challenge` stub) and the GM's Provoke Event row. The
+  // challenge rows author their own canonical `message` (the roll math, the
+  // outcome + effects summary).
+  challenge_opened:  { icon: 'fa-dungeon',            label: 'Challenge opened at', color: '#b388ff' },
+  challenge_roll:    { icon: 'fa-dice-d20',           label: 'Challenge roll',      color: '#6ec6ff' },
+  challenge_resolved:{ icon: 'fa-flag-checkered',     label: 'Challenge resolved at', color: '#4CAF50' },
+  event_provoke:     { icon: 'fa-bullhorn',           label: 'Event provoked at',   color: '#e87040' },
 };

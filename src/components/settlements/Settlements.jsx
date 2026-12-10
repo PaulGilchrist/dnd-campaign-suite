@@ -305,6 +305,21 @@ function SettlementModal({
             label="Description"
           />
 
+          {/* Player description (map-campaign-weave, owner ruling 2026-12-10):
+              the AUTHORED player-facing line — the map's POI popover shows it
+              (falling back to Atmosphere when blank) and nothing else of this
+              row ever reaches a player face. description/notes/threat are GM
+              planning text: the /settlements/board lane whitelists them out
+              server-side. Owner ruling: no bulk backfill from description —
+              promotion to the player face is always an explicit GM act. */}
+          <PreviewToggle
+            id="settlement-player-description"
+            value={formData.playerDescription}
+            onChange={(value) => onFormChange('playerDescription', value)}
+            placeholder="What players see when they discover this settlement on the map…"
+            label="Player Description"
+          />
+
           <PreviewToggle
             id="settlement-atmosphere"
             value={formData.atmosphere}
@@ -592,6 +607,7 @@ function Settlements({ campaignName }) {
     name: '',
     size: 'village',
     description: '',
+    playerDescription: '',
     atmosphere: '',
     government: '',
     population: '',

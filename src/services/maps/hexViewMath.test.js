@@ -11,9 +11,11 @@ import { describe, it, expect } from 'vitest';
 import {
     MIN_ZOOM, MAX_ZOOM, hexColsForSquare,
 } from '../../config/outdoorConfig.js';
+import { hexToPixel } from './hexMapUtils.js';
 import {
     hexGridPixelBounds, clampHexPan, centerHexView, fitHexView, resolveHexResetView,
     HEX_FIT_INSET_PX, HEX_FIT_VERSION, VIEW_RESET_ZOOM, isHexPanClampPinned,
+    fitPointSetView, popoverScreenAnchor,
 } from './hexViewMath.js';
 
 // Owner fixture shape: poi-showcase (gridSize 8 → the square-law 7 cols × 8
@@ -200,5 +202,120 @@ describe('hexGridPixelBounds (rectangle law)', () => {
         // A single-row board has no odd row: its box is half a hex narrower.
         const single = hexGridPixelBounds(HEX_COLS, 1);
         expect(single.offsetX + single.width).toBeCloseTo(30 * Math.sqrt(3) * (HEX_COLS - 0.5), 9);
+    });
+});
+
+// ─── Big-picture fit + popover anchor (map-campaign-weave §2/§4) ───────────
+
+describe('fitPointSetView (big-picture atlas fit)', () => {
+    const boardBounds = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
+
+    it('answers null for an empty or unusable point set (the caller falls back to the whole-board fit)', () => {
+        expect(fitPointSetView([], boardBounds)).toBeNull();
+        expect(fitPointSetView(null, boardBounds)).toBeNull();
+        expect(fitPointSetView([null, { x: NaN, y: 3 }], boardBounds)).toBeNull();
+    });
+
+    it('a single point fits with the window containing its padded bounds, centered (clamped) on the point', () => {
+        const fit = fitPointSetView([{ x: 100, y: 80 }], boardBounds);
+        // Padded box: ±HEX_SIZE east/west, -HEX_SIZE/+1.5·HEX_SIZE north/south
+        // → 60 × 75 user units; the binding axis is height (345/75 = 4.6).
+        expect(fit.zoom).toBeCloseTo(boardBounds.height / 75, 9);
+        expect(fit.zoom).toBeGreaterThanOrEqual(MIN_ZOOM);
+        expect(fit.zoom).toBeLessThanOrEqual(MAX_ZOOM);
+        // The window (boardExtent/zoom) contains the padded point box.
+        const windowW = boardBounds.width / fit.zoom;
+        const windowH = boardBounds.height / fit.zoom;
+        expect(fit.panX).toBeLessThanOrEqual(70);
+        expect(fit.panX + windowW).toBeGreaterThanOrEqual(130);
+        expect(fit.panY).toBeLessThanOrEqual(50);
+        expect(fit.panY + windowH).toBeGreaterThanOrEqual(125);
+        // The pan is always a LEGAL clampHexPan output (persistable view law).
+        const clamped = clampHexPan(boardBounds, fit.zoom, fit.panX, fit.panY);
+        expect(fit.panX).toBeCloseTo(clamped.x, 9);
+        expect(fit.panY).toBeCloseTo(clamped.y, 9);
+    });
+
+    it('points spanning the board fit at zoom ≤ 1 with the bounds centered in the window', () => {
+        const corners = [
+            { x: boardBounds.offsetX, y: boardBounds.offsetY },
+            { x: boardBounds.offsetX + boardBounds.width, y: boardBounds.offsetY + boardBounds.height },
+        ];
+        const fit = fitPointSetView(corners, boardBounds);
+        // The padded corner span slightly exceeds the board → the fit zoom
+        // sits just under the whole-board regime and stays inside the clamps.
+        expect(fit.zoom).toBeGreaterThanOrEqual(MIN_ZOOM);
+        expect(fit.zoom).toBeLessThanOrEqual(MAX_ZOOM);
+        const clamped = clampHexPan(boardBounds, fit.zoom, fit.panX, fit.panY);
+        expect(fit.panX).toBeCloseTo(clamped.x, 9);
+        expect(fit.panY).toBeCloseTo(clamped.y, 9);
+    });
+
+    it('a narrow vertical strip on a wide board stays legal (the clamp brackets hold)', () => {
+        const strip = [
+            { x: 0, y: boardBounds.offsetY },
+            { x: 10, y: boardBounds.offsetY + boardBounds.height },
+        ];
+        const fit = fitPointSetView(strip, boardBounds);
+        const clamped = clampHexPan(boardBounds, fit.zoom, fit.panX, fit.panY);
+        expect(fit.panX).toBeCloseTo(clamped.x, 9);
+        expect(fit.panY).toBeCloseTo(clamped.y, 9);
+    });
+});
+
+describe('popoverScreenAnchor (the card tracks its POI)', () => {
+    const CARD_W = 300;
+    const boardBounds = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
+    const view = { panX: 0, panY: 0, zoom: 2, svgWidth: boardBounds.width, svgHeight: boardBounds.height };
+
+    // The renderer's meet projection — the same math toScreenPx above
+    // replicates, expressed through hexToPixel (the module that owns the
+    // offset-row law) so the anchor pins round-trip against real geometry.
+    const screenPos = (poi, rect) => {
+        const center = hexToPixel(poi.col, poi.row, 30);
+        const windowW = view.svgWidth / view.zoom;
+        const windowH = view.svgHeight / view.zoom;
+        const scale = Math.min(rect.width / windowW, rect.height / windowH);
+        return {
+            x: (center.x - view.panX) * scale + (rect.width - windowW * scale) / 2,
+            y: (center.y - view.panY) * scale + (rect.height - windowH * scale) / 2,
+        };
+    };
+
+    it('a zero-size or missing rect (jsdom, hidden mount) answers the container corner', () => {
+        expect(popoverScreenAnchor({ col: 1, row: 1 }, view, { width: 0, height: 0 }, CARD_W))
+            .toEqual({ left: 8, top: 8 });
+        expect(popoverScreenAnchor({ col: 1, row: 1 }, view, null, CARD_W))
+            .toEqual({ left: 8, top: 8 });
+    });
+
+    it('with room to the right, the card sits one gap right of the POI\'s screen position', () => {
+        const rect = { width: 900, height: 600 };
+        const poi = { col: 1, row: 1 }; // west half of the board — room right
+        const anchor = popoverScreenAnchor(poi, view, rect, CARD_W);
+        const pos = screenPos(poi, rect);
+        expect(anchor.left).toBeCloseTo(pos.x + 16, 6);
+        expect(anchor.left + CARD_W).toBeLessThanOrEqual(rect.width - 8);
+        // The top biases above the marker line (sy - 48), clamped into view.
+        expect(anchor.top).toBeGreaterThanOrEqual(8);
+        expect(anchor.top).toBeLessThanOrEqual(Math.max(8, pos.y - 48));
+    });
+
+    it('flips to the LEFT side near the right edge and clamps inside the container', () => {
+        // A POI at the board's east corner in a narrow container: no room
+        // right (340 - 8 - 300 = 32 → the clamped left can only be 8..32).
+        const rect = { width: 340, height: 600 };
+        const poi = { col: HEX_COLS - 1, row: GRID_SIZE - 1 };
+        const anchor = popoverScreenAnchor(poi, view, rect, CARD_W);
+        expect(anchor.left).toBeGreaterThanOrEqual(8);
+        expect(anchor.left).toBeLessThanOrEqual(32);
+    });
+
+    it('the top clamps into a short container', () => {
+        const rect = { width: 900, height: 200 };
+        const anchor = popoverScreenAnchor({ col: 0, row: GRID_SIZE - 1 }, view, rect, CARD_W);
+        // rect.height 200 → top clamps to [8, 200-8-120=72].
+        expect(anchor.top).toBeGreaterThanOrEqual(8);
+        expect(anchor.top).toBeLessThanOrEqual(72);
     });
 });

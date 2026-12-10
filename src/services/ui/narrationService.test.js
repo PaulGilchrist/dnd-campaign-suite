@@ -1,5 +1,6 @@
-// Combat narration service (Phase 1) — the pure logic: log-entry → descriptor
-// mapping, combatSummary seam diffs, template sentences (Log-view phrasing
+// Spoken narration service (combat Phase 1 + travel extension) — the pure
+// logic: log-entry → descriptor mapping, combatSummary seam diffs, the travel
+// density law + travel descriptors, template sentences (Log-view phrasing
 // parity + the TYPE-SPLIT 0-HP vocabulary), the AI-line sanitizer (mirror of
 // the server copy), and the serialized queue (order, depth cap, cancel).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -7,6 +8,9 @@ import {
     NARRATION_MODES,
     narrateEventFromLogEntry,
     narrateSeamsFromCombatSummary,
+    travelNarrationStep,
+    FRESH_TRAVEL_DENSITY,
+    TRAVEL_ADVANCE_EVERY,
     buildTemplateSentence,
     sanitizeAiLine,
     createNarrationQueue,
@@ -221,6 +225,192 @@ describe('narrateSeamsFromCombatSummary', () => {
     it('a missing/invalid next doc is silence', () => {
         expect(narrateSeamsFromCombatSummary({ round: 1 }, null)).toEqual([]);
         expect(narrateSeamsFromCombatSummary({ round: 1 }, undefined)).toEqual([]);
+    });
+});
+
+describe('travelNarrationStep — the density law + travel descriptors', () => {
+    const fresh = () => ({ ...FRESH_TRAVEL_DENSITY });
+    const advance = (terrain) => ({ type: 'travel', action: 'advance', terrain });
+
+    it('the density constant is the plan default (every 3rd hex)', () => {
+        expect(TRAVEL_ADVANCE_EVERY).toBe(3);
+    });
+
+    it('the FIRST advance seeds the terrain memory and speaks the entry line', () => {
+        const step = travelNarrationStep(fresh(), advance('plains'));
+        expect(step.events).toEqual([{ type: 'terrain', terrain: 'plains' }]);
+        expect(step.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 0 });
+    });
+
+    it('a terrain change ALWAYS speaks (from→to legs), restarting the count', () => {
+        let state = { lastTerrain: 'plains', sinceSpoken: 2 };
+        const step = travelNarrationStep(state, advance('forest'));
+        expect(step.events).toEqual([{ type: 'terrain', terrain: 'forest', fromTerrain: 'plains' }]);
+        expect(step.state).toEqual({ lastTerrain: 'forest', sinceSpoken: 0 });
+    });
+
+    it('plain advances hold until the every-3rd-hex seam, then speak + reset', () => {
+        let state = { lastTerrain: 'plains', sinceSpoken: 0 };
+        const held1 = travelNarrationStep(state, advance('plains'));
+        expect(held1.events).toEqual([]);
+        expect(held1.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 1 });
+        const held2 = travelNarrationStep(held1.state, advance('plains'));
+        expect(held2.events).toEqual([]);
+        expect(held2.state.sinceSpoken).toBe(2);
+        const spoken = travelNarrationStep(held2.state, advance('plains'));
+        expect(spoken.events).toEqual([{ type: 'advance', terrain: 'plains' }]);
+        expect(spoken.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 0 });
+    });
+
+    it('an advance row without terrain counts but never speaks a terrain line', () => {
+        const step = travelNarrationStep({ lastTerrain: null, sinceSpoken: 0 }, { type: 'travel', action: 'advance', terrain: null });
+        expect(step.events).toEqual([]);
+        expect(step.state.sinceSpoken).toBe(1);
+    });
+
+    it('advance_with_event always speaks the event AND updates the terrain memory', () => {
+        const step = travelNarrationStep(
+            { lastTerrain: 'plains', sinceSpoken: 2 },
+            { type: 'travel', action: 'advance_with_event', terrain: 'mountains', eventType: 'combat', eventTitle: 'Ambush from the Brush' },
+        );
+        expect(step.events).toEqual([{
+            type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Ambush from the Brush', terrain: 'mountains',
+        }]);
+        // The count is NOT reset (the event seam owns the line) but the terrain
+        // memory moves — the next plain advance diffs against the event hex.
+        expect(step.state).toEqual({ lastTerrain: 'mountains', sinceSpoken: 2 });
+    });
+
+    it('event_accept speaks the accepted phase, leaving the bag alone', () => {
+        const state = { lastTerrain: 'forest', sinceSpoken: 1 };
+        const step = travelNarrationStep(state, { type: 'travel', action: 'event_accept', terrain: 'forest', eventType: 'npc', eventTitle: 'Travelling Merchant' });
+        expect(step.events).toEqual([{ type: 'event', phase: 'accepted', eventType: 'npc', eventTitle: 'Travelling Merchant', terrain: 'forest' }]);
+        expect(step.state).toEqual(state);
+    });
+
+    it('camp always speaks, carries terrain+weather legs, and restarts the march count', () => {
+        const step = travelNarrationStep(
+            { lastTerrain: 'plains', sinceSpoken: 2 },
+            { type: 'travel', action: 'camp', terrain: 'plains', weather: 'Clear' },
+        );
+        expect(step.events).toEqual([{ type: 'camp', terrain: 'plains', weather: 'Clear' }]);
+        expect(step.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 0 });
+    });
+
+    it('arrival speaks and reseeds the density bag FRESH (next trip seeds its own memory)', () => {
+        const step = travelNarrationStep({ lastTerrain: 'plains', sinceSpoken: 2 }, { type: 'travel', action: 'arrived', terrain: 'plains' });
+        expect(step.events).toEqual([{ type: 'arrival', terrain: 'plains' }]);
+        expect(step.state).toEqual(FRESH_TRAVEL_DENSITY);
+    });
+
+    it('extreme_weather speaks the halt with the weather leg', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        const step = travelNarrationStep(state, { type: 'travel', action: 'extreme_weather', terrain: 'plains', weather: 'Extreme' });
+        expect(step.events).toEqual([{ type: 'weather', weather: 'Extreme' }]);
+        expect(step.state).toEqual(state);
+    });
+
+    it('route_committed speaks the route NAME through the route descriptor (the stub seam, travel-route-choices plan)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 2 };
+        const step = travelNarrationStep(state, {
+            type: 'travel', action: 'route_committed', terrain: 'plains', routeName: 'Bleak Expanse',
+            message: 'Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).',
+        });
+        // The density bag is untouched: the march continues, only the road
+        // changed name.
+        expect(step.events).toEqual([{ type: 'route', routeName: 'Bleak Expanse' }]);
+        expect(step.state).toEqual(state);
+        expect(buildTemplateSentence(step.events[0])).toBe('The party takes the Bleak Expanse.');
+    });
+
+    it('a route_committed row without a name is silence (the descriptor needs its leg)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        const step = travelNarrationStep(state, { type: 'travel', action: 'route_committed', terrain: 'plains' });
+        expect(step.events).toEqual([]);
+        expect(step.state).toEqual(state);
+    });
+
+    it('challenge_opened speaks the challenge TITLE through the challenge descriptor (the stub seam, events-expansion plan)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 2 };
+        const step = travelNarrationStep(state, {
+            type: 'travel', action: 'challenge_opened', terrain: 'plains',
+            challengeId: 'plains-puzzle-wagon', title: 'The Broken Wagon', source: 'wander',
+            message: 'Challenge opened — "The Broken Wagon".',
+        });
+        // The density bag is untouched: the march continues, only the interrupt changed.
+        expect(step.events).toEqual([{ type: 'challenge', phase: 'opened', title: 'The Broken Wagon' }]);
+        expect(step.state).toEqual(state);
+        expect(buildTemplateSentence(step.events[0])).toBe('A challenge stands before the party: The Broken Wagon.');
+    });
+
+    it('challenge_resolved speaks the stub\'s resolved line (phase resolved)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        const step = travelNarrationStep(state, {
+            type: 'travel', action: 'challenge_resolved', terrain: 'plains',
+            challengeId: 'plains-puzzle-wagon', title: 'The Broken Wagon', outcome: 'success',
+            message: 'Challenge resolved — "The Broken Wagon": success. no cost.',
+        });
+        expect(step.events).toEqual([{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon' }]);
+        expect(step.state).toEqual(state);
+        expect(buildTemplateSentence(step.events[0])).toBe('The challenge is resolved.');
+    });
+
+    it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused/knowledge/refusal/challenge_roll/provoke)', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused', 'challenge_roll', 'event_provoke']) {
+            const step = travelNarrationStep(state, { type: 'travel', action, terrain: 'plains' });
+            expect(step.events).toEqual([]);
+            expect(step.state).toEqual(state);
+        }
+    });
+
+    it('a malformed entry is silence with the bag untouched', () => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        expect(travelNarrationStep(state, null).events).toEqual([]);
+        expect(travelNarrationStep(state, 'not-an-object').events).toEqual([]);
+        expect(travelNarrationStep(state, {}).events).toEqual([]);
+    });
+
+    it('the combat descriptor door stays combat-only (travel rows are null there)', () => {
+        expect(narrateEventFromLogEntry({ type: 'travel', action: 'advance', terrain: 'plains' })).toBeNull();
+    });
+});
+
+describe('buildTemplateSentence — travel lines', () => {
+    it('advance / terrain lines mirror the travel log vocabulary', () => {
+        expect(buildTemplateSentence({ type: 'advance', terrain: 'plains' })).toBe('You press on across the plains.');
+        expect(buildTemplateSentence({ type: 'advance' })).toBe('You press on.');
+        expect(buildTemplateSentence({ type: 'terrain', terrain: 'hills' })).toBe('You cross into the hills.');
+        expect(buildTemplateSentence({ type: 'terrain', terrain: 'mountains', fromTerrain: 'plains' }))
+            .toBe('The plains gives way to mountains.');
+    });
+
+    it('weather / camp / arrival lines speak the halt and the seams', () => {
+        expect(buildTemplateSentence({ type: 'weather', weather: 'Extreme' })).toBe('Extreme weather halts the journey.');
+        expect(buildTemplateSentence({ type: 'weather' })).toBe('The weather halts the journey.');
+        expect(buildTemplateSentence({ type: 'camp' })).toBe('You make camp.');
+        expect(buildTemplateSentence({ type: 'arrival' })).toBe('You reach your destination.');
+    });
+
+    it('event lines split the triggered/accepted phases', () => {
+        expect(buildTemplateSentence({ type: 'event', phase: 'triggered', eventTitle: 'Wolves on the Hunt' }))
+            .toBe('Something stirs on the road: Wolves on the Hunt.');
+        expect(buildTemplateSentence({ type: 'event', phase: 'triggered' })).toBe('Something stirs on the road.');
+        expect(buildTemplateSentence({ type: 'event', phase: 'accepted', eventTitle: 'Travelling Merchant' }))
+            .toBe('The party rises to meet it: Travelling Merchant.');
+        expect(buildTemplateSentence({ type: 'event', phase: 'accepted' })).toBe('The party rises to meet it.');
+    });
+
+    it('route line (route-choices plan) / challenge lines (seam shipped with the events-expansion plan)', () => {
+        expect(buildTemplateSentence({ type: 'route', routeName: 'High Pass' })).toBe('The party takes the High Pass.');
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' }))
+            .toBe('A challenge stands before the party: The Door of Three Minds.');
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'opened' })).toBe('A challenge stands before the party.');
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved' })).toBe('The challenge is resolved.');
+    });
+
+    it('an unknown event type is still silence', () => {
+        expect(buildTemplateSentence({ type: 'telepathy' })).toBeNull();
     });
 });
 

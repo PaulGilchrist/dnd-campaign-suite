@@ -1,0 +1,170 @@
+// @maintained-by-ai
+// POI bind editor (map-campaign-weave §1) — the staged-draft contract: lanes
+// load on open, the name-match assist one-clicks the starter-campaign case,
+// settlement search + pick / unbind, quest/NPC/faction toggles, Apply hands
+// the draft to the caller (the ONE setPois merge lives in usePoiWeave and is
+// pinned there), Cancel/Escape discard with zero writes. GM lanes (not board
+// lanes) feed the pickers — drafts included, the GM's choice.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import POIBindModal from './POIBindModal.jsx';
+
+vi.mock('../../services/campaign/settlementsService.js', () => ({
+    loadSettlements: vi.fn(() => Promise.resolve({
+        settlements: [
+            { name: 'Ironhaven', size: 'town' },
+            { name: 'Riverwood', size: 'village' },
+        ],
+    })),
+}));
+
+vi.mock('../../services/campaign/questsService.js', () => ({
+    loadQuests: vi.fn(() => Promise.resolve([
+        { id: 'q-1', name: 'The Lost Artifact', status: 'active' },
+        { id: 'q-2', name: 'The Sunken Shrine', status: 'completed' },
+    ])),
+}));
+
+vi.mock('../../services/npcs/npcsService.js', () => ({
+    loadNPCs: vi.fn(() => Promise.resolve({
+        npcs: [{ name: 'Marta Copperkettle', attitude: 'positive' }],
+    })),
+}));
+
+vi.mock('../../services/campaign/factionsService.js', () => ({
+    loadFactions: vi.fn(() => Promise.resolve({
+        factions: [{ id: 'f-1', name: 'The Iron Consortium' }],
+    })),
+}));
+
+const POI = { id: 'poi-1', type: 'settlement', label: 'Ironhaven', col: 4, row: 4, visible: true };
+
+const renderModal = (props = {}) => {
+    const onClose = vi.fn();
+    const onApply = vi.fn();
+    render(
+        <POIBindModal campaignName="test-campaign" poi={POI} onClose={onClose} onApply={onApply} {...props} />,
+    );
+    return { onClose, onApply };
+};
+
+const waitLoaded = () => waitFor(() => expect(screen.getByTestId('poi-bind-settlement')).toBeInTheDocument());
+
+describe('POIBindModal — load + name-match assist', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('loads the four GM lanes and renders all four sections', async () => {
+        renderModal();
+        expect(screen.getByTestId('poi-bind-modal')).toBeInTheDocument();
+        await waitLoaded();
+
+        expect(screen.getByTestId('poi-bind-settlement')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-quests')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-npcs')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-factions')).toBeInTheDocument();
+        // The POI label AND the settlement pick both read "Ironhaven" here
+        // (the name-match case) — the pick list carries the settlement row.
+        expect(screen.getAllByText('Ironhaven').length).toBeGreaterThanOrEqual(2);
+        expect(screen.getByText('The Lost Artifact')).toBeInTheDocument();
+        expect(screen.getByText('Marta Copperkettle')).toBeInTheDocument();
+        expect(screen.getByText('The Iron Consortium')).toBeInTheDocument();
+    });
+
+    it('the label-equals-settlement-name case offers the one-click link (starter-campaign assist)', async () => {
+        const { onApply } = renderModal();
+        await waitLoaded();
+
+        const match = screen.getByTestId('poi-bind-name-match');
+        expect(match).toBeInTheDocument();
+        expect(match.textContent).toContain('Link to Ironhaven');
+
+        fireEvent.click(match);
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        // The apply draft carries the settlement name as the binding key.
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Ironhaven' }));
+    });
+
+    it('an already-bound settlement shows the Bound row + Unbind; the name-match hides while bound to it', async () => {
+        const boundPoi = { ...POI, settlementId: 'Ironhaven' };
+        render(<POIBindModal campaignName="test-campaign" poi={boundPoi} onClose={vi.fn()} onApply={vi.fn()} />);
+        await waitLoaded();
+
+        expect(screen.getByText(/Bound:/)).toBeInTheDocument();
+        expect(screen.queryByTestId('poi-bind-name-match')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('poi-bind-settlement-unbind'));
+        // Unbind clears the draft — the Bound row retires, the assist returns.
+        expect(screen.queryByText(/Bound:/)).not.toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-name-match')).toBeInTheDocument();
+    });
+});
+
+describe('POIBindModal — search, toggles, apply/cancel', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('settlement search filters the pick list and clicking a pick binds it', async () => {
+        // A non-matching POI label keeps the header out of the text collision
+        // the Ironhaven-named fixture creates (header + pick row).
+        const { onApply } = renderModal({ poi: { ...POI, label: 'The Hold' } });
+        await waitLoaded();
+
+        fireEvent.change(screen.getByTestId('poi-bind-settlement-search'), { target: { value: 'river' } });
+        expect(screen.queryByText('Ironhaven')).not.toBeInTheDocument();
+        expect(screen.getByText('Riverwood')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('Riverwood'));
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Riverwood' }));
+    });
+
+    it('quest / NPC / faction checkboxes toggle draft membership (existing bindings pre-checked)', async () => {
+        const boundPoi = { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] };
+        render(<POIBindModal campaignName="test-campaign" poi={boundPoi} onClose={vi.fn()} onApply={vi.fn()} />);
+        await waitLoaded();
+
+        const questOne = screen.getByTestId('poi-bind-quest-q-1');
+        const questTwo = screen.getByTestId('poi-bind-quest-q-2');
+        expect(questOne).toBeChecked();
+        expect(questTwo).not.toBeChecked();
+        fireEvent.click(questTwo);
+        expect(questTwo).toBeChecked();
+
+        fireEvent.click(screen.getByTestId('poi-bind-npc-Marta Copperkettle'));
+        expect(screen.getByTestId('poi-bind-npc-Marta Copperkettle')).not.toBeChecked();
+
+        fireEvent.click(screen.getByTestId('poi-bind-faction-f-1'));
+        expect(screen.getByTestId('poi-bind-faction-f-1')).toBeChecked();
+    });
+
+    it('Cancel and Escape both close with zero writes', async () => {
+        const { onClose, onApply } = renderModal();
+        await waitLoaded();
+
+        fireEvent.click(screen.getByTestId('poi-bind-cancel'));
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onApply).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(onClose).toHaveBeenCalledTimes(2);
+        expect(onApply).not.toHaveBeenCalled();
+    });
+
+    it('Apply hands the full draft to the caller (the merge semantics live in usePoiWeave)', async () => {
+        const { onApply } = renderModal();
+        await waitLoaded();
+
+        fireEvent.click(screen.getByTestId('poi-bind-quest-q-2'));
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+
+        expect(onApply).toHaveBeenCalledWith('poi-1', {
+            settlementId: '',
+            questIds: ['q-2'],
+            npcIds: [],
+            factionTags: [],
+        });
+    });
+});

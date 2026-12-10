@@ -4,6 +4,13 @@ import * as mapsService from '../../../services/maps/mapsService.js';
 import { buildMapLoadRejectedNotice } from '../../../services/maps/mapLoadNotice.js';
 import { hexKey } from '../../../services/maps/hexMapUtils.js';
 import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
+import {
+  emptyJourneyTrail,
+  trailFromTravelState,
+  syncTrailIntoTravelState,
+  appendVisitedHex,
+  appendVisitedPois,
+} from '../../../services/maps/journeyTrail.js';
 import { getDailyHexBudget } from '../../../services/campaign/travelService.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { isDeterministicSaveRejection, mapSaveFailureCopy } from '../../../services/maps/mapSaveFailure.js';
@@ -253,18 +260,28 @@ function adoptLoadedTrip(existing, ctx) {
     const travelInitData = buildTravelInit(existing.travelState || {}, existing.weather || null);
     const hasActiveTravel = travelInitData.travelMode !== 'inactive' || travelInitData.destination !== null;
     ctx.resumedTripRef.current = hasActiveTravel;
+    // The journey trail (map-campaign-weave §4) is PERSISTENT: applyExistingMap
+    // seeds ctx.journeyTrailRef from the file's travelState before this runs,
+    // and every branch below stamps it onto the save bytes — a trip-less doc
+    // carrying only a trail keeps its trail-only bytes (the first save must
+    // never drop it), and a resumed trip's snapshot carries the trail too.
+    const trail = ctx.journeyTrailRef.current;
     if (!hasActiveTravel) {
-        // The file declares NO trip — the held-bytes session starts clean.
-        // Never resurrect the previous map's ref bytes across an in-place
-        // switch: they would ride the settled envelope into the new URL.
-        ctx.travelStateRef.current = null;
+        // The file declares NO trip — the held-bytes session starts clean,
+        // EXCEPT for the trail: syncTrailIntoTravelState(null, trail) yields
+        // the trail-only object when one exists, null when it does not (the
+        // pristine no-trip shape, byte-identical to before the weave). Never
+        // resurrect the previous map's ref bytes across an in-place switch:
+        // they would ride the settled envelope into the new URL.
+        ctx.travelStateRef.current = syncTrailIntoTravelState(null, trail);
         return null;
     }
     ctx.setTravelInit(travelInitData);
     const storeTrip = ctx.campaignName ? readStoreTripSnapshot(existing.weather || null) : null;
-    ctx.travelStateRef.current = storeTrip && !isEqual(storeTrip, travelInitData)
-        ? storeTrip
-        : travelInitData;
+    ctx.travelStateRef.current = syncTrailIntoTravelState(
+        storeTrip && !isEqual(storeTrip, travelInitData) ? storeTrip : travelInitData,
+        trail,
+    );
     ctx.resumedTripRef.current = true;
     return travelInitData;
 }
@@ -308,6 +325,14 @@ function applyExistingMap(existing, mapName, characters, ctx) {
     ctx.storedViewRef.current = settledView;
     ctx.hexMapDisplayNameRef.current = existing.displayName || mapName;
     if (existing.weather) ctx.setWeather(existing.weather);
+
+    // Journey trail seed (map-campaign-weave §4): the file's travelState may
+    // carry the persistent trail (visitedHexes/visitedPois) — normalize it
+    // into the render state + ref BEFORE adoptLoadedTrip, whose every branch
+    // stamps it onto the save bytes.
+    const loadedTrail = trailFromTravelState(existing.travelState);
+    ctx.journeyTrailRef.current = loadedTrail;
+    ctx.setJourneyTrail(loadedTrail);
 
     adoptLoadedTrip(existing, ctx);
 
@@ -403,6 +428,12 @@ function renderFreshMap(mapName, characters, ctx) {
     ctx.hexMapDisplayNameRef.current = mapName;
     ctx.heldMapTypeRef.current = 'outdoor';
     ctx.resumedTripRef.current = false;
+    // A fresh board has no journey yet (map-campaign-weave §4): reset the
+    // trail render state + ref so the previous map's trail can never ride the
+    // settled envelope into the new URL (the same resurrection law the trip
+    // refs follow).
+    ctx.journeyTrailRef.current = emptyJourneyTrail();
+    ctx.setJourneyTrail(ctx.journeyTrailRef.current);
     // A fresh/rejected document carries no generation stamp — never resurrect the
     // previous map's stamp into this session's saves. It is also UNSTAMPED for the
     // fit law (heldFitVersion null = stale-by-shape): a visible board mount fits it
@@ -509,6 +540,87 @@ function isNormalizationDrift(envelope, baseline) {
     );
 }
 
+// Journey trail lane (map-campaign-weave §4) — the WHOLE persistent-trail
+// subsystem: render state + the save-lane ref mirror + the three write lanes
+// (the publisher stamp, the advance-seam append, the deliberate GM reset) +
+// SSE adoption. Hoisted out of useMapLoader's body per its max-statements
+// ceiling (the rejectedNoticeName precedent); travelStateRef and
+// setTravelSaveVersion arrive as parameters because the loader owns the
+// document save lane the trail plugs into.
+//
+// The two lifetimes this reconciles: the publisher's trip-scoped snapshots
+// (null = no trip, retired on arrival) and the trail (persistent, cleared
+// only by the GM reset or a document rewrite). syncTrailIntoTravelState is
+// the ONE seam where they meet — setTravelStateRef stamps every snapshot, so
+// a trip exit publishes the trail-only object instead of null whenever a
+// trail exists, and the trail survives every reload.
+function useJourneyTrailLane(travelStateRef, setTravelSaveVersion) {
+    const [journeyTrail, setJourneyTrail] = useState(() => emptyJourneyTrail());
+    // Save-lane mirror: read synchronously by every write lane so the trail
+    // bytes are stamped without waiting on a render.
+    const journeyTrailRef = useRef(emptyJourneyTrail());
+
+    const setTravelStateRef = useCallback((ts) => {
+        // Stamp the persistent trail onto every publisher snapshot: a
+        // trip-scoped snapshot never drops the trail, and a null snapshot
+        // over a non-empty trail becomes the trail-only object that keeps it
+        // on disk after the trip retires. The publisher itself never learns
+        // the trail exists.
+        travelStateRef.current = syncTrailIntoTravelState(ts, journeyTrailRef.current);
+        setTravelSaveVersion(prev => prev + 1);
+    }, [travelStateRef, setTravelSaveVersion]);
+
+    // The travel advance seam calls append with the hex just entered (+ any
+    // POI ids standing on it). Render state updates immediately; the save
+    // lane stamps the trail onto the travelStateRef bytes and bumps the
+    // flush version — the ONE document PUT rides the existing 1s debounce
+    // like every other mutation.
+    const appendJourneyTrail = useCallback(({ hex, poiIds } = {}) => {
+        let next = journeyTrailRef.current;
+        if (hex) next = appendVisitedHex(next, hex);
+        if (Array.isArray(poiIds) && poiIds.length > 0) next = appendVisitedPois(next, poiIds);
+        if (next === journeyTrailRef.current) return;
+        journeyTrailRef.current = next;
+        setJourneyTrail(next);
+        travelStateRef.current = syncTrailIntoTravelState(travelStateRef.current, next);
+        setTravelSaveVersion(prev => prev + 1);
+    }, [travelStateRef, setTravelSaveVersion]);
+
+    // The deliberate GM "reset trail" action (plan §4: the trail is cleared
+    // ONLY here or by a document rewrite — never by a trip exit, rest or
+    // admin seam). Strips the trail from the save bytes: a trip-less doc
+    // returns to the pristine null travelState; a live trip keeps its trip
+    // fields minus the trail keys.
+    const resetJourneyTrail = useCallback(() => {
+        const cleared = emptyJourneyTrail();
+        journeyTrailRef.current = cleared;
+        setJourneyTrail(cleared);
+        travelStateRef.current = syncTrailIntoTravelState(travelStateRef.current, cleared);
+        setTravelSaveVersion(prev => prev + 1);
+    }, [travelStateRef, setTravelSaveVersion]);
+
+    // SSE adoption: a foreign append (or another tab's GM reset) lands
+    // through the map-data frame's travelState — adopt the document's trail
+    // bytes into the RENDER state so every tab shows the same journey. The
+    // save lane (travelStateRef) is deliberately NOT rewritten: an adoption
+    // alone must never flush (the quiet-board zero-PUT contract), and the
+    // next local write stamps the adopted trail through sync. Concurrent
+    // append races resolve last-write-wins — the documented whole-doc lane
+    // contract (see requeueFailedSave), the same class every other map
+    // field settles in.
+    const adoptJourneyTrailFromDoc = useCallback((travelState) => {
+        const trail = trailFromTravelState(travelState);
+        if (isEqual(trail, journeyTrailRef.current)) return;
+        journeyTrailRef.current = trail;
+        setJourneyTrail(trail);
+    }, []);
+
+    return {
+        journeyTrail, setJourneyTrail, journeyTrailRef,
+        setTravelStateRef, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
+    };
+}
+
 function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisplayName) {
     const [loading, setLoading] = useState(true);
     const [mapData, setMapData] = useState(null);
@@ -572,6 +684,15 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     const heldMapTypeRef = useRef(null);
     const hexMapDisplayNameRef = useRef(mapName);
     const travelStateRef = useRef(null);
+    // Journey trail lane (map-campaign-weave §4) — the whole persistent-trail
+    // subsystem (render state + save-lane ref mirror + the publish/append/
+    // reset write lanes + SSE adoption) lives in useJourneyTrailLane below;
+    // the loader owns the document save lane it plugs into. Hoisted per the
+    // useMapLoader max-statements ceiling.
+    const {
+        journeyTrail, setJourneyTrail, journeyTrailRef,
+        setTravelStateRef, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
+    } = useJourneyTrailLane(travelStateRef, setTravelSaveVersion);
     // True when a LOADED map file carried a live trip (improve 2026-10-26-D):
     // lets useTravelToolSync distinguish the reopen/adoption resume from an
     // external (other-tab) travel start. Set only by the load path, never by
@@ -640,11 +761,6 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     // effect. Falls back to the slug for POI-entered/corrupt maps.
     const noticeDisplayNameRef = useRef(mapDisplayName);
     noticeDisplayNameRef.current = mapDisplayName;
-
-    const setTravelStateRef = useCallback((ts) => {
-        travelStateRef.current = ts;
-        setTravelSaveVersion(prev => prev + 1);
-    }, []);
 
     // One-shot mount auto-fit witness (YG backlog 2026-11-16): HexMap's view pass
     // calls this the instant a stamp-less/stale document's whole-board fit lands.
@@ -822,9 +938,10 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
             setMapData, setGridSize, setHexCols, setMiPerHex, setTerrain, setRivers, setRoads, setPois,
             setZoom, setPanX, setPanY, setWeather, setTravelInit,
             setMarchingOrder, setPartyPosition, setLoading, setHeldFitVersion,
+            setJourneyTrail,
             hexMapDisplayNameRef, needsResetViewRef, hexMapNameRef,
             heldMapTypeRef,
-            travelStateRef, lastSavedRef, resumedTripRef,
+            travelStateRef, journeyTrailRef, lastSavedRef, resumedTripRef,
             awaitingFirstEditRef, carriedStampRef, storedViewRef,
             requeueFailedSave,
         };
@@ -862,7 +979,12 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         };
 
         loadMap();
-    }, [campaignName, mapName, characters, requeueFailedSave]);
+        // journeyTrailRef/setJourneyTrail join the deps for the
+        // exhaustive-deps rule: both are STABLE identities (the sub-hook's
+        // useRef + useState setter), so listing them changes nothing at
+        // runtime — the rule simply cannot see through the sub-hook's
+        // return-value destructuring.
+    }, [campaignName, mapName, characters, requeueFailedSave, journeyTrailRef, setJourneyTrail]);
 
     // Persistence effect. The guards are: `loading` STATE (skip pre-load —
     // flushing there would clobber server data with empty defaults), the
@@ -1011,6 +1133,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         travelSaveVersion,
         travelStateRef, setTravelStateRef,
         resumedTripRef,
+        journeyTrail, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
         zoom, setZoom,
         panX, setPanX,
         panY, setPanY,

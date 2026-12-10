@@ -25,14 +25,17 @@ export function applyVariation(r, g, b, factor) {
 }
 
 /**
- * Deterministic ±0.05 brightness factor for a hex, based only on its offset
+ * Deterministic ±0.08 brightness factor for a hex, based only on its offset
  * (col,row) coordinates (stable across reloads, mirrors the SVG paint).
+ * Amplitude raised from ±0.05 in map-visual-polish Phase 1 (owner-approved
+ * 2026-12-09): the old jitter was too subtle to break the flat-mosaic look at
+ * fit zoom. Shared with the 3D scene by design — a hex reads the same in both.
  */
 export function hexVariation(col, row) {
     let h = (col ^ (row << 13)) * 0x45D9F3B;
     h = ((h ^ (h >> 13)) * 0x27D4EB2D) & 0x7FFFFFFF;
     const normalized = (h & 0x7FFFFFFF) / 0x7FFFFFFF;
-    return (normalized - 0.5) * 0.1;
+    return (normalized - 0.5) * 0.16;
 }
 
 /** Tinted {r,g,b} (0-255, may exceed on the bright side like the SVG did). */
@@ -45,4 +48,23 @@ export function tintedTerrainRgb(fill, col, row) {
 export function tintedTerrainFill(fill, col, row) {
     const { r: rr, g: gg, b: bb } = tintedTerrainRgb(fill, col, row);
     return rgbToString(rr, gg, bb);
+}
+
+/**
+ * Shoreline tint for water hexes that touch land (map-visual-polish Phase 1,
+ * water package): a lifted, slightly desaturated band so lakes/coasts read with
+ * a soft shore edge instead of a hard flat-blue hex cut. Fill-level only — the
+ * tile geometry never changes (owner law 2026-12-08: one colour per bordered
+ * hex, zero overlap). Deterministic: same hex → same bytes.
+ */
+export function shoreTerrainFill(fill, col, row) {
+    const base = hexToRgb(fill);
+    // Lift toward the shore: brighter + a touch cooler/greyer than open water.
+    const lifted = {
+        r: base.r * 1.22 + 14,
+        g: base.g * 1.22 + 16,
+        b: base.b * 1.18 + 18,
+    };
+    const f = 1 + hexVariation(col, row) * 0.5;
+    return rgbToString(lifted.r * f, lifted.g * f, lifted.b * f);
 }

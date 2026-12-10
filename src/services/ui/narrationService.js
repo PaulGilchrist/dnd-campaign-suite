@@ -1,11 +1,12 @@
-// Combat narration (Phase 1, owner decision 2026-12-07) — the pure logic of
-// the initiative tracker's spoken narration: SSE frames → event descriptors,
-// deterministic template sentences, the AI-line sanitizer, and the serialized
-// narration queue. Everything here is side-effect-free except the queue (which
-// takes injected resolve/speak functions) — the hook
-// (src/hooks/ui/useNarration.js) owns speechSynthesis, SSE, and the AI lane.
-// Phrasing mirrors the Log view's describe* functions (logService.js) so a
-// spoken line and its log row never contradict each other.
+// Spoken narration (combat Phase 1, owner decision 2026-12-07; travel
+// extension per the travel-narration plan, 2026-12-09 program) — the pure
+// logic: SSE frames → event descriptors, deterministic template sentences,
+// the AI-line sanitizer, and the serialized narration queue. Everything here
+// is side-effect-free except the queue (which takes injected resolve/speak
+// functions) — the hook (src/hooks/ui/useNarration.js) owns speechSynthesis,
+// SSE, and the AI lane. Phrasing mirrors the Log view's describe* functions
+// (logService.js) so a spoken line and its log row never contradict each
+// other.
 
 export const NARRATION_MODES = ['off', 'os', 'ai'];
 
@@ -126,6 +127,10 @@ export function isBoardClearLogEntry(entry) {
  * for entries outside the owner-chosen combat set (rolls, conditions, notes,
  * encounter 'joined'/'loot_awarded' plumbing legs — the chronicle doctrine's
  * seam list: only encounter started/completed are narrative seams).
+ *
+ * Travel rows (`type: 'travel'`) are NOT handled here — they ride
+ * travelNarrationStep (the density law owns their gate), and the hook routes
+ * them there before this function is ever called.
  */
 export function narrateEventFromLogEntry(entry) {
     if (!entry || typeof entry !== 'object') return null;
@@ -172,6 +177,155 @@ export function narrateSeamsFromCombatSummary(prev, next) {
     return events;
 }
 
+// ── Travel narration (travel-narration plan, 2026-12-09 program) ────────────
+//
+// Travel speech READS the travel log family (type:'travel' rows written by
+// HexMap's logTravel + the challenge controls hook — advance/advance_with_event/
+// arrived/camp/extreme_weather/event_accept/route_committed/challenge_opened/
+// challenge_resolved) and NEVER writes new rows (ephemeral law). The `route`
+// descriptor's log seam shipped with the route-choices plan (the
+// `route_committed` row) and the `challenge` descriptor's seam shipped with the
+// events-expansion plan (the `challenge_opened`/`challenge_resolved` rows speak
+// through the pre-built stub — no reshape).
+
+// Density law (plan §3, anti-chatter): advance/terrain lines fire on terrain
+// change or every Nth hex. N counts SEAMS (log rows), never wall-clock — the
+// no-timers law. The plan pins the default (3); a per-client preference is
+// future work (GM-settable later), so this stays a named constant.
+export const TRAVEL_ADVANCE_EVERY = 3;
+
+// The density state bag the hook carries between travel rows — the hook owns
+// it; every function below is pure. `lastTerrain` = the terrain the party
+// last stood in; `sinceSpoken` = plain advances since the last spoken line.
+export const FRESH_TRAVEL_DENSITY = Object.freeze({ lastTerrain: null, sinceSpoken: 0 });
+
+function travelEventDescriptor(entry, phase) {
+    const descriptor = { type: 'event', phase };
+    const eventType = trimmedName(entry.eventType);
+    if (eventType) descriptor.eventType = eventType;
+    const eventTitle = trimmedName(entry.eventTitle);
+    if (eventTitle) descriptor.eventTitle = eventTitle;
+    const terrain = trimmedName(entry.terrain);
+    if (terrain) descriptor.terrain = terrain;
+    return descriptor;
+}
+
+function terrainLeg(entry) {
+    const terrain = trimmedName(entry.terrain);
+    return terrain ? { terrain } : null;
+}
+
+// The `advance` leg of the density law, extracted to keep the step under the
+// complexity ceiling: terrain change ALWAYS speaks; plain advances speak every
+// TRAVEL_ADVANCE_EVERY-th hex; everything else is held (the count advances).
+function advanceDensityStep(state, terrain) {
+    if (terrain && terrain.terrain !== state.lastTerrain) {
+        const spoken = { type: 'terrain', terrain: terrain.terrain };
+        if (state.lastTerrain) spoken.fromTerrain = state.lastTerrain;
+        return { events: [spoken], state: { lastTerrain: terrain.terrain, sinceSpoken: 0 } };
+    }
+    const sinceSpoken = state.sinceSpoken + 1;
+    if (sinceSpoken >= TRAVEL_ADVANCE_EVERY) {
+        const spoken = { type: 'advance' };
+        if (terrain) spoken.terrain = terrain.terrain;
+        return { events: [spoken], state: { lastTerrain: state.lastTerrain, sinceSpoken: 0 } };
+    }
+    return { events: [], state: { lastTerrain: state.lastTerrain, sinceSpoken } };
+}
+
+// The route-commit seam's step (travel-route-choices plan): the commit row
+// speaks through the `route` descriptor stub as built — no reshape. The
+// density bag is untouched: the march continues, the route just changed
+// name. Hoisted to keep travelNarrationStep under the complexity ceiling.
+function routeCommittedStep(state, entry) {
+    const routeName = trimmedName(entry.routeName);
+    if (!routeName) return { events: [], state };
+    return { events: [{ type: 'route', routeName }], state };
+}
+
+// The challenge lifecycle seam's step (travel-events-expansion plan): the
+// opened row speaks the challenge TITLE through the `challenge` stub's
+// template; the resolved row speaks the stub's resolved line. The density bag
+// is untouched (the march continues — only the interrupt changed).
+// challenge_roll / event_provoke stay SILENT (the descriptor table is the
+// contract; the log rows still tell the table the truth). Hoisted to keep
+// travelNarrationStep under the complexity ceiling.
+function challengeStep(state, entry) {
+    const descriptor = {
+        type: 'challenge',
+        phase: entry.action === 'challenge_opened' ? 'opened' : 'resolved',
+    };
+    const title = trimmedName(entry.title);
+    if (title) descriptor.title = title;
+    return { events: [descriptor], state };
+}
+
+// The camp seam's step (camp always speaks and restarts the march count — a
+// camped day ends the every-Nth law). Hoisted to keep travelNarrationStep
+// under the complexity ceiling.
+function campStep(state, entry, terrain) {
+    const descriptor = { type: 'camp' };
+    if (terrain) descriptor.terrain = terrain.terrain;
+    const weather = trimmedName(entry.weather);
+    if (weather) descriptor.weather = weather;
+    return { events: [descriptor], state: { lastTerrain: state.lastTerrain, sinceSpoken: 0 } };
+}
+
+/**
+ * One travel log row → the spoken descriptors it earns + the next density
+ * state. PURE — the hook (useNarration.js) owns the state bag and the queue.
+ *  - `advance` rows pass the density gate (advanceDensityStep): a terrain
+ *    change under the party marker ALWAYS speaks (a `terrain` descriptor
+ *    carrying from→to); plain advances speak every TRAVEL_ADVANCE_EVERY-th hex.
+ *  - `advance_with_event` rows are event seams (always speak) — the hex still
+ *    updates the terrain memory so the NEXT plain advance diffs against the
+ *    hex the party actually stands on.
+ *  - `camp` always speaks and restarts the march count (a camped day ends the
+ *    every-Nth law); `arrived` always speaks and resets the bag FRESH (the
+ *    next trip seeds its own terrain memory); `extreme_weather`/`event_accept`
+ *    always speak and leave the bag alone; `route_committed` speaks the route
+ *    NAME through the `route` descriptor and leaves the bag alone (the march
+ *    continues — only the road changed name).
+ *  - Every other travel row (forced_march, event_skip, event_reroll,
+ *    day_exhausted, enter_refused, knowledge_check, route_refused) is silence
+ *    — the plan's descriptor table is the contract, and the log row still
+ *    tells the table the truth.
+ */
+export function travelNarrationStep(state, entry) {
+    if (!entry || typeof entry !== 'object') return { events: [], state };
+    const terrain = terrainLeg(entry);
+    switch (entry.action) {
+        case 'advance':
+            return advanceDensityStep(state, terrain);
+        case 'advance_with_event': {
+            const next = terrain ? { ...state, lastTerrain: terrain.terrain } : { ...state };
+            return { events: [travelEventDescriptor(entry, 'triggered')], state: next };
+        }
+        case 'event_accept':
+            return { events: [travelEventDescriptor(entry, 'accepted')], state };
+        case 'camp':
+            return campStep(state, entry, terrain);
+        case 'arrived': {
+            const descriptor = { type: 'arrival' };
+            if (terrain) descriptor.terrain = terrain.terrain;
+            return { events: [descriptor], state: FRESH_TRAVEL_DENSITY };
+        }
+        case 'extreme_weather': {
+            const descriptor = { type: 'weather' };
+            const weather = trimmedName(entry.weather);
+            if (weather) descriptor.weather = weather;
+            return { events: [descriptor], state };
+        }
+        case 'route_committed':
+            return routeCommittedStep(state, entry);
+        case 'challenge_opened':
+        case 'challenge_resolved':
+            return challengeStep(state, entry);
+        default:
+            return { events: [], state };
+    }
+}
+
 // ── Template sentences (OS TTS mode + every AI fallback) ───────────────────
 
 // The 0-HP callout is TYPE-SPLIT exactly like hpThresholdClause (ZA
@@ -200,9 +354,47 @@ function deathSaveSentence(event) {
         : `${event.creatureName} fails the death saving throw.`;
 }
 
+// The travel template family (travel-narration plan) — honest mirrors of the
+// travel log rows. The AI lane colors them; the template never invents.
+// "prefix: title." when the row carries a title, else the bare "prefix."
+function titled(prefix, title) {
+    return title ? `${prefix}: ${title}.` : `${prefix}.`;
+}
+
+function travelTemplateSentence(event) {
+    switch (event.type) {
+        case 'advance':
+            return event.terrain ? `You press on across the ${event.terrain}.` : 'You press on.';
+        case 'terrain':
+            return event.fromTerrain
+                ? `The ${event.fromTerrain} gives way to ${event.terrain}.`
+                : `You cross into the ${event.terrain}.`;
+        case 'weather':
+            return event.weather ? `${event.weather} weather halts the journey.` : 'The weather halts the journey.';
+        case 'event':
+            return event.phase === 'accepted'
+                ? titled('The party rises to meet it', event.eventTitle)
+                : titled('Something stirs on the road', event.eventTitle);
+        case 'route':
+            return `The party takes the ${event.routeName}.`;
+        case 'challenge':
+            return event.phase === 'resolved'
+                ? 'The challenge is resolved.'
+                : titled('A challenge stands before the party', event.title);
+        case 'camp':
+            return 'You make camp.';
+        case 'arrival':
+            return 'You reach your destination.';
+        default:
+            return null;
+    }
+}
+
 /**
  * The deterministic spoken line for an event descriptor. Phrasing mirrors
- * logService.describe* so the table hears consistent vocabulary.
+ * logService.describe* so the table hears consistent vocabulary. Combat lines
+ * stay byte-identical to Phase 1 (no-legacy law); travel types ride
+ * travelTemplateSentence (the travel-narration plan's family).
  */
 export function buildTemplateSentence(event) {
     switch (event?.type) {
@@ -225,7 +417,7 @@ export function buildTemplateSentence(event) {
         case 'encounter':
             return event.action === 'started' ? 'The encounter begins.' : 'The encounter is over.';
         default:
-            return null;
+            return event ? travelTemplateSentence(event) : null;
     }
 }
 

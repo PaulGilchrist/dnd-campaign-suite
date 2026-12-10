@@ -2,10 +2,13 @@
  * Ability-score advice table — the ONE source of truth for "which ability
  * does this class want most / least."
  *
- * Consumed by two lanes so they can never disagree:
+ * Consumed by three lanes so they can never disagree:
  *  - the wizard's Ability Scores step (step 9): per-ability Maximize /
  *    Least-useful badges, the recommended-order summary, and race (5e ASI)
  *    / background (2024 +2) interaction notes;
+ *  - the 2024 background-increase default seed (WizardStepAbilities +
+ *    useWizardBackgroundAbility): the advice note and the seeded +2/+1/+0
+ *    distribution rank from the same helper here;
  *  - quickBuildService.buildAbilities: maps each class's priority order onto
  *    QUICK_BUILD_SCORE_LADDER to derive the level-1 base-score array (always
  *    a legal 27-point point-buy permutation).
@@ -95,4 +98,41 @@ export function getAbilityTier(className, abilityName) {
   if (rank === 0 || rank === 1) return 'maximize';
   if (rank === advice.priority.length - 1) return 'least-useful';
   return null;
+}
+
+/**
+ * Sort ability names best-to-worst by the class priority (names the class
+ * does not rank sort last, keeping their relative order). The single ranking
+ * source for both the 2024 background advice note and its seeded default.
+ * Returns the input order unchanged when the class is unknown.
+ */
+export function rankByClassPriority(className, abilityNames) {
+  const advice = ABILITY_ADVICE[className];
+  if (!advice) return [...abilityNames];
+  const rankOf = (name) => {
+    const rank = advice.priority.indexOf(name);
+    return rank === -1 ? advice.priority.length : rank;
+  };
+  return [...abilityNames].sort((a, b) => rankOf(a) - rankOf(b));
+}
+
+/**
+ * Seeded default for the 2024 background Ability Score Increase (3-point
+ * pool: "Increase one ability by 2 and another by 1, or increase all three
+ * by 1"): +2 on the top-ranked background ability, +1 on the second, +0 on
+ * the third — the same ranking the advice note recommends. Unknown class
+ * falls back to the flat +1/+1/+1 legal alternative. Fully user-overridable:
+ * this is the panel's opening distribution, never an enforced one.
+ */
+export function defaultBackgroundAssignments(className, abilityNames) {
+  const defaults = {};
+  if (!ABILITY_ADVICE[className]) {
+    abilityNames.forEach(name => { defaults[name] = 1; });
+    return defaults;
+  }
+  const amounts = [2, 1, 0];
+  rankByClassPriority(className, abilityNames).forEach((name, index) => {
+    defaults[name] = amounts[index] || 0;
+  });
+  return defaults;
 }

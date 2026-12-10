@@ -91,7 +91,7 @@ describe('dataLoader', () => {
         vi.restoreAllMocks();
     });
 
-    it('exports exactly the 26 loader/cache functions this service owns', () => {
+    it('exports exactly the 30 loader/cache functions this service owns', () => {
         expect(Object.keys(dataLoader).sort()).toStrictEqual([
             'clearDataCache',
             'fetchBackgroundData',
@@ -117,6 +117,10 @@ describe('dataLoader', () => {
             'loadSkills',
             'loadSpellData',
             'loadSpells',
+            'loadTravelChallenges',
+            'loadTravelEvents',
+            'loadTravelRouteArchetypes',
+            'loadTravelRouteKnowledge',
             'loadValidationRules',
             'loadWildMagicSurgeTable'
         ].sort());

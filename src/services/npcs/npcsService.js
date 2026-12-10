@@ -49,6 +49,34 @@ export const loadNPCs = async (campaignName) => {
   }
 };
 
+/**
+ * Load the player-facing NPC chip board (server/routes/npcs.js /board lane —
+ * map-campaign-weave plan). Field-whitelisted rows only — { name, attitude,
+ * race, classRole }; the map's POI popover "present here" chips never pull
+ * full stat blocks (and secrets/goals/notes never cross THIS lane). Draft
+ * rows are dropped server-side. Read-only — same lane shape as
+ * loadQuestBoard / loadFactionStandings.
+ * @param {string} campaignName
+ * @returns {Promise<Array>}
+ */
+export const loadNpcBoard = async (campaignName) => {
+  try {
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/npcs/board`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      const { error } = await response.json();
+      throw new Error(error || 'Failed to load NPC board');
+    }
+    const body = await response.json();
+    return Array.isArray(body?.npcs) ? body.npcs : [];
+  } catch (error) {
+    console.error('Error loading NPC board:', error);
+    throw error;
+  }
+};
+
 export const saveNPCs = async (campaignName, npcs) => {
   try {
     const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/npcs`, {
