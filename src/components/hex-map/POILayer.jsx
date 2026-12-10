@@ -1,18 +1,31 @@
+import { useEffect, useRef, useState } from 'react';
 import { HEX_SIZE, POI_MINOR_LABEL_ZOOM } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 import { hexToPixel, offsetDistance } from '../../services/maps/hexMapUtils';
 import { poiSpriteHref } from '../../services/maps/poiSprites';
 import { poiTierScale } from '../../services/maps/poiTiers';
 
-// Label law (map-visual-polish Phase 1): POI names keep a CONSTANT screen size
-// (user units scale 1/zoom, clamped), wear a theme-aware halo via the
-// .poi-label CSS class (paint-order stroke — no inline textShadow), and HIDE
-// rather than clip when their estimated extent would spill past the view edge.
+// Label law (map-visual-polish Phase 1, screen-floor extension 2026-12-10):
+// POI names keep a CONSTANT screen size across the normal zoom band (user
+// units scale 1/zoom, capped at LABEL_FONT_BASE), wear a theme-aware halo via
+// the .poi-label CSS class (paint-order stroke — no inline textShadow), and
+// HIDE rather than clip when their estimated extent would spill past the view
+// edge. The floor is now SCREEN-AWARE (owner: settlement names had to be
+// readable on 150-row world boards): at the live px-per-user-unit
+// (boardScreenScale × zoom — measured below), a label never renders below
+// MIN_LABEL_SCREEN_PX. The old fixed 3-user-unit floor read ~3px on a world
+// board even at the zoom cap; boards whose zoom-1 scale is ≥ 1 px/unit are
+// byte-identical (the 12/zoom term still dominates), and an unmeasured scale
+// (0 — jsdom, hidden mounts) falls back to the legacy law exactly.
 const LABEL_FONT_BASE = 12;
 const LABEL_FONT_MIN = 3;
+const MIN_LABEL_SCREEN_PX = 12;
 
-function labelFontSize(zoom) {
-    return Math.min(LABEL_FONT_BASE, Math.max(LABEL_FONT_MIN, LABEL_FONT_BASE / (zoom || 1)));
+function labelFontSize(zoom, boardScreenScale) {
+    const shrunk = LABEL_FONT_BASE / (zoom || 1);
+    const pxPerUnit = (boardScreenScale || 0) * (zoom || 1);
+    const screenFloor = pxPerUnit > 0 ? MIN_LABEL_SCREEN_PX / pxPerUnit : 0;
+    return Math.min(LABEL_FONT_BASE, Math.max(LABEL_FONT_MIN, screenFloor, shrunk));
 }
 
 function labelFitsView(cx, cy, label, fontSize, viewBounds) {
@@ -69,7 +82,35 @@ function poiLabelVisible(poi, zoom, bigPicture, boundPoiIds) {
     return bigPicture && !!boundPoiIds && boundPoiIds.has(poi.id);
 }
 
-function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom, viewBounds, boundPoiIds = null, onPoiActivate, bigPicture = false }) {
+function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHover, isLocalhost = false, partyPosition, onPoiEnter, validLinkedMaps, roadStartPoiId, zoom, viewBounds, boundPoiIds = null, onPoiActivate, bigPicture = false, boardWidth = 0, boardHeight = 0 }) {
+    // Screen-scale measurement (the label law's floor, 2026-12-10): the
+    // container's px per board user-unit AT ZOOM 1 — min(rect.w/boardW,
+    // rect.h/boardH), the uniform scale the letterboxed viewBox
+    // (preserveAspectRatio meet) applies, with zoom factored OUT so a zoom
+    // commit never re-renders the layer twice (the 751-POI overview board
+    // pays for every extra pass). The layer measures its own owner SVG
+    // (TravelRouteCandidatesLayer's precedent) off the board extent HexMap
+    // passes as boardWidth/boardHeight. Re-measures on mount, on container
+    // resize (ResizeObserver), and on board-extent change (grid-size edit;
+    // a map switch remounts the layer). jsdom rects are zero, so the scale
+    // stays 0 and labelFontSize keeps its legacy law in tests.
+    const layerRef = useRef(null);
+    const [boardScreenScale, setBoardScreenScale] = useState(0);
+    useEffect(() => {
+        const svg = layerRef.current && layerRef.current.ownerSVGElement;
+        if (!svg || !(boardWidth > 0) || !(boardHeight > 0)) return undefined;
+        const measure = () => {
+            const rect = svg.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                setBoardScreenScale(Math.min(rect.width / boardWidth, rect.height / boardHeight));
+            }
+        };
+        measure();
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+        if (observer) observer.observe(svg);
+        return () => { if (observer) observer.disconnect(); };
+    }, [boardWidth, boardHeight]);
+
     const isAdjacentToParty = (poi) => {
         if (!partyPosition) return false;
         const dist = offsetDistance(partyPosition, { col: poi.col, row: poi.row });
@@ -92,7 +133,7 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
     const isBound = (poi) => !!boundPoiIds && boundPoiIds.has(poi.id);
 
     return (
-        <g className="poi-layer">
+        <g className="poi-layer" ref={layerRef}>
             {/* Grounding law (map-visual-polish Phase 1): a feathered radial
                  contact shadow under every sprite so it sits ON the terrain
                  instead of floating. The hard-edged ground decal baked into the
@@ -177,7 +218,7 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                             gate for story-bound POIs only). Label law: constant
                             screen size, CSS halo, edge-clamped (helpers above). */}
                         {poiLabelVisible(poi, zoom, bigPicture, boundPoiIds) && (() => {
-                            const fontSize = labelFontSize(zoom);
+                            const fontSize = labelFontSize(zoom, boardScreenScale);
                             if (!labelFitsView(cx, cy, poi.label, fontSize, viewBounds)) return null;
                             return (
                                 <text

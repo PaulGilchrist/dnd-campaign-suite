@@ -1128,6 +1128,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             boundPoiIds={poiStory.boundPoiIds}
                             onPoiActivate={handlePoiActivate}
                             bigPicture={bigPicture}
+                            boardWidth={svgWidth}
+                            boardHeight={svgHeight}
                         />
                         {/* Quest status pins (map-campaign-weave §3) — above
                             the sprites, zoom-gated like minor labels except in

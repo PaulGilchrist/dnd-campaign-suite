@@ -106,4 +106,11 @@ export const POI_MINOR_LABEL_ZOOM = 1.5;
 // bounce off normalizeExistingView's MIN_ZOOM clamp and re-dirty the document
 // on every open.
 export const MIN_ZOOM = 0.25;
-export const MAX_ZOOM = 8;
+// Ceiling = 1000% on the toolbar indicator (`zoom × 50`%, owner request
+// 2026-12-10 — POI label legibility): the old 8 (400%) cap left a 150-row
+// world board's settlement names unreadable even fully zoomed, because the
+// label law's fixed 3-user-unit floor is ~3px at world-board scale. Finite —
+// never Infinity — so the interactive lanes keep a hard clamp and the
+// indicator stays sane; readability itself is guaranteed by POILayer's
+// measured screen-size floor (MIN_LABEL_SCREEN_PX), not by this cap.
+export const MAX_ZOOM = 20;

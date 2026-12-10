@@ -516,6 +516,12 @@ describe('HexMap', () => {
             boundPoiIds: new Set(),
             onPoiActivate: expect.any(Function),
             bigPicture: false,
+            // Screen-aware label floor (2026-12-10): the board extent the
+            // zoom/pan mock reports (svgWidth 1039 × svgHeight 519) — POILayer
+            // measures the container scale off it (the floor itself is pinned
+            // in POILayer.label-screen-floor.test.jsx).
+            boardWidth: 1039,
+            boardHeight: 519,
         });
         expect(childProps.party).toEqual({
             position: ml.partyPosition,
