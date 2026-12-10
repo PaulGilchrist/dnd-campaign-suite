@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } fr
 import * as mapsService from '../../services/maps/mapsService.js';
 import { autoStartEncounterFromEvent } from '../../services/encounters/autoEncounterService.js';
 import { generateWeather } from '../../services/campaign/weatherService.js';
+import { isWeatherSoundEnabled, setWeatherSoundEnabled } from '../../services/ui/weatherSoundPrefs.js';
 import {
     HEX_SIZE,
     TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_PAN, TOOL_TRAVEL, TOOL_ROAD,
@@ -426,11 +427,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const [tool, setTool] = useState(TOOL_NONE);
     const [selectedTerrain, setSelectedTerrain] = useState(TERRAIN_TYPES[0].id);
     const [poiPanelOpen, setPoiPanelOpen] = useState(false);
-    // The two overlay-open flags share ONE declarator statement (the
-    // svgRef/autoFitArmedRef precedent) — the hex board body lives at its
-    // max-statements ceiling and every new statement has to earn its place.
+    // The overlay-open flags + the weather-sound listening pref share ONE
+    // declarator statement (the svgRef/autoFitArmedRef precedent) — the hex
+    // board body lives at its max-statements ceiling and every new statement
+    // has to earn its place. The weather-sound pref (owner ruling
+    // 2026-12-10) is a per-client localStorage UI pref (default ON): the
+    // toolbar toggle flips it, the WeatherAmbience bed gates on it.
     const [marchingOpen, setMarchingOpen] = useState(false),
-        [partyContextMenu, setPartyContextMenu] = useState(null);
+        [partyContextMenu, setPartyContextMenu] = useState(null),
+        [weatherSoundOn, setWeatherSoundOn] = useState(isWeatherSoundEnabled);
 
     // ── Terrain painting ──
     const terrainPainting = useTerrainPainting({ hexCols, hexRows, getHexFromEvent, selectedTerrain, setTerrain, setRivers });
@@ -990,6 +995,16 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 marchingOrderOpen={marchingOpen} setMarchingOrderOpen={setMarchingOpen}
                 marchingOrder={marchingOrder}
                 travelActive={travelPanelOpen}
+                // Weather-sound listening toggle (owner ruling 2026-12-10) —
+                // per-client, every origin; the same boolean gates the
+                // WeatherAmbience bed below (one state, two faces). The
+                // toggle writes the localStorage pref, then flips the state.
+                weatherSoundOn={weatherSoundOn}
+                onToggleWeatherSound={() => {
+                    const next = !weatherSoundOn;
+                    setWeatherSoundEnabled(next);
+                    setWeatherSoundOn(next);
+                }}
                 // Big-picture atlas toggle (map-campaign-weave §4) — every
                 // origin; the trail-reset control inside the mode is the only
                 // GM-gated piece.
@@ -1279,7 +1294,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         </div>
                     </div>
 
-                    <div className="no-print"><WeatherOverlay weather={weather} /><WeatherAmbience weather={weather} /></div>
+                    <div className="no-print"><WeatherOverlay weather={weather} /><WeatherAmbience weather={weather} enabled={weatherSoundOn} /></div>
                 </div>
             )}
 

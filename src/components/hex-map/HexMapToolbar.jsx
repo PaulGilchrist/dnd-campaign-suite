@@ -84,6 +84,28 @@ function BigPictureToggle({ bigPicture, onToggle }) {
     );
 }
 
+// Weather-sound toggle (owner ruling 2026-12-10) — the hex map's per-client
+// listening button, the toolbar twin of the initiative tracker's narration
+// control: one click mutes/unmutes the weather ambience beds (the beds
+// themselves live in WeatherAmbience, gated by the weather-sound-enabled
+// pref this button flips). Host-gated like the 3D button: hosts that supply
+// the handler get the button; EVERY origin may flip it (a per-client
+// listening choice, not a GM feature). Default face reads the pref (ON).
+function WeatherSoundToggle({ enabled, onToggle }) {
+    const label = enabled ? 'Mute weather sounds' : 'Enable weather sounds';
+    return (
+        <button
+            onClick={onToggle}
+            title={label}
+            aria-label={label}
+            aria-pressed={enabled}
+            className={enabled ? 'active no-print' : 'no-print'}
+        >
+            <i className={`fa-solid ${enabled ? 'fa-volume-high' : 'fa-volume-xmark'}`}></i>
+        </button>
+    );
+}
+
 function HexMapToolbar({
     onBack,
     // Current map-history top ({ mapName, mapDisplayName } | null) — while
@@ -112,6 +134,12 @@ function HexMapToolbar({
     // TravelPanel mount one-for-one. Hosts without the prop (legacy renders)
     // get a never-pressed face.
     travelActive = false,
+    // Weather-sound listening pref (owner ruling 2026-12-10): the button's
+    // face reads this boolean; the host owns the state (localStorage pref,
+    // default ON) and the toggle handler. Host-gated on the handler — hosts
+    // that supply neither render no button (the 3D button precedent).
+    weatherSoundOn = false,
+    onToggleWeatherSound,
     // Big-picture mode (map-campaign-weave §4): the atlas toggle — every
     // origin's read-only view feature (players included; only the trail-reset
     // control inside it is GM-gated). Hosts without the handlers render no
@@ -194,6 +222,12 @@ function HexMapToolbar({
                     <span className="hex-map-marching-indicator">{marchingOrder.length}</span>
                 )}
             </button>
+
+            {/* Weather-sound toggle (owner ruling 2026-12-10) — per-client
+                listening choice, every origin; host-gated on the handler. */}
+            {onToggleWeatherSound && (
+                <WeatherSoundToggle enabled={weatherSoundOn} onToggle={onToggleWeatherSound} />
+            )}
 
             {/* AI Dress mount (backlog ai-dress-belongs-in-map-view): the host
                 HexMap supplies the localhost-gated AiDressButton (hex maps dress

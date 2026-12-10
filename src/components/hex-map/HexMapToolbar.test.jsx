@@ -361,6 +361,37 @@ describe('HexMapToolbar', () => {
         expect(titleBytes()).toEqual([...BUTTON_TITLE_ORDER.slice(0, -4), 'View map in 3D', ...BUTTON_TITLE_ORDER.slice(-4)]);
     });
 
+    // Weather-sound toggle (owner ruling 2026-12-10): host-gated like the 3D
+    // button; a PER-CLIENT listening choice, so every origin that sees the
+    // host-supplied handler may flip it. Face mirrors the pref (.active +
+    // aria-pressed), title/aria-label mirror each other (the a0211afcb
+    // census law), one click fires the handler once. Slot: right after the
+    // marching-order toggle.
+    it('renders the weather-sound toggle only when the host supplies the handler', () => {
+        renderToolbar();
+        expect(screen.queryByTitle('Mute weather sounds')).not.toBeInTheDocument();
+        expect(screen.queryByTitle('Enable weather sounds')).not.toBeInTheDocument();
+
+        const onToggle = vi.fn();
+        renderToolbar({ onToggleWeatherSound: onToggle, weatherSoundOn: true });
+        const titles = titleBytes();
+        expect(titles.indexOf('Mute weather sounds')).toBe(titles.indexOf('Manage marching order') + 1);
+        const on = screen.getByRole('button', { name: 'Mute weather sounds' });
+        expect(on).toHaveAttribute('title', 'Mute weather sounds');
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on).toHaveClass('active');
+        fireEvent.click(on);
+        expect(onToggle).toHaveBeenCalledTimes(1);
+
+        renderToolbar({ onToggleWeatherSound: onToggle, weatherSoundOn: false });
+        const off = screen.getByRole('button', { name: 'Enable weather sounds' });
+        expect(off).toHaveAttribute('title', 'Enable weather sounds');
+        expect(off).toHaveAttribute('aria-pressed', 'false');
+        expect(off).not.toHaveClass('active');
+        fireEvent.click(off);
+        expect(onToggle).toHaveBeenCalledTimes(2);
+    });
+
     // The isLocalhost prop defaults to false (safe read-only state): a host
     // that forgets to pass it must get the hidden editor cluster.
     it('defaults a host-less render to the hidden (read-only) state', () => {

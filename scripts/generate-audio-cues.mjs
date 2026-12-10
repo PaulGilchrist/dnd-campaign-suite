@@ -8,7 +8,7 @@
 //
 // Format recipe (kept tiny on purpose): mono, 16-bit PCM, 22050 Hz, one WAV
 // per cue, ≤1 s per one-shot (≤1.5 s for the two ceremonial cues — levelup
-// and player-death; ~6 s for the weather loop only). All output is
+// and player-death; 6 s for the weather beds, the only loops). All output is
 // peak-normalized per cue with a headroom target, so relative cue loudness is
 // set by the target column below, not by luck.
 //
@@ -27,7 +27,14 @@
 //   monster-death.wav collapsing drop — saw growl 180→35 Hz + noise wash
 //   player-down.wav   soft falling minor-fourth bells (D5→A4, quiet/sad)
 //   player-death.wav  slow funeral knell — A3/C4 minor-third bell tolls
-//   weather-wind.wav  seamless wind-bed loop (harmonics of exactly 6 s)
+//   weather-wind.wav    high-wind bed (harmonics of exactly 6 s)
+//   weather-birds.wav   clear-sky bed — bird chirps over a hushed wind floor
+//   weather-soft.wav    soft-wind bed (cloudy/fog/mist) — dark, gentle wind
+//   weather-rain.wav    rain bed — broadband hiss + droplet pings
+//   weather-storm.wav   storm bed — heavier rain + rolling thunder rumbles
+//   weather-snow.wav    snow bed — muffled, very dark wind
+//   weather-extreme.wav extreme bed — intense storm (gale wind + driving rain
+//                       + frequent thunder); the pack's loudest bed
 //
 // Usage: node scripts/generate-audio-cues.mjs
 
@@ -352,39 +359,257 @@ function buildPlayerDeath() {
     return normalize(out, 0.9);
 }
 
-// weather-wind: seamless loop bed. Every component is a sinusoid at an
-// INTEGER harmonic of 1/T (T = 6 s), so the waveform is exactly T-periodic —
-// the WAV loops with no seam and needs no crossfade. Amplitudes follow a
-// 1/f^0.9 pink-ish tilt (wind energy concentrated low), with a slow gust
-// modulation built from the same T-periodic family. Seeded LCG → identical
-// every run.
-function buildWeatherLoop() {
+// ── Shared seamless-bed helpers (weather family, owner ruling 2026-12-10) ──
+//
+// Every weather bed is a 6 s T-periodic waveform: harmonic beds sum
+// sinusoids at INTEGER harmonics of 1/T (exactly periodic, seam-free);
+// noise beds tail-fold (below); event layers (droplets, rumbles, chirps)
+// fit entirely inside the loop with envelopes that end at exact zero. The
+// sum of T-periodic pieces is T-periodic, so every bed loops with no seam
+// and needs no crossfade.
+
+// Wind-like harmonic bed: sinusoids at integer harmonics of 1/T (T = 6 s)
+// with a 1/f^tilt pink-ish amplitude tilt and gust modulation from the same
+// T-periodic family (integer cycles per loop). buildWeatherLoop delegates
+// with its original 2026-11-19 parameters — the RNG draw order (amp then
+// phase per harmonic, then phase per gust, in list order) is byte-pinned,
+// so weather-wind.wav regenerates identically.
+function windHarmonics(seed, { tilt, capHz, base, gusts }) {
     const T = 6;
     const n = seconds(T);
-    const rng = makeRng(0xbeef);
+    const rng = makeRng(seed);
     const harmonics = [];
-    const maxK = Math.floor((440 * T)); // k such that k/T ≤ 440 Hz
+    const maxK = Math.floor(capHz * T); // k such that k/T ≤ capHz
     for (let k = 1; k <= maxK; k++) {
         const freq = k / T;
-        const amp = (1 / Math.pow(freq, 0.9)) * (0.55 + 0.45 * rng());
+        const amp = (1 / Math.pow(freq, tilt)) * (0.55 + 0.45 * rng());
         harmonics.push({ freq, amp, phase: rng() * 2 * Math.PI });
     }
-    // Gust modulators: integer cycles per loop → periodicity preserved.
-    const gusts = [
-        { cycles: 1, phase: rng() * 2 * Math.PI, depth: 0.22 },
-        { cycles: 2, phase: rng() * 2 * Math.PI, depth: 0.12 },
-        { cycles: 5, phase: rng() * 2 * Math.PI, depth: 0.07 },
-    ];
+    const gustRows = gusts.map(({ cycles, depth }) => ({ cycles, depth, phase: rng() * 2 * Math.PI }));
     const out = new Float64Array(n);
     for (let i = 0; i < n; i++) {
         const t = i / SAMPLE_RATE;
         let sum = 0;
         for (const h of harmonics) sum += h.amp * Math.sin(2 * Math.PI * h.freq * t + h.phase);
-        let mod = 0.75;
-        for (const g of gusts) mod += g.depth * Math.sin(2 * Math.PI * (g.cycles / T) * t + g.phase);
+        let mod = base;
+        for (const g of gustRows) mod += g.depth * Math.sin(2 * Math.PI * (g.cycles / T) * t + g.phase);
         out[i] = sum * mod;
     }
-    return normalize(out, 0.5); // bed sits well under the one-shot cues
+    return out;
+}
+
+// weather-wind: the original seamless wind bed (2026-11-19) — high-wind
+// condition. Amplitudes follow a 1/f^0.9 pink-ish tilt (wind energy
+// concentrated low) with T-periodic gusts; normalized well under the
+// one-shot cues. Byte-identical across reruns (seed 0xbeef, pinned draw
+// order — see windHarmonics).
+function buildWeatherLoop() {
+    return normalize(windHarmonics(0xbeef, {
+        tilt: 0.9,
+        capHz: 440,
+        base: 0.75,
+        gusts: [
+            { cycles: 1, depth: 0.22 },
+            { cycles: 2, depth: 0.12 },
+            { cycles: 5, depth: 0.07 },
+        ],
+    }), 0.5);
+}
+
+// Seamless COLORED-noise bed via TAIL-FOLD: filter n+w white-noise samples
+// with a one-pole low-pass (coefficient a), then fold the w-sample tail into
+// the head with a linear crossfade — out[0] continues the y-stream exactly
+// where out[n-1] left off (adjacent stream samples), so the loop point is
+// seam-free for ANY noise color (a plain n-sample noise loop clicks on
+// pink/brown beds). O(n), no FFT.
+function noiseBedLoop(rng, n, w, a) {
+    const total = n + w;
+    const y = new Float64Array(total);
+    let state = 0;
+    for (let i = 0; i < total; i++) {
+        state += a * ((rng() * 2 - 1) - state);
+        y[i] = state;
+    }
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+        if (i >= w) out[i] = y[i];
+        else out[i] = y[n + i] * (1 - i / w) + y[i] * (i / w);
+    }
+    return out;
+}
+
+// Rain droplet pings: short decaying sine sweeps (1.2–3.8 kHz, fast attack),
+// each fit ENTIRELY inside the loop with a 4 ms end-fade to exact zero — the
+// additive layer never crosses the seam.
+function addRainDrops(out, rng, count) {
+    const n = out.length;
+    const T = n / SAMPLE_RATE;
+    for (let d = 0; d < count; d++) {
+        const dur = 0.02 + rng() * 0.03; // 20–50 ms
+        const start = rng() * (T - dur - 0.02);
+        const f0 = 1200 + rng() * 2600;
+        const f1 = f0 * (0.72 + rng() * 0.5);
+        // Drops are ACCENTS over the hiss body, never the peak-setter —
+        // the bed reads as rain (hiss) with patter on top, not as pings.
+        const amp = 0.1 + rng() * 0.2;
+        const startI = Math.floor(start * SAMPLE_RATE);
+        const lenI = Math.min(Math.floor(dur * SAMPLE_RATE), n - startI);
+        const fadeI = Math.max(1, Math.floor(0.004 * SAMPLE_RATE));
+        let phase = 0;
+        for (let i = 0; i < lenI; i++) {
+            const t = i / SAMPLE_RATE;
+            const freq = f0 + (f1 - f0) * (t / dur);
+            phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+            const env = (1 - Math.exp(-t * 500)) * Math.exp(-t * 80) * Math.min(1, (lenI - i) / fadeI);
+            out[startI + i] += Math.sin(phase) * env * amp;
+        }
+    }
+}
+
+// Thunder rumbles: start slots stratified across the loop, each a dark
+// one-pole noise burst with a slowly pitch-dropping sub-sine body, fast
+// attack / slow decay and a 100 ms end-fade; the tail is clamped so no
+// rumble ever crosses the seam.
+function addThunderRumbles(out, rng, count) {
+    const n = out.length;
+    const T = n / SAMPLE_RATE;
+    const slot = (T - 0.6) / count;
+    const fadeI = Math.floor(0.1 * SAMPLE_RATE);
+    for (let r = 0; r < count; r++) {
+        const start = 0.3 + r * slot + rng() * Math.max(0.05, slot - 0.4);
+        const tail = Math.min(1.5 + rng() * 0.9, T - start - 0.15);
+        const amp = 0.6 + rng() * 0.4;
+        const decayRate = 1.6 + rng() * 1.3;
+        const subFreq = 36 + rng() * 20;
+        const startI = Math.floor(start * SAMPLE_RATE);
+        const lenI = Math.min(Math.floor(tail * SAMPLE_RATE), n - startI);
+        let noiseState = 0;
+        let phase = 0;
+        for (let i = 0; i < lenI; i++) {
+            const t = i / SAMPLE_RATE;
+            noiseState += 0.03 * ((rng() * 2 - 1) - noiseState);
+            const env = (1 - Math.exp(-t * 20)) * Math.exp(-t * decayRate) * Math.min(1, (lenI - i) / fadeI);
+            const freq = subFreq * (1 - 0.3 * (t / tail));
+            phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+            out[startI + i] += (noiseState * 3.5 + Math.sin(phase) * 0.45) * env * amp;
+        }
+    }
+}
+
+// Bird chirps: 2–4 note frequency sweeps per chirp (sin² envelope — zero at
+// both ends), short gaps between notes, whole chirps fit inside the loop
+// (never crossing the seam).
+function addBirdChirps(out, rng, count) {
+    const n = out.length;
+    const T = n / SAMPLE_RATE;
+    for (let c = 0; c < count; c++) {
+        let cursor = 0.1 + rng() * (T - 1.0);
+        const notes = 2 + Math.floor(rng() * 3);
+        for (let m = 0; m < notes; m++) {
+            const dur = 0.03 + rng() * 0.06;
+            const f0 = 2100 + rng() * 2400;
+            const f1 = f0 + (rng() < 0.5 ? -1 : 1) * (400 + rng() * 1400);
+            const amp = 0.28 + rng() * 0.34;
+            const startI = Math.floor(cursor * SAMPLE_RATE);
+            const lenI = Math.min(Math.floor(dur * SAMPLE_RATE), n - startI);
+            if (lenI <= 0) break;
+            let phase = 0;
+            for (let i = 0; i < lenI; i++) {
+                const t = i / SAMPLE_RATE;
+                const freq = f0 + (f1 - f0) * (t / dur);
+                phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+                const env = Math.sin(Math.PI * (i / lenI)) ** 2;
+                out[startI + i] += Math.sin(phase) * env * amp;
+            }
+            cursor += dur + 0.02 + rng() * 0.06;
+            if (cursor > T - 0.15) break;
+        }
+    }
+}
+
+// Mix a normalized floor bed with additive event layers and normalize the
+// whole to the bed's authored loudness target (one helper so every bed's
+// floor/event ratio is deliberate, not accidental).
+function finishBed(floor, target, ...eventPasses) {
+    const out = floor.slice();
+    for (const pass of eventPasses) pass(out);
+    return normalize(out, target);
+}
+
+// ── Weather beds (owner ruling 2026-12-10 — one bed per weather condition;
+// see WEATHER_SOUND_KEYS in src/components/hex-map/weatherConditions.js) ──
+
+// weather-birds: CLEAR skies — bird chirps over a hushed wind floor. The
+// owner ruling supersedes the old "clear is silent" law: the eye sees no
+// overlay on clear, but the ear hears the world.
+function buildBirdsBed() {
+    const n = seconds(6);
+    const wind = windHarmonics(0x817d5, { tilt: 1.3, capHz: 240, base: 0.8, gusts: [{ cycles: 1, depth: 0.12 }] });
+    const air = noiseBedLoop(makeRng(0x817d6), n, seconds(0.6), 0.08);
+    const floor = new Float64Array(n);
+    for (let i = 0; i < n; i++) floor[i] = wind[i] * 0.5 + air[i] * 0.9;
+    return finishBed(normalize(floor, 0.3), 0.42, (out) => addBirdChirps(out, makeRng(0x817d7), 18));
+}
+
+// weather-soft: soft wind for cloudy/fog/mist — dark, gentle, no events.
+function buildSoftWindBed() {
+    const n = seconds(6);
+    const wind = windHarmonics(0x5f1c3, { tilt: 1.25, capHz: 300, base: 0.78, gusts: [{ cycles: 1, depth: 0.18 }, { cycles: 3, depth: 0.08 }] });
+    const air = noiseBedLoop(makeRng(0x5f1c4), n, seconds(0.6), 0.06);
+    const floor = new Float64Array(n);
+    for (let i = 0; i < n; i++) floor[i] = wind[i] * 0.7 + air[i] * 0.35;
+    return normalize(floor, 0.38);
+}
+
+// weather-rain: rain — broadband hiss over a low pattering body, plus
+// droplet pings.
+function buildRainBed() {
+    const n = seconds(6);
+    const rng = makeRng(0x9a11e);
+    const hiss = noiseBedLoop(rng, n, seconds(0.6), 0.65);
+    const low = noiseBedLoop(rng, n, seconds(0.6), 0.12);
+    const floor = new Float64Array(n);
+    for (let i = 0; i < n; i++) floor[i] = hiss[i] * 0.8 + low[i] * 0.35;
+    return finishBed(normalize(floor, 0.38), 0.46, (out) => addRainDrops(out, makeRng(0x9a11f), 55));
+}
+
+// weather-storm: thunderstorm — heavier rain (denser drops) + rolling
+// thunder rumbles.
+function buildStormBed() {
+    const n = seconds(6);
+    const rng = makeRng(0x7c0b5);
+    const hiss = noiseBedLoop(rng, n, seconds(0.6), 0.6);
+    const low = noiseBedLoop(rng, n, seconds(0.6), 0.1);
+    const floor = new Float64Array(n);
+    for (let i = 0; i < n; i++) floor[i] = hiss[i] * 0.85 + low[i] * 0.4;
+    return finishBed(normalize(floor, 0.4), 0.56,
+        (out) => addRainDrops(out, makeRng(0x7c0b6), 70),
+        (out) => addThunderRumbles(out, makeRng(0x7c0b7), 3));
+}
+
+// weather-snow: snowfall — muffled, very dark wind (low cap, slow gusts).
+function buildSnowBed() {
+    const n = seconds(6);
+    const wind = windHarmonics(0x5e0fa, { tilt: 1.6, capHz: 140, base: 0.82, gusts: [{ cycles: 1, depth: 0.1 }] });
+    const air = noiseBedLoop(makeRng(0x5e0fb), n, seconds(0.6), 0.03);
+    const floor = new Float64Array(n);
+    for (let i = 0; i < n; i++) floor[i] = wind[i] * 0.7 + air[i] * 0.3;
+    return normalize(floor, 0.32);
+}
+
+// weather-extreme: blizzard/sandstorm — the pack's loudest bed: gale wind
+// + driving rain + frequent thunder.
+function buildExtremeBed() {
+    const n = seconds(6);
+    const rng = makeRng(0x3e7a1);
+    const wind = windHarmonics(0x3e7a2, { tilt: 0.85, capHz: 440, base: 0.68, gusts: [{ cycles: 1, depth: 0.3 }, { cycles: 2, depth: 0.18 }, { cycles: 4, depth: 0.1 }] });
+    const hiss = noiseBedLoop(rng, n, seconds(0.6), 0.6);
+    const low = noiseBedLoop(rng, n, seconds(0.6), 0.09);
+    const floor = new Float64Array(n);
+    for (let i = 0; i < n; i++) floor[i] = wind[i] * 0.9 + hiss[i] * 0.6 + low[i] * 0.45;
+    return finishBed(normalize(floor, 0.5), 0.62,
+        (out) => addRainDrops(out, makeRng(0x3e7a3), 80),
+        (out) => addThunderRumbles(out, makeRng(0x3e7a4), 4));
 }
 
 // ── Emit ───────────────────────────────────────────────────────────────────
@@ -401,6 +626,12 @@ const CUES = [
     ['player-down.wav', buildPlayerDown()],
     ['player-death.wav', buildPlayerDeath()],
     ['weather-wind.wav', buildWeatherLoop()],
+    ['weather-birds.wav', buildBirdsBed()],
+    ['weather-soft.wav', buildSoftWindBed()],
+    ['weather-rain.wav', buildRainBed()],
+    ['weather-storm.wav', buildStormBed()],
+    ['weather-snow.wav', buildSnowBed()],
+    ['weather-extreme.wav', buildExtremeBed()],
 ];
 
 mkdirSync(OUT_DIR, { recursive: true });

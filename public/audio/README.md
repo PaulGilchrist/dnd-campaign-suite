@@ -10,9 +10,11 @@ node scripts/generate-audio-cues.mjs
 The generator is deterministic (seeded PRNG, pure math, no `Math.random`):
 reruns reproduce **byte-identical** files. Recipe: mono, 16-bit PCM, 22050 Hz,
 peak-normalized per cue; one-shots ≤ 1 s except the two ceremonial cues
-(`levelup`, `player-death`) which run ≤ 1.5 s; the weather bed is the only
-loop. All synthesis, no samples, no licensing/network dependency (owner ruling
-2026-11-19).
+(`levelup`, `player-death`) which run ≤ 1.5 s; the weather beds are the only
+loops (6 s each, seam-free by construction — harmonic beds sum sinusoids at
+integer harmonics of 1/6 s, noise beds tail-fold, event layers fit inside the
+loop). All synthesis, no samples, no licensing/network dependency (owner
+ruling 2026-11-19; the per-condition bed family is owner ruling 2026-12-10).
 
 | File | Length | Role (played by `src/services/ui/audioCues.js`) | Recipe |
 |---|---|---|---|
@@ -27,7 +29,13 @@ loop. All synthesis, no samples, no licensing/network dependency (owner ruling
 | `monster-death.wav` | 0.60 s | monster reduced to 0 HP — collapsing drop | harmonically-rich growl slide 180→35 Hz + low-passed noise wash |
 | `player-down.wav` | 0.70 s | player reduced to 0 HP (dying) — soft, sad bells (quiet) | two gentle slow-attack bells falling a fourth, D5→A4 |
 | `player-death.wav` | 1.40 s | third failed death save — funeral knell | slow A3/C4 minor-third bell tolls (inharmonic partials) + low drone |
-| `weather-wind.wav` | 6.00 s | hex-map weather ambience (loops) | sum of sinusoids at integer harmonics of 1/6 s → exactly periodic, seamless loop, no crossfade needed; 1/f^0.9 pink tilt + T-periodic gust modulation |
+| `weather-wind.wav` | 6.00 s | High Wind condition (loops) | sum of sinusoids at integer harmonics of 1/6 s → exactly periodic, seamless loop, no crossfade needed; 1/f^0.9 pink tilt + T-periodic gust modulation |
+| `weather-birds.wav` | 6.00 s | Clear condition — birds/animal bed (loops) | hushed wind floor (1/f^1.3, ≤240 Hz + air noise) under 18 seeded bird chirps (2–4 note sin²-enveloped frequency sweeps, 2.1–6.5 kHz) |
+| `weather-soft.wav` | 6.00 s | Cloudy/Fog/Mist conditions — soft wind (loops) | dark wind harmonics (1/f^1.25, ≤300 Hz) + faint air noise, gentle gusts; no events |
+| `weather-rain.wav` | 6.00 s | Rain condition (loops) | tail-folded broadband hiss (one-pole ~4 kHz) over a low pattering body + 55 seeded droplet pings (decaying 1.2–3.8 kHz sweeps) |
+| `weather-storm.wav` | 6.00 s | Storm condition — rain + thunder (loops) | heavier rain (denser drops) + 3 seeded thunder rumbles (dark noise burst + pitch-dropping sub-sine, stratified starts, seam-clamped tails) |
+| `weather-snow.wav` | 6.00 s | Snow condition — muffled wind (loops) | very dark wind (1/f^1.6, ≤140 Hz) + deep air noise, slow gusts; the quietest bed |
+| `weather-extreme.wav` | 6.00 s | Extreme condition — intense storm (loops) | gale wind (deep gusts) + driving rain + 4 thunder rumbles; the pack's loudest bed |
 
 These cues are the floaters' audio twins and play **per client** (local files,
 per-client volume — see `audioCues.js`). They mix over the YouTube ambience

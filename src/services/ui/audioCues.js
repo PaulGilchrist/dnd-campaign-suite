@@ -47,7 +47,16 @@ export const CUE_URLS = {
     'monster-death': '/audio/monster-death.wav',
     'player-down': '/audio/player-down.wav',
     'player-death': '/audio/player-death.wav',
-    weather: '/audio/weather-wind.wav',
+    // Weather ambience beds — one looping bed per weather condition (owner
+    // ruling 2026-12-10); WEATHER_SOUND_KEYS in weatherConditions.js maps
+    // each condition to its bed. All 6 s seamless loops.
+    'weather-birds': '/audio/weather-birds.wav',
+    'weather-soft': '/audio/weather-soft.wav',
+    'weather-rain': '/audio/weather-rain.wav',
+    'weather-storm': '/audio/weather-storm.wav',
+    'weather-snow': '/audio/weather-snow.wav',
+    'weather-wind': '/audio/weather-wind.wav',
+    'weather-extreme': '/audio/weather-extreme.wav',
 };
 
 // localStorage pref slots (per-client UI settings, theme-toggle idiom).

@@ -53,14 +53,14 @@ afterEach(() => {
 describe('asset census', () => {
     it('every cue URL resolves to a real file in public/audio/', () => {
         const keys = Object.keys(CUE_URLS);
-        expect(keys.length).toBeGreaterThanOrEqual(12);
+        expect(keys.length).toBeGreaterThanOrEqual(18);
         for (const key of keys) {
             const file = join(process.cwd(), 'public', CUE_URLS[key].slice(1));
             expect(existsSync(file), `${key} → ${CUE_URLS[key]} must exist on disk`).toBe(true);
         }
     });
 
-    it('one-shots are ≤1 s (ceremonial cues ≤1.5 s) and the weather bed is a 4–7 s loop (16-bit mono PCM header)', () => {
+    it('one-shots are ≤1 s (ceremonial cues ≤1.5 s) and the weather beds are 4–7 s loops (16-bit mono PCM header)', () => {
         const ceremonial = new Set(['levelup', 'player-death']);
         for (const [key, url] of Object.entries(CUE_URLS)) {
             const wav = readFileSync(join(process.cwd(), 'public', url.slice(1)));
@@ -68,8 +68,8 @@ describe('asset census', () => {
             expect(wav.readUInt16LE(22), `${key} is mono`).toBe(1);
             const rate = wav.readUInt32LE(24);
             const seconds = wav.readUInt32LE(40) / (rate * 2);
-            if (key === 'weather') {
-                expect(seconds, 'weather loop length').toBeGreaterThanOrEqual(4);
+            if (key.startsWith('weather')) {
+                expect(seconds, `${key} loop length`).toBeGreaterThanOrEqual(4);
                 expect(seconds).toBeLessThanOrEqual(7);
             } else if (ceremonial.has(key)) {
                 expect(seconds, `${key} ceremonial length`).toBeLessThanOrEqual(1.5);
@@ -94,7 +94,13 @@ describe('cue map / decoder', () => {
             'monster-death': '/audio/monster-death.wav',
             'player-down': '/audio/player-down.wav',
             'player-death': '/audio/player-death.wav',
-            weather: '/audio/weather-wind.wav',
+            'weather-birds': '/audio/weather-birds.wav',
+            'weather-soft': '/audio/weather-soft.wav',
+            'weather-rain': '/audio/weather-rain.wav',
+            'weather-storm': '/audio/weather-storm.wav',
+            'weather-snow': '/audio/weather-snow.wav',
+            'weather-wind': '/audio/weather-wind.wav',
+            'weather-extreme': '/audio/weather-extreme.wav',
         });
     });
 
@@ -187,7 +193,7 @@ describe('gesture unlock gate', () => {
         try {
             playCue('hit');
             expect(elements()[0].src).toContain('/audio/hit.wav');
-            startLoop('weather');
+            startLoop('weather-wind');
             expect(elements()[1].src).toContain('/audio/weather-wind.wav');
             expect(elements()[1].loop).toBe(true);
         } finally {
@@ -226,7 +232,7 @@ describe('per-client prefs (localStorage UI lanes)', () => {
 
     it('a live loop hears a volume change immediately', () => {
         unlock();
-        startLoop('weather');
+        startLoop('weather-wind');
         const el = elements()[0];
         expect(el.volume).toBe(DEFAULT_SFX_VOLUME);
         setSfxVolume(0.2);
@@ -258,25 +264,25 @@ describe('playback pool', () => {
 describe('weather loop lifecycle', () => {
     it('starts once, is idempotent while running, stops instantly', () => {
         unlock();
-        startLoop('weather');
-        startLoop('weather');
+        startLoop('weather-wind');
+        startLoop('weather-wind');
         const el = elements()[0];
         expect(el.loop).toBe(true);
         expect(el.play).toHaveBeenCalledTimes(1);
 
-        stopLoop('weather');
+        stopLoop('weather-wind');
         expect(el.pause).toHaveBeenCalledTimes(1);
         expect(el.loop).toBe(false);
         expect(el.currentTime).toBe(0);
 
         // Re-arm after clear → plays again on the same pooled element.
-        startLoop('weather');
+        startLoop('weather-wind');
         expect(elements()).toHaveLength(1);
         expect(el.play).toHaveBeenCalledTimes(2);
     });
 
     it('locked: no element yet; the unlock gesture starts the wanted bed (current-truth law)', () => {
-        startLoop('weather');
+        startLoop('weather-wind');
         expect(elements()).toHaveLength(0); // silent while locked…
         document.dispatchEvent(new Event('pointerdown'));
         const el = elements()[0]; // …but the CURRENT bed starts at unlock, not a stale blast
@@ -286,22 +292,24 @@ describe('weather loop lifecycle', () => {
     });
 
     it('stopLoop while locked cancels the pending want — no late start on unlock', () => {
-        startLoop('weather');
-        stopLoop('weather');
+        startLoop('weather-wind');
+        stopLoop('weather-wind');
         document.dispatchEvent(new Event('pointerdown'));
         expect(elements()).toHaveLength(0);
     });
 
-    it('a newer wanted bed overwrites the pending one', () => {
-        startLoop('weather'); // only loopable bed key exists, but a second want replaces the first
-        startLoop('weather');
+    it('a newer wanted bed overwrites the pending one (weather changed while locked)', () => {
+        startLoop('weather-rain');
+        startLoop('weather-storm'); // the storm bed replaced the rain want before any gesture
         document.dispatchEvent(new Event('pointerdown'));
-        expect(elements().filter(el => el.loop)).toHaveLength(1);
+        const looped = elements().filter(el => el.loop);
+        expect(looped).toHaveLength(1);
+        expect(looped[0].src).toContain('/audio/weather-storm.wav');
     });
 
     it('muted: the loop never starts, not even on unlock', () => {
         setSfxEnabled(false);
-        startLoop('weather');
+        startLoop('weather-wind');
         document.dispatchEvent(new Event('pointerdown'));
         expect(elements()).toHaveLength(0);
     });
@@ -313,6 +321,6 @@ describe('weather loop lifecycle', () => {
     });
 
     it('stopLoop for a cue that never started is inert', () => {
-        expect(() => stopLoop('weather')).not.toThrow();
+        expect(() => stopLoop('weather-wind')).not.toThrow();
     });
 });
