@@ -725,7 +725,7 @@
         "description": "The aboleth can breathe air and water."
       },
       {
-        "name": "Eldrich Restoration",
+        "name": "Eldritch Restoration",
         "description": "If destroyed, the aboleth gains a new body in 5d10 days, reviving with all its Hit Points in the Far Realm or another location chosen by the DM."
       },
       {
@@ -1380,7 +1380,7 @@
       },
       {
         "name": "Lightning Breath",
-        "description": "The dracolich exhales lightning in a 90-foot line that is 5 feet wide. Each creature in that line must make a DC 20 Dexterity saving throw, taking 66 (12dl0) lightning damage on a failed save, or halfas much damage on a successful one.",
+        "description": "The dracolich exhales lightning in a 90-foot line that is 5 feet wide. Each creature in that line must make a DC 20 Dexterity saving throw, taking 66 (12d10) lightning damage on a failed save, or half as much damage on a successful one.",
         "save_dc": 20,
         "usage": {
           "type": "recharge on roll",
@@ -4789,7 +4789,7 @@
       },
       {
         "name": "Cold Wind",
-        "description": "A blisteringly cold wind blows through the lair near the dragon. Each creature within 120 feet of the dragon must succeed on a DC 15 Constitution saving throw or take 5 (1dlO) cold damage. Gases and vapors are dispersed by the wind, and unprotected flames are extinguished. Protected flames, such as lanterns, have a 50 percent chance of being extinguished.",
+        "description": "A blisteringly cold wind blows through the lair near the dragon. Each creature within 120 feet of the dragon must succeed on a DC 15 Constitution saving throw or take 5 (1d10) cold damage. Gases and vapors are dispersed by the wind, and unprotected flames are extinguished. Protected flames, such as lanterns, have a 50 percent chance of being extinguished.",
         "save_dc": 15,
         "save_type": "Constitution",
         "save_effect": "Failure: 5 (1d10) Cold damage.",
@@ -27717,7 +27717,7 @@
     "traits": [
       {
         "name": "Death Burst",
-        "description": "The gas spore explodes when it drops to 0 hit points. Each creature within 20 feet of it must succeed on a DC 15 Constitution saving throw or take 10 (3d6) poison damage and become infected with a disease on a failed save. Creatures immune to the poisoned condition are immune to this disease. Spores invade an infected creature's system, killing the creature in a number ofhours equal to 1dl2 + the creature's Constitution score, unless the disease is removed. In half that time, the creature becomes poisoned for the rest ofthe duration. After the creature dies, it sprouts 2d4 Tiny gas spores that grow to full size in 7 days."
+        "description": "The gas spore explodes when it drops to 0 hit points. Each creature within 20 feet of it must succeed on a DC 15 Constitution saving throw or take 10 (3d6) poison damage and become infected with a disease on a failed save. Creatures immune to the poisoned condition are immune to this disease. Spores invade an infected creature's system, killing the creature in a number of hours equal to 1d12 + the creature's Constitution score, unless the disease is removed. In half that time, the creature becomes poisoned for the rest ofthe duration. After the creature dies, it sprouts 2d4 Tiny gas spores that grow to full size in 7 days."
       },
       {
         "name": "Eerie Resemblance",
