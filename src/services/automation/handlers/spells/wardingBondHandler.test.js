@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -35,7 +35,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
-import { processExpirationList, sweepCombatScopedExpirations, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
+import { processExpirationList, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
 
 const campaignName = 'TestCampaign';
 const casterName = 'Paladin1';
@@ -50,13 +50,7 @@ const ALL_DAMAGES = [
     'necrotic', 'psychic', 'radiant'
 ];
 
-function makePlayerStats(overrides = {}) {
-    return {
-        name: casterName,
-        level: 5,
-        ...overrides,
-    };
-}
+const makePlayerStats = () => ({ name: casterName, level: 5 });
 
 function makeAction(automation = {}, metaCtx = {}) {
     return {
@@ -82,7 +76,7 @@ describe('wardingBondHandler.handle', () => {
         getCurrentCombatRound.mockReturnValue(1);
     });
 
-    it('returns info popup when no target is available (no metaCtx, no combat context)', async () => {
+    it('refuses with an info popup and writes nothing when no target can be resolved', async () => {
         getCombatSummary.mockReturnValue(null);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -91,84 +85,91 @@ describe('wardingBondHandler.handle', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Warding Bond');
         expect(result.payload.description).toBe('No target selected. Choose a willing creature within range.');
-        // Refusal writes nothing
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('resolves target from metaCtx.wardingBondTargetName and returns the full success popup', async () => {
+    it('activates the ward: success popup, exact linked buff pair on both creatures, ability_use log', async () => {
         getRuntimeValue.mockReturnValue([]);
 
         const result = await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
 
+        // User-facing confirmation
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.automationType).toBe('warding_bond');
         expect(result.payload.description).toBe(
             'Warding Bond activated on Ally1. While within 60 feet, they gain +1 AC, +1 to saving throws, and resistance to all damage. You take the same damage they take.'
         );
+
+        // Target side: full 13-type resistance list + bonuses + link back to caster
+        expect(buffWrites(targetName)).toHaveLength(1);
+        expect(buffWrites(targetName)[0][2]).toEqual([{
+            name: 'Warding Bond',
+            effect: 'warding_bond',
+            duration: '1 hour',
+            resistanceTypes: ALL_DAMAGES,
+            acBonus: 1,
+            saveBonus: 1,
+            sourceCharacter: casterName,
+        }]);
+
+        // Caster side: bond relationship only (no combat bonuses)
+        expect(buffWrites(casterName)).toHaveLength(1);
+        expect(buffWrites(casterName)[0][2]).toEqual([{
+            name: 'Warding Bond',
+            effect: 'warding_bond',
+            duration: '1 hour',
+            sourceCharacter: casterName,
+            bondTarget: targetName,
+        }]);
+
+        // Every automation logs
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: casterName,
+            abilityName: 'Warding Bond',
+            targetName,
+            description: 'Paladin1 cast Warding Bond on Ally1.',
+        }));
     });
 
-    it('falls back to combat context target when no metaCtx', async () => {
+    it('falls back to the combat-context target when metaCtx carries none', async () => {
         getCombatSummary.mockReturnValue({});
         getTargetFromAttacker.mockReturnValue({ name: targetName });
         getRuntimeValue.mockReturnValue([]);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('Warding Bond activated on Ally1');
+        expect(result.payload.description).toContain(`Warding Bond activated on ${targetName}`);
         // Fallback resolution still wrote both buff stores
         expect(buffWrites(targetName)).toHaveLength(1);
         expect(buffWrites(casterName)).toHaveLength(1);
     });
 
-    it('removes existing warding bond from target before reapplying (siblings kept), logging the recast-break', async () => {
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (key === 'pendingExpirations') return [
-                { target: targetName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
-            ];
-            if (name === targetName) return [{ effect: 'warding_bond' }, { effect: 'bless' }];
-            return [];
-        });
+    it.each([
+        [targetName, 'target'],
+        [casterName, 'caster'],
+    ])('recast replaces a stale bond on the %s store (siblings kept, break logged)', async (storeName) => {
+        getRuntimeValue.mockImplementation((name, key) =>
+            (name === storeName && key === 'activeBuffs')
+                ? [{ effect: 'warding_bond', bondTarget: targetName }, { effect: 'bless' }]
+                : []);
 
         await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
 
-        // Exactly one bond buff on each creature after recast (stale bond replaced, sibling buffs kept)
-        const targetFinal = buffWrites(targetName).pop();
-        const casterFinal = buffWrites(casterName).pop();
-        expect(targetFinal[2].filter(b => b.effect === 'warding_bond')).toHaveLength(1);
-        expect(targetFinal[2].some(b => b.effect === 'bless')).toBe(true);
-        expect(casterFinal[2].filter(b => b.effect === 'warding_bond')).toHaveLength(1);
+        // Exactly one bond buff on EACH creature after recast (stale bond replaced, no stacking)
+        for (const final of [buffWrites(targetName).pop(), buffWrites(casterName).pop()]) {
+            expect(final[2].filter(b => b.effect === 'warding_bond')).toHaveLength(1);
+        }
+        // The stale store's sibling buff survives untouched
+        expect(buffWrites(storeName).pop()[2].some(b => b.effect === 'bless')).toBe(true);
         // Recast-on-bonded logs the previous bond ending
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             description: expect.stringContaining('ends the previous Warding Bond'),
         }));
     });
 
-    it('SP-125: detects an existing bond on the CASTER store and strips the stale caster bond (no stacking)', async () => {
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (key === 'pendingExpirations') return [];
-            if (name === casterName) return [{ effect: 'warding_bond', bondTarget: targetName }];
-            return [];
-        });
-
-        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
-
-        const casterFinal = buffWrites(casterName).pop();
-        expect(casterFinal[2]).toHaveLength(1);
-        expect(casterFinal[2][0]).toEqual({
-            name: 'Warding Bond',
-            effect: 'warding_bond',
-            duration: '1 hour',
-            sourceCharacter: casterName,
-            bondTarget: targetName,
-        });
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            description: expect.stringContaining('ends the previous Warding Bond'),
-        }));
-    });
-
-    it('SP-125: clears stale warding-bond expirations and re-registers fresh rest-class clocks on recast (single merged write)', async () => {
+    it('clears stale warding-bond expirations and re-registers fresh rest-class clocks on recast (single merged write)', async () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'pendingExpirations') {
                 return [
@@ -185,12 +186,12 @@ describe('wardingBondHandler.handle', () => {
         await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
 
         const keyWrites = expirationWrites();
-        // ONE merged write — cleanup + fresh clocks together (§6-#18)
+        // ONE merged write — cleanup + fresh clocks together (§6-#18: sequential
+        // adds race because each POST wholesale-replaces the char store)
         expect(keyWrites).toHaveLength(1);
         const entries = keyWrites[0][2];
         expect(entries).toHaveLength(3);
-        // stale ward clocks gone, foreign clock kept, two fresh combat-scoped
-        // clocks added (never a round countdown)
+        // stale ward clocks gone, foreign clock kept, two fresh clocks added
         expect(entries.filter(e => (e.effects || []).some(ef => ef.buffName === 'Warding Bond'))).toHaveLength(2);
         expect(entries.every(e => !(e.effects || []).some(ef => ef.buffName === 'Warding Bond' && e.appliedRound === 1))).toBe(true);
         expect(entries.some(e => e.target === 'Other')).toBe(true);
@@ -198,181 +199,74 @@ describe('wardingBondHandler.handle', () => {
             .every(e => e.expiryRounds === 600 && e.until === 'rest' && e.appliedRound === 2)).toBe(true);
     });
 
-    it('writes the exact linked buff payloads: target gets bonuses + sourceCharacter, caster gets bondTarget', async () => {
-        getRuntimeValue.mockReturnValue([]);
-
-        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
-
-        // Target buff (written first), exact own-composition pin
-        expect(buffWrites(targetName)).toHaveLength(1);
-        expect(buffWrites(targetName)[0][2]).toEqual([{
-            name: 'Warding Bond',
-            effect: 'warding_bond',
-            duration: '1 hour',
-            resistanceTypes: ALL_DAMAGES,
-            acBonus: 1,
-            saveBonus: 1,
-            sourceCharacter: casterName,
-        }]);
-
-        // Caster buff, exact own-composition pin (no acBonus on the caster side)
-        expect(buffWrites(casterName)).toHaveLength(1);
-        expect(buffWrites(casterName)[0][2]).toEqual([{
-            name: 'Warding Bond',
-            effect: 'warding_bond',
-            duration: '1 hour',
-            sourceCharacter: casterName,
-            bondTarget: targetName,
-        }]);
-    });
-
-    it('SP-125 / owner law 2026-11-29: registers FINITE backstop clocks (600 rounds ⇒ authored "1 hour" at 1 round = 6 seconds, + until:rest marker, lane D ladder flip) for target and caster WITHOUT a caster-turn anchor', async () => {
+    it('arms FINITE 600-round rest-class backstop clocks for both creatures that the real queue matures at +600 and rest seams claim early', async () => {
         getRuntimeValue.mockReturnValue([]);
 
         await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
 
         const keyWrites = expirationWrites();
         expect(keyWrites).toHaveLength(1);
-        expect(keyWrites[0][2]).toHaveLength(2);
-        expect(keyWrites[0][2].map(e => e.target)).toEqual([targetName, casterName]);
-        keyWrites[0][2].forEach(e => {
-            // Owner duration law (AGENTS.md 2026-11-29): both disk rows author
-            // "1 hour" (concentration: false) — FINITE at 1 round = 6 seconds
-            // ⇒ 600 rounds — PLUS the class DERIVED via sweepClassForRounds (600 ⇒ 'rest'); whichever
-            // seam hits first wins. The retired Infinity sentinel is never
-            // emitted; the RAW enders (0 HP / >60 ft / recast) live in the
-            // wardingBondService lanes, untouched.
+        const armed = keyWrites[0][2];
+        expect(armed.map(e => e.target)).toEqual([targetName, casterName]);
+        armed.forEach(e => {
+            // Owner duration law (AGENTS.md 2026-11-29): disk authors "1 hour"
+            // ⇒ FINITE 600 rounds (1 round = 6 seconds) ⇒ 'rest' class derived
+            // via sweepClassForRounds; no expireOnCreatureName anchor
+            // (CLA-345 anchor-first-turn drain). Raw enders (0 HP / >60 ft)
+            // live in wardingBondService, untouched.
             expect(e.expiryRounds).toBe(600);
             expect(e.until).toBe('rest');
             expect(e.expireOnCreatureName).toBeNull();
             expect(e.appliedRound).toBe(1);
             expect(e.effects).toEqual([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Warding Bond' })]);
         });
-    });
 
-    it('DURATION POLICY regression: the armed ward clocks are SILENT through appliedRound+599, mature exactly at appliedRound+600, and the until:rest marker sweeps EARLY at the REST seams only', async () => {
-        getRuntimeValue.mockReturnValue([]);
-
-        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
-
-        const armed = expirationWrites()[0][2];
-        expect(armed).toHaveLength(2);
-
-        // Round seam: appliedRound 1 + 600 ⇒ maturity round 601. Through 600
-        // the queue MUST retain both clocks untouched and SILENT (finite
-        // owner-law counts — the retired Infinity sentinel never ticks, but
-        // these DO age).
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // Wire format: the REAL queue holds them silent through 600 and clears
+        // both exactly at 601 (queue semantics owned by expirationQueue.test.js;
+        // this leg proves the handler's clocks are processable, not inert).
         expect(processExpirationList(armed, 600, casterName, campaignName, 'Nobody'))
             .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        spy.mockRestore();
-        expect(spy).not.toHaveBeenCalled();
-
-        getRuntimeValue.mockReturnValue([]);
         expect(processExpirationList(armed, 601, casterName, campaignName, 'Nobody'))
             .toEqual({ processed: [], expiredCount: 2, changed: true });
-
-        // Rest-seam sweep leg (universal-ladder drain matrix): a new
-        // initiative roll NEVER claims these until:'rest' clocks (zero
-        // writes); the shortRest (and longRest) seams drain them BEFORE the
-        // 600-round count matures — whichever seam hits first wins.
-        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
-        const armed2 = expirationWrites().at(-1)[2];
-        expect(entryDrainsAtSweepSeam(armed2[0], 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(armed2[0], 'shortRest')).toBe(true);
-        expect(entryDrainsAtSweepSeam(armed2[0], 'longRest')).toBe(true);
-        getRuntimeValue.mockImplementation((name, key) =>
-            (name === casterName && key === 'pendingExpirations' ? armed2 : []));
-        setRuntimeValue.mockClear();
-        expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(2);
-        expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
+        // Rest seams claim the ward before its count matures; an initiative roll never does
+        expect(entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
+        expect(entryDrainsAtSweepSeam(armed[0], 'shortRest')).toBe(true);
+        expect(entryDrainsAtSweepSeam(armed[0], 'longRest')).toBe(true);
     });
 
-    it('logs the ability use', async () => {
+    it('honors an automation-supplied duration override on both buff sides', async () => {
         getRuntimeValue.mockReturnValue([]);
 
-        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
+        await handle(makeAction({ duration: '1_hour' }, makeMetaCtx()), makePlayerStats(), campaignName, null);
 
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            characterName: casterName,
-            abilityName: 'Warding Bond',
-            targetName,
-            description: 'Paladin1 cast Warding Bond on Ally1.',
-        }));
-    });
-
-    it.each([
-        [{ duration: '1_hour' }, '1_hour'],
-        [{}, '1 hour'],
-    ])('uses duration %j => "%s" on both buffs', async (automation, expectedDuration) => {
-        getRuntimeValue.mockReturnValue([]);
-
-        await handle(makeAction(automation, makeMetaCtx()), makePlayerStats(), campaignName, null);
-
-        expect(buffWrites(targetName)[0][2][0].duration).toBe(expectedDuration);
-        expect(buffWrites(casterName)[0][2][0].duration).toBe(expectedDuration);
+        expect(buffWrites(targetName)[0][2][0].duration).toBe('1_hour');
+        expect(buffWrites(casterName)[0][2][0].duration).toBe('1_hour');
     });
 });
 
-// ─── getWardingBondTarget ───
+// ─── lookup exports ───
 
-describe('getWardingBondTarget', () => {
+describe('warding bond lookups (getWardingBondTarget / getWardingBondSource / isWardingBondActive)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('returns null when no warding bond is active', () => {
-        getRuntimeValue.mockReturnValue([{ effect: 'shield' }]);
+    it('return null/false when no warding bond is present (unrelated buff or non-array store)', () => {
+        getRuntimeValue.mockImplementation((name) =>
+            (name === casterName ? [{ effect: 'shield' }] : undefined));
 
         expect(getWardingBondTarget(casterName, campaignName)).toBeNull();
-    });
-
-    it('returns the bondTarget when warding bond is active', () => {
-        getRuntimeValue.mockReturnValue([{ effect: 'warding_bond', bondTarget: targetName }]);
-
-        expect(getWardingBondTarget(casterName, campaignName)).toBe(targetName);
-    });
-});
-
-// ─── getWardingBondSource ───
-
-describe('getWardingBondSource', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('returns null when no warding bond is active', () => {
-        getRuntimeValue.mockReturnValue([{ effect: 'shield' }]);
-
         expect(getWardingBondSource(targetName, campaignName)).toBeNull();
-    });
-
-    it('returns the sourceCharacter when warding bond is active', () => {
-        getRuntimeValue.mockReturnValue([{ effect: 'warding_bond', sourceCharacter: casterName }]);
-
-        expect(getWardingBondSource(targetName, campaignName)).toBe(casterName);
-    });
-});
-
-// ─── isWardingBondActive ───
-
-describe('isWardingBondActive', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('returns false when warding bond is not active', () => {
-        getRuntimeValue.mockReturnValue([{ effect: 'shield' }]);
-
         expect(isWardingBondActive(targetName, campaignName)).toBe(false);
     });
 
-    it('returns true when warding bond is active', () => {
-        getRuntimeValue.mockReturnValue([{ effect: 'shield' }, { effect: 'warding_bond' }]);
+    it('resolve the bond link when the ward is active', () => {
+        getRuntimeValue.mockImplementation((name) => (name === casterName
+            ? [{ effect: 'warding_bond', bondTarget: targetName }]
+            : [{ effect: 'warding_bond', sourceCharacter: casterName }]));
 
+        expect(getWardingBondTarget(casterName, campaignName)).toBe(targetName);
+        expect(getWardingBondSource(targetName, campaignName)).toBe(casterName);
         expect(isWardingBondActive(targetName, campaignName)).toBe(true);
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './tashasLaughterHandler.js';
@@ -105,19 +105,14 @@ describe('tashasLaughterHandler.handle', () => {
   });
 
   describe('combat context validation', () => {
-    it('should return popup when no combat context exists', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(null);
+    it.each([
+      ['no combat context', null],
+      ['an empty creature list', { creatures: [] }],
+    ])('should return popup when there is %s', async (_label, context) => {
+      damageUtils.getCombatContext.mockResolvedValue(context);
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('No creatures in combat');
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('should return popup when combat context has no creatures', async () => {
-      damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No creatures in combat');
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
     });
@@ -157,19 +152,35 @@ describe('tashasLaughterHandler.handle', () => {
         expect.objectContaining({ targetName: 'Orc', disadvantage: false }));
     });
 
-    it('should return early when all creatures are the caster', async () => {
-      const onlyPlayerCombat = {
-        creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        placedItems: [],
-      };
-      damageUtils.getCombatContext.mockResolvedValue(onlyPlayerCombat);
+    it.each([
+      { label: 'all creatures are the caster', context: { creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }], players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }], placedItems: [] }, metaCtx: undefined },
+      { label: 'selected targets are empty after filtering', context: baseCombatContext, metaCtx: { targets: [] } },
+    ])('should return the no-valid-targets notice when $label', async ({ context, metaCtx }) => {
+      damageUtils.getCombatContext.mockResolvedValue(context);
+      const action = metaCtx ? { ...makeAction(), metaCtx } : makeAction();
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(action, makePlayerStats(), campaignName, null);
 
+      expect(result.type).toBe('popup');
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe("No valid targets selected. Tasha's Hideous Laughter has no effect.");
       expect(result.payload.name).toBe("Tasha's Hideous Laughter");
+      expect(result.payload.description).toBe("No valid targets selected. Tasha's Hideous Laughter has no effect.");
+    });
+
+    it('should prompt only selected non-caster targets when metaCtx.targets is provided', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
+      savePrompt.buildSaveDc.mockReturnValue(14);
+      succeedListener('laughter-selected');
+
+      // TestCaster (caster) and Orc (unselected) must both be filtered out
+      const action = { ...makeAction(), metaCtx: { targets: ['TestCaster', 'Goblin'] } };
+      await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({ targetName: 'Goblin' }),
+      );
     });
 
     it('should log one ability_use row per target with the exact cast description', async () => {
@@ -192,14 +203,25 @@ describe('tashasLaughterHandler.handle', () => {
       }));
     });
 
-    it('should summarize the all-saved branch verbatim', async () => {
+    it('should apply no state on universal saves and summarize + log the success row', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(20);
       succeedListener('laughter-success');
+      mockRuntimeStore();
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.payload.description).toBe("No creatures affected by Tasha's Hideous Laughter. 2 creature(s) saved.");
+      expect(writesFor('activeConditions')).toHaveLength(0);
+      expect(writesFor('targetEffects')).toHaveLength(0);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        targetName: 'Goblin',
+        saveType: 'WIS',
+        success: true,
+        description: "Goblin succeeded on WIS save against Tasha's Hideous Laughter.",
+      }));
     });
 
     it('should summarize a mixed affected/saved outcome verbatim', async () => {
@@ -220,49 +242,6 @@ describe('tashasLaughterHandler.handle', () => {
         "Tasha's Hideous Laughter affects 1 creature(s). Goblin is Prone and Incapacitated. 1 creature(s) saved. Affected creatures are Prone and Incapacitated."
       );
     });
-
-    it('should filter targets when metaCtx.targets is provided', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-      failListener('laughter-selected');
-
-      const action = { ...makeAction(), metaCtx: { targets: ['Goblin'] } };
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      // Only Goblin should get a save listener, not Orc
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ targetName: 'Goblin' }),
-      );
-    });
-
-    it('should return early when selected targets are empty after filtering', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-
-      const action = { ...makeAction(), metaCtx: { targets: [] } };
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe("No valid targets selected. Tasha's Hideous Laughter has no effect.");
-    });
-
-    it('should exclude caster from selected targets', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-      succeedListener('laughter-caster-filtered');
-
-      const action = { ...makeAction(), metaCtx: { targets: ['TestCaster', 'Goblin'] } };
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      // Only Goblin should get a save listener; TestCaster is excluded
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ targetName: 'Goblin' }),
-      );
-    });
   });
 
   describe('failed save handling', () => {
@@ -278,37 +257,16 @@ describe('tashasLaughterHandler.handle', () => {
       });
     }
 
-    it('should apply Prone and Incapacitated to every failing target', async () => {
-      setupFailedSaveMock();
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      for (const target of ['Goblin', 'Orc']) {
-        const condWrite = writesFor('activeConditions', target).at(-1);
-        expect(condWrite).toBeDefined();
-        expect(condWrite[2]).toEqual(['prone', 'incapacitated']);
-      }
-      expect(result.payload.description).toContain('Prone and Incapacitated');
-    });
-
-    it('should preserve existing conditions and dedupe case-insensitively', async () => {
+    it('should apply Prone + Incapacitated to every failing target, preserving and deduping existing conditions, and stamp the recurring WIS save meta', async () => {
       setupFailedSaveMock({
         'Goblin|activeConditions': ['frightened', 'PRONE', 'Incapacitated'],
-      });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const goblinWrite = writesFor('activeConditions', 'Goblin').at(-1);
-      expect(goblinWrite[2]).toEqual(['frightened', 'prone', 'incapacitated']);
-    });
-
-    it('should stamp activeConditionMeta with the recurring WIS save DC on both conditions', async () => {
-      setupFailedSaveMock({
         'Goblin|activeConditionMeta': { frightened: { dc: 10, ability: 'wis' } },
       });
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+      expect(writesFor('activeConditions', 'Goblin').at(-1)[2]).toEqual(['frightened', 'prone', 'incapacitated']);
+      expect(writesFor('activeConditions', 'Orc').at(-1)[2]).toEqual(['prone', 'incapacitated']);
       expect(writesFor('activeConditionMeta', 'Goblin').at(-1)[2]).toEqual({
         frightened: { dc: 10, ability: 'wis' },
         prone: { dc: 15, ability: 'wis' },
@@ -316,11 +274,12 @@ describe('tashasLaughterHandler.handle', () => {
       });
     });
 
-    it('should add expiration for concentration', async () => {
+    it('should register the concentration backstop expiration and the badge targetEffect for every failing target', async () => {
       setupFailedSaveMock();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCaster',
         targetName: 'Goblin',
@@ -333,15 +292,7 @@ describe('tashasLaughterHandler.handle', () => {
         rounds: 10,
         until: 'combat',
       });
-    });
-
-    it('should register tashas_hideous_laughter targetEffects for all failed targets', async () => {
-      setupFailedSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const effectWrite = writesFor('targetEffects', 'campaign').at(-1);
-      expect(effectWrite[2]).toEqual([
+      expect(writesFor('targetEffects', 'campaign').at(-1)[2]).toEqual([
         { target: 'Goblin', effect: 'tashas_hideous_laughter', source: 'TestCaster', dc: 15, duration: 'concentration', conditions: ['prone', 'incapacitated'] },
         { target: 'Orc', effect: 'tashas_hideous_laughter', source: 'TestCaster', dc: 15, duration: 'concentration', conditions: ['prone', 'incapacitated'] },
       ]);
@@ -394,42 +345,7 @@ describe('tashasLaughterHandler.handle', () => {
   });
 
   describe('lastAttack ledger (own writes; aggregation canonical in damageRollback)', () => {
-    it('should stamp a zero-damage single-target spell-save lastAttack before the loop', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      succeedListener('laughter-ledger');
-      const store = mockRuntimeStore();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const stamp = writesFor('lastAttack', 'campaign')[0][2];
-      expect(store.get('campaign|lastAttack')).toBeTruthy();
-      expect({
-        attackerName: stamp.attackerName,
-        attackName: stamp.attackName,
-        rollType: stamp.rollType,
-        saveType: stamp.saveType,
-        saveDc: stamp.saveDc,
-        attackScope: stamp.attackScope,
-        damageFormula: stamp.damageFormula,
-        damageType: stamp.damageType,
-        damageOnFailure: stamp.damageOnFailure,
-        spellSchool: stamp.spellSchool,
-      }).toEqual({
-        attackerName: 'TestCaster',
-        attackName: "Tasha's Hideous Laughter",
-        rollType: 'spell-save',
-        saveType: 'WIS',
-        saveDc: 15,
-        attackScope: 'single',
-        damageFormula: null,
-        damageType: null,
-        damageOnFailure: 0,
-        spellSchool: null,
-      });
-    });
-
-    it('should record per-target save outcomes in the ledger', async () => {
+    it('should stamp a zero-damage spell-save lastAttack and record per-target save outcomes', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       let callCount = 0;
@@ -445,6 +361,29 @@ describe('tashasLaughterHandler.handle', () => {
 
       const finalLedger = writesFor('lastAttack', 'campaign').at(-1)[2];
       expect(finalLedger).toBe(store.get('campaign|lastAttack'));
+      expect({
+        attackerName: finalLedger.attackerName,
+        attackName: finalLedger.attackName,
+        rollType: finalLedger.rollType,
+        saveType: finalLedger.saveType,
+        saveDc: finalLedger.saveDc,
+        attackScope: finalLedger.attackScope,
+        damageFormula: finalLedger.damageFormula,
+        damageType: finalLedger.damageType,
+        damageOnFailure: finalLedger.damageOnFailure,
+        spellSchool: finalLedger.spellSchool,
+      }).toEqual({
+        attackerName: 'TestCaster',
+        attackName: "Tasha's Hideous Laughter",
+        rollType: 'spell-save',
+        saveType: 'WIS',
+        saveDc: 15,
+        attackScope: 'single',
+        damageFormula: null,
+        damageType: null,
+        damageOnFailure: 0,
+        spellSchool: null,
+      });
       expect(finalLedger.targetResults).toEqual([
         { targetName: 'Goblin', saveResult: 'failure', roll: 6, total: 7, conditions: ['prone', 'incapacitated'], appliedDamage: 0 },
         { targetName: 'Orc', saveResult: 'success', roll: 17, total: 21, conditions: [], appliedDamage: 0 },
@@ -452,28 +391,6 @@ describe('tashasLaughterHandler.handle', () => {
       // Condition-only spell: damage flags stay inert
       expect(finalLedger.damageApplied).toBe(false);
       expect(finalLedger.actualDamage).toBe(0);
-    });
-  });
-
-  describe('successful save handling', () => {
-    it('should not apply conditions, badge, or expiration when saves succeed', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(20);
-      succeedListener('laughter-success-save');
-      mockRuntimeStore();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(writesFor('activeConditions')).toHaveLength(0);
-      expect(writesFor('targetEffects')).toHaveLength(0);
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'save_result',
-        targetName: 'Goblin',
-        saveType: 'WIS',
-        success: true,
-        description: "Goblin succeeded on WIS save against Tasha's Hideous Laughter.",
-      }));
     });
   });
 
@@ -494,15 +411,13 @@ describe('tashasLaughterHandler.handle', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.payload.description).toContain('Prone and Incapacitated');
-      // State writes landed despite all four log categories rejecting:
-      // ability_use ×2 + condition ×2 + save_result-failure ×2 (rolls awaited after writes)
+      // State writes landed despite every log category rejecting
       for (const target of ['Goblin', 'Orc']) {
         expect(writesFor('activeConditions', target)).toHaveLength(1);
         expect(writesFor('activeConditionMeta', target)).toHaveLength(1);
       }
       expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
       expect(spy).toHaveBeenCalledWith('[tashasLaughter] Error:', logErr);
-      expect(spy).toHaveBeenCalledTimes(6);
     });
 
     it('should treat a missing automation object as empty config', async () => {

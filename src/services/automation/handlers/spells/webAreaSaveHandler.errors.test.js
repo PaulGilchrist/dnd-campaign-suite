@@ -1,38 +1,21 @@
-// @maintained-by-ai 2026-10-17
-// ── webAreaSave QUINTET lane #1991 .errors ─────────────────────────────────
-// (full seam map: webAreaSaveHandler.areaSave.test.js header; guards lane
-// #1990 .edgeCases pins ZERO console.error by design — this file is the only
-// webAreaSave lane with console.error pins)
-// THIS lane: EVERY addEntry-rejection catch site reachable from handle() —
-// the [web]-prefixed leg of the cast lane. Prefix discrimination verified at
-// source (grep):
-//   [web] Error:          :227 ability_use (handle loop)          → THIS file
-//   [web] Error:           :51 save_result success (saveSuccess)  → THIS file
-//   [web] Error:          :130 condition (restrainWebTarget)      → THIS file
-//   [web] Error:          :141 save_result failure (restrainWeb…) → THIS file
-//   [webAreaSave] Error:  :286/:307/:346 — processWebAreaSave recurring lane
-//                          (.areaSave owns; UNREACHABLE from handle() — every
-//                          test here cross-pins it NEVER fires)
-//   [webAreaSaveHandler] :187 registry-missing guard — .zone lane (#1993);
-//                          'web' IS present in targetEffectDefinitions.js:1180
-//                          so this site is unreachable — no test written.
-//   console.warn :324    — recurring lane (.areaSave), not console.error.
-// All four [web] sites compose the identical literal "[web] Error:" + err, so
-// site discrimination is by addEntry rejection ORDINAL + exact Error identity +
-// exact console.error call count + state-write-survival pins (anti-slop: no
-// expect.any(Error), no blanket resolves.toBeDefined — each site pinned by the
-// unique rejection it swallows and the writes that must still land around it).
-// addEntry ordinals, single target (deterministic):
-//   save FAILS: #1 ability_use :227 → #2 condition :130 → #3 save_result-fail :141
-//   save SUCCEEDS: #1 ability_use :227 → #2 save_result-success :51 (terminal)
-// Owns nothing else: recurring re-forces (.areaSave), zone/_web_<caster>
-// persistence + combat-scoped merged expiration (#1993), orchestration happy paths
-// and guard shapes (#1992/#1990). Rejected logs do NOT advance game state —
-// catches only console.error (no timers anywhere; save resolves via the
-// captured createSaveListener promise, never a setTimeout).
-// Liveness: handle() is dispatched — automation/index.js:271 import, :557
-//   'web_area_save' slot (grep-verified 2026-10-16, pinned by
-//   index.webDispatch.test.js).
+// @maintained-by-ai 2026-12-11
+// ── webAreaSaveHandler.errors — cast-lane log-rejection swallowing ─────────
+// Sole owner of the FOUR `[web] Error:` catch sites reachable from handle():
+//   ability_use log (handle loop), condition log + save_result-fail log
+//   (restrainWebTarget), save_result-success log (saveSuccess).
+// Sibling lanes own everything else: recurring-lane `[webAreaSave] Error:`
+// sites (.areaSave), zone persistence + expirations (.zone), guard shapes and
+// ZERO-console.error census (.edgeCases), happy-path content (.test.js).
+// All four sites compose the identical literal "[web] Error:" + err, so a
+// site is pinned by addEntry rejection ORDINAL + exact Error identity +
+// exact console.error call count (anti-slop: no expect.any(Error) on the
+// [web] pins). Single deterministic target (Goblin) — ordinal census:
+//   fail path:    #1 ability_use → #2 condition → #3 save_result-fail
+//   success path: #1 ability_use → #2 save_result-success (terminal)
+// Swallowed rejections never advance or stall game state: catches only
+// console.error; the save resolves via the captured createSaveListener
+// promise (no timers). Liveness: handle() is dispatched — automation/index.js
+// 'web_area_save' slot (pinned by index.webDispatch.test.js).
 // ──────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -169,18 +152,27 @@ describe('webAreaSaveHandler.handle - error handling', () => {
     vi.restoreAllMocks();
   });
 
-  it('ability_use rejection (ordinal #1, :227): pins [web] + err identity, cast still restrains and logs on', async () => {
+  it('fail path: all three log rejections swallowed in ordinal order — restraint + failure ledger survive, popup resolves', async () => {
     const errAbilityUse = new Error('ability_use log down');
+    const errCondition = new Error('condition log down');
+    const errSaveFail = new Error('save_result failure log down');
     stubSave({ success: false, roll: 5 });
-    logService.addEntry.mockRejectedValueOnce(errAbilityUse); // #1 ability_use; #2/#3 default-resolve
+    logService.addEntry
+      .mockRejectedValueOnce(errAbilityUse) // #1 ability_use (handle loop)
+      .mockRejectedValueOnce(errCondition)  // #2 condition (restrainWebTarget)
+      .mockRejectedValueOnce(errSaveFail);  // #3 save_result-fail (restrainWebTarget)
 
     const result = await castAtGoblin();
 
-    expect(consoleSpy).toHaveBeenCalledTimes(1);
-    expect(consoleSpy).toHaveBeenCalledWith('[web] Error:', errAbilityUse);
+    // Every log attempt still happens; each rejection is caught at its own site.
+    expect(logService.addEntry).toHaveBeenCalledTimes(3);
+    expect(consoleSpy).toHaveBeenCalledTimes(3);
+    expect(consoleSpy).toHaveBeenNthCalledWith(1, '[web] Error:', errAbilityUse);
+    expect(consoleSpy).toHaveBeenNthCalledWith(2, '[web] Error:', errCondition);
+    expect(consoleSpy).toHaveBeenNthCalledWith(3, '[web] Error:', errSaveFail);
     expectWebOnlyErrors(consoleSpy);
 
-    // State-write survival: the rejected cast banner must not stop restraint.
+    // State-write survival: total log failure must not stop the cast.
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Goblin', 'activeConditions', ['restrained'], campaignName,
     );
@@ -188,18 +180,14 @@ describe('webAreaSaveHandler.handle - error handling', () => {
       campaignName,
       { targetName: 'Goblin', saveResult: 'failure', roll: 5, total: 5, conditions: ['restrained'], appliedDamage: 0 },
     );
-    // Downstream logs (#2 condition, #3 save_result-fail) still attempted.
-    expect(logService.addEntry).toHaveBeenCalledTimes(3);
-    expect(logService.addEntry.mock.calls[1][1].type).toBe('condition');
-    expect(logService.addEntry.mock.calls[2][1].type).toBe('save_result');
     expect(result.type).toBe('popup');
   });
 
-  it('save_result success rejection (ordinal #2 on save path, :51): terminal catch, success ledger already landed', async () => {
+  it('success path: save_result-success log rejection is swallowed after the success ledger lands — terminal catch, no restraint', async () => {
     const errSaveOkLog = new Error('save_result success log down');
     stubSave({ success: true, roll: 14 });
     logService.addEntry
-      .mockResolvedValueOnce({}) // #1 ability_use
+      .mockResolvedValueOnce({})           // #1 ability_use
       .mockRejectedValueOnce(errSaveOkLog); // #2 save_result success (last op in saveSuccess)
 
     const result = await castAtGoblin();
@@ -213,83 +201,11 @@ describe('webAreaSaveHandler.handle - error handling', () => {
       campaignName,
       { targetName: 'Goblin', saveResult: 'success', roll: 14, total: 14, conditions: [], appliedDamage: 0 },
     );
-    // Nothing follows the catch on this path: exactly the two cast-lane logs.
+    // Terminal catch: exactly the two cast-lane logs, and a success never restrains.
     expect(logService.addEntry).toHaveBeenCalledTimes(2);
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
       'Goblin', 'activeConditions', expect.anything(), campaignName,
     );
-    expect(result.type).toBe('popup');
-  });
-
-  it('condition log rejection (ordinal #2, :130): restrained state survives, save_result-fail log still fires', async () => {
-    const errConditionLog = new Error('condition log down');
-    stubSave({ success: false, roll: 5 });
-    logService.addEntry
-      .mockResolvedValueOnce({}) // #1 ability_use
-      .mockRejectedValueOnce(errConditionLog); // #2 condition; #3 default-resolves
-
-    const result = await castAtGoblin();
-
-    expect(consoleSpy).toHaveBeenCalledTimes(1);
-    expect(consoleSpy).toHaveBeenCalledWith('[web] Error:', errConditionLog);
-    expectWebOnlyErrors(consoleSpy);
-
-    // Condition + recurring-save metadata landed before the rejected log row.
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Goblin', 'activeConditions', ['restrained'], campaignName,
-    );
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Goblin', 'activeConditionMeta', { restrained: { dc: 15, ability: 'str' } }, campaignName,
-    );
-    // Ordinal #3 save_result-fail log still attempted after the swallow.
-    expect(logService.addEntry).toHaveBeenCalledTimes(3);
-    expect(logService.addEntry.mock.calls[2][1].type).toBe('save_result');
-    expect(logService.addEntry.mock.calls[2][1].success).toBe(false);
-    expect(result.type).toBe('popup');
-  });
-
-  it('save_result failure rejection (ordinal #3, :141): terminal swallow, full restraint ledger intact', async () => {
-    const errSaveFailLog = new Error('save_result failure log down');
-    stubSave({ success: false, roll: 5 });
-    logService.addEntry
-      .mockResolvedValueOnce({}) // #1 ability_use
-      .mockResolvedValueOnce({}) // #2 condition
-      .mockRejectedValueOnce(errSaveFailLog); // #3 save_result failure
-
-    const result = await castAtGoblin();
-
-    expect(consoleSpy).toHaveBeenCalledTimes(1);
-    expect(consoleSpy).toHaveBeenCalledWith('[web] Error:', errSaveFailLog);
-    expectWebOnlyErrors(consoleSpy);
-
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Goblin', 'activeConditions', ['restrained'], campaignName,
-    );
-    expect(damageRollback.addTargetResult).toHaveBeenCalledWith(
-      campaignName,
-      { targetName: 'Goblin', saveResult: 'failure', roll: 5, total: 5, conditions: ['restrained'], appliedDamage: 0 },
-    );
-    expect(result.type).toBe('popup');
-  });
-
-  it('all three fail-path logs reject: exactly three [web] pins in ordinal order, popup still resolves', async () => {
-    const err1 = new Error('ordinal1 ability_use down');
-    const err2 = new Error('ordinal2 condition down');
-    const err3 = new Error('ordinal3 save_result-fail down');
-    stubSave({ success: false, roll: 5 });
-    logService.addEntry
-      .mockRejectedValueOnce(err1)
-      .mockRejectedValueOnce(err2)
-      .mockRejectedValueOnce(err3);
-
-    const result = await castAtGoblin();
-
-    expect(logService.addEntry).toHaveBeenCalledTimes(3);
-    expect(consoleSpy).toHaveBeenCalledTimes(3);
-    expect(consoleSpy).toHaveBeenNthCalledWith(1, '[web] Error:', err1);
-    expect(consoleSpy).toHaveBeenNthCalledWith(2, '[web] Error:', err2);
-    expect(consoleSpy).toHaveBeenNthCalledWith(3, '[web] Error:', err3);
-    expectWebOnlyErrors(consoleSpy);
     expect(result.type).toBe('popup');
   });
 });

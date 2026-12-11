@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // SaveAttackAoeModal damage-resolution lanes (picker route).
 // Family roles kept distinct from siblings:
 //   - creature-selection.test.jsx  → picker rendering / metamagic
 //   - damage-edge-cases.test.jsx   → Careful Spell zeroing, multi-target rows
 //   - overlay.test.jsx             → AreaEffectTargetModalBase lane
-// Here: the NPC auto-resolve round trip, the PC prompt half-on-save round
-// trip, CLA-109 disadvantage consume, and MA-0563 dual damage pools.
+// Here: the NPC auto-resolve round trip (which doubles as the MA-0563
+// single-pool isolation lock — picker copy, one apply leg, no secondary
+// fields on the log/rollback rows), the PC prompt half-on-save round trip,
+// CLA-109 disadvantage consume, and MA-0563 dual damage pools.
 //
 // Picker-lane tests use the REAL CreatureSelectionModal (proven inert in
 // creature-selection.test.jsx — no campaignName/attackerName passed, its
@@ -169,6 +171,10 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
     const onClose = vi.fn();
     // DC 999: unconditional fail (family RNG seam) — fail pays the FULL 12.
     render(<SaveAttackAoeModal {...makeProps({ onClose, saveDc: 999 })} />);
+    // Single-pool picker copy byte-check BEFORE confirm swaps the view to the
+    // summary (MA-0563 negative: a single-pool row never grows a secondary clause).
+    expect(screen.getByText('On a failed save, target takes 8d6 Fire damage. On a successful save, target takes half damage.')).toBeInTheDocument();
+    expect(screen.queryByText(/plus 10d6/)).toBeNull();
     await pick('Goblin A');
 
     expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledWith('test-campaign', {
@@ -179,12 +185,21 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
       attackScope: 'aoe',
       spellSchool: null,
     });
-    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin A', 12, ['Fire'], expect.anything());
+    // Exactly ONE apply leg, primary type only (MA-0563 negative).
+    const targetCalls = applyDamage.applyDamageToTarget.mock.calls.filter(c => c[1] === 'Goblin A');
+    expect(targetCalls).toHaveLength(1);
+    expect(targetCalls[0][2]).toBe(12);
+    expect(targetCalls[0][3]).toEqual(['Fire']);
 
     const logs = saveDamageLogs('Goblin A');
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ formula: '8d6', damageType: 'Fire', saveResult: 'failure', mode: 'normal', finalDamage: 12 });
-    expect(rollbackRow('Goblin A')).toMatchObject({ saveResult: 'failure', roll: 19, total: 21, appliedDamage: 12 });
+    expect('secondaryFinalDamage' in logs[0]).toBe(false);
+    expect('secondaryDamageType' in logs[0]).toBe(false);
+
+    const rollback = rollbackRow('Goblin A');
+    expect(rollback).toMatchObject({ saveResult: 'failure', roll: 19, total: 21, appliedDamage: 12 });
+    expect('secondaryFinalDamage' in rollback).toBe(false);
 
     // Every automation logs its cast to the campaign log.
     expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
@@ -315,27 +330,6 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
       expect(logs.some(e => e.formula === '8d6' && e.finalDamage === 6 && e.saveResult === 'success')).toBe(true);
       expect(logs.some(e => e.formula === '10d6' && e.finalDamage === 3 && e.saveResult === 'success')).toBe(true);
       expect(rollbackRow('Player One').appliedDamage).toBe(9);
-    });
-
-    it('single-damage rows stay byte-identical: one roll, one type, one log, no secondary fields', async () => {
-      render(<SaveAttackAoeModal {...makeProps({ saveDc: 999 })} />);
-      // picker copy byte-check BEFORE confirm swaps the view to the summary.
-      expect(screen.getByText('On a failed save, target takes 8d6 Fire damage. On a successful save, target takes half damage.')).toBeInTheDocument();
-      expect(screen.queryByText(/plus 10d6/)).toBeNull();
-      await pick('Goblin A');
-
-      const targetCalls = applyDamage.applyDamageToTarget.mock.calls.filter(c => c[1] === 'Goblin A');
-      expect(targetCalls).toHaveLength(1);
-      expect(targetCalls[0][2]).toBe(12);
-      expect(targetCalls[0][3]).toEqual(['Fire']);
-
-      const logs = damageLogCalls();
-      expect(logs.every(e => e.formula === '8d6')).toBe(true);
-      expect(logs.every(e => e.damageType === 'Fire')).toBe(true);
-      expect(logs.every(e => !('secondaryFinalDamage' in e) && !('secondaryDamageType' in e))).toBe(true);
-
-      expect(rollbackRow('Goblin A').appliedDamage).toBe(12);
-      expect('secondaryFinalDamage' in rollbackRow('Goblin A')).toBe(false);
     });
 
     it('Death Knight + Aspirant twin data-lock: Hellfire Orb dual pools on disk', () => {

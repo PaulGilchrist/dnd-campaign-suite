@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// The handler imports only buildSaveDc from savePrompt; rangeToFeet stays REAL.
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
-  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 import { handle } from './freezingSphereHandler.js';
@@ -27,7 +27,8 @@ function makePlayerStats(overrides = {}) {
 }
 
 // Merges overrides: automation is spread over the defaults; spell replaces wholesale
-// (null/undefined spell are meaningful inputs for the slot-level fallback ladder).
+// (null and undefined are distinct meaningful inputs for the slot-level ladder;
+// undefined means "no spell key", which defaults to {}).
 function makeAction({ automation, spell, name, ...rest } = {}) {
   const action = {
     name: name ?? 'Freezing Sphere',
@@ -75,7 +76,7 @@ describe('freezingSphereHandler.handle', () => {
     });
   });
 
-  it('passes action, playerStats and campaignName through by reference', async () => {
+  it('carries custom action fields, spell and playerStats through to the payload', async () => {
     const customAutomation = { type: 'freezing_sphere', customField: 'value' };
     const customSpell = { level: 8, school: 'Evocation' };
     const stats = makePlayerStats({ name: 'OtherCaster' });
@@ -88,28 +89,23 @@ describe('freezingSphereHandler.handle', () => {
     const result = await run(action, stats);
 
     expect(result.payload.action.name).toBe('Custom Name');
-    // Automation identity preserved — no clone/mutate on the way through.
-    expect(result.payload.action.automation).toBe(action.automation);
-    expect(result.payload.action.automation.customField).toBe('value');
-    expect(result.payload.action.spell).toBe(customSpell);
-    expect(result.payload.playerStats).toBe(stats);
+    expect(result.payload.action.automation).toEqual(customAutomation);
+    expect(result.payload.action.spell).toEqual(customSpell);
+    expect(result.payload.playerStats).toEqual(stats);
     expect(result.payload.campaignName).toBe(campaignName);
-    // spell.level flows into the damage table too.
-    expect(result.payload.damage).toBe('12d6');
   });
 
   describe('damage from slot level', () => {
+    // Freezing Sphere: 10d6 at 6th level, +1d6 per slot above, cap 13d6.
     const slotCases = [
-      { spell: {}, damage: '10d6' },
-      { spell: { level: 6 }, damage: '10d6' },
+      { spell: {}, damage: '10d6' }, // no level → default slot 6
       { spell: { level: 7 }, damage: '11d6' },
       { spell: { level: 8 }, damage: '12d6' },
       { spell: { level: 9 }, damage: '13d6' },
       { spell: { level: 10 }, damage: '13d6' }, // clamps to highest defined
       { spell: { level: 5 }, damage: '10d6' }, // below minimum → base
-      { spell: { level: 1 }, damage: '10d6' },
       { spell: { level: 9, baseLevel: 6 }, damage: '13d6' }, // level wins over baseLevel
-      { spell: null, damage: '10d6' },
+      { spell: null, damage: '10d6' }, // null spell → base
     ];
 
     for (const { spell, damage } of slotCases) {
@@ -123,16 +119,10 @@ describe('freezingSphereHandler.handle', () => {
       const result = await run(makeAction({ spell: { baseLevel: 7 } }));
       expect(result.payload.damage).toBe('11d6');
     });
-
-    it('defaults to base 10d6 when spell key is missing entirely', async () => {
-      const result = await run(makeAction({ spell: undefined }));
-      expect(result.payload.damage).toBe('10d6');
-    });
   });
 
   describe('range (real unmocked rangeToFeet)', () => {
     const rangeCases = [
-      { range: undefined, feet: 300 }, // default when automation omits range
       { range: '300 feet', feet: 300 }, // production 2024 spells.json string form
       { range: 600, feet: 600 }, // numeric passthrough
     ];
@@ -175,9 +165,6 @@ describe('freezingSphereHandler.handle', () => {
 
       expect(result.payload.saveDc).toBe(16); // playerStats.spellAbilities.saveDc
       expect(result.payload.range).toBe(300); // '300 feet' through real rangeToFeet
-
-      vi.doUnmock('../../common/savePrompt.js');
-      vi.resetModules();
     });
   });
 

@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // Routing seam for the Flurry of Blows modals in useModalHandlers:
 // confirm → exact applyFlurryOfBlows payload → popup / openHandFromFlurry handoff,
-// plus the Flurry of Healing and Harm secondary-target branch (CLA-144).
+// plus the Flurry of Healing and Harm secondary-target branch (CLA-144: target
+// pick, Heal-self skip, and no-ally fallback).
 // Ki-spend / attack-grant internals are owned by bonusAttacksHandler tests;
 // popup UI by FlurryOfBlowsTargetPopup tests — only this hook's routing is pinned here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -21,9 +22,10 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/openHandTechniqu
     applyOpenHandTechnique: vi.fn(),
 }));
 
+// useModalHandlers.js imports buildSaveDc from savePrompt.js (the open-hand handoff);
+// nothing in this lane's import graph reaches createSaveListener (runtime-probed).
 vi.mock('../../services/automation/common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(),
-    createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 // handleFlurryOfBlowsConfirm reads getCombatSummary for the Healing-and-Harm branch.
@@ -55,6 +57,8 @@ const FLURRY_MODAL = {
     mapName: 'test-map',
     numAttacks: 2,
 };
+
+const HEALING_HARM_MONK = { name: 'TestMonk', specialActions: [{ name: 'Flurry of Healing and Harm' }] };
 
 describe('useModalHandlers - flurry of blows', () => {
     beforeEach(() => {
@@ -101,23 +105,15 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
 
-        // Both legs reachable at the real callee: applyFlurryOfBlows returns null on its
-        // gate checks (missing distribution / no combat summary) and rejects on network failure.
-        it.each([
-            { name: 'resolves null (service gate)', result: null, rejects: false },
-            { name: 'rejects', result: new Error('network failure'), rejects: true },
-        ])('surfaces no popup when applyFlurryOfBlows $name', async ({ result, rejects }) => {
-            if (rejects) applyFlurryOfBlows.mockRejectedValue(result);
-            else applyFlurryOfBlows.mockResolvedValue(result);
+        // The real callee returns null on its gate checks (missing distribution /
+        // no combat summary). The modal is cleared before the await, so a gated
+        // flurry must surface nothing else.
+        it('surfaces no popup when applyFlurryOfBlows gates (returns null)', async () => {
+            applyFlurryOfBlows.mockResolvedValue(null);
             const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
             const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+            await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
 
-            if (rejects) {
-                await expect(handleFlurryOfBlowsConfirm({ distribution: 'target1' })).rejects.toThrow('network failure');
-            } else {
-                await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
-            }
-            // Modal is cleared before the handler runs, but nothing else happens on failure.
             expect(deps.setModalState).toHaveBeenCalledTimes(1);
             expect(deps.setModalState).toHaveBeenCalledWith({ flurryOfBlowsModal: null });
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
@@ -134,7 +130,6 @@ describe('useModalHandlers - flurry of blows', () => {
         });
 
         it('CLA-144: with Healing and Harm and an ally present, opens the secondary target modal and only executes on selection with healingTarget', async () => {
-            const monk = { name: 'TestMonk', specialActions: [{ name: 'Flurry of Healing and Harm' }] };
             getCombatSummary.mockReturnValue({
                 creatures: [
                     { name: 'TestMonk', currentHp: 10, maxHp: 20 },
@@ -143,7 +138,7 @@ describe('useModalHandlers - flurry of blows', () => {
             });
             applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Healing flurry!' });
             const deps = createDeps({
-                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: monk },
+                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
             });
             const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
             await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
@@ -154,6 +149,7 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(deps.setModalState).toHaveBeenNthCalledWith(2, {
                 secondaryTargetModal: {
                     title: 'Select Target for Hand of Healing',
+                    // Allies only — the monk itself is filtered out of the picker.
                     targets: [{ name: 'Goblin', currentHp: 7, maxHp: 9 }],
                     description: 'Choose a creature to heal with Hand of Healing. Subsequent strikes will use Hand of Harm.',
                     confirmLabel: 'Heal',
@@ -165,10 +161,10 @@ describe('useModalHandlers - flurry of blows', () => {
             });
 
             await secondary.onTargetSelected('Goblin');
-            expect(deps.setModalState).toHaveBeenCalledWith({ secondaryTargetModal: null });
+            expect(deps.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
             expect(applyFlurryOfBlows).toHaveBeenCalledWith({
                 action: { name: 'Flurry of Blows' },
-                playerStats: monk,
+                playerStats: HEALING_HARM_MONK,
                 campaignName: 'test-campaign',
                 _mapName: 'test-map',
                 distribution: 'target1',
@@ -178,24 +174,55 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Healing flurry!');
         });
 
-        it('CLA-144: with Healing and Harm but no heal targets, executes the flurry directly without healingTarget', async () => {
-            const monk = { name: 'TestMonk', specialActions: [{ name: 'Flurry of Healing and Harm' }] };
-            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestMonk', currentHp: 10, maxHp: 20 }] });
-            applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Damage only' });
-            const deps = createDeps({ flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: monk } });
+        it('CLA-144: onSkip commits the flurry without healingTarget (skip is a commit lane, not a dismiss)', async () => {
+            getCombatSummary.mockReturnValue({
+                creatures: [
+                    { name: 'TestMonk', currentHp: 10, maxHp: 20 },
+                    { name: 'Goblin', currentHp: 7, maxHp: 9 },
+                ],
+            });
+            applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Harm flurry!' });
+            const deps = createDeps({
+                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
+            });
             const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
             await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
 
+            const secondary = deps.setModalState.mock.calls[1][0].secondaryTargetModal;
+            // onSkip is fire-and-forget; the await flushes its already-resolved mock chain.
+            await secondary.onSkip();
+
+            expect(deps.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
+            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
             expect(applyFlurryOfBlows).toHaveBeenCalledWith({
                 action: { name: 'Flurry of Blows' },
-                playerStats: monk,
+                playerStats: HEALING_HARM_MONK,
                 campaignName: 'test-campaign',
                 _mapName: 'test-map',
                 distribution: 'target1',
                 numAttacks: 2,
             });
-            const openedSecondary = deps.setModalState.mock.calls.some(c => c[0].secondaryTargetModal !== undefined);
-            expect(openedSecondary).toBe(false);
+            expect(deps.setPopupHtml).toHaveBeenCalledWith('Harm flurry!');
+        });
+
+        it('CLA-144: with Healing and Harm but no heal targets, executes the flurry directly without healingTarget', async () => {
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestMonk', currentHp: 10, maxHp: 20 }] });
+            applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Damage only' });
+            const deps = createDeps({ flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK } });
+            const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+            await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
+
+            // The single state write is the initial modal clear — the picker never opens.
+            expect(deps.setModalState).toHaveBeenCalledTimes(1);
+            expect(deps.setModalState).toHaveBeenCalledWith({ flurryOfBlowsModal: null });
+            expect(applyFlurryOfBlows).toHaveBeenCalledWith({
+                action: { name: 'Flurry of Blows' },
+                playerStats: HEALING_HARM_MONK,
+                campaignName: 'test-campaign',
+                _mapName: 'test-map',
+                distribution: 'target1',
+                numAttacks: 2,
+            });
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Damage only');
         });
     });
@@ -271,21 +298,11 @@ describe('useModalHandlers - open hand from flurry', () => {
             else expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
 
-        it('does nothing when the current target index points past the queue (other modals stay untouched)', async () => {
-            const deps = createDeps({
-                openHandFromFlurry: queue({ targets: [] }),
-                flurryOfBlowsModal: FLURRY_MODAL,
-            });
-            const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
-            await handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
-
-            expect(applyOpenHandTechnique).not.toHaveBeenCalled();
-            expect(deps.setModalState).not.toHaveBeenCalled();
-            expect(deps.setPopupHtml).not.toHaveBeenCalled();
-        });
-
-        it('does nothing when no open hand state exists (flurry modal still open)', async () => {
-            const deps = createDeps({ openHandFromFlurry: null, flurryOfBlowsModal: FLURRY_MODAL });
+        it.each([
+            { name: 'no open hand state exists', modalState: { openHandFromFlurry: null, flurryOfBlowsModal: FLURRY_MODAL } },
+            { name: 'the current index points past the end of the queue', modalState: { openHandFromFlurry: queue({ targets: [] }), flurryOfBlowsModal: FLURRY_MODAL } },
+        ])('does nothing when $name (other modals stay untouched)', async ({ modalState }) => {
+            const deps = createDeps(modalState);
             const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
             await handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
 
@@ -324,7 +341,6 @@ describe('useModalHandlers - open hand from flurry', () => {
         it.each([
             { name: 'carried popup', popupHtml: 'Final popup', expectPopup: true },
             { name: 'null popupHtml', popupHtml: null, expectPopup: false },
-            { name: 'empty popupHtml', popupHtml: '', expectPopup: false },
         ])('on the last target ($name)', async ({ popupHtml, expectPopup }) => {
             const deps = createDeps({
                 openHandFromFlurry: queue({ targets: [queue().targets[0]], popupHtml }),

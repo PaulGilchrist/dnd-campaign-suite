@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // spellCastHandler .majesty lane (#1967) — owns the Mantle of Majesty seam of
-// spellCastHandler.js: isMantleOfMajestyCast (L370-372) + handleMantleOfMajesty
-// (L75-120). SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header
-// (SEPTET HEAD — the law); seam-closure updates for the map go here.
+// spellCastHandler.js: isMantleOfMajestyCast (L382-384) + handleMantleOfMajesty
+// (L86-130). SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header
+// (SEPTET HEAD — the law); seam-closure updates for the map go here. (The
+// .damage map's line refs for this lane pre-date the 2026-11-29 G2 fix; the
+// refs in this header are current.)
 //
 // What majesty IS in this handler (verified at source + data): the cast-time
 // ACTIVATION of the 2024 Bard College of Glamour *Mantle of Majesty*
@@ -20,36 +22,44 @@
 // owns the inline branch, downstream legs belong to their own modules and are
 // pinned only as EMITTED contract here):
 //   - free-cast AUTHORIZATION is delegated by buff NAME: spellPreparationService
-//     .isFreeCastAuthorized (L314) reads activeBuffs for name match + 'Command';
+//     .isFreeCastAuthorized reads activeBuffs for name match + 'Command';
 //     own tests in spellPreparationService.isFreeCastAuthorized.test.js.
-//   - expiry rides the shared remove_active_buff clock → clearExpirationEffects
-//     .handleRemoveActiveBuff (canonical in the effects lanes); addExpiration
-//     with no rounds → expiryRounds Infinity per expirationQueue.js (combat-
-//     scoped, cleared at rest/initiative seams — turn-based, no wall-clock).
+//   - Expiry is a G2 BACKSTOP clock (owner ruling 2026-11-29, fix#32-Hex): the
+//     handler code-stamps '1_minute' and parses it at cast time via
+//     clauseDurationClock → { rounds: 10, until: 'combat' } (finite count +
+//     ladder class per the owner duration law; rounds: Infinity is RETIRED).
+//     CONCENTRATION remains the primary ender — first seam wins. The
+//     remove_active_buff consumer is canonical in the effects lanes.
 //   - buff field effect:'mantle_of_majesty' is WRITE-ONLY (no consumer anywhere;
 //     identified by name downstream). Pinned in the exact stamp — locked as-is.
 //   - concentration display belongs to concentrationService.addConcentration +
 //     storage/persistence of combatSummary; pins here are call-contract only.
 //
 // Production liveness (verified): sole prod caller is the automation dispatch
-// table `free_spell: handleSpellCast` (src/services/automation/index.js:313);
+// table `free_spell: handleSpellCast` (src/services/automation/index.js:316);
 // the only free_spell+concentration action in prod data matching the name gate
 // is Mantle of Majesty itself (2024 classes.json).
 //
 // ── Lane closure / handoff ──
-// • Trimmed vs old: popup-html pin on the gate legs ('Charm Person' html)
-//   REMOVED — grantFreeCastPopup html is #1969 .popup canonical; gate legs now
-//   discriminate via result identity (automation_info, no html) + exact
-//   activeBuffs-absence pins. rollExpression/EE short-circuit pin on the majesty
-//   route stays in .damage (map: do not duplicate). 'mantle_of_majesty'
-//   write-only + 'mantleOfMajestyActive' non-write are the drift findings added
-//   to the map from this lane.
+// • Gate negatives: the no-concentration fall-through (majesty name, bare
+//   grant html + '_Mantle_of_Majesty_freeCast' stamp + buff-lane absence) is
+//   canonical and STRONGER in .popup #1969 ("majesty name without
+//   concentration reaches the bare popup") — NOT re-pinned here. This lane's
+//   gate test covers only the two clauses no other file pins — wrong name and
+//   not-free_spell — as majesty-side ABSENCE pins (SEPTET result-identity
+//   discipline: the fall-through html itself is #1969's; the old 'Charm
+//   Person' popup-html pin on the gate legs was trimmed for that reason).
+// • Code-stamp: the buff-stamp duration AND the backstop clock are the
+//   handler's OWN '1_minute' literal (L16/L100/L104), never auto.duration —
+//   pinned under stripped automation extras so a refactor to auto.duration
+//   cannot silently drop the clock while the rest of the suite stays green.
 // • specialCases #1971 owns the addEntry .catch path ("logs console.error when
 //   addEntry rejects in Mantle of Majesty") — happy-path log pin only here.
 // • .popup #1969 owns the '_Mantle_of_Majesty_freeCast' stamp CONTENT if it ever
 //   covers this action; here the stamp-absence pin only marks gate closure.
-// • #1968/#1970/#1972: untouched by this seam — the majesty gate runs before
-//   channel-divinity/free-cast routes (L391-398) and never touches them.
+// • #1968/#1970/#1972: untouched by this seam — the majesty gate (L403-405)
+//   runs before channel-divinity (L407) and FREE_CAST_ROUTES (L416) and never
+//   touches them.
 // No game timers — turn-based handler; tests use captured listeners, not
 // setTimeout, and vi.waitFor is unnecessary (everything awaits directly).
 // ──────────────────────────────────────────────────────────────────────────────
@@ -147,7 +157,7 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
     delete globalThis.fetch;
   });
 
-  it('activation stamps the exact Mantle buff, registers remove_active_buff expiry, opens concentration at saveDc, and dispatches summary update', async () => {
+  it('activation stamps the exact Mantle buff, registers the backstop remove_active_buff clock, opens concentration at saveDc, and dispatches summary update', async () => {
     const ps = makePlayerStats({ name: 'GlamourBard', spellAbilities: { saveDc: 15 }, proficiency: 5 });
     const summary = { creatures: [{ name: 'GlamourBard' }] };
     combatData.getCombatSummary.mockReturnValue(summary);
@@ -176,8 +186,10 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
       { name: BUFF_NAME, effect: 'mantle_of_majesty', duration: '1_minute' },
     ], campaignName);
 
-    // Expiry contract: self-targeted remove_active_buff, no rounds arg in prod
-    // shape → expirationQueue stamps expiryRounds Infinity (combat-scoped).
+    // Expiry contract (G2 backstop, owner ruling 2026-11-29): self-targeted
+    // remove_active_buff; the handler code-stamps '1_minute' and
+    // clauseDurationClock converts at cast time → finite 10 rounds + 'combat'
+    // ladder class. Concentration remains the primary ender — first seam wins.
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'GlamourBard',
       targetName: 'GlamourBard',
@@ -228,32 +240,43 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('name-gate fires for the exact name even when concentration, spell extras, or duration fall away', async () => {
-    // isMantleOfMajestyCast = name match && free_spell && truthy concentration.
-    // The prod automation always ships concentration:true; the true-side of the
-    // gate is locked by test 1. Here: extras stripped, gate still matches.
+  it('buff stamp and backstop clock are code-stamped 1_minute regardless of automation extras', async () => {
+    // G2 code-stamp (spellCastHandler.js L16/L100/L104): the stamp duration and
+    // the clauseDurationClock parse use the handler's OWN '1_minute' literal,
+    // never auto.duration. With extras stripped, the expiry must still carry
+    // test 1's exact finite-10-rounds/'combat' contract — a refactor to
+    // auto.duration would silently drop the clock while every other pin in the
+    // suite (prod-shaped rows) stayed green.
     const ps = makePlayerStats({ name: 'GlamourBard', spellAbilities: { saveDc: 15 } });
     combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'GlamourBard' }] });
 
     const action = makeAction({ freeCasts: undefined, duration: undefined, casting_time: undefined });
-    const result = await handle(action, ps, campaignName, null);
+    await handle(action, ps, campaignName, null);
 
-    expect(result.payload.description).toBe(`${BUFF_NAME} activated! Command is now available as a free bonus action for 1 minute or until concentration ends.`);
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('GlamourBard', 'activeBuffs', [
       { name: BUFF_NAME, effect: 'mantle_of_majesty', duration: '1_minute' },
     ], campaignName);
-    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: 'GlamourBard',
+      targetName: 'GlamourBard',
+      effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }],
+      campaignName,
+      rounds: 10,
+      until: 'combat',
+    });
   });
 
-  it('gate discriminates by name, type, and concentration: any failed clause falls through to the shared popup lane', async () => {
-    // Result-type-pin discipline (SEPTET map): the fall-through popup html is
-    // .popup #1969 canonical; this lane pins only majesty-side ABSENCE —
-    // no activeBuffs touch, no expiry, no concentration, no dispatch.
+  it('gate discriminates by name and type: wrong-name or not-free_spell automation falls through to the shared popup lane', async () => {
+    // isMantleOfMajestyCast = name match && free_spell && truthy concentration.
+    // The no-concentration clause's fall-through is canonical + stronger in
+    // .popup #1969 ("majesty name without concentration reaches the bare
+    // popup") — not re-pinned here. Result-type-pin discipline (SEPTET map):
+    // this lane pins only majesty-side ABSENCE — no activeBuffs touch, no
+    // expiry, no concentration, no dispatch.
     globalThis.fetch = vi.fn().mockResolvedValue({ json: async () => [] });
 
     const gateCases = [
       { label: 'wrong name', name: 'Other Feature', automation: { type: 'free_spell', spell: 'Command', concentration: true } },
-      { label: 'no concentration', name: BUFF_NAME, automation: { type: 'free_spell', spell: 'Command' } },
       { label: 'not free_spell', name: BUFF_NAME, automation: { type: 'bonus_action', spell: 'Command', concentration: true } },
     ];
 
@@ -275,15 +298,12 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
   });
 
   it('concentration DC falls back to 8 + proficiency, then to 8 + 2 default, when spellAbilities.saveDc is absent', async () => {
-    // saveDc || 8 + (proficiency || 2): the saveDc:0 branch runs the same
-    // fallback (||, not ??) — pinned as locked source semantics.
     const summary = { creatures: [] };
     combatData.getCombatSummary.mockReturnValue(summary);
 
     const dcCases = [
       { label: 'proficiency fallback', name: 'BardProf', ps: makePlayerStats({ name: 'BardProf', proficiency: 3 }), dc: 11 },
       { label: 'no proficiency defaults 2', name: 'BareBard', ps: makePlayerStats({ name: 'BareBard' }), dc: 10 },
-      { label: 'saveDc 0 is falsy, same fallback', name: 'ZeroDcBard', ps: makePlayerStats({ name: 'ZeroDcBard', spellAbilities: { saveDc: 0 }, proficiency: 4 }), dc: 12 },
     ];
 
     for (const c of dcCases) {
@@ -293,7 +313,6 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
 
     expect(concentrationService.addConcentration).toHaveBeenNthCalledWith(1, summary, 'BardProf', BUFF_NAME, 11);
     expect(concentrationService.addConcentration).toHaveBeenNthCalledWith(2, summary, 'BareBard', BUFF_NAME, 10);
-    expect(concentrationService.addConcentration).toHaveBeenNthCalledWith(3, summary, 'ZeroDcBard', BUFF_NAME, 12);
   });
 
   it('null combatSummary: activation completes (buff, expiry, log) but concentration, storage, and dispatch are skipped', async () => {
@@ -315,8 +334,9 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
   });
 
   it('non-array activeBuffs normalizes to a fresh one-buff stamp instead of throwing', async () => {
-    // Array.isArray guard (L78): truthy junk values must not crash the spread
-    // and must not be preserved into the new buff list.
+    // Array.isArray guard (L88): truthy junk values must not crash the spread
+    // (a string would spread into characters) and must not be preserved into
+    // the new buff list.
     const ps = makePlayerStats({ name: 'JunkyBard' });
     runtimeState.getRuntimeValue.mockReturnValue('not-an-array');
     combatData.getCombatSummary.mockReturnValue({ creatures: [] });

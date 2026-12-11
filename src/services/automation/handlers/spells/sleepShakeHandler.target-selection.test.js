@@ -1,55 +1,33 @@
-// @maintained-by-ai 2026-10-17
-// G12a 2026-11-30: literal pins flipped 'Shake Asleep'->'Shake Awake' (factory default unified to
-// the UI truth, ledger owner discretion); assertions/structure unchanged.
+// @maintained-by-ai 2026-12-11
 /**
- * sleepShakeHandler.target-selection.test.js — #1958 (family quad #1957–#1959, seam map in sleepHandler.test.js header)
+ * sleepShakeHandler.target-selection.test.js — #1958 (family #1957–#1959, seam map in sleepHandler.test.js header)
  *
  * Own lane: sleepShakeHandler.js handle(action, playerStats, campaignName, _mapName)
- * — the TARGET-SELECTION filter rules (which creatures land in payload.targets) +
- * the full-shape modal payload contract + range parsing (4-param; every call below passes 4 args).
- * Siblings: #1957 sleepShakeHandler.confirm.test.js owns handleConfirm (not imported here);
- * #1959 sleepShakeHandler.test.js (main) owns handle() press orchestration — the popup
- * branches ('returns popup when no combat context exists', 'returns popup when combat context
- * has no creatures', 'returns popup with no eligible targets when only caster exists') and the
- * map-wired branch ('target selection — with map': isWithinRange filtering, placedItems/players
- * position lookup, no-position skip). Every call below passes mapName null — the map-wired
- * branch is deliberately NOT pinned here.
- * DOUBLE-OWNERSHIP FLAG for the #1959 close (owner is HERE): #1959's 'prefers sleep targets
- * (incapacitated/unconscious) over eligible targets', 'falls back to eligible targets when no
- * sleep targets exist' and 'skips caster from eligible targets' restate this lane's filter-rule
- * pins — the exact-table target pins below already exclude TestCaster in every expect.
+ * — the TARGET-SELECTION filter rules (which creatures land in payload.targets), the
+ * full-shape modal payload contract, and range parsing. Every call passes mapName null:
+ * the map-wired isWithinRange branch is #1959's (sleepShakeHandler.test.js); handleConfirm
+ * is #1957's (sleepShakeHandler.confirm.test.js) and is not imported here.
  *
- * FILTER RULES pinned at source (sleepShakeHandler.js:40-56, read 2026-10-16): two DISJOINT
- * condition sources feed one lowercase match on 'incapacitated'/'unconscious' —
+ * FILTER RULES (wakeOnDamageShake.js factory, sleep config): two DISJOINT condition
+ * sources feed one lowercase match on the config's awakenConditions
+ * ('incapacitated'/'unconscious'):
  * - player creatures: server-first getRuntimeValue(name, 'activeConditions', campaignName),
- *   PLAIN STRINGS, || [] guard + Array.isArray guard (runtime-store branch);
- * - monster/other creatures: combatSummary creatures[].conditions[].key OBJECTS (no runtime read).
+ *   PLAIN STRINGS, with || [] + Array.isArray guards;
+ * - monster/other creatures: combatSummary conditions[].key OBJECTS (no runtime read).
  * Sleep targets win when non-empty; otherwise payload falls back to the FULL eligible list
- * (every non-caster in context, asleep or not — shaking is only ever an action spent, never
- * a save; AUTO-SUCCESS mechanics are #1957's lane).
+ * (every non-caster in context, asleep or not — shaking is an action spent, never a save;
+ * auto-success mechanics are #1957's lane).
  *
- * HONEST QUIRK (pinned, do not "fix" silently): plain-string monster conditions NEVER match —
- * the monster branch reads cond.key, so String(undefined).toLowerCase() is 'undefined' and an
- * asleep-looking monster with conditions:['incapacitated'] falls through to the fallback list.
+ * HONEST QUIRK (pinned, do not "fix" silently): plain-string monster conditions NEVER match
+ * — the monster branch reads cond.key, so String(undefined).toLowerCase() is 'undefined'
+ * and an asleep-looking monster with conditions:['incapacitated'] falls through to the
+ * fallback list.
  *
- * LANE LIVENESS (flipped honestly 2026-11-29 — Q5-C door WIRED): handle() is LIVE.
- * - Registered: index.js imports handle ONLY; producer = CharActions.jsx 'Shake Awake'
- *   runtime row (gated on a sleep_staged te) → handleAutomationAction → executeHandler →
- *   HANDLER_MAP['sleep_shake'] → this selection contract, exactly as pinned below.
- * - modalName 'sleepShake' IS in useCharActionsAutomation.js modalMap now; the result
- *   mounts CharActionModals.SecondaryModals.jsx → SleepShakeModal.jsx (confirm leg calls
- *   wakeSleepTarget + handleConfirm — #1957's contract).
- * - The old Manifest SP-107 "shake-awake UI-unreachable" gap and the SaveAttackAoeModal
- *   "stays GM-enforced (§7 sleep_shake residual)" note were superseded by the owner
- *   ruling 2026-11-29 (Q5 Option C) and refreshed to past tense with this wire-up.
- * Contract-preservation history (grease #1922 precedent): these pins held the selection
- * contract executable from 2026-10-16 until the door landed.
+ * LANE LIVENESS (owner ruling 2026-11-29, Q5-C): LIVE — CharActions.jsx 'Shake Awake'
+ * row → executeHandler('sleep_shake') → this selection contract → modalName 'sleepShake'
+ * mounts SleepShakeModal (confirm leg = #1957).
  *
- * Notes: rangeValidation mock is import-graph isolation only — handle() calls neither
- * rangeToFeet nor getDistanceFeet (handler uses isWithinRange, map-wired branch = #1959).
- * makeAction MERGES automation overrides (never replaces) — fixture convention, pinned by the
- * payload.automation passthrough. No timers / no writes on this path: handle() is pure
- * selection — the setRuntimeValue no-side-effect guard below keeps writes in #1957's lane.
+ * handle() is PURE selection: no writes, no logs on this path (guarded in the payload test).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -66,11 +44,6 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
-vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-  rangeToFeet: vi.fn(),
-  getDistanceFeet: vi.fn(),
-}));
-
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
   isWithinRange: vi.fn().mockResolvedValue(true),
 }));
@@ -81,6 +54,7 @@ vi.mock('../../common/targetResolver.js', () => ({
 
 import { handle } from './sleepShakeHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 
@@ -116,11 +90,11 @@ const baseCombatContext = {
   placedItems: [],
 };
 
-// caster + awake monster + one player creature (runtime-store branch under test)
-function ctxWithAlly(allyType = 'player') {
+// one player creature (runtime-store branch) + one awake monster + caster
+function ctxWithAlly() {
   return {
     creatures: [
-      { name: 'AllyPlayer', type: allyType },
+      { name: 'AllyPlayer', type: 'player' },
       { name: 'Orc', type: 'monster' },
       caster,
     ],
@@ -138,98 +112,57 @@ describe('sleepShakeHandler - target selection filter rules', () => {
   });
 
   describe('player creatures — runtime store source (plain strings)', () => {
-    it('selects player creatures whose runtime activeConditions include incapacitated', async () => {
-      getCombatContext.mockResolvedValue(ctxWithAlly());
-      resolveMapPositions.mockResolvedValue(null);
-      getRuntimeValue.mockReturnValue(['incapacitated', 'poisoned']);
-
-      const result = await cast();
-
-      expect(result.payload.targets).toEqual(['AllyPlayer']);
-      // server-first key pin: only the player creature is read, under the exact runtime key
-      expect(getRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(getRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', campaignName);
-    });
-
-    it('selects player creatures whose runtime activeConditions include unconscious', async () => {
-      getCombatContext.mockResolvedValue(ctxWithAlly());
-      resolveMapPositions.mockResolvedValue(null);
-      getRuntimeValue.mockReturnValue(['unconscious', 'frightened']);
-
-      const result = await cast();
-
-      expect(result.payload.targets).toEqual(['AllyPlayer']);
-    });
-
-    it('fallback keeps awake players selectable when no sleep targets exist anywhere', async () => {
-      // filter miss (awake player + awake monster) → sleepTargets empty → FULL eligible list,
-      // players included (fallback semantics are this lane's; popup branches are #1959's)
-      getCombatContext.mockResolvedValue(ctxWithAlly());
-      resolveMapPositions.mockResolvedValue(null);
-      getRuntimeValue.mockReturnValue(['frightened', 'poisoned']);
-
-      const result = await cast();
-
-      expect(result.payload.targets).toEqual(['AllyPlayer', 'Orc']);
-    });
-
-    it('guards null activeConditions from the runtime store', async () => {
-      // || [] + Array.isArray guards: null conditions must not throw; caster is never a target
+    it('selects player creatures whose runtime activeConditions include incapacitated or unconscious; sleep targets win over awake creatures', async () => {
       getCombatContext.mockResolvedValue({
-        creatures: [{ name: 'AllyPlayer', type: 'player' }, caster],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }, { name: 'AllyPlayer', gridX: 6, gridY: 10 }],
+        creatures: [
+          { name: 'AllyIncap', type: 'player' },
+          { name: 'AllyUncon', type: 'player' },
+          { name: 'Orc', type: 'monster' },
+          caster,
+        ],
+        players: [
+          { name: 'TestCaster', gridX: 5, gridY: 10 },
+          { name: 'AllyIncap', gridX: 6, gridY: 10 },
+          { name: 'AllyUncon', gridX: 7, gridY: 10 },
+        ],
         placedItems: [],
       });
       resolveMapPositions.mockResolvedValue(null);
-      getRuntimeValue.mockReturnValue(null);
+      getRuntimeValue.mockImplementation((name) =>
+        name === 'AllyIncap' ? ['incapacitated', 'poisoned'] : ['unconscious']);
 
       const result = await cast();
 
-      expect(result.payload.targets).toEqual(['AllyPlayer']);
+      // both config conditions match in the player branch; the awake monster (Orc) and
+      // the caster are excluded while sleep targets exist
+      expect(result.payload.targets).toEqual(['AllyIncap', 'AllyUncon']);
+      // server-first key pin: exactly the player creatures are read, under the exact runtime key
+      expect(getRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(getRuntimeValue).toHaveBeenCalledWith('AllyIncap', 'activeConditions', campaignName);
+      expect(getRuntimeValue).toHaveBeenCalledWith('AllyUncon', 'activeConditions', campaignName);
+    });
+
+    it('fallback: with no sleep targets anywhere the FULL eligible list is returned (awake players included); null conditions do not throw', async () => {
+      getCombatContext.mockResolvedValue(ctxWithAlly());
+      resolveMapPositions.mockResolvedValue(null);
+
+      // filter miss (awake player + awake monster) → sleepTargets empty → FULL eligible list
+      getRuntimeValue.mockReturnValue(['frightened', 'poisoned']);
+      expect((await cast()).payload.targets).toEqual(['AllyPlayer', 'Orc']);
+
+      // || [] + Array.isArray guards: null conditions must not throw; AllyPlayer still eligible
+      getRuntimeValue.mockReturnValue(null);
+      expect((await cast()).payload.targets).toEqual(['AllyPlayer', 'Orc']);
     });
   });
 
   describe('monster creatures — combatSummary conditions[].key source (no runtime read)', () => {
-    it('selects monsters with incapacitated condition from conditions array', async () => {
+    it('matches conditions[].key case-insensitively; monsters never read the runtime store', async () => {
       getCombatContext.mockResolvedValue({
         creatures: [
           { name: 'Goblin', type: 'monster', conditions: [{ key: 'incapacitated' }] },
-          { name: 'Orc', type: 'monster', conditions: [{ key: 'frightened' }] },
-          caster,
-        ],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        placedItems: [],
-      });
-      resolveMapPositions.mockResolvedValue(null);
-
-      const result = await cast();
-
-      expect(result.payload.targets).toEqual(['Goblin']);
-      expect(getRuntimeValue).not.toHaveBeenCalled(); // monsters never touch the runtime store
-    });
-
-    it('selects monsters with unconscious condition from conditions array', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Goblin', type: 'monster', conditions: [{ key: 'unconscious' }] },
-          { name: 'Orc', type: 'monster', conditions: [{ key: 'frightened' }] },
-          caster,
-        ],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        placedItems: [],
-      });
-      resolveMapPositions.mockResolvedValue(null);
-
-      const result = await cast();
-
-      expect(result.payload.targets).toEqual(['Goblin']);
-    });
-
-    it('matches conditions case-insensitively for monsters', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Goblin', type: 'monster', conditions: [{ key: 'INCAPACITATED' }] },
           { name: 'Orc', type: 'monster', conditions: [{ key: 'Unconscious' }] },
+          { name: 'Zombie', type: 'monster', conditions: [{ key: 'frightened' }] },
           caster,
         ],
         players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
@@ -240,6 +173,7 @@ describe('sleepShakeHandler - target selection filter rules', () => {
       const result = await cast();
 
       expect(result.payload.targets).toEqual(['Goblin', 'Orc']);
+      expect(getRuntimeValue).not.toHaveBeenCalled(); // monsters never touch the runtime store
     });
 
     it('quirk: plain-string monster conditions NEVER match (code expects cond.key) — full fallback', async () => {
@@ -263,7 +197,7 @@ describe('sleepShakeHandler - target selection filter rules', () => {
     });
   });
 
-  describe('modal payload contract (full shape — pending-wiring pins)', () => {
+  describe('modal payload contract (full shape)', () => {
     it('returns the exact full modal result: type, modalName, and complete payload shape', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       resolveMapPositions.mockResolvedValue(null);
@@ -280,8 +214,9 @@ describe('sleepShakeHandler - target selection filter rules', () => {
         featureName: 'Shake Awake',
         automation: { type: 'sleep_shake', range: '5 ft' },
       });
-      // pure-selection guard: writes belong to #1957's handleConfirm lane
+      // pure-selection guard: writes and logs belong to #1957's handleConfirm lane
       expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('featureName is action.name passthrough with "Shake Awake" default', async () => {

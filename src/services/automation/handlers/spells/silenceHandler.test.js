@@ -1,22 +1,24 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Silence automation seam map (verified live 2026-10-16):
-//   handle() is LIVE — registered in automation/index.js as `silence: handleSilence`
-//   (index.js:605). On activation it opens the `silence_target_selection` popup,
-//   which useSpellCastExecutor.js routes to SilenceModal.jsx.
-//   The modal owns target-selection execution (point-model center on first picked
-//   token, outside-radius refusal, per-target activeBuffs grant for Thunder
-//   immunity + VERBAL gate) and is covered by SilenceModal.test.jsx.
-//   The handler's own `handleTargetSelection`/`isSilenceActive` exports are DEAD
-//   code (no production caller, no dynamic dispatch; grep-verified) and pinned
-//   divergent legacy semantics (caster-fixed center, no refusal, no buff grant).
-//   Their former tests were trimmed here; source removal is queued separately.
-// RAW: Silence is cast on self or a point, NO saving throw — this handler never
-// prompts one. Turn-based: expiry rides addExpiration seams (remove_active_buff
-// + clear_silence_zone handled by clearExpirationEffects.js), never a wall-clock
-// timer. G2 D1=B (2026-11-29): the former designed hold now carries the
-// fix#32-Hex backstop clock — authored 'Up to 10 minutes' ⇒ {100,'combat'}.
+// Silence automation seam map (re-verified 2026-12-11):
+//   handle() is LIVE — registered in automation/index.js as `silence: handleSilence`.
+//   On activation it opens the `silence_target_selection` popup, which
+//   useSpellCastExecutor.js routes to SilenceModal.jsx; the modal owns
+//   target-selection execution (point-model center pick, outside-radius refusal,
+//   per-target Thunder immunity + VERBAL gate) — covered by SilenceModal.test.jsx.
+//   The handler's `handleTargetSelection`/`isSilenceActive` exports are DEAD code
+//   (no production caller, grep-verified 2026-12-11) and pin divergent legacy
+//   semantics (caster-fixed center, no refusal, no buff grant); their tests stay
+//   trimmed here, source removal is queued separately.
+//   Expiry backstop clock: authored 'Up to 10 minutes' ⇒ clauseDurationClock ⇒
+//   {rounds: 100, until: 'combat'}. The parser is pinned in zoneDurationClock.test.js
+//   and the combat-class drain seams in concentrationBackstopDrainMatrix.test.js /
+//   expirationQueue.test.js — so only the handler-level addExpiration wiring is
+//   pinned here. Concentration remains the primary ender (untouched).
+// RAW: Silence is cast on self or a point, NO saving throw — handle() never prompts
+// one. Turn-based: expiry rides addExpiration seams (remove_active_buff +
+// clear_silence_zone handled by clearExpirationEffects.js), never a wall-clock timer.
 
 vi.mock('../../common/buffToggle.js', () => ({
     toggleBuff: vi.fn(() => ({ wasActive: false })),
@@ -35,10 +37,6 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }));
 
-vi.mock('../../../ui/logService.js', () => ({
-    addEntry: vi.fn(() => Promise.resolve()),
-}));
-
 // silenceService must stay fully mocked: silenceHandler.js imports these three
 // names at module load even though addSilencedTarget is only reached by the
 // now-trimmed dead lane.
@@ -51,12 +49,8 @@ vi.mock('../../../rules/features/silenceService.js', () => ({
 import { handle } from './silenceHandler.js';
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-// G2 drain-matrix legs: the REAL queue predicates (imports fine; the module is
-// not mocked here — only its expirations.js re-export lane is).
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
-import { addEntry } from '../../../ui/logService.js';
 import { removeSilencedTargets } from '../../../rules/features/silenceService.js';
 
 const campaignName = 'test-campaign';
@@ -102,19 +96,12 @@ describe('silenceHandler', () => {
                 expect(result.payload.automation).toEqual(makeAction().automation);
             });
 
-            it('includes aoeRadius in the payload', async () => {
-                const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+            it('passes aoeRadius through, defaulting to 20 when the automation omits it', async () => {
+                const explicit = await handle(makeAction({ automation: { aoeRadius: 30 } }), makePlayerStats(), campaignName, null);
+                expect(explicit.payload.aoeRadius).toBe(30);
 
-                expect(result.payload.aoeRadius).toBe(20);
-            });
-
-            it('uses custom aoeRadius from automation', async () => {
-                const action = makeAction({ automation: { aoeRadius: 30 } });
-                expect(action.automation.type).toBe('silence');
-
-                const result = await handle(action, makePlayerStats(), campaignName, null);
-
-                expect(result.payload.aoeRadius).toBe(30);
+                const omitted = await handle({ name: 'Silence', automation: { type: 'silence' } }, makePlayerStats(), campaignName, null);
+                expect(omitted.payload.aoeRadius).toBe(20);
             });
 
             it('calls toggleBuff with correct parameters', async () => {
@@ -172,24 +159,14 @@ describe('silenceHandler', () => {
             it('adds expiration to remove the buff and clear silence zone', async () => {
                 await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-                // G2 D1=B fix#32-Hex backstop clock: authored 'Up to 10 minutes'
-                // ⇒ 100 rounds + DERIVED until:'combat' (canonical parser). Exact
-                // raw-arg pin. Concentration stays the primary ender (untouched).
+                // fix#32-Hex backstop clock: authored 'Up to 10 minutes' parsed at
+                // cast time ⇒ 100 rounds + DERIVED until:'combat'. Exact raw-arg
+                // pin at the handler boundary; concentration stays the primary
+                // ender (untouched).
                 expect(addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName: casterName, effects: [
                         { type: 'remove_active_buff', buffName: 'Silence' },
                         { type: 'clear_silence_zone', casterName },
                     ], campaignName, rounds: 100, until: 'combat' });
-
-                // Drain matrix (fix#41/#43): combat class drains at newCombat,
-                // shortRest AND longRest; matures at appliedRound + 100.
-                const row = { target: casterName, effects: [{ type: 'remove_active_buff', buffName: 'Silence' }, { type: 'clear_silence_zone', casterName }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
-                expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-                expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-                expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-                expect(processExpirationList([row], 106, casterName, campaignName, 'Nobody'))
-                    .toEqual({ processed: [row], expiredCount: 0, changed: false });
-                expect(processExpirationList([row], 107, casterName, campaignName, 'Nobody'))
-                    .toEqual({ processed: [], expiredCount: 1, changed: true });
             });
 
             it('builds target list from combat summary including players and creatures', async () => {
@@ -227,10 +204,13 @@ describe('silenceHandler', () => {
                 });
             });
 
-            it('returns empty targets when combat context is null', async () => {
+            it('returns empty targets and null center when combat context is null', async () => {
                 const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
                 expect(result.payload.targets).toHaveLength(0);
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    casterName, 'silenceCenter', null, campaignName,
+                );
             });
         });
 
@@ -240,6 +220,8 @@ describe('silenceHandler', () => {
 
                 const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
                 expect(result.payload.description).toBe('Silence ended');
                 expect(result.payload.automation).toEqual(makeAction().automation);
             });
@@ -260,21 +242,14 @@ describe('silenceHandler', () => {
                 );
             });
 
-            it('calls removeSilencedTargets to get silenced targets', async () => {
-                toggleBuff.mockReturnValue({ wasActive: true });
-
-                await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-                expect(removeSilencedTargets).toHaveBeenCalledWith(casterName, campaignName);
-            });
-
-            it('removes deafened condition from silenced targets', async () => {
+            it('removes the deafened condition from every silenced target', async () => {
                 toggleBuff.mockReturnValue({ wasActive: true });
                 removeSilencedTargets.mockReturnValue(['Goblin', 'WizardGirl']);
                 getRuntimeValue.mockReturnValue(['deafened', 'blinded']);
 
                 await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+                expect(removeSilencedTargets).toHaveBeenCalledWith(casterName, campaignName);
                 expect(setRuntimeValue).toHaveBeenCalledWith(
                     'Goblin', 'activeConditions', ['blinded'], campaignName,
                 );
@@ -283,13 +258,12 @@ describe('silenceHandler', () => {
                 );
             });
 
-            it('does not add expiration or post log when deactivating', async () => {
+            it('does not re-arm the backstop expiration when deactivating', async () => {
                 toggleBuff.mockReturnValue({ wasActive: true });
 
                 await handle(makeAction(), makePlayerStats(), campaignName, null);
 
                 expect(addExpiration).not.toHaveBeenCalled();
-                expect(addEntry).not.toHaveBeenCalled();
             });
         });
     });

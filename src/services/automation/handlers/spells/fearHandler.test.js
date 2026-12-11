@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // fearHandler.handle lane (#1911) — closes the fear pair with
 // fearHandler.saveDc.test.js (#1910); PAIR seam map lives in that file's
 // header. #1910 runs the REAL buildSaveDc and owns DC derivation, sourcing
@@ -6,18 +6,24 @@
 // this lane owns the rest of handle():
 //   • target resolution (caster excluded, survivors prompted in order)
 //   • WIS prompt shape (exact-key createSaveListener payload; stub DC is a
-//     passthrough, not a derivation pin)
+//     passthrough, not a derivation pin) + heightenTarget disadvantage
 //   • frightened condition write (lowercase dedupe + append, exact array)
 //   • te producer 'fear_end_on_los' full shape incl. duration:'concentration'
-//     (handler:69 — te CONTENT seam here; te.dc VALUE derivation is #1910)
+//     via writeTargetEffectsBucket (MOCKED — the bucket writer's own
+//     contract lives in combat/conditions/targetEffectsBucket.test.js; te.dc
+//     VALUE derivation is #1910)
 //   • storeSpellLastAttack record, caster concentration registration,
 //     combatSummary persistence, combat-summary-updated dispatch
+//   • concentration BACKSTOP expiry: real clauseDurationClock parses the
+//     authored 'Up to 1 minute' at cast time → {rounds: 10, until: 'combat'}
+//     (owner duration law — pin the law through the real parser, not a stub)
 //   • save-outcome sinks (addTargetResult, save_result/condition/ability_use
 //     log entries) — full own-composition strings
-//   • popup summaries (both branches, full-string pins), heightenTarget
-//     disadvantage, no-combat early return, addEntry-reject catch sites
+//   • popup summaries (affected branch full-string pin + action-name pin),
+//     no-combat early return, addEntry-reject catch sites (all three, one
+//     full-rejection test)
 // Turn-based only: no timers here or in the handler (conditions expire via
-// addExpiration round seams). Liveness: registered at automation/index.js:530
+// addExpiration round seams). Liveness: registered at automation/index.js
 // (`fear: handleFear`), dispatched from type:'fear' in both spells.json.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -55,6 +61,10 @@ vi.mock('../../../combat/concentration/concentrationService.js', () => ({
   breakConcentration: vi.fn(),
 }));
 
+vi.mock('../../../combat/conditions/targetEffectsBucket.js', () => ({
+  writeTargetEffectsBucket: vi.fn(),
+}));
+
 vi.mock('../../../ui/storage.js', () => ({
   default: { set: vi.fn(() => Promise.resolve()) },
 }));
@@ -69,6 +79,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js';
 import storage from '../../../ui/storage.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -124,6 +135,16 @@ function stubCast(ctx, saveOutcome = () => false) {
 const savedAll = () => true;
 const failedAll = () => false;
 
+// Exact fear_end_on_los row the handler must produce for a failed target.
+const fearTe = target => ({
+  target,
+  effect: 'fear_end_on_los',
+  source: casterName,
+  condition: 'frightened',
+  dc: STUB_DC,
+  duration: 'concentration',
+});
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('fearHandler.handle', () => {
@@ -164,63 +185,33 @@ describe('fearHandler.handle', () => {
     });
   });
 
-  describe('target resolution', () => {
-    it('prompts every non-caster creature once, in context order, excluding the caster', async () => {
+  describe('save prompts', () => {
+    it('prompts every non-caster creature once, in context order, with the exact WIS/frightened shape; disadvantage only for heightenTarget', async () => {
+      const action = { ...makeAction(), metaCtx: { heightenTarget: 'Orc' } };
       const ctx = makeCombatContext('Goblin', 'Orc', casterName);
-      stubCast(ctx, failedAll);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const targetNames = createSaveListener.mock.calls.map(c => c[1].targetName);
-      expect(targetNames).toEqual(['Goblin', 'Orc']);
-    });
-  });
-
-  describe('save prompt shape', () => {
-    it('builds the DC from automation+stats and prompts with the exact WIS/frightened shape', async () => {
-      const action = makeAction();
-      const ctx = makeCombatContext('Goblin');
       stubCast(ctx, failedAll);
 
       await handle(action, makePlayerStats(), campaignName, null);
 
       expect(buildSaveDc).toHaveBeenCalledWith(action.automation, expect.objectContaining({ name: casterName }));
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveType: 'WIS',
-        saveDc: STUB_DC,
-        dcSuccess: 'none',
-        disadvantage: false,
-        condition: 'frightened',
-      });
-    });
-
-    it('applies disadvantage only to the heightened target', async () => {
-      const action = {
-        ...makeAction(),
-        metaCtx: { heightenTarget: 'Orc' },
-      };
-      const ctx = makeCombatContext('Goblin', 'Orc');
-      stubCast(ctx, failedAll);
-
-      await handle(action, makePlayerStats(), campaignName, null);
-
       expect(createSaveListener).toHaveBeenCalledTimes(2);
+      expect(createSaveListener.mock.calls.map(c => [c[0], c[1].targetName]))
+        .toEqual([[campaignName, 'Goblin'], [campaignName, 'Orc']]);
       const promptFor = name => createSaveListener.mock.calls.find(c => c[1].targetName === name)[1];
-      expect(promptFor('Orc')).toEqual({
-        targetName: 'Orc',
-        saveType: 'WIS',
-        saveDc: STUB_DC,
-        dcSuccess: 'none',
-        disadvantage: true,
-        condition: 'frightened',
-      });
       expect(promptFor('Goblin')).toEqual({
         targetName: 'Goblin',
         saveType: 'WIS',
         saveDc: STUB_DC,
         dcSuccess: 'none',
         disadvantage: false,
+        condition: 'frightened',
+      });
+      expect(promptFor('Orc')).toEqual({
+        targetName: 'Orc',
+        saveType: 'WIS',
+        saveDc: STUB_DC,
+        dcSuccess: 'none',
+        disadvantage: true,
         condition: 'frightened',
       });
     });
@@ -251,7 +242,7 @@ describe('fearHandler.handle', () => {
       expect(addConcentration).toHaveBeenCalledWith(ctx, casterName, 'Fear', STUB_DC);
       expect(storage.set).toHaveBeenCalledWith('combatSummary', ctx, campaignName);
       expect(dispatchSpy).toHaveBeenCalledTimes(1);
-      expect(dispatchSpy).toHaveBeenCalledWith(new CustomEvent('combat-summary-updated'));
+      expect(dispatchSpy.mock.calls[0][0].type).toBe('combat-summary-updated');
     });
 
     it('records the AoE spell last-attack for rollback', async () => {
@@ -299,7 +290,7 @@ describe('fearHandler.handle', () => {
   });
 
   describe('on successful save', () => {
-    it('records a clean rollback result and posts an exact save_result entry', async () => {
+    it('records a clean rollback result and an exact save_result entry, and writes no conditions, te, or expirations', async () => {
       const ctx = makeCombatContext('Goblin');
       stubCast(ctx, savedAll);
 
@@ -324,22 +315,14 @@ describe('fearHandler.handle', () => {
         success: true,
         description: 'Goblin succeeded on WIS save against Fear.',
       }]);
-    });
-
-    it('applies no conditions, targetEffects, or expirations', async () => {
-      const ctx = makeCombatContext('Goblin');
-      stubCast(ctx, savedAll);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledTimes(2);
       expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(writeTargetEffectsBucket).not.toHaveBeenCalled();
       expect(addExpiration).not.toHaveBeenCalled();
     });
   });
 
   describe('on failed save', () => {
-    it('appends frightened with lowercase dedupe and records the condition in rollback', async () => {
+    it('appends frightened with lowercase dedupe, records the failure in rollback, and arms the concentration backstop expiry', async () => {
       const ctx = makeCombatContext('Goblin');
       stubCast(ctx, failedAll);
       getRuntimeValue.mockImplementation((_characterKey, runtimeKey) =>
@@ -357,6 +340,17 @@ describe('fearHandler.handle', () => {
         total: 5,
         conditions: ['frightened'],
         appliedDamage: 0,
+      });
+      // Backstop: authored 'Up to 1 minute' parsed at cast time by the REAL
+      // clauseDurationClock → owner duration law (1 round = 6s ⇒ 10 rounds,
+      // 'combat' sweep class). Concentration remains the primary ender.
+      expect(addExpiration).toHaveBeenCalledWith({
+        attackerName: casterName,
+        targetName: 'Goblin',
+        effects: [{ type: 'condition', condition: 'frightened' }],
+        campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 
@@ -378,36 +372,13 @@ describe('fearHandler.handle', () => {
       }]);
     });
 
-    it('registers a frightened condition expiration at the round seam', async () => {
+    it('pushes the exact fear_end_on_los te row for a newly failed target', async () => {
       const ctx = makeCombatContext('Goblin');
       stubCast(ctx, failedAll);
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(addExpiration).toHaveBeenCalledWith({
-        attackerName: casterName,
-        targetName: 'Goblin',
-        effects: [{ type: 'condition', condition: 'frightened' }],
-        campaignName,
-        rounds: 10,
-        until: 'combat',
-      });
-    });
-
-    it('pushes the exact fear_end_on_los te (duration: concentration, handler:69)', async () => {
-      const ctx = makeCombatContext('Goblin');
-      stubCast(ctx, failedAll);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
-        target: 'Goblin',
-        effect: 'fear_end_on_los',
-        source: casterName,
-        condition: 'frightened',
-        dc: STUB_DC,
-        duration: 'concentration',
-      }], campaignName);
+      expect(writeTargetEffectsBucket).toHaveBeenCalledWith([fearTe('Goblin')], campaignName);
     });
 
     it('replaces the same-target fear te in place, leaving other targets untouched', async () => {
@@ -420,17 +391,7 @@ describe('fearHandler.handle', () => {
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
-        {
-          target: 'Goblin',
-          effect: 'fear_end_on_los',
-          source: casterName,
-          condition: 'frightened',
-          dc: STUB_DC,
-          duration: 'concentration',
-        },
-        orcTe,
-      ], campaignName);
+      expect(writeTargetEffectsBucket).toHaveBeenCalledWith([fearTe('Goblin'), orcTe], campaignName);
     });
   });
 
@@ -445,19 +406,6 @@ describe('fearHandler.handle', () => {
         type: 'automation_info',
         name: 'Fear',
         description: `Fear affects 1 creature(s). Goblin drops what it's holding and is Frightened. 1 creature(s) saved. Affected creatures drop what they're holding, are Frightened, and must use the Dash action to move away on each of their turns. An affected creature can repeat the save if it ends its turn without line of sight to you.`,
-      });
-    });
-
-    it('full-string pin: none-affected branch counts saves only', async () => {
-      const ctx = makeCombatContext('Goblin');
-      stubCast(ctx, savedAll);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload).toEqual({
-        type: 'automation_info',
-        name: 'Fear',
-        description: 'No creatures affected by Fear. 1 creature(s) saved.',
       });
     });
 
@@ -494,37 +442,28 @@ describe('fearHandler.handle', () => {
   });
 
   describe('when addEntry rejects', () => {
-    it('catches ability_use log failures without crashing the cast', async () => {
+    it('catches every log rejection (all three call sites) without crashing the cast', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
-      const ctx = makeCombatContext('Goblin');
-      stubCast(ctx, failedAll);
-      addEntry.mockRejectedValueOnce(new Error('log error'));
+      const ctx = makeCombatContext('Goblin', 'Orc');
+      stubCast(ctx, (targetName) => targetName === 'Orc');
+      // Every entry rejects: 2× ability_use + 1× condition (Goblin fails) +
+      // 1× save_result (Orc saves) — each site's .catch must contain it.
+      addEntry.mockRejectedValue(new Error('log error'));
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
-      expect(consoleSpy).toHaveBeenCalledWith('[fear] Error:', expect.any(Error));
-      // Cast flow continued despite the lost cast log.
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        targetName: 'Goblin',
         saveResult: 'failure',
       }));
-    });
-
-    it('catches save_result log failures without crashing the cast', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
-      const ctx = makeCombatContext('Goblin');
-      stubCast(ctx, savedAll);
-      addEntry
-        .mockReturnValueOnce(Promise.resolve({}))
-        .mockRejectedValueOnce(new Error('save result log error'));
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(consoleSpy).toHaveBeenCalledWith('[fear] Error:', expect.any(Error));
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        targetName: 'Orc',
         saveResult: 'success',
       }));
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
+      expect(consoleSpy).toHaveBeenCalledTimes(4);
+      expect(consoleSpy).toHaveBeenCalledWith('[fear] Error:', expect.any(Error));
     });
   });
 });

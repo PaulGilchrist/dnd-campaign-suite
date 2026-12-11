@@ -1,48 +1,32 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
- * sleepShakeHandler.confirm.test.js — #1957 (family quad #1957–#1959, seam map in sleepHandler.test.js header)
+ * sleepShakeHandler.confirm.test.js — #1957 confirm lane:
+ * handleConfirm(action, playerStats, campaignName, _mapName, targetName)
+ * (5-param; every call below passes 5 args).
  *
- * Own lane: sleepShakeHandler.js handleConfirm(action, playerStats, campaignName, _mapName, targetName)
- * — the shake-awake CONFIRM seam (5-param; every call below passes 5 args).
- * Siblings: #1958 sleepShakeHandler.target-selection.test.js owns handle() range/target selection,
- * #1959 sleepShakeHandler.test.js (main) owns handle() press/orchestration. Neither imports handleConfirm.
+ * Seam ownership: sleepShakeHandler.test.js + sleepShakeHandler.target-selection.test.js
+ * own handle() (press/range/target selection); SleepShakeModal.test.jsx owns the modal
+ * wiring and the real-lane end-to-end strip (monster path only). The PLAYER path, the
+ * log-gate asymmetry, and the confirm edge contracts (null target, unresolvable target)
+ * are owned HERE and nowhere else.
  *
- * MECHANISM pinned at source (verified 2026-10-16): AUTO-SUCCESS — no save, no dice, no RNG anywhere
- * in this module (it imports no save/dice code). Shaking is an action that unconditionally strips
- * Incapacitated + Unconscious from the target's runtime 'activeConditions'. This matches RAW
- * (manifest SP-107 expectedBehavior: "someone within 5 feet of it takes an action to shake it out
- * of the spell's effect" — no shake save exists in 5e or 2024).
+ * MECHANISM (RAW): shaking a sleeper awake is an action with AUTO-SUCCESS — no save,
+ * no dice, no RNG (wakeOnDamageShake.js imports none). It strips the
+ * incapacitated/unconscious entries from the target's runtime 'activeConditions'
+ * (PLAIN STRINGS via server-first getRuntimeValue — foreign from handle()'s monster
+ * branch, which reads combatSummary conditions[].key objects) and logs each removal
+ * plus one ability_use row.
  *
- * LANE LIVENESS (flipped honestly 2026-11-29 — Q5-C door WIRED): handleConfirm is LIVE —
- * - SleepShakeModal.jsx imports handleConfirm DIRECTLY (the confirm-fn direct-import
- *   idiom proven app-wide at SecondaryModals.jsx / DragonCompanionModal.jsx) after
- *   calling sleepService.wakeSleepTarget to strip the sleep_staged te first (RAW:
- *   the spell ends early when shaken). There is still NO '<type>_confirm' dispatch
- *   key — the modal is the dispatcher. index.js keeps importing handle only.
- * - The opener chain: CharActions.jsx 'Shake Awake' row (sleep_staged-te gate) →
- *   executeHandler('sleep_shake') → handle() → modalMap 'sleepShake' → mount.
- * - The old "UI-UNREACHABLE today" flag + Manifest SP-107 gap + the §7 "GM-enforced"
- *   residual notes (SaveAttackAoeModal / saveProcessing) were superseded by the owner
- *   ruling 2026-11-29 (Q5 Option C) and refreshed to past tense with this wire-up.
- * Integration pins: modals/shared/SleepShakeModal.test.jsx (unit + raw-arg capture +
- * real-lane end-to-end strip) and CharActions.sleepShakeRow.test.jsx (affordance gate).
- * These suites remain the mechanical spec — auto-success, no save/dice/RNG. handle()
- * itself is untouched here.
+ * PINNED QUIRKS (documented do-not-fix in wakeOnDamageShake.js:11-16):
+ * - Player-path log asymmetry: shakeOutPlayer logs a condition-removed entry for EVERY
+ *   removal condition absent from the filtered result — even ones never present
+ *   (phantom 'Incapacitated'). The monster path logs only conditions actually present.
+ *   Pinned here as a contrast table; do not "fix" silently.
+ * - handleConfirm ignores its action arg entirely: ability name and popup literals are
+ *   the factory defaults; an overridden action.name must NOT leak into any output.
  *
- * SEAM NOTES (pinned where own):
- * - Both confirm branches read the TARGET's runtime 'activeConditions' of PLAIN STRINGS
- *   (server-first getRuntimeValue) — foreign from handle()'s monster branch, which reads
- *   combatSummary creatures[].conditions[].key objects (#1958's shape, not pinned here).
- * - Honest log asymmetry between the two private helpers: shakeOutCreature logs a condition-removed
- *   entry ONLY if it was actually present (hadIncapacitated/hadUnconscious gates), while
- *   shakeOutPlayer logs any of the two NOT in the filtered result — so it phantom-logs
- *   'Incapacitated' when only Unconscious was present. Pinned as-is; do not "fix" silently.
- * - handleConfirm ignores its action arg entirely: ability name and popup literals are hardcoded
- *   'Shake Awake'; an overridden action.name must NOT leak into any output (pinned).
- *   (G12a 2026-11-30: the factory default was unified to the UI truth 'Shake Awake' — these
- *   pins flipped literal-only; the ignore-the-arg STRUCTURE they guard is unchanged.)
- * - No timers in this lane: addEntry calls are fire-and-forget with .catch; assertions use
- *   exact-key pins and call-shape guards only.
+ * No timers in this lane: addEntry calls are fire-and-forget with .catch; assertions
+ * use exact-key pins and call-shape guards only.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -59,13 +43,8 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
-vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-  rangeToFeet: vi.fn(),
-  getDistanceFeet: vi.fn(),
-}));
-
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
-  isWithinRange: vi.fn().mockResolvedValue(true),
+  isWithinRange: vi.fn(),
 }));
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -80,23 +59,12 @@ import { addEntry } from '../../../ui/logService.js';
 const campaignName = 'TestCampaign';
 const mapName = 'test-map';
 
-function makePlayerStats(overrides = {}) {
-  return {
-    name: 'TestCaster',
-    ...overrides,
-  };
-}
+const makeAction = () => ({
+  name: 'Shake Awake',
+  automation: { type: 'sleep_shake', range: '5 ft' },
+});
 
-function makeAction(automation = {}, name = 'Shake Awake') {
-  return {
-    name,
-    automation: {
-      type: 'sleep_shake',
-      range: '5 ft',
-      ...automation,
-    },
-  };
-}
+const makePlayerStats = () => ({ name: 'TestCaster' });
 
 function makeCtx(targetName, targetType) {
   return {
@@ -109,201 +77,163 @@ function makeCtx(targetName, targetType) {
   };
 }
 
-const conditionLogs = (condition) =>
-  addEntry.mock.calls.filter((call) => call[1]?.type === 'condition' && call[1]?.condition === condition);
+const shake = (targetName) =>
+  handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, targetName);
+
+const loggedConditions = () =>
+  addEntry.mock.calls.filter((call) => call[1]?.type === 'condition').map((call) => call[1].condition);
 
 describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  describe('player target (shakeOutPlayer)', () => {
-    it('wakes player: exact activeConditions write, both removal logs, ability_use + popup full strings, single ctx fetch', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-      getRuntimeValue.mockReturnValue(['incapacitated', 'unconscious', 'poisoned']);
+  it('player target: strips both sleep conditions from the runtime store, logs each removal with exact shape + ability_use, returns the popup contract', async () => {
+    getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
+    getRuntimeValue.mockReturnValue(['incapacitated', 'unconscious', 'poisoned']);
 
-      const result = await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'AllyPlayer');
+    const result = await shake('AllyPlayer');
 
-      expect(getCombatContext).toHaveBeenCalledTimes(1);
-      expect(getRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', ['poisoned'], campaignName);
-      expect(conditionLogs('Incapacitated').length).toBe(1);
-      expect(conditionLogs('Unconscious').length).toBe(1);
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'condition',
-          action: 'removed',
-          characterName: 'AllyPlayer',
-          reason: 'Shake Awake (Sleep spell)',
-        }),
-      );
+    expect(getCombatContext).toHaveBeenCalledTimes(1);
+    expect(getRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', ['poisoned'], campaignName);
+    const removalLog = addEntry.mock.calls.find((call) => call[1]?.type === 'condition')?.[1];
+    expect(removalLog).toMatchObject({
+      type: 'condition',
+      action: 'removed',
+      characterName: 'AllyPlayer',
+      reason: 'Shake Awake (Sleep spell)',
+    });
+    expect(loggedConditions().sort()).toEqual(['Incapacitated', 'Unconscious']);
+    expect(addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'TestCaster',
+        abilityName: 'Shake Awake',
+        targetName: 'AllyPlayer',
+        description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
+      }),
+    );
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Shake Awake',
+        description: 'AllyPlayer is no longer affected by Sleep.',
+      },
+    });
+  });
+
+  it.each([
+    {
+      case: 'player, case-insensitive strip + phantom-log asymmetry (pinned)',
+      targetType: 'player',
+      conditions: ['Unconscious', 'Poisoned'],
+      write: ['Poisoned'],
+      logged: ['Incapacitated', 'Unconscious'],
+    },
+    {
+      case: 'monster, both sleep conditions present',
+      targetType: 'monster',
+      conditions: ['incapacitated', 'unconscious', 'poisoned'],
+      write: ['poisoned'],
+      logged: ['Incapacitated', 'Unconscious'],
+    },
+    {
+      case: 'monster, only-present gate: never phantom-logs a condition that was absent',
+      targetType: 'monster',
+      conditions: ['unconscious', 'poisoned'],
+      write: ['poisoned'],
+      logged: ['Unconscious'],
+    },
+  ])('strips sleep conditions and gates removal logs — $case', async ({ targetType, conditions, write, logged }) => {
+    getCombatContext.mockResolvedValue(makeCtx('Target', targetType));
+    getRuntimeValue.mockReturnValue(conditions);
+
+    await shake('Target');
+
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Target', 'activeConditions', write, campaignName);
+    expect(loggedConditions().sort()).toEqual([...logged].sort());
+  });
+
+  it.each([
+    { case: 'player, unrelated conditions only', targetType: 'player', conditions: ['frightened', 'poisoned'] },
+    { case: 'player, empty array', targetType: 'player', conditions: [] },
+    { case: 'player, null conditions', targetType: 'player', conditions: null },
+    { case: 'monster, unrelated conditions only', targetType: 'monster', conditions: ['frightened', 'poisoned'] },
+    { case: 'monster, empty array', targetType: 'monster', conditions: [] },
+  ])('no sleep conditions ($case): zero writes, zero condition logs, popup still returned', async ({ targetType, conditions }) => {
+    getCombatContext.mockResolvedValue(makeCtx('Target', targetType));
+    getRuntimeValue.mockReturnValue(conditions);
+
+    const result = await shake('Target');
+
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(loggedConditions()).toHaveLength(0);
+    expect(result.type).toBe('popup');
+  });
+
+  it('ignores the action arg: a custom action.name never leaks into the ability_use log or the popup', async () => {
+    getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
+    getRuntimeValue.mockReturnValue(['unconscious']);
+
+    const result = await handleConfirm(
+      { name: 'Custom Wake Name', automation: { type: 'sleep_shake' } },
+      makePlayerStats(),
+      campaignName,
+      mapName,
+      'AllyPlayer',
+    );
+
+    expect(addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'ability_use',
+        abilityName: 'Shake Awake',
+        description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
+      }),
+    );
+    expect(result.payload.name).toBe('Shake Awake');
+  });
+
+  it('null or empty targetName: returns null before any combat-context fetch or write', async () => {
+    expect(await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, null)).toBeNull();
+    expect(await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, '')).toBeNull();
+
+    expect(getCombatContext).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  it('unresolvable target (absent from creatures / null ctx / ctx without creatures): no writes, still logs ability_use + success popup', async () => {
+    for (const ctx of [makeCtx('Goblin', 'monster'), null, {}]) {
+      vi.clearAllMocks();
+      getCombatContext.mockResolvedValue(ctx);
+
+      const result = await shake('Ghost');
+
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(loggedConditions()).toHaveLength(0);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Shake Awake',
+          description: 'Ghost is no longer affected by Sleep.',
+        },
+      });
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
           type: 'ability_use',
           characterName: 'TestCaster',
           abilityName: 'Shake Awake',
-          targetName: 'AllyPlayer',
-          description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
+          targetName: 'Ghost',
         }),
       );
-      expect(result.type).toBe('popup');
-      expect(result.payload.name).toBe('Shake Awake');
-      expect(result.payload.description).toBe('AllyPlayer is no longer affected by Sleep.');
-    });
-
-    it('no sleep conditions present: zero write, zero condition logs, popup still returned', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-      getRuntimeValue.mockReturnValue(['frightened', 'poisoned']);
-
-      const result = await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'AllyPlayer');
-
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(conditionLogs('Incapacitated').length).toBe(0);
-      expect(conditionLogs('Unconscious').length).toBe(0);
-      expect(result.type).toBe('popup');
-    });
-
-    it('matching is case-insensitive: uppercase "Unconscious" is stripped from the write', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-      getRuntimeValue.mockReturnValue(['Unconscious', 'Poisoned']);
-
-      await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'AllyPlayer');
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', ['Poisoned'], campaignName);
-    });
-
-    it('PLAYER-PATH LOG ASYMMETRY (pinned defect): logs Incapacitated removal even when only Unconscious was present', async () => {
-      // shakeOutPlayer logs every one of the two NOT found in the filtered result — unlike
-      // shakeOutCreature (monster path below) it never checks what was originally present.
-      getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-      getRuntimeValue.mockReturnValue(['unconscious', 'poisoned']);
-
-      await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'AllyPlayer');
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', ['poisoned'], campaignName);
-      expect(conditionLogs('Incapacitated').length).toBe(1);
-      expect(conditionLogs('Unconscious').length).toBe(1);
-    });
-
-    it('empty and null conditions: zero write, popup still returned', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-
-      for (const conditions of [[], null]) {
-        vi.clearAllMocks();
-        getRuntimeValue.mockReturnValue(conditions);
-
-        const result = await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'AllyPlayer');
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(result.type).toBe('popup');
-      }
-    });
-
-    it('action arg is ignored: overridden action.name never leaks into ability_use log or popup literals', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-      getRuntimeValue.mockReturnValue(['unconscious']);
-
-      const result = await handleConfirm(makeAction({}, 'Custom Wake Name'), makePlayerStats(), campaignName, mapName, 'AllyPlayer');
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          abilityName: 'Shake Awake',
-          description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
-        }),
-      );
-      expect(result.payload.name).toBe('Shake Awake');
-    });
-  });
-
-  describe('monster target (shakeOutCreature)', () => {
-    it('wakes monster: exact runtime-key write and both condition-removed logs', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('Goblin', 'monster'));
-      getRuntimeValue.mockReturnValue(['incapacitated', 'unconscious', 'poisoned']);
-
-      const result = await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'Goblin');
-
-      expect(getRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['poisoned'], campaignName);
-      expect(conditionLogs('Incapacitated').length).toBe(1);
-      expect(conditionLogs('Unconscious').length).toBe(1);
-      expect(conditionLogs('Incapacitated')[0][1]).toMatchObject({
-        type: 'condition',
-        action: 'removed',
-        characterName: 'Goblin',
-        reason: 'Shake Awake (Sleep spell)',
-      });
-      expect(result.type).toBe('popup');
-    });
-
-    it('MONSTER-PATH LOG GATE (contrast to player asymmetry): logs only conditions actually present', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('Goblin', 'monster'));
-      getRuntimeValue.mockReturnValue(['unconscious', 'poisoned']);
-
-      await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'Goblin');
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['poisoned'], campaignName);
-      expect(conditionLogs('Incapacitated').length).toBe(0);
-      expect(conditionLogs('Unconscious').length).toBe(1);
-    });
-
-    it('no sleep conditions and empty conditions on monster: zero writes, popup still returned', async () => {
-      getCombatContext.mockResolvedValue(makeCtx('Goblin', 'monster'));
-
-      for (const conditions of [['frightened', 'poisoned'], []]) {
-        vi.clearAllMocks();
-        getRuntimeValue.mockReturnValue(conditions);
-
-        const result = await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'Goblin');
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(result.type).toBe('popup');
-      }
-    });
-  });
-
-  describe('edge cases', () => {
-    it('null or empty targetName: returns null before any combat-context fetch', async () => {
-      expect(await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, null)).toBeNull();
-      expect(await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, '')).toBeNull();
-
-      expect(getCombatContext).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('target not resolvable (absent creature / null ctx / ctx without creatures): no writes, success popup + ability_use still emitted', async () => {
-      const contexts = [
-        makeCtx('Goblin', 'monster'), // Goblin absent — lookup miss
-        null,
-        {},
-      ];
-
-      for (const ctx of contexts) {
-        vi.clearAllMocks();
-        getCombatContext.mockResolvedValue(ctx);
-
-        const result = await handleConfirm(makeAction(), makePlayerStats(), campaignName, mapName, 'Ghost');
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(conditionLogs('Incapacitated').length).toBe(0);
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('Ghost is no longer affected by Sleep.');
-        expect(addEntry).toHaveBeenCalledWith(
-          campaignName,
-          expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'TestCaster',
-            abilityName: 'Shake Awake',
-            targetName: 'Ghost',
-          }),
-        );
-      }
-    });
+    }
   });
 });
