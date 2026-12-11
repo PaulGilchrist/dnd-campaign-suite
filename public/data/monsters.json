@@ -789,7 +789,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the aboleth can expend a use to take one of the following actions. The aboleth regains all expended uses at the start of each of its turns. In its lair the aboleth has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the aboleth can expend a use to take one of the following actions. The aboleth regains all expended uses at the start of each of its turns. In its lair the aboleth has 4 uses."
       },
       {
         "name": "Lash",
@@ -1157,7 +1157,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Cloud of Insects",
@@ -1211,7 +1211,7 @@
           "radius_ft": 15,
           "no_save": true,
           "effect_key": "lair_darkness",
-          "advisory": "No saving throw (canonical darkness lair action). Darkvision blocking and light-spell overlap — dispel only by 2nd-level+ light — GM-enforced (no light model in this engine)."
+          "advisory": "No saving throw (canonical darkness lair action). Darkvision blocking and light-spell overlap — dispel only by 2nd-level+ light — GM-enforced."
         },
         "duration": "until dismissed or used again (advisory)"
       }
@@ -1540,12 +1540,12 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Cloaked Flight",
         "advisory": "invisibility",
-        "description": "The dragon uses Spellcasting to cast <em>Invisibility</em> on itself, and it can fly up to half its Fly Speed (movement advisory — GM moves the token; no movement-distance producer; invisibility GM-enforced, CLA-325). The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Invisibility</em> on itself, and it can fly up to half its Fly Speed (GM moves the token; invisibility is GM-enforced). The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Sonic Boom",
@@ -1576,7 +1576,7 @@
           "ability": "Strength",
           "dc": 10,
           "ends": "buried",
-          "advisory": "DC 10 Strength check (action) ends the buried state on a success — GM-enforced (no rescue-engine consumer)."
+          "advisory": "DC 10 Strength check (action) ends the buried state on a success — GM-enforced."
         }
       },
       {
@@ -1590,7 +1590,7 @@
           "radius_ft": 20,
           "effect_key": "lair_sand_cloud",
           "repeat_save": true,
-          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save (DC stamped on condition meta) for PCs is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced (no NPC turn-end zone-save consumer)."
+          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — the PC repeat save is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced."
         },
         "duration": "blinded 1 minute (repeat save ends early; advisory)"
       },
@@ -1738,7 +1738,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Blazing Light",
@@ -1747,16 +1747,16 @@
         "range": "120 ft.",
         "damage_dice_primary": "2d6",
         "damage_type_primary": "Fire",
-        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em>: Ranged Spell Attack: +8 to hit. Hit: 2d6 Fire damage per ray (single ray resolves per click — multi-ray advisory, GM clicks again per ray)."
+        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em>: Ranged Spell Attack: +8 to hit. Hit: 2d6 Fire damage per ray."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       },
       {
         "name": "Scorching Sands",
-        "description": "Dexterity Saving Throw: DC 16, one creature the dragon can see within 120 feet. <strong>Failure:</strong> 27 (6d8) Fire damage, and the target's Speed is halved until the end of its next turn (speed_half te, halves Speed on the affected sheet until the end of the target's next turn). Failure or Success: The dragon can't take this action again until the start of its next turn.",
+        "description": "Dexterity Saving Throw: DC 16, one creature the dragon can see within 120 feet. <strong>Failure:</strong> 27 (6d8) Fire damage, and the target's Speed is halved until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
         "save_dc": 16,
         "save_type": "Dexterity",
         "dc_success": "none",
@@ -1772,7 +1772,7 @@
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
-        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced — no flame/gas consumer)."
+        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced)."
       },
       {
         "name": "Sand Cloud",
@@ -1785,7 +1785,7 @@
           "radius_ft": 20,
           "effect_key": "lair_sand_cloud",
           "repeat_save": true,
-          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save (DC stamped on condition meta) for PCs is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced (no NPC turn-end zone-save consumer)."
+          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — the PC repeat save is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced."
         },
         "duration": "blinded 1 minute (repeat save ends early; advisory)"
       }
@@ -1919,7 +1919,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Guiding Light",
@@ -1928,16 +1928,16 @@
         "range": "120 ft.",
         "damage_dice_primary": "5d6",
         "damage_type_primary": "Radiant",
-        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 2 version): Ranged Spell Attack: +10 to hit. Hit: 5d6 Radiant damage (the granted-advantage-on-next-attack rider has no monster-spell consumer — GM-enforced, CLA-325)."
+        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 2 version): Ranged Spell Attack: +10 to hit. Hit: 5d6 Radiant damage (the granted-advantage-on-next-attack rider is GM-enforced)."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       },
       {
         "name": "Thunderclap",
-        "description": "Constitution Saving Throw: DC 17, each creature in a 20-foot-radius <strong>Sphere</strong> centered on a point the dragon can see within 90 feet (sphere selection advisory — GM positions the point; no range-gate consumer). <strong>Failure:</strong> 10 (3d6) Thunder damage, and the target has the <strong>Deafened</strong> condition until the end of its next turn.",
+        "description": "Constitution Saving Throw: DC 17, each creature in a 20-foot-radius <strong>Sphere</strong> centered on a point the dragon can see within 90 feet (GM positions the point). <strong>Failure:</strong> 10 (3d6) Thunder damage, and the target has the <strong>Deafened</strong> condition until the end of its next turn.",
         "save_dc": 17,
         "save_type": "Constitution",
         "dc_success": "none",
@@ -1955,7 +1955,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced (no obscurement model in this engine). Persists until initiative count 20 on the next round."
+          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced. Persists until initiative count 20 on the next round."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -2095,17 +2095,17 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Giggling Magic",
-        "description": "Charisma Saving Throw: DC 17, one creature the dragon can see within 90 feet. <strong>Failure:</strong> 24 (7d6) Psychic damage; no effect on a successful save. Until the end of its next turn, the target rolls 1d6 whenever it makes an ability check or attack roll and subtracts the number rolled from the <strong>D20 Test</strong> (giggling_magic_debuff te, subtract-die rider enforced at roll time on attack rolls and ability checks). The dragon can't take this action again until the start of its next turn.",
+        "description": "Charisma Saving Throw: DC 17, one creature the dragon can see within 90 feet. <strong>Failure:</strong> 24 (7d6) Psychic damage; no effect on a successful save. Until the end of its next turn, the target rolls 1d6 whenever it makes an ability check or attack roll and subtracts the number rolled from the <strong>D20 Test</strong>. The dragon can't take this action again until the start of its next turn.",
         "save_dc": 17,
         "save_type": "Charisma",
         "dc_success": "none",
         "damage_dice_primary": "7d6",
         "damage_type_primary": "Psychic",
-        "save_effect": "24 (7d6) Psychic damage. Until the end of its next turn, the target rolls 1d6 whenever it makes an ability check or attack roll and subtracts the number rolled from the D20 Test (giggling_magic_debuff te until the end of the target's next turn)"
+        "save_effect": "24 (7d6) Psychic damage. Until the end of its next turn, the target rolls 1d6 whenever it makes an ability check or attack roll and subtracts the number rolled from the D20 Test"
       },
       {
         "name": "Mind Jolt",
@@ -2120,7 +2120,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -2138,13 +2138,13 @@
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "none",
-        "save_effect": "Failure: The target sinks into the mud and becomes restrained until freed by a DC 15 Strength check action. Moving 1 foot in the mud costs 2 feet of movement — GM-enforced (no movement-cost consumer). On initiative count 20 the next round, the mud hardens, and the Strength DC to work free increases to 20 — GM-enforced (no initiative-20 lair seam). Success: unaffected. This effect deals no damage.",
+        "save_effect": "Failure: The target sinks into the mud and becomes restrained until freed by a DC 15 Strength check action. Moving 1 foot in the mud costs 2 feet of movement — GM-enforced. On initiative count 20 the next round, the mud hardens, and the Strength DC to work free increases to 20 — GM-enforced. Success: unaffected. This effect deals no damage.",
         "zone": {
           "radius_ft": 10,
           "effect_key": "lair_mud",
           "repeat_save": false,
           "noun": "mud",
-          "advisory": "Canonical shape is a 10-foot-square area — modeled as a 10-ft radius picker (square→radius approximation; GM positions the area). Restrained until freed by a DC 15 Strength check action — GM-enforced (no rescue-engine consumer). Moving 1 foot costs 2 feet of movement — GM-enforced (no movement-cost consumer). Mud hardens at initiative count 20 next round (Strength DC rises to 20) — GM-enforced (no initiative-20 lair seam)."
+          "advisory": "Canonical shape is a 10-foot-square area — GM positions the area. Restrained until freed by a DC 15 Strength check action — GM-enforced. Moving 1 foot costs 2 feet of movement — GM-enforced. Mud hardens at initiative count 20 next round (Strength DC rises to 20) — GM-enforced."
         },
         "duration": "until the dragon uses this lair action again or dies; mud hardens at initiative count 20 next round (advisory)"
       }
@@ -2279,11 +2279,11 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Banish",
-        "description": "Charisma Saving Throw: DC 21, one creature the dragon can see within 120 feet. <strong>Failure:</strong> 10 (3d6) Force damage, and the target has the <strong>Incapacitated</strong> condition and is transported to a harmless demiplane until the start of the dragon's next turn (banished_demiplane te granted on a failed save), at which point it reappears in an unoccupied space of the dragon's choice within 120 feet of the dragon (reappearance placement GM-enforced). No damage or effect on a successful save. Failure or Success: The dragon can't take this action again until the start of its next turn.",
+        "description": "Charisma Saving Throw: DC 21, one creature the dragon can see within 120 feet. <strong>Failure:</strong> 10 (3d6) Force damage, and the target has the <strong>Incapacitated</strong> condition and is transported to a harmless demiplane until the start of the dragon's next turn, at which point it reappears in an unoccupied space of the dragon's choice within 120 feet of the dragon (reappearance placement GM-enforced). No damage or effect on a successful save. Failure or Success: The dragon can't take this action again until the start of its next turn.",
         "save_dc": 21,
         "save_type": "Charisma",
         "dc_success": "none",
@@ -2298,12 +2298,12 @@
         "range": "120 ft.",
         "damage_dice_primary": "5d6",
         "damage_type_primary": "Radiant",
-        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 2 version): Ranged Spell Attack: +13 to hit. Hit: 5d6 Radiant damage (the granted-advantage-on-next-attack rider has no monster-spell consumer — GM-enforced, CLA-325)."
+        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 2 version): Ranged Spell Attack: +13 to hit. Hit: 5d6 Radiant damage (the granted-advantage-on-next-attack rider is GM-enforced)."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -2318,7 +2318,7 @@
         "save_dc": 15,
         "save_type": "Charisma",
         "dc_success": "none",
-        "save_effect": "The target is banished to a dream plane until the effect ends on initiative count 20 on the next round (lair_dream_plane te granted on a failed save). To escape, the target must use its action to make a Charisma check contested by the dragon's — escape contest, initiative-20 expiry, and reappearance placement are GM-enforced (no initiative lair seam).",
+        "save_effect": "The target is banished to a dream plane until the effect ends on initiative count 20 on the next round. To escape, the target must use its action to make a Charisma check contested by the dragon's — escape contest, initiative-20 expiry, and reappearance placement are GM-enforced.",
         "duration": "until initiative count 20 on the next round (contested Charisma check to escape early — GM-enforced)"
       }
     ],
@@ -2445,7 +2445,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Mind Invasion",
@@ -2459,7 +2459,7 @@
       },
       {
         "name": "Noxious Miasma",
-        "description": "Constitution Saving Throw: DC 17, each creature in a 20-foot-radius <strong>Sphere</strong> centered on a point the dragon can see within 90 feet. <strong>Failure:</strong> 7 (2d6) Poison damage, and the target takes a −2 penalty to AC until the end of its next turn (ac_penalty te, MA-0115). No effect on a successful save. Failure or Success: The dragon can't take this action again until the start of its next turn.",
+        "description": "Constitution Saving Throw: DC 17, each creature in a 20-foot-radius <strong>Sphere</strong> centered on a point the dragon can see within 90 feet. <strong>Failure:</strong> 7 (2d6) Poison damage, and the target takes a −2 penalty to AC until the end of its next turn. No effect on a successful save. Failure or Success: The dragon can't take this action again until the start of its next turn.",
         "save_dc": 17,
         "save_type": "Constitution",
         "dc_success": "none",
@@ -2470,13 +2470,13 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
       {
         "name": "Grasping Roots",
-        "description": "Grasping roots and vines erupt in a 20-foot radius centered on a point on the ground that the dragon can see within 120 feet of it. That area becomes difficult terrain, and each creature there must succeed on a DC 15 Strength saving throw or be restrained by the roots and vines. A creature can be freed if it or another creature takes an action to make a DC 15 Strength check and succeeds. The roots and vines wilt away when the dragon uses this lair action again or when the dragon dies. Difficult terrain is GM-enforced (no zone/movement-cost consumer); the DC 15 Strength action to break free and the wilt-when-reused/on-death expiry are GM-enforced (no rescue-engine or lair-cadence consumer).",
+        "description": "Grasping roots and vines erupt in a 20-foot radius centered on a point on the ground that the dragon can see within 120 feet of it. That area becomes difficult terrain, and each creature there must succeed on a DC 15 Strength saving throw or be restrained by the roots and vines. A creature can be freed if it or another creature takes an action to make a DC 15 Strength check and succeeds. The roots and vines wilt away when the dragon uses this lair action again or when the dragon dies. Difficult terrain is GM-enforced; the DC 15 Strength action to break free and the wilt-when-reused/on-death expiry are GM-enforced.",
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
@@ -2484,7 +2484,7 @@
       },
       {
         "name": "Wall of Thorns",
-        "description": "A wall of tangled brush bristling with thorns springs into existence on a solid surface within 120 feet of the dragon. The wall is up to 60 feet long, 10 feet high, and 5 feet thick, and it blocks line of sight. When the wall appears, each creature in its area must make a DC 15 Dexterity saving throw. A creature that fails the save takes 18 (4d8) piercing damage and is pushed 5 feet out of the wall's space, appearing on whichever side of the wall it wants. A creature can move through the wall, albeit slowly and painfully. For every 1 foot a creature travels through the wall, it must spend 4 feet of movement. Furthermore, a creature in the wall's space must make a DC 15 Dexterity saving throw once each round it's in contact with the wall, taking 18 (4d8) piercing damage on a failed save, or half as much damage on a successful one. Each 10-foot section of wall has AC 5, 15 hit points, vulnerability to fire damage, resistance to bludgeoning and piercing damage, and immunity to psychic damage. The wall sinks back into the ground when the dragon uses this lair action again or when the dragon dies. The recurring once-each-round contact-save cadence, the exact 5-foot push out of the wall's space (the MA-0079 push-marker parse expects a \"pushed up to N feet\" clause), the wall object stats (AC 5, 15 hit points per 10-foot section, vulnerability to fire, resistance to bludgeoning and piercing, immunity to psychic), the 4-feet-of-movement-per-1-foot cost, and the sinks-back-when-reused/on-death expiry are GM-enforced (no zone/object/movement-cost/lair-cadence consumer).",
+        "description": "A wall of tangled brush bristling with thorns springs into existence on a solid surface within 120 feet of the dragon. The wall is up to 60 feet long, 10 feet high, and 5 feet thick, and it blocks line of sight. When the wall appears, each creature in its area must make a DC 15 Dexterity saving throw. A creature that fails the save takes 18 (4d8) piercing damage and is pushed 5 feet out of the wall's space, appearing on whichever side of the wall it wants. A creature can move through the wall, albeit slowly and painfully. For every 1 foot a creature travels through the wall, it must spend 4 feet of movement. Furthermore, a creature in the wall's space must make a DC 15 Dexterity saving throw once each round it's in contact with the wall, taking 18 (4d8) piercing damage on a failed save, or half as much damage on a successful one. Each 10-foot section of wall has AC 5, 15 hit points, vulnerability to fire damage, resistance to bludgeoning and piercing damage, and immunity to psychic damage. The wall sinks back into the ground when the dragon uses this lair action again or when the dragon dies. The recurring once-each-round contact-save cadence, the exact 5-foot push out of the wall's space, the wall object stats (AC 5, 15 hit points per 10-foot section, vulnerability to fire, resistance to bludgeoning and piercing, immunity to psychic), the 4-feet-of-movement-per-1-foot cost, and the sinks-back-when-reused/on-death expiry are GM-enforced.",
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "half",
@@ -2494,7 +2494,7 @@
       },
       {
         "name": "Fog Charm",
-        "description": "Magical fog billows around one creature the dragon can see within 120 feet of it. The creature must succeed on a DC 15 Wisdom saving throw or be charmed by the dragon until initiative count 20 on the next round. The \"until initiative count 20 on the next round\" expiry is GM-enforced (no initiative lair seam — the charmed condition persists until manually cleared); the fog is not modeled as a zone/obscurement effect (no zone consumer).",
+        "description": "Magical fog billows around one creature the dragon can see within 120 feet of it. The creature must succeed on a DC 15 Wisdom saving throw or be charmed by the dragon until initiative count 20 on the next round. The \"until initiative count 20 on the next round\" expiry is GM-enforced (the charmed condition persists until manually cleared); the fog is not a zone/obscurement effect.",
         "save_dc": 15,
         "save_type": "Wisdom",
         "dc_success": "none",
@@ -2617,11 +2617,11 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Commanding Presence",
-        "description": "The dragon uses Spellcasting to cast <em>Command</em> (level 2 version). One creature it can see within 60 feet must succeed on a DC 20 Wisdom saving throw or obey a one-word command on its next turn (the target is charmed — command word, movement, and compliance are GM-enforced, no command-control subsystem consumer; charmed is the mechanical marker). No damage — a successful save has no effect. The level 2 version can affect a second creature within 30 feet of the first (advisory — no multi-target producer at the save leg; GM adjudicates the extra target). The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Spellcasting to cast <em>Command</em> (level 2 version). One creature it can see within 60 feet must succeed on a DC 20 Wisdom saving throw or obey a one-word command on its next turn (the target is charmed — command word, movement, and compliance are GM-enforced). No damage — a successful save has no effect. The level 2 version can affect a second creature within 30 feet of the first (GM adjudicates the extra target). The dragon can't take this action again until the start of its next turn.",
         "save_dc": 20,
         "save_type": "Wisdom",
         "dc_success": "none",
@@ -2634,12 +2634,12 @@
         "range": "120 ft.",
         "damage_dice_primary": "2d6",
         "damage_type_primary": "Fire",
-        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em>: Ranged Spell Attack: +12 to hit (Spellcasting spell attack bonus). Hit: 2d6 Fire damage per ray, nothing on a miss (single ray resolves per click — multi-ray extra-ray targeting is advisory, GM-enforced for monsters; three rays per spells.json). The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em>: Ranged Spell Attack: +12 to hit (Spellcasting spell attack bonus). Hit: 2d6 Fire damage per ray, nothing on a miss (three rays; extra-ray targeting is GM-enforced). The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -2654,7 +2654,7 @@
       },
       {
         "name": "Tremor",
-        "description": "A tremor shakes the lair in a 60-foot radius around the dragon. Each creature other than the dragon on the ground in that area must succeed on a DC 15 Dexterity saving throw or be knocked prone. The dragon and flying creatures are excluded from the area (ground/flight gate is GM-enforced — no ground-state consumer).",
+        "description": "A tremor shakes the lair in a 60-foot radius around the dragon. Each creature other than the dragon on the ground in that area must succeed on a DC 15 Dexterity saving throw or be knocked prone. The dragon and flying creatures are excluded from the area (ground/flight gate is GM-enforced).",
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "none",
@@ -2671,7 +2671,7 @@
           "radius_ft": 20,
           "effect_key": "lair_volcanic_gas",
           "repeat_save": true,
-          "advisory": "Poisoned lasts until the end of the target's turn (GM clears the poisoned/incapacitated markers — no end-of-turn condition-expiry registrant for these rows); the RAW turn-start repeat save and the cloud-until-initiative-count-20 cadence are GM-enforced (no turn-start zone-save consumer for lair clouds and no initiative-20 lair seam in this engine)."
+          "advisory": "Poisoned lasts until the end of the target's turn (GM clears the poisoned/incapacitated markers); the RAW turn-start repeat save and the cloud-until-initiative-count-20 cadence are GM-enforced."
         },
         "duration": "poisoned until end of turn (incapacitated while poisoned; repeat save ends early; advisory)"
       }
@@ -2799,11 +2799,11 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Chill",
-        "description": "The dragon uses Spellcasting to cast <em>Hold Monster</em>. One creature it can see within 90 feet must succeed on a DC 19 Wisdom saving throw or be paralyzed (range 90 ft advisory — the target is paralyzed — concentration and duration are GM-enforced for monsters, no concentration-control subsystem consumer; paralyzed is the mechanical marker). No damage — a successful save has no effect. The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Spellcasting to cast <em>Hold Monster</em>. One creature it can see within 90 feet must succeed on a DC 19 Wisdom saving throw or be paralyzed (concentration and duration are GM-enforced). No damage — a successful save has no effect. The dragon can't take this action again until the start of its next turn.",
         "save_dc": 19,
         "save_type": "Wisdom",
         "dc_success": "none",
@@ -2821,7 +2821,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -2838,7 +2838,7 @@
         "damage_dice_primary": "1d10",
         "damage_type_primary": "Cold",
         "dc_success": "half",
-        "save_effect": "Failure: 5 (1d10) cold damage. Success: half damage. Gas/vapor dispersal and flame extinguishing clauses are GM-enforced (no gas/flame consumer)."
+        "save_effect": "Failure: 5 (1d10) cold damage. Success: half damage. Gas/vapor dispersal and flame extinguishing clauses are GM-enforced."
       }
     ],
     "environments": [
@@ -2953,7 +2953,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Freezing Burst",
@@ -2966,7 +2966,7 @@
       },
       {
         "name": "Frightful Presence",
-        "description": "The dragon casts *Fear*, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 14). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 14 Charisma saving throw or become Frightened for 1 minute. 120-ft selection advisory — single armed target resolves; GM picks targets (no zone consumer). A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon casts *Fear*, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 14). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 14 Charisma saving throw or become Frightened for 1 minute. The GM picks targets. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.",
         "save_dc": 14,
         "save_type": "Charisma",
         "dc_success": "none",
@@ -2985,7 +2985,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -3299,7 +3299,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Cloud of Insects",
@@ -3312,7 +3312,7 @@
       },
       {
         "name": "Frightful Presence",
-        "description": "The dragon uses Spellcasting to cast <em>Fear</em>, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 21 Wisdom saving throw or become Frightened for 1 minute. 120-ft selection advisory — single armed target resolves; GM picks targets (no zone consumer). A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Spellcasting to cast <em>Fear</em>, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 21 Wisdom saving throw or become Frightened for 1 minute. The GM picks targets. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.",
         "save_dc": 21,
         "save_type": "Wisdom",
         "dc_success": "none",
@@ -3331,7 +3331,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -3484,12 +3484,12 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Cloaked Flight",
         "advisory": "invisibility",
-        "description": "The dragon uses Spellcasting to cast <em>Invisibility</em> on itself, and it can fly up to half its Fly Speed (movement advisory — GM moves the token; no movement-distance producer; invisibility GM-enforced, CLA-325). The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Invisibility</em> on itself, and it can fly up to half its Fly Speed (GM moves the token; invisibility is GM-enforced). The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Sonic Boom",
@@ -3499,7 +3499,7 @@
         "damage_type_primary": "Thunder",
         "dc_success": "half",
         "save_effect": "Failure: 4d8 Thunder damage. Success: Half damage.",
-        "description": "The dragon uses Spellcasting to cast <em>Shatter</em> (level 3 version). 10-ft-radius sphere selection advisory — GM positions the center; no range-gate consumer. The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Shatter</em> (level 3 version). GM positions the center. The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Tail Swipe",
@@ -3510,7 +3510,7 @@
     "lair_actions": [
       {
         "name": "Ceiling Collapse",
-        "description": "Part of the ceiling collapses above one creature that the dragon can see within 120 feet of it. The creature must succeed on a DC 15 Dexterity saving throw or take 10 (3d6) bludgeoning damage and be knocked prone and buried. The buried target is restrained and unable to breathe or stand up. A creature can take an action to make a DC 10 Strength check, ending the buried state on a success. The buried state and the DC 10 Strength check to end it are GM-enforced (no buried-state or rescue-engine consumer).",
+        "description": "Part of the ceiling collapses above one creature that the dragon can see within 120 feet of it. The creature must succeed on a DC 15 Dexterity saving throw or take 10 (3d6) bludgeoning damage and be knocked prone and buried. The buried target is restrained and unable to breathe or stand up. A creature can take an action to make a DC 10 Strength check, ending the buried state on a success. The buried state and the DC 10 Strength check to end it are GM-enforced.",
         "save_dc": 15,
         "save_type": "Dexterity",
         "damage_dice_primary": "3d6",
@@ -3521,7 +3521,7 @@
           "ability": "Strength",
           "dc": 10,
           "ends": "buried",
-          "advisory": "DC 10 Strength check (action) ends the buried state on a success — GM-enforced (no rescue-engine consumer)."
+          "advisory": "DC 10 Strength check (action) ends the buried state on a success — GM-enforced."
         }
       },
       {
@@ -3535,7 +3535,7 @@
           "radius_ft": 20,
           "effect_key": "lair_sand_cloud",
           "repeat_save": true,
-          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save (DC stamped on condition meta) for PCs is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced (no NPC turn-end zone-save consumer)."
+          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — the PC repeat save is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced."
         },
         "duration": "blinded 1 minute (repeat save ends early; advisory)"
       },
@@ -3682,7 +3682,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Blazing Light",
@@ -3691,12 +3691,12 @@
         "range": "120 ft.",
         "damage_dice_primary": "2d6",
         "damage_type_primary": "Fire",
-        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em> (level 3 version): Ranged Spell Attack: +12 to hit. Hit: 2d6 Fire damage per ray (single ray resolves per click — multi-ray advisory, GM clicks again per ray)."
+        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em> (level 3 version): Ranged Spell Attack: +12 to hit. Hit: 2d6 Fire damage per ray."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       },
       {
         "name": "Scorching Sands",
@@ -3716,7 +3716,7 @@
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
-        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced — no flame/gas consumer)."
+        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced)."
       },
       {
         "name": "Sand Cloud",
@@ -3729,7 +3729,7 @@
           "radius_ft": 20,
           "effect_key": "lair_sand_cloud",
           "repeat_save": true,
-          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save (DC stamped on condition meta) for PCs is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced (no NPC turn-end zone-save consumer)."
+          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — the PC repeat save is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced."
         },
         "duration": "blinded 1 minute (repeat save ends early; advisory)"
       }
@@ -3862,7 +3862,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Guiding Light",
@@ -3871,12 +3871,12 @@
         "range": "120 ft.",
         "damage_dice_primary": "5d6",
         "damage_type_primary": "Radiant",
-        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 2 version): Ranged Spell Attack: +14 to hit. Hit: 5d6 Radiant damage (the granted-advantage-on-next-attack rider has no monster-spell consumer — GM-enforced, CLA-325)."
+        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 2 version): Ranged Spell Attack: +14 to hit. Hit: 5d6 Radiant damage (the granted-advantage-on-next-attack rider is GM-enforced)."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       },
       {
         "name": "Thunderclap",
@@ -3898,7 +3898,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced (no obscurement model in this engine). Persists until initiative count 20 on the next round."
+          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced. Persists until initiative count 20 on the next round."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -4037,7 +4037,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Giggling Magic",
@@ -4047,7 +4047,7 @@
         "dc_success": "none",
         "damage_dice_primary": "9d6",
         "damage_type_primary": "Psychic",
-        "save_effect": "Failure: 31 (9d6) Psychic damage. Until the end of its next turn, the target rolls 1d8 whenever it makes an ability check or attack roll and subtracts the number rolled from the D20 Test (giggling_magic_debuff te until the end of the target's next turn). Success: no damage and no debuff."
+        "save_effect": "Failure: 31 (9d6) Psychic damage. Until the end of its next turn, the target rolls 1d8 whenever it makes an ability check or attack roll and subtracts the number rolled from the D20 Test. Success: no damage and no debuff."
       },
       {
         "name": "Mind Jolt",
@@ -4062,7 +4062,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -4074,7 +4074,7 @@
           "no_save": true,
           "noun": "stone spikes",
           "effect_key": "lair_spike_growth",
-          "advisory": "Spike-growth terrain: difficult terrain plus piercing damage on entry/start-of-turn has no terrain/area-damage consumer in this engine — GM-enforced. Lasts until this lair action is used again or the dragon dies — GM-enforced (no initiative-20 lair seam)."
+          "advisory": "Spike-growth terrain: difficult terrain plus piercing damage on entry/start-of-turn is GM-enforced. Lasts until this lair action is used again or the dragon dies — GM-enforced."
         },
         "duration": "until used again or dragon dies (advisory)"
       },
@@ -4084,11 +4084,11 @@
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "none",
-        "save_effect": "Failure: The target sinks into the mud and is restrained until freed by a DC 15 Strength check action (rescue/GM-enforced — no rescue-engine consumer). Success: unaffected. This effect deals no damage.",
+        "save_effect": "Failure: The target sinks into the mud and is restrained until freed by a DC 15 Strength check action (GM-enforced). Success: unaffected. This effect deals no damage.",
         "zone": {
           "radius_ft": 5,
           "effect_key": "lair_mud",
-          "advisory": "10-foot square modeled as 5-foot radius. Movement cost (1 ft costs 2 ft) and initiative-20 hardening (STR DC rises to 20) are GM-enforced (no movement-cost or initiative-20 lair seam in this engine)."
+          "advisory": "10-foot square. Movement cost (1 ft costs 2 ft) and initiative-20 hardening (STR DC rises to 20) are GM-enforced."
         },
         "duration": "until hardened (advisory)"
       }
@@ -4243,12 +4243,12 @@
         "range": "120 ft.",
         "damage_dice_primary": "7d6",
         "damage_type_primary": "Radiant",
-        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 4 version): Ranged Spell Attack: +16 to hit. Hit: 7d6 Radiant damage (the granted-advantage-on-next-attack rider has no monster-spell consumer — GM-enforced, CLA-325)."
+        "description": "The dragon uses Spellcasting to cast <em>Guiding Bolt</em> (level 4 version): Ranged Spell Attack: +16 to hit. Hit: 7d6 Radiant damage (the granted-advantage-on-next-attack rider is GM-enforced)."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -4263,7 +4263,7 @@
         "save_dc": 15,
         "save_type": "Charisma",
         "dc_success": "none",
-        "save_effect": "The target is banished to a dream plane until the effect ends on initiative count 20 on the next round (lair_dream_plane te granted on a failed save). To escape, the target must use its action to make a Charisma check contested by the dragon's — escape contest, initiative-20 expiry, and reappearance placement are GM-enforced (no initiative lair seam).",
+        "save_effect": "The target is banished to a dream plane until the effect ends on initiative count 20 on the next round. To escape, the target must use its action to make a Charisma check contested by the dragon's — escape contest, initiative-20 expiry, and reappearance placement are GM-enforced.",
         "duration": "until initiative count 20 on the next round (contested Charisma check to escape early — GM-enforced)"
       }
     ],
@@ -4391,7 +4391,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Mind Invasion",
@@ -4416,7 +4416,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -4426,7 +4426,7 @@
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
-        "save_effect": "The target is restrained by the roots and vines. The DC 15 Strength action to break free and the wilt-when-reused/on-death expiry are GM-enforced (no rescue-engine or lair-cadence consumer)."
+        "save_effect": "The target is restrained by the roots and vines. The DC 15 Strength action to break free and the wilt-when-reused/on-death expiry are GM-enforced."
       },
       {
         "name": "Wall of Thorns",
@@ -4436,7 +4436,7 @@
         "damage_dice_primary": "4d8",
         "damage_type_primary": "Piercing",
         "dc_success": "half",
-        "save_effect": "The target takes 18 (4d8) piercing damage and is pushed 5 feet out of the wall's space, or half as much damage on a successful save (dc_success half). The recurring once-each-round contact-save cadence, the 4-feet-of-movement-per-1-foot cost, the wall-section object stats (AC 5, 15 hit points per 10-foot section, vulnerability to fire, resistance to bludgeoning and piercing, immunity to psychic), and the sinks-back-when-reused/on-death expiry are GM-enforced (no zone/object/movement-cost/lair-cadence consumer)."
+        "save_effect": "The target takes 18 (4d8) piercing damage and is pushed 5 feet out of the wall's space, or half as much damage on a successful save. The recurring once-each-round contact-save cadence, the 4-feet-of-movement-per-1-foot cost, the wall-section object stats (AC 5, 15 hit points per 10-foot section, vulnerability to fire, resistance to bludgeoning and piercing, immunity to psychic), and the sinks-back-when-reused/on-death expiry are GM-enforced."
       },
       {
         "name": "Fog Charm",
@@ -4444,7 +4444,7 @@
         "save_dc": 15,
         "save_type": "Wisdom",
         "dc_success": "none",
-        "save_effect": "The target is charmed by the dragon. The \"until initiative count 20 on the next round\" expiry is GM-enforced (no initiative lair seam — the charmed condition persists until manually cleared; no lair-cadence consumer)."
+        "save_effect": "The target is charmed by the dragon. The \"until initiative count 20 on the next round\" expiry is GM-enforced (the charmed condition persists until manually cleared)."
       }
     ],
     "environments": [
@@ -4563,11 +4563,11 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Commanding Presence",
-        "description": "The dragon uses Spellcasting to cast <em>Command</em> (level 2 version). One creature it can see within 60 feet must succeed on a DC 23 Wisdom saving throw or obey a one-word command on its next turn (the target is charmed — command word, movement, and compliance are GM-enforced, no command-control subsystem consumer; charmed is the mechanical marker). No damage — a successful save has no effect. The level 2 version can affect a second creature within 30 feet of the first (advisory — no multi-target producer at the save leg; GM adjudicates the extra target). The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Spellcasting to cast <em>Command</em> (level 2 version). One creature it can see within 60 feet must succeed on a DC 23 Wisdom saving throw or obey a one-word command on its next turn (the target is charmed — command word, movement, and compliance are GM-enforced). No damage — a successful save has no effect. The level 2 version can affect a second creature within 30 feet of the first (GM adjudicates the extra target). The dragon can't take this action again until the start of its next turn.",
         "save_dc": 23,
         "save_type": "Wisdom",
         "dc_success": "none",
@@ -4580,12 +4580,12 @@
         "range": "120 ft.",
         "damage_dice_primary": "2d6",
         "damage_type_primary": "Fire",
-        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em>: Ranged Spell Attack: +15 to hit (Spellcasting spell attack bonus). Hit: 2d6 Fire damage per ray, nothing on a miss (single ray resolves per click — multi-ray extra-ray targeting is advisory, GM-enforced for monsters; three rays per spells.json). The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Scorching Ray</em>: Ranged Spell Attack: +15 to hit (Spellcasting spell attack bonus). Hit: 2d6 Fire damage per ray, nothing on a miss (three rays; extra-ray targeting is GM-enforced). The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -4618,7 +4618,7 @@
           "radius_ft": 20,
           "effect_key": "lair_volcanic_gas",
           "repeat_save": true,
-          "advisory": "Poisoned lasts until the end of the target's turn (GM clears the poisoned/incapacitated markers — no end-of-turn condition-expiry registrant for these rows); the RAW turn-start repeat save and the cloud-until-initiative-count-20 cadence are GM-enforced (no turn-start zone-save consumer for lair clouds and no initiative-20 lair seam in this engine)."
+          "advisory": "Poisoned lasts until the end of the target's turn (GM clears the poisoned/incapacitated markers); the RAW turn-start repeat save and the cloud-until-initiative-count-20 cadence are GM-enforced."
         },
         "duration": "poisoned until end of turn (incapacitated while poisoned; repeat save ends early; advisory)"
       }
@@ -4749,15 +4749,15 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Chill",
-        "description": "The dragon uses Spellcasting to cast <em>Hold Monster</em>. One creature it can see within 90 feet must succeed on a DC 23 Wisdom saving throw or have the Paralyzed condition for the duration (concentration, up to 1 minute); the spell has no effect on undead. No damage — a successful save has no effect. The target repeats the Wisdom save at the end of each of its turns, ending the spell on itself on a success (repeat-save cadence and concentration expiry are GM-enforced — no re-save consumer at the legendary seam). The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Spellcasting to cast <em>Hold Monster</em>. One creature it can see within 90 feet must succeed on a DC 23 Wisdom saving throw or have the Paralyzed condition for the duration (concentration, up to 1 minute); the spell has no effect on undead. No damage — a successful save has no effect. The target repeats the Wisdom save at the end of each of its turns, ending the spell on itself on a success (repeat-save cadence and concentration expiry are GM-enforced). The dragon can't take this action again until the start of its next turn.",
         "save_dc": 23,
         "save_type": "Wisdom",
         "dc_success": "none",
-        "save_effect": "The target has the paralyzed condition for the spell's duration (concentration, up to 1 minute; no effect on undead). Success: No effect. The target repeats the Wisdom save at the end of each of its turns, ending the effect on itself on a success — repeat-save cadence is GM-enforced (no re-save consumer). No damage on either outcome."
+        "save_effect": "The target has the paralyzed condition for the spell's duration (concentration, up to 1 minute; no effect on undead). Success: No effect. The target repeats the Wisdom save at the end of each of its turns, ending the effect on itself on a success — repeat-save cadence is GM-enforced. No damage on either outcome."
       },
       {
         "name": "Cold Gale",
@@ -4771,7 +4771,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -4783,7 +4783,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced (no obscurement model in this engine). Persists until initiative count 20 on the next round."
+          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced. Persists until initiative count 20 on the next round."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -4910,7 +4910,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Freezing Burst",
@@ -4923,7 +4923,7 @@
       },
       {
         "name": "Frightful Presence",
-        "description": "The dragon casts *Fear*, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 18). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 18 Charisma saving throw or become Frightened for 1 minute. 120-ft selection advisory — single armed target resolves; GM picks targets (no zone consumer). A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon casts *Fear*, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 18). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 18 Charisma saving throw or become Frightened for 1 minute. The GM picks targets. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.",
         "save_dc": 18,
         "save_type": "Charisma",
         "dc_success": "none",
@@ -4942,7 +4942,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -4960,7 +4960,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "No saving throw for the persisting fog itself (heavily obscured area — obscurement and line-of-sight adjudication is GM-enforced, no obscurement model in this engine). The RAW turn-end 10 (3d6) cold damage clause and wind dispersal have no consumer and stay GM-enforced (no turn-end zone-damage seam). Persists until the dragon uses this lair action again or until the dragon dies."
+          "advisory": "No saving throw for the persisting fog itself (heavily obscured area — obscurement and line-of-sight adjudication is GM-enforced). The RAW turn-end 10 (3d6) cold damage clause and wind dispersal stay GM-enforced. Persists until the dragon uses this lair action again or until the dragon dies."
         },
         "duration": "until the dragon uses this lair action again or until the dragon dies (advisory)"
       },
@@ -5140,13 +5140,13 @@
       {
         "name": "Teleport (Costs 2 Actions)",
         "advisory": "sphinx_teleport",
-        "advisory_message": "magically teleports up to 120 feet to an unoccupied space it can see — advisory record: GM moves the token, no position consumer (CLA-320). Canonical cost is 2 legendary uses — MA-1883 per-row cost parsing spends 2 per press and refuses insufficient-cost with zero spend when fewer remain; relocation stays GM-enforced.",
+        "advisory_message": "magically teleports up to 120 feet to an unoccupied space it can see — GM moves the token. Canonical cost is 2 legendary uses; relocation stays GM-enforced.",
         "description": "The sphinx magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see."
       },
       {
         "name": "Cast a Spell (Costs 3 Actions)",
         "advisory": "spellcast_adjudication",
-        "advisory_message": "casts a spell from its list of prepared spells — advisory record: GM adjudicates spell choice, no spell list authored for this monster (no Spellcasting container in app data). Canonical cost is 3 legendary uses — MA-1883 per-row cost parsing spends 3 per press and refuses insufficient-cost with zero spend when fewer remain.",
+        "advisory_message": "casts a spell from its list of prepared spells — GM adjudicates spell choice. Canonical cost is 3 legendary uses.",
         "description": "The sphinx casts a spell from its list of prepared spells, using a spell slot as normal."
       }
     ],
@@ -5271,7 +5271,7 @@
       },
       {
         "name": "Spellcasting",
-        "description": "The animal lord casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 20):<br><strong>At Will:</strong> <em>Animal Friendship</em>, <em>Animal Messenger</em>, <em>Speak with Animals</em><br><strong>2/Day Each:</strong> <em>Awaken</em>, <em>Greater Restoration</em><br><strong>1/Day Each:</strong> <em>Animal Shapes</em>, <em>Sunburst</em> (Sage Only - the animal lord represents a Forager, Hunter, or Sage; the Sage restriction on this tier is GM-enforced, no subclass consumer)",
+        "description": "The animal lord casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 20):<br><strong>At Will:</strong> <em>Animal Friendship</em>, <em>Animal Messenger</em>, <em>Speak with Animals</em><br><strong>2/Day Each:</strong> <em>Awaken</em>, <em>Greater Restoration</em><br><strong>1/Day Each:</strong> <em>Animal Shapes</em>, <em>Sunburst</em> (Sage Only - the animal lord represents a Forager, Hunter, or Sage; the Sage restriction on this tier is GM-enforced)",
         "save_dc": 20,
         "save_type": "Wisdom"
       }
@@ -6698,7 +6698,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the hag can expend a use to take one of the following actions. The hag regains all expended uses at the start of each of its turns. In its lair the hag has 4 uses (advisory — no lair flag consumer; GM-enforced)."
+        "description": "Immediately after another creature's turn, the hag can expend a use to take one of the following actions. The hag regains all expended uses at the start of each of its turns. In its lair the hag has 4 uses."
       },
       {
         "name": "Hag's Swipe",
@@ -6708,7 +6708,7 @@
       {
         "name": "Malicious Magic",
         "advisory": "malicious_magic",
-        "advisory_message": "casts Dimension Door or Hypnotic Pattern — advisory record: GM adjudicates spell choice (spellcast choice has no per-row consumer); the once-per-turn clause is enforced by the legendary gate; no Spellcasting container authored on this row.",
+        "advisory_message": "casts Dimension Door or Hypnotic Pattern — GM adjudicates spell choice; the once-per-turn clause is enforced by the legendary gate.",
         "description": "The hag uses Spellcasting to cast <em>Dimension Door</em> or <em>Hypnotic Pattern</em>. The hag can't take this action again until the start of its next turn."
       }
     ],
@@ -6926,7 +6926,7 @@
         "trigger": "When the archlich is targeted by a spell requiring concentration.",
         "description": "The archlich can use its Reaction to attempt to absorb the spell. If it succeeds on a DC 20 Intelligence (Arcana) check, the spell fails and the archlich regains 10 Hit Points.",
         "advisory": "spell_absorption",
-        "advisory_message": "attempts to absorb the spell with a DC 20 Intelligence (Arcana) check — GM-enforced: on success, the targeting concentration spell fails and the archlich regains 10 Hit Points (no engine consumer for this spell-negation reaction)."
+        "advisory_message": "attempts to absorb the spell with a DC 20 Intelligence (Arcana) check — GM-enforced: on success, the targeting concentration spell fails and the archlich regains 10 Hit Points."
       }
     ],
     "legendary_actions": [
@@ -9427,7 +9427,7 @@
               "charmed"
             ],
             "clock_rounds": 600,
-            "duration_note": "for 1 hour or until it takes damage — damage-wake is GM-enforced (no charmed-wake consumer).",
+            "duration_note": "for 1 hour or until it takes damage — damage-wake is GM-enforced.",
             "save_effect": "13 (3d8) Psychic damage, and the target has the Charmed condition for 1 hour or until it takes damage. Success: Half damage only."
           },
           {
@@ -9470,7 +9470,7 @@
               "no_action_and_bonus_action"
             ],
             "clock_rounds": 2,
-            "duration_note": "Speed halved, no Reactions, and either an Action or a Bonus Action (not both) until the end of its next turn (rounds:2 clock — MA-0087 slowed trio te).",
+            "duration_note": "Speed halved, no Reactions, and either an Action or a Bonus Action (not both) until the end of its next turn (rounds:2 clock).",
             "save_effect": "18 (4d8) Necrotic damage. Until the end of the target's next turn, the target's Speed is halved; the target can't take Reactions; and it can take either an Action or a Bonus Action on its turn, not both. Success: Half damage only."
           },
           {
@@ -9487,7 +9487,7 @@
               "no_healing"
             ],
             "clock_rounds": 2,
-            "duration_note": "Poisoned until the end of its next turn; while Poisoned it can't regain Hit Points (no_healing te, rounds:2 clock).",
+            "duration_note": "Poisoned until the end of its next turn; while Poisoned it can't regain Hit Points (no healing, rounds:2 clock).",
             "save_effect": "13 (3d8) Poison damage, and the target has the Poisoned condition until the end of its next turn. While Poisoned, the target can't regain Hit Points. Success: Half damage only."
           },
           {
@@ -9505,7 +9505,7 @@
             ],
             "clock_rounds": 2,
             "auto_success_size": "Gargantuan",
-            "duration_note": "Restrained until the start of the beholder's next turn (rounds:2 clock); the 30-foot movement placement is GM-enforced (no grid-move consumer).",
+            "duration_note": "Restrained until the start of the beholder's next turn (rounds:2 clock); the 30-foot movement placement is GM-enforced.",
             "save_effect": "The beholder moves the target up to 30 feet in any direction. The target has the Restrained condition until the start of the beholder's next turn or until the beholder has the Incapacitated condition. Success: none — the ray deals no damage."
           },
           {
@@ -9547,7 +9547,7 @@
             "dc_success": "half",
             "conditions": [],
             "zero_hp_clause": "disintegrates into dust",
-            "duration_note": "If this damage reduces the target to 0 Hit Points it disintegrates into dust — 0-HP kill is GM-enforced (no instakill consumer).",
+            "duration_note": "If this damage reduces the target to 0 Hit Points it disintegrates into dust — 0-HP kill is GM-enforced.",
             "save_effect": "36 (8d8) Force damage. If the target is a nonmagical object or a creation of magical force, a 10-foot Cube of it disintegrates into dust. Success: Half damage. Failure or Success: If the target is a creature and this damage reduces it to 0 Hit Points, it disintegrates into dust."
           },
           {
@@ -9559,7 +9559,7 @@
             "dc_success": "half",
             "conditions": [],
             "zero_hp_clause": "dies",
-            "duration_note": "The target dies if the ray reduces it to 0 Hit Points — 0-HP kill is GM-enforced (no instakill consumer).",
+            "duration_note": "The target dies if the ray reduces it to 0 Hit Points — 0-HP kill is GM-enforced.",
             "save_effect": "55 (10d10) Necrotic damage. Success: Half damage. Failure or Success: The target dies if the ray reduces it to 0 Hit Points."
           }
         ]
@@ -9585,7 +9585,7 @@
       {
         "name": "Glare",
         "advisory": "eye_rays",
-        "advisory_message": "uses Eye Rays — advisory record: GM picks one eye ray and adjudicates its save/damage (Eye Rays multi-ray d10 block unparseable, MA-0374 pending subsystem; no ray picker consumer). Canonical cost is 1 legendary use — the engine spends 1 per click.",
+        "advisory_message": "uses Eye Rays — GM picks one eye ray and adjudicates its save/damage. Canonical cost is 1 legendary use.",
         "description": "The beholder uses Eye Rays."
       }
     ],
@@ -9598,7 +9598,7 @@
           "no_save": true,
           "noun": "slimy ground",
           "effect_key": "lair_slimy_ground",
-          "advisory": "Canonical shape is a 50-foot square — modeled as a 25-ft radius picker (square→radius approximation; GM positions the area). Difficult terrain (1 ft costs 2 ft) has no movement-cost consumer in this engine — GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — GM-enforced (no initiative-20 lair seam)."
+          "advisory": "Canonical shape is a 50-foot square — GM positions the area. Difficult terrain (1 ft costs 2 ft) is GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — GM-enforced."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -9608,12 +9608,12 @@
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "none",
-        "save_effect": "The target is grappled by the wall. The DC 15 Strength (Athletics) or Dexterity (Acrobatics) escape check and the initiative count 20 round-after-next expiry are GM-enforced (no grapple state-machine or initiative-20 lair seam consumer)."
+        "save_effect": "The target is grappled by the wall. The DC 15 Strength (Athletics) or Dexterity (Acrobatics) escape check and the initiative count 20 round-after-next expiry are GM-enforced."
       },
       {
         "name": "Surfaced Eye",
         "advisory": "eye_rays",
-        "advisory_message": "opens a surfaced eye and shoots ONE random eye ray — advisory record: GM rolls d10 (rerolling any ray already used this turn), picks the ray, and adjudicates its save/damage (Eye Rays d10 block unparseable, MA-0374 pending subsystem; no ray picker consumer). The surfaced eye then closes and disappears. No saving throw or grapple is enforced by this row.",
+        "advisory_message": "opens a surfaced eye and shoots ONE random eye ray — GM rolls d10 (rerolling any ray already used this turn), picks the ray, and adjudicates its save/damage. The surfaced eye then closes and disappears. No saving throw or grapple is enforced by this row.",
         "description": "An eye opens on a solid surface within 60 feet of the beholder. One random eye ray of the beholder shoots from that eye at a target of the beholder's choice that it can see. The eye then closes and disappears."
       }
     ],
@@ -9743,7 +9743,7 @@
               "no_healing"
             ],
             "clock_rounds": 2,
-            "duration_note": "Poisoned until the end of its next turn; while Poisoned it can't regain Hit Points (no_healing te, rounds:2 clock).",
+            "duration_note": "Poisoned until the end of its next turn; while Poisoned it can't regain Hit Points (no healing, rounds:2 clock).",
             "save_effect": "10 (3d6) Necrotic damage, and the target has the Poisoned condition until the end of its next turn. While Poisoned, the target can't regain Hit Points. Success: Half damage only."
           },
           {
@@ -9755,7 +9755,7 @@
             "dc_success": "half",
             "conditions": [],
             "zero_hp_clause": "disintegrates into dust",
-            "duration_note": "If this damage reduces the target to 0 Hit Points it disintegrates into dust — 0-HP kill is GM-enforced (no instakill consumer).",
+            "duration_note": "If this damage reduces the target to 0 Hit Points it disintegrates into dust — 0-HP kill is GM-enforced.",
             "save_effect": "27 (5d10) Force damage. If the target is a nonmagical object or a creation of magical force, a 10-foot Cube of it disintegrates into dust. Success: Half damage. Failure or Success: If the target is a creature and this damage reduces it to 0 Hit Points, it disintegrates into dust."
           }
         ]
@@ -16946,7 +16946,7 @@
           "no_save": true,
           "effect_key": "lair_darkness",
           "noun": "darkness",
-          "advisory": "No illumination model (§70): darkvision suppression and light immunity are not computed in-engine — GM-enforced."
+          "advisory": "Darkvision suppression and light immunity are GM-enforced."
         },
         "usage": "1/Day"
       }
@@ -17329,7 +17329,7 @@
         "name": "Dread Authority",
         "description": "The death knight uses Spellcasting to cast Command. The death knight can't take this action again until the start of its next turn.",
         "advisory": "command",
-        "advisory_message": "uses Spellcasting to cast Command (Charisma save DC 18) at one creature it can see within range — advisory record: GM adjudicates the command word and the target's response (no command-word-to-condition consumer; MA-0058/MA-0270 advisory template). The can't-repeat clause is enforced by the legendary row cooldown latch."
+        "advisory_message": "uses Spellcasting to cast Command (Charisma save DC 18) at one creature it can see within range — GM adjudicates the command word and the target's response. The can't-repeat clause is enforced by the legendary row cooldown latch."
       },
       {
         "name": "Fell Word",
@@ -17345,7 +17345,7 @@
       {
         "name": "Lunge",
         "delegates_to": "Dread Blade",
-        "description": "The death knight moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Dread Blade attack."
+        "description": "The death knight moves up to half its Speed (GM moves the token), and it makes one Dread Blade attack."
       }
     ],
     "lair_actions": [],
@@ -17737,7 +17737,7 @@
               "charmed"
             ],
             "clock_rounds": 600,
-            "duration_note": "for 1 hour or until it takes damage — damage-wake is GM-enforced (no charmed-wake consumer).",
+            "duration_note": "for 1 hour or until it takes damage — damage-wake is GM-enforced.",
             "save_effect": "13 (3d8) Psychic damage, and the target has the Charmed condition for 1 hour or until it takes damage. Success: Half damage only."
           },
           {
@@ -17780,7 +17780,7 @@
               "no_action_and_bonus_action"
             ],
             "clock_rounds": 2,
-            "duration_note": "Speed halved, no Reactions, and either an Action or a Bonus Action (not both) until the end of its next turn (rounds:2 clock — MA-0087 slowed trio te).",
+            "duration_note": "Speed halved, no Reactions, and either an Action or a Bonus Action (not both) until the end of its next turn (rounds:2 clock).",
             "save_effect": "18 (4d8) Necrotic damage. Until the end of the target’s next turn, the target’s Speed is halved; the target can’t take Reactions; and it can take either an action or a Bonus Action on its turn, not both. Success: Half damage only."
           },
           {
@@ -17797,7 +17797,7 @@
               "no_healing"
             ],
             "clock_rounds": 2,
-            "duration_note": "Poisoned until the end of its next turn; while Poisoned it can’t regain Hit Points (no_healing te, rounds:2 clock).",
+            "duration_note": "Poisoned until the end of its next turn; while Poisoned it can’t regain Hit Points (no healing, rounds:2 clock).",
             "save_effect": "16 (3d10) Poison damage, and the target has the Poisoned condition until the end of its next turn. While Poisoned it can’t regain Hit Points. Success: Half damage only."
           },
           {
@@ -17815,7 +17815,7 @@
             ],
             "clock_rounds": 2,
             "auto_success_size": "Gargantuan",
-            "duration_note": "Restrained until the start of the death tyrant’s next turn (rounds:2 clock); the 30-foot movement placement is GM-enforced (no grid-move consumer).",
+            "duration_note": "Restrained until the start of the death tyrant’s next turn (rounds:2 clock); the 30-foot movement placement is GM-enforced.",
             "save_effect": "The death tyrant moves the target up to 30 feet in any direction. The target has the Restrained condition until the start of the death tyrant’s next turn or until the death tyrant has the Incapacitated condition. Success: none — the ray deals no damage."
           },
           {
@@ -17857,7 +17857,7 @@
             "dc_success": "half",
             "conditions": [],
             "zero_hp_clause": "disintegrates into dust",
-            "duration_note": "If this damage reduces the target to 0 Hit Points it disintegrates into dust — 0-HP kill is GM-enforced (no instakill consumer).",
+            "duration_note": "If this damage reduces the target to 0 Hit Points it disintegrates into dust — 0-HP kill is GM-enforced.",
             "save_effect": "36 (8d8) Force damage. If the target is a nonmagical object or a creation of magical force, a 10-foot Cube of it disintegrates into dust. Success: Half damage. Failure or Success: If the target is a creature and this damage reduces it to 0 Hit Points, it disintegrates into dust."
           },
           {
@@ -17869,7 +17869,7 @@
             "dc_success": "half",
             "conditions": [],
             "zero_hp_clause": "dies",
-            "duration_note": "The target dies if the ray reduces it to 0 Hit Points — 0-HP kill is GM-enforced (no instakill consumer).",
+            "duration_note": "The target dies if the ray reduces it to 0 Hit Points — 0-HP kill is GM-enforced.",
             "save_effect": "55 (10d10) Necrotic damage. Success: Half damage. Failure or Success: The target dies if the ray reduces it to 0 Hit Points."
           }
         ]
@@ -17891,7 +17891,7 @@
       {
         "name": "Chomp",
         "delegates_to": "Bite",
-        "description": "The death tyrant makes two Bite attacks (the delegate seam resolves one Bite per click — second Bite GM-clicks the chip again; two-Bite count GM-adjudicated, MA-0009 multiattack analogue)."
+        "description": "The death tyrant makes two Bite attacks."
       },
       {
         "name": "Glare",
@@ -17908,7 +17908,7 @@
           "no_save": true,
           "noun": "spectral eyes and tentacles",
           "effect_key": "lair_spectral_eyes",
-          "advisory": "Canonical shape is a 50-foot cube — modeled as a 25-ft radius picker (cube→radius approximation; GM positions the area). Lightly obscured has no light-level consumer in this engine and difficult terrain (1 ft costs 2 ft) has no movement-cost consumer — GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — GM-enforced (no initiative-20 lair seam)."
+          "advisory": "Canonical shape is a 50-foot cube — GM positions the area. Lightly obscured and difficult terrain (1 ft costs 2 ft) are GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — GM-enforced."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -17918,7 +17918,7 @@
         "save_dc": 17,
         "save_type": "Dexterity",
         "dc_success": "none",
-        "save_effect": "The target is grappled by the wall. The DC 17 Strength (Athletics) or Dexterity (Acrobatics) escape check and the initiative count 20 round-after-next expiry are GM-enforced (no grapple state-machine or initiative-20 lair seam consumer)."
+        "save_effect": "The target is grappled by the wall. The DC 17 Strength (Athletics) or Dexterity (Acrobatics) escape check and the initiative count 20 round-after-next expiry are GM-enforced."
       }
     ],
     "book": "Monster Manual",
@@ -18283,7 +18283,7 @@
         "save_dc": 19,
         "save_type": "Dexterity",
         "dc_success": "none",
-        "save_effect": "The target is knocked Prone. Applying Prone to every other creature on the tomb floor and the initiative count 20 expiry are GM-enforced (single-target save seam; no initiative-20 lair seam consumer)."
+        "save_effect": "The target is knocked Prone. Applying Prone to every other creature on the tomb floor and the initiative count 20 expiry are GM-enforced."
       },
       {
         "name": "Antimagic Shroud",
@@ -18293,7 +18293,7 @@
           "no_save": true,
           "noun": "antimagic field",
           "effect_key": "antimagic_field",
-          "advisory": "RAW targets one creature within 60 feet — picker selects the shroud bearer (selection advisory). The field moves with the target — attached movement has no grid-token-move consumer in this engine — GM-enforced. The PC antimagic_field te consumer keys off attacker-or-target, so non-weapon attacks involving the bearer are suppressed. Lasts until initiative count 20 on the next round — GM-enforced (no initiative-20 lair seam consumer)."
+          "advisory": "RAW targets one creature within 60 feet. The field moves with the target — attached movement is GM-enforced. The PC antimagic field keys off attacker-or-target, so non-weapon attacks involving the bearer are suppressed. Lasts until initiative count 20 on the next round — GM-enforced."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -18305,7 +18305,7 @@
           "no_save": true,
           "noun": "creatures",
           "effect_key": "no_healing",
-          "advisory": "RAW targets any number of creatures within 30 feet — picker multi-selects the victims (selection advisory). The no_healing te is pre-registered with live healing-block consumers (applyHealing/healingRoll refuse and log) — no new te or consumer needed. Lasts until initiative count 20 on the next round — GM-enforced (no initiative-20 lair seam consumer)."
+          "advisory": "RAW targets any number of creatures within 30 feet. Lasts until initiative count 20 on the next round — GM-enforced."
         },
         "duration": "until initiative count 20 next round (advisory)"
       }
@@ -19065,7 +19065,7 @@
             "dc": 17,
             "condition": "restrained"
           },
-          "advisory": "Cylinder (20-ft radius, 60-ft high) modeled as a 20-ft radius picker (height has no consumer — GM-enforced). Concentration anchor on the djinni, moving the whirlwind up to 20 ft at the start of the djinni's turns, the enters-space re-save trigger, and the once-per-turn save latch have no consumers in this engine — GM-enforced. Restrained, the turn-start 6d6 Thunder tick, and the turn-end repeat save (STR DC 17, ends on self) are enforced via the whirlwind te."
+          "advisory": "Cylinder (20-ft radius, 60-ft high); its height is GM-enforced. Concentration anchor on the djinni, moving the whirlwind up to 20 ft at the start of the djinni's turns, the enters-space re-save trigger, and the once-per-turn save latch are GM-enforced. Restrained, the turn-start 6d6 Thunder tick, and the turn-end repeat save (STR DC 17, ends on self) are enforced via the whirlwind effect."
         }
       },
       {
@@ -19342,7 +19342,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dracolich moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dracolich moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       },
       {
         "name": "Sickening Ray",
@@ -19354,7 +19354,7 @@
         "hit_conditions": [
           "poisoned"
         ],
-        "description": "The dracolich uses Spellcasting to cast <em>Ray of Sickness</em> (level 2 version): Ranged Spell Attack: +11 to hit. Hit: 3d8 Poison damage, and the target has the <strong>Poisoned</strong> condition until the end of its next turn (MA-0010 hit_conditions seam; end-of-target-turn expiry anchor is GM-enforced, CLA-325). The dracolich can't take this action again until the start of its next turn."
+        "description": "The dracolich uses Spellcasting to cast <em>Ray of Sickness</em> (level 2 version): Ranged Spell Attack: +11 to hit. Hit: 3d8 Poison damage, and the target has the <strong>Poisoned</strong> condition until the end of its next turn (the end-of-turn expiry is GM-enforced). The dracolich can't take this action again until the start of its next turn."
       },
       {
         "name": "Terrifying Presence",
@@ -21689,7 +21689,7 @@
             "aoe": true,
             "shape_note": "60-foot-radius Sphere centered on a point the cataclysm can see within 150 feet",
             "duration_note": "Sphere coverage is GM point-placed within 150 ft (attacker-origin range gate not enforced — advisory).",
-            "advisory": "Clinging Flames: the target starts burning on Failure OR Success (both outcomes). The burning te is registered; this engine has no both-outcome te grant consumer, so the ongoing burn is GM-enforced (add the Burning badge manually)."
+            "advisory": "Clinging Flames: the target starts burning on Failure OR Success (both outcomes). The ongoing burn is GM-enforced."
           },
           {
             "key": "freezing_waves",
@@ -21707,8 +21707,8 @@
             "shape_note": "90-foot Cone",
             "save_effect": "Success: Half damage only. Failure or Success: the target's Speed is 0 until the end of its next turn.",
             "clock_rounds": 2,
-            "duration_note": "Prone on a failed save; Speed 0 until the end of its next turn (MA-0146 speed_zero te).",
-            "advisory": "Freezing Waves: RAW reduces Speed to 0 on Failure OR Success. The picker grants speed_zero on failed saves only; the success-leg speed-zero grant is GM-enforced (add the Speed 0 badge manually)."
+            "duration_note": "Prone on a failed save; Speed 0 until the end of its next turn.",
+            "advisory": "Freezing Waves: RAW reduces Speed to 0 on Failure OR Success. The success-leg speed-zero grant is GM-enforced."
           },
           {
             "key": "raging_storm",
@@ -21722,8 +21722,8 @@
             "conditions": [],
             "aoe": true,
             "shape_note": "60-foot-radius Sphere centered on a point the cataclysm can see within 150 feet",
-            "duration_note": "Recurring storm cloud lasts 1 minute (or until Cataclysmic Event is used again) — recurring zone has no persisting-cloud consumer (advisory).",
-            "advisory": "Raging Storm: the cloud is a persisting recurring zone — creatures entirely inside are Blinded, Deafened, and can't cast spells with a Verbal component, and re-save each turn they enter/start there for 4d8 Lightning + 4d8 Thunder. This engine adjudicates only the one-shot save/damage/coverage; the recurring cloud conditions, no-verbal ban, and 1-minute duration are GM-enforced (§70-class residual)."
+            "duration_note": "Recurring storm cloud lasts 1 minute (or until Cataclysmic Event is used again).",
+            "advisory": "Raging Storm: the cloud is a persisting recurring zone — creatures entirely inside are Blinded, Deafened, and can't cast spells with a Verbal component, and re-save each turn they enter/start there for 4d8 Lightning + 4d8 Thunder. The recurring cloud conditions, no-verbal ban, and 1-minute duration are GM-enforced."
           },
           {
             "key": "swallowing_earth",
@@ -21741,7 +21741,7 @@
             "aoe": true,
             "shape_note": "90-foot-radius Cube",
             "duration_note": "Restrained (buried) until freed — the bury/escape pass is GM-enforced.",
-            "advisory": "Swallowing Earth: RAW is a 90-foot Cube originating from a point on the ground; the picker has no Cube parser so coverage is rendered as the largest supported shape (90-ft radius) — GM positions the cube. Buried targets have Total Cover and are suffocating; a DC 18 Strength (Athletics) action frees a buried creature. Total cover, suffocation, and the Athletics escape are GM-enforced (§70-class residual)."
+            "advisory": "Swallowing Earth: RAW is a 90-foot Cube originating from a point on the ground — GM positions the cube. Buried targets have Total Cover and are suffocating; a DC 18 Strength (Athletics) action frees a buried creature. Total cover, suffocation, and the Athletics escape are GM-enforced."
           }
         ]
       },
@@ -25162,7 +25162,7 @@
         "name": "Vigilant Watch (Costs 2 Actions)",
         "delegates_to": null,
         "advisory": "vigilant_watch",
-        "advisory_message": "Ladon fixes one target. Until the start of his next turn, his next Opportunity Attack against that target has +5 to hit — GM-enforced; no fixed-target or monster Opportunity Attack consumer exists in the app.",
+        "advisory_message": "Ladon fixes one target. Until the start of his next turn, his next Opportunity Attack against that target has +5 to hit — GM-enforced.",
         "description": "Ladon fixes one target. Until the start of his next turn, his next Opportunity Attack against that target has +5 to hit."
       }
     ],
@@ -25611,7 +25611,7 @@
       {
         "name": "Creeping Death (Costs 2 Actions)",
         "advisory": "creeping_death",
-        "advisory_message": "Area Effect: a 60-foot-tall, 10-foot-radius Cylinder of swirling necrotic energy rises from a point Orcus can see within 100 ft. and lasts until the end of his next turn. Creatures in the area have Vulnerability to Necrotic damage — GM-enforced; no cylinder-zone or vulnerability consumer exists in the app. No saving throw, no damage.",
+        "advisory_message": "Area Effect: a 60-foot-tall, 10-foot-radius Cylinder of swirling necrotic energy rises from a point Orcus can see within 100 ft. and lasts until the end of his next turn. Creatures in the area have Vulnerability to Necrotic damage — GM-enforced. No saving throw, no damage.",
         "description": "Area Effect: a 60-foot-tall, 10-foot-radius Cylinder of swirling necrotic energy rises from a point it can see within 100 ft. and lasts until the end of Orcus's next turn. Creatures in the area have Vulnerability to Necrotic damage. No saving throw, no damage."
       }
     ],
@@ -27717,7 +27717,7 @@
     "traits": [
       {
         "name": "Death Burst",
-        "description": "The gas spore explodes when it drops to 0 hit points. Each creature within 20 feet of it must succeed on a DC 15 Constitution saving throw or take 10 (3d6) poison damage and become infected with a disease on a failed save. Creatures immune to the poisoned condition are immune to this disease. Spores invade an infected creature's system, killing the creature in a number of hours equal to 1d12 + the creature's Constitution score, unless the disease is removed. In half that time, the creature becomes poisoned for the rest ofthe duration. After the creature dies, it sprouts 2d4 Tiny gas spores that grow to full size in 7 days."
+        "description": "The gas spore explodes when it drops to 0 hit points. Each creature within 20 feet of it must succeed on a DC 15 Constitution saving throw or take 10 (3d6) poison damage and become infected with a disease on a failed save. Creatures immune to the poisoned condition are immune to this disease. Spores invade an infected creature's system, killing the creature in a number of hours equal to 1d12 + the creature's Constitution score, unless the disease is removed. In half that time, the creature becomes poisoned for the rest of the duration. After the creature dies, it sprouts 2d4 Tiny gas spores that grow to full size in 7 days."
       },
       {
         "name": "Eerie Resemblance",
@@ -27931,7 +27931,7 @@
               "speed_half"
             ],
             "clock_rounds": 2,
-            "duration_note": "Charmed until the start of the gazer's next turn (rounds:2 clock); speed is halved (speed_half te); disadvantage on attack rolls while charmed is GM-enforced (no NPC attack-disadvantage consumer).",
+            "duration_note": "Charmed until the start of the gazer's next turn (rounds:2 clock); speed is halved; disadvantage on attack rolls while charmed is GM-enforced.",
             "save_effect": "The target is charmed until the start of the gazer's next turn. While charmed, the target's speed is halved and it has disadvantage on attack rolls. Success: none — the ray deals no damage."
           },
           {
@@ -27971,7 +27971,7 @@
               "telekinetic_movement"
             ],
             "clock_rounds": 2,
-            "duration_note": "Medium or smaller target moved up to 30 feet directly away from the gazer (telekinetic_movement te, rounds:2 clock); grid token placement and fine object control are GM-enforced (no grid-move consumer).",
+            "duration_note": "Medium or smaller target moved up to 30 feet directly away from the gazer (rounds:2 clock); grid token placement and fine object control are GM-enforced.",
             "save_effect": "If the target is Medium or smaller, it is moved up to 30 feet directly away from the gazer. If the target is an object weighing 10 pounds or less not being worn or carried, the gazer moves it up to 30 feet in any direction. Success: none — the target is not moved."
           }
         ]
@@ -28002,7 +28002,7 @@
       },
       {
         "name": "4. Telekinetic Ray",
-        "description": "If the target is a creature that is Medium or smaller, it must succeed on a DC 12 Strength saving throw or be moved up to 30 feet directly away from the gazer. If the target is an object weighting 10 pounds or less that isn't being worn or carried, the gazer moves it up to 30 feet in any direction. The gazer can also exert fine control on ovjects with this ray, such as manipulating a simple tool or opening a container.",
+        "description": "If the target is a creature that is Medium or smaller, it must succeed on a DC 12 Strength saving throw or be moved up to 30 feet directly away from the gazer. If the target is an object weighting 10 pounds or less that isn't being worn or carried, the gazer moves it up to 30 feet in any direction. The gazer can also exert fine control on objects with this ray, such as manipulating a simple tool or opening a container.",
         "save_dc": 12,
         "save_type": "Strength",
         "save_effect": "If the target is Medium or smaller, it is moved up to 30 feet directly away from the gazer. If the target is an object weighing 10 pounds or less not being worn or carried, the gazer moves it up to 30 feet in any direction. The gazer can also exert fine control on objects, such as manipulating a simple tool or opening a container."
@@ -30112,7 +30112,7 @@
           "no_save": true,
           "effect_key": "ink_cloud",
           "noun": "ink",
-          "advisory": "Cube NOT parsed (§62): 10-foot Cube modeled at 5-ft centered radius, heavily obscured for 1 minute or until a strong current disperses the ink; octopus moves up to its Swim Speed; underwater trigger precondition — all GM-enforced. No vision model (§70)."
+          "advisory": "10-foot Cube, heavily obscured for 1 minute or until a strong current disperses the ink; octopus moves up to its Swim Speed; underwater trigger precondition — all GM-enforced."
         },
         "usage": "1/Day"
       }
@@ -30969,7 +30969,7 @@
           "no_save": true,
           "effect_key": "ink_cloud",
           "noun": "ink",
-          "advisory": "Cube NOT parsed (§62): 15-foot Cube modeled at 8-ft centered radius, heavily obscured for 1 minute or until a strong current disperses the ink; squid moves up to its Swim Speed; underwater trigger precondition — all GM-enforced. No vision model (§70)."
+          "advisory": "15-foot Cube, heavily obscured for 1 minute or until a strong current disperses the ink; squid moves up to its Swim Speed; underwater trigger precondition — all GM-enforced."
         },
         "usage": "1/Day"
       }
@@ -36021,13 +36021,13 @@
       {
         "name": "Teleport (Costs 2 Actions)",
         "advisory": "sphinx_teleport",
-        "advisory_message": "magically teleports up to 120 feet to an unoccupied space it can see — advisory record: GM moves the token, no position consumer (CLA-320). Canonical cost is 2 legendary uses — MA-1883 per-row cost parsing spends 2 per press and refuses insufficient-cost with zero spend when fewer remain; relocation stays GM-enforced.",
+        "advisory_message": "magically teleports up to 120 feet to an unoccupied space it can see — GM moves the token. Canonical cost is 2 legendary uses; relocation stays GM-enforced.",
         "description": "The sphinx magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see."
       },
       {
         "name": "Cast a Spell (Costs 3 Actions)",
         "advisory": "spellcast_adjudication",
-        "advisory_message": "casts a spell from its list of prepared spells, using a spell slot as normal — advisory record: GM adjudicates spell choice and spell-slot spend; no monster spell-slot machinery app-wide and the spell list lives only in the prose Spellcasting trait. RAW costs 3 legendary uses — exceeds this card's disk-canonical 2-use pool, RAW-unusable as printed; MA-1883 per-row cost parsing now refuses the press insufficient-cost with zero spend — spell-slot adjudication stays GM-enforced.",
+        "advisory_message": "casts a spell from its list of prepared spells, using a spell slot as normal — GM adjudicates spell choice and spell-slot spend. RAW costs 3 legendary uses — exceeds this card's 2-use pool, RAW-unusable as printed; spell-slot adjudication stays GM-enforced.",
         "description": "The sphinx casts a spell from its list of prepared spells, using a spell slot as normal."
       }
     ],
@@ -40407,7 +40407,7 @@
       {
         "name": "Lightning Vulnerability",
         "advisory": "lightning_vulnerability",
-        "advisory_message": "grants vulnerability to lightning damage to creatures in the water within 60 feet of it until initiative count 20 on the next round — advisory record: the aura and its initiative-20 expiry are GM-enforced (no vulnerability/aura consumer, CLA-325 precedent)",
+        "advisory_message": "grants vulnerability to lightning damage to creatures in the water within 60 feet of it until initiative count 20 on the next round — the aura and its initiative-20 expiry are GM-enforced.",
         "description": "Creatures in the water within 60 feet of the kraken have vulnerability to lightning damage until initiative count 20 on the next round."
       },
       {
@@ -41601,13 +41601,13 @@
       {
         "name": "Spell Slot Recovery",
         "advisory": "spell_slot_recovery",
-        "advisory_message": "rolls a d8 and regains a spell slot of that level or lower; if it has no spent spell slots of that level or lower, nothing happens — advisory record: the d8 roll is GM-adjudicated (no spell-slot consumer for monsters)",
+        "advisory_message": "rolls a d8 and regains a spell slot of that level or lower; if it has no spent spell slots of that level or lower, nothing happens — the d8 roll is GM-adjudicated.",
         "description": "The lich rolls a d8 and regains a spell slot of that level or lower. If it has no spent spell slots of that level or lower, nothing happens."
       },
       {
         "name": "Negative Energy Tether",
         "advisory": "negative_energy_tether",
-        "advisory_message": "tethers itself to one creature it can see within 30 feet of it; whenever the lich takes damage the target makes a DC 18 Constitution saving throw — on a failed save the lich takes half the damage (rounded down) and the target takes the rest — advisory record: the tether damage-split is GM-adjudicated (no tether consumer)",
+        "advisory_message": "tethers itself to one creature it can see within 30 feet of it; whenever the lich takes damage the target makes a DC 18 Constitution saving throw — on a failed save the lich takes half the damage (rounded down) and the target takes the rest — the tether damage-split is GM-adjudicated.",
         "description": "The lich targets one creature it can see within 30 feet of it. A crackling cord of negative energy tethers the lich to the target. Whenever the lich takes damage, the target must make a DC 18 Constitution saving throw. On a failed save, the lich takes half the damage (rounded down), and the target takes the remaining damage. This tether lasts until initiative count 20 on the next round or until the lich or the target is no lon- ger in the lich's lair.",
         "save_dc": 18,
         "save_type": "Constitution"
@@ -46633,7 +46633,7 @@
         "save_type": "Wisdom",
         "dc_success": "none",
         "range": "60 feet",
-        "save_effect": "Failure: The target obeys the mummy lord's one-word command on its next turn (GM-enforced — obey-the-command is not a registered condition and no command-word-to-condition consumer exists; Death Knight Dread Authority advisory twin MA-0058). Success: The target is unaffected."
+        "save_effect": "Failure: The target obeys the mummy lord's one-word command on its next turn (GM-enforced). Success: The target is unaffected."
       },
       {
         "name": "Glare",
@@ -46642,7 +46642,7 @@
       },
       {
         "name": "Necrotic Strike",
-        "description": "The mummy makes one Rotting Fist or Channel Negative Energy attack. Delegates to Rotting Fist (the primary damage attack it mirrors; the Channel Negative Energy alternative is GM-enforced at the delegate seam, MA-1057 twin).",
+        "description": "The mummy makes one Rotting Fist or Channel Negative Energy attack. Delegates to Rotting Fist (the Channel Negative Energy alternative is GM-enforced).",
         "delegates_to": "Rotting Fist"
       }
     ],
@@ -46650,13 +46650,13 @@
       {
         "name": "Pinpoint Living Creatures",
         "advisory": "lair_undead_senses",
-        "advisory_message": "grants each undead creature in the lair the ability to pinpoint the location of each living creature within 120 feet of it until initiative count 20 on the next round — advisory record: the lair-wide senses boon and its initiative-20 expiry are GM-enforced (no lair-senses consumer, CLA-325 precedent)",
+        "advisory_message": "grants each undead creature in the lair the ability to pinpoint the location of each living creature within 120 feet of it until initiative count 20 on the next round — the lair-wide senses boon and its initiative-20 expiry are GM-enforced.",
         "description": "Each undead creature in the lair can pinpoint the location of each living creature within 120 feet of it until initiative count 20 on the next round."
       },
       {
         "name": "Turn Undead Warding",
         "advisory": "lair_turn_undead_advantage",
-        "advisory_message": "grants each undead in the lair advantage on saving throws against effects that turn undead until initiative count 20 on the next round — advisory record: the lair-side turn-undead save advantage and its initiative-20 expiry are GM-enforced (no lair-advantage consumer, CLA-325 precedent)",
+        "advisory_message": "grants each undead in the lair advantage on saving throws against effects that turn undead until initiative count 20 on the next round — the lair-side turn-undead save advantage and its initiative-20 expiry are GM-enforced.",
         "description": "Each undead in the lair has advantage on saving throws against effects that turn undead until initiative count 20 on the next round."
       },
       {
@@ -46665,7 +46665,7 @@
         "save_dc": 16,
         "save_type": "Constitution",
         "dc_success": "none",
-        "save_effect": "The creature takes 1d6 necrotic damage per level of the spell, and the spell has no effect and is wasted. — advisory: the save chip rolls a flat 1d6 Necrotic (zero on a successful save, dc_success none); the 1d6-per-spell-level multiplier, the spell-wasted clause, the non-undead spell-cast trigger and the initiative-20 expiry are GM-adjudicated at the RAW moment (no spell-slot multiplier, no lair-spellcast-trigger consumer, no initiative lair seam, CLA-325 precedent)",
+        "save_effect": "The creature takes 1d6 necrotic damage per level of the spell, and the spell has no effect and is wasted. — the 1d6-per-spell-level multiplier, the spell-wasted clause, the non-undead spell-cast trigger and the initiative-20 expiry are GM-adjudicated at the RAW moment",
         "damage_dice_primary": "1d6",
         "damage_type_primary": "Necrotic"
       }
@@ -46817,7 +46817,7 @@
           "no_save": true,
           "noun": "rapport spores",
           "effect_key": "rapport_spores",
-          "advisory": "30-foot Emanation originating from the myconid — picker multi-selects creatures in the area (selection advisory; gridless selection is lenient, §42). Creatures with Intelligence 2 or higher that aren't Constructs, Elementals, or Undead gain telepathy with a range of 30 feet for 1 hour — the INT/type exclusion and the 1-hour expiry are GM-enforced (the MA-0043 zone picker grant carries no addExpiration clock — §165 residual)."
+          "advisory": "30-foot Emanation originating from the myconid. Creatures with Intelligence 2 or higher that aren't Constructs, Elementals, or Undead gain telepathy with a range of 30 feet for 1 hour — the INT/type exclusion and the 1-hour expiry are GM-enforced."
         }
       }
     ],
@@ -46974,7 +46974,7 @@
           "no_save": true,
           "noun": "rapport spores",
           "effect_key": "rapport_spores",
-          "advisory": "30-foot Emanation originating from the myconid — picker multi-selects creatures in the area (selection advisory; gridless selection is lenient, §42). Creatures with Intelligence 2 or higher that aren't Constructs, Elementals, or Undead gain telepathy with a range of 30 feet for 1 hour — the INT/type exclusion and the 1-hour expiry are GM-enforced (the MA-0043 zone picker grant carries no addExpiration clock — §165 residual)."
+          "advisory": "30-foot Emanation originating from the myconid. Creatures with Intelligence 2 or higher that aren't Constructs, Elementals, or Undead gain telepathy with a range of 30 feet for 1 hour — the INT/type exclusion and the 1-hour expiry are GM-enforced."
         }
       }
     ],
@@ -47184,7 +47184,7 @@
           "no_save": true,
           "noun": "rapport spores",
           "effect_key": "rapport_spores",
-          "advisory": "30-foot Emanation originating from the myconid — picker multi-selects creatures in the area (selection advisory; gridless selection is lenient, §42). Creatures with Intelligence 2 or higher that aren't Constructs, Elementals, or Undead gain telepathy with a range of 30 feet for 1 hour — the INT/type exclusion and the 1-hour expiry are GM-enforced (the MA-0043 zone picker grant carries no addExpiration clock — §165 residual)."
+          "advisory": "30-foot Emanation originating from the myconid. Creatures with Intelligence 2 or higher that aren't Constructs, Elementals, or Undead gain telepathy with a range of 30 feet for 1 hour — the INT/type exclusion and the 1-hour expiry are GM-enforced."
         }
       }
     ],
@@ -47303,7 +47303,7 @@
         "reach": "",
         "recharge": "",
         "advisory": "monster_teleport",
-        "advisory_message": "teleports up to 120 feet to an unoccupied space it can see — advisory record: relocation to an unoccupied visible space ≤120 ft is GM-enforced, GM moves the token; no grid-position consumer app-wide (CLA-320). No attack roll, no saving throw, no dice."
+        "advisory_message": "teleports up to 120 feet to an unoccupied space it can see — relocation is GM-enforced; GM moves the token. No attack roll, no saving throw, no dice."
       }
     ],
     "bonus_actions": [
@@ -47320,7 +47320,7 @@
         "trigger": "Another creature the nalfeshnee can see ends its move within 120 feet of the nalfeshnee",
         "description": "The nalfeshnee uses Teleport, but its destination space must be within 10 feet of the triggering creature.",
         "advisory": "monster_teleport",
-        "advisory_message": "RAW trigger — a visible creature ending its move within 120 ft — has no move-end producer app-wide, and teleport relocation is GM-enforced gridless (CLA-320); pressing this chip records the reaction use: the GM adjudicates trigger and lands the nalfeshnee within 10 ft of the triggering creature. No attack roll, no saving throw, no dice.",
+        "advisory_message": "RAW trigger — a visible creature ending its move within 120 ft. Teleport relocation is GM-enforced; the GM adjudicates trigger and lands the nalfeshnee within 10 ft of the triggering creature. No attack roll, no saving throw, no dice.",
         "usage": "At Will",
         "uses": 999,
         "maxUses": 999
@@ -47708,7 +47708,7 @@
         "reach": "",
         "recharge": "",
         "advisory": "monster_teleport",
-        "advisory_message": "shifts itself and up to three willing creatures within 5 feet to/from the Ethereal Plane — advisory record: planar travel is GM-enforced, no Ethereal-plane state consumer app-wide (§70). Up-to-three passenger selection GM-adjudicated. No attack roll, no saving throw, no dice."
+        "advisory_message": "shifts itself and up to three willing creatures within 5 feet to/from the Ethereal Plane — planar travel is GM-enforced. Up-to-three passenger selection GM-adjudicated. No attack roll, no saving throw, no dice."
       }
     ],
     "bonus_actions": [],
@@ -48646,7 +48646,7 @@
           "no_save": true,
           "effect_key": "ink_cloud",
           "noun": "ink",
-          "advisory": "Cube NOT parsed (§62): 5-foot Cube modeled at centered radius, heavily obscured 1 minute or until strong current disperses — GM-enforced; octopus moves up to its Swim Speed; end-turn-within-5ft + underwater trigger preconditions GM-enforced. No vision model (§70)."
+          "advisory": "5-foot Cube, heavily obscured 1 minute or until strong current disperses — GM-enforced; octopus moves up to its Swim Speed; end-turn-within-5ft + underwater trigger preconditions GM-enforced."
         }
       }
     ],
@@ -49524,7 +49524,7 @@
           "times": 1
         },
         "advisory": "monster_battle_cry",
-        "advisory_message": "grants advantage on ATTACK ROLLS to creatures of the war chief's choice within 30 ft that can hear it and are not already affected, until the start of the war chief's next turn, then one weapon attack as a bonus action — advisory record: ally selection, can-hear, and the bonus-action attack leg are GM-enforced (§42 choice/enforcement + §123 bonus-action zero-consumer); advantage is not auto-applied because targets are GM-chosen per RAW. 1/Day tracked by GM (cosmetic usage)."
+        "advisory_message": "grants advantage on ATTACK ROLLS to creatures of the war chief's choice within 30 ft that can hear it and are not already affected, until the start of the war chief's next turn, then one weapon attack as a bonus action — ally selection, can-hear, and the bonus-action attack leg are GM-enforced; advantage is not auto-applied because targets are GM-chosen per RAW. 1/Day tracked by GM."
       }
     ],
     "traits": [
@@ -58791,7 +58791,7 @@
         "reach": "",
         "recharge": "",
         "advisory": "bubble_dash",
-        "advisory_message": "moves up to its Swim Speed without provoking Opportunity Attacks while underwater — advisory record: self-movement and opportunity-attack suppression are GM-enforced, GM moves the token (no movement or opportunity-attack consumer app-wide, §70). No attack roll, no saving throw, no dice."
+        "advisory_message": "moves up to its Swim Speed without provoking Opportunity Attacks while underwater — self-movement and opportunity-attack suppression are GM-enforced; GM moves the token. No attack roll, no saving throw, no dice."
       }
     ],
     "bonus_actions": [],
@@ -59209,11 +59209,11 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack."
       },
       {
         "name": "Veil of Shadow",
-        "description": "The dragon uses Shadow Stealth (stealth advisory — GM moves the token into hiding; no stealth-consumer), and one creature of its choice that it can see within 10 feet of it takes 10 (3d6) Necrotic damage. The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Shadow Stealth (GM moves the token into hiding), and one creature of its choice that it can see within 10 feet of it takes 10 (3d6) Necrotic damage. The dragon can't take this action again until the start of its next turn.",
         "damage_dice_primary": "3d6",
         "damage_type_primary": "Necrotic"
       }
@@ -59941,14 +59941,14 @@
       {
         "name": "Healing Breath (Costs 2 Actions)",
         "advisory": "healing_breath",
-        "advisory_message": "exhales warm wind over one creature within 30 ft — the target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points — advisory record: no ally-target heal transport exists in the legendary lane (self_heal heals the monster only); healing is GM-enforced. Canonical cost is 2 legendary uses — the engine spends 2 per press.",
+        "advisory_message": "exhales warm wind over one creature within 30 ft — the target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points — healing is GM-enforced. Canonical cost is 2 legendary uses.",
         "description": "The Simurgh exhales warm wind over one creature within 30 ft. The target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points."
       },
       {
         "name": "Soothing Cry (Costs 2 Actions)",
         "delegates_to": null,
         "advisory": "soothing_cry",
-        "advisory_message": "Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused — advisory record: condition-end transport does not exist on the legendary lane; ending the Charmed, Frightened, or Confused effects is GM-enforced. Canonical cost is 2 legendary uses — the engine spends 2 per press.",
+        "advisory_message": "Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused — ending the Charmed, Frightened, or Confused effects is GM-enforced. Canonical cost is 2 legendary uses.",
         "description": "Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused."
       }
     ],
@@ -60559,7 +60559,7 @@
       },
       {
         "name": "Blinking Gaze",
-        "description": "Constitution Saving Throw: DC 25, one creature the solar can see within 120 feet. Failure: The target has the Blinded condition for 1 minute. Failure or Success: The solar can't take this action again until the start of its next turn. (Blinded-on-success leg advisory — single-target save seam is fail-only; both-outcomes transport is picker-only with no consumer on this single-target shape — GM adjudicates the save-success Blinded leg.)",
+        "description": "Constitution Saving Throw: DC 25, one creature the solar can see within 120 feet. Failure: The target has the Blinded condition for 1 minute. Failure or Success: The solar can't take this action again until the start of its next turn. (GM adjudicates the save-success Blinded leg.)",
         "save_dc": 25,
         "save_type": "Constitution",
         "save_effect": "The target has the Blinded condition for 1 minute. Failure or Success: The solar can't take this action again until the start of its next turn."
@@ -60698,7 +60698,7 @@
               "speed_zero"
             ],
             "clock_rounds": 2,
-            "duration_note": "5 (2d4) Psychic damage on a failed save; no Reactions until the end of the target's next turn and its Speed is 0 on its next turn (no_reactions + speed_zero te, rounds:2 clock); attacking a randomly determined creature is GM-enforced (no random-choice consumer).",
+            "duration_note": "5 (2d4) Psychic damage on a failed save; no Reactions until the end of the target's next turn and its Speed is 0 on its next turn (rounds:2 clock); attacking a randomly determined creature is GM-enforced.",
             "save_effect": "The target takes 5 (2d4) Psychic damage, and can't take Reactions until the end of its next turn. On its next turn, the target can't move, and it uses its action to make a melee or ranged attack against a randomly determined creature within range. If the target can't attack, it does nothing on that turn. Success: none — the ray deals no damage."
           },
           {
@@ -61029,7 +61029,7 @@
       {
         "name": "Arcane Prowl",
         "delegates_to": "Claw",
-        "description": "The sphinx can teleport up to 30 feet to an unoccupied space it can see (teleport advisory — GM moves the token; no position consumer), and it makes one Claw attack."
+        "description": "The sphinx can teleport up to 30 feet to an unoccupied space it can see (GM moves the token), and it makes one Claw attack."
       },
       {
         "name": "Weight of Years",
@@ -61363,7 +61363,7 @@
       {
         "name": "Arcane Prowl",
         "delegates_to": "Claw",
-        "description": "The sphinx can teleport up to 30 feet to an unoccupied space it can see (teleport advisory — GM moves the token; no position consumer), and it makes one Claw attack."
+        "description": "The sphinx can teleport up to 30 feet to an unoccupied space it can see (GM moves the token), and it makes one Claw attack."
       },
       {
         "name": "Weight of Years",
@@ -63195,7 +63195,7 @@
       {
         "name": "Somersault Leap",
         "advisory": "somersault_leap",
-        "advisory_message": "flies up to his full fly Speed (300 ft.) without provoking Opportunity Attacks — advisory record: movement distance and opportunity-attack suppression have no engine consumer (no movement subsystem, MA-1936 King Kong Climbing Dash twin) — GM-enforced movement.",
+        "advisory_message": "flies up to his full fly Speed (300 ft.) without provoking Opportunity Attacks — GM-enforced movement.",
         "description": "Sun Wukong flies up to his full fly Speed without provoking Opportunity Attacks."
       },
       {
@@ -65182,7 +65182,7 @@
       {
         "name": "Move",
         "advisory": "movement",
-        "advisory_message": "moves up to half its speed (40 ft.) — advisory record: GM moves the token; no movement-distance consumer (MA-1581). Movement-distance is GM-enforced and the spend is already adjudicated by the legendary gate.",
+        "advisory_message": "moves up to half its speed (40 ft.) — GM moves the token. Movement-distance is GM-enforced and the spend is already adjudicated by the legendary gate.",
         "description": "The tarrasque moves up to half its speed."
       },
       {
@@ -65748,7 +65748,7 @@
         "trigger": "When the Thunderbird is forced to stop flying.",
         "description": "The Thunderbird immediately rises 60 ft. vertically without provoking Opportunity Attacks.",
         "advisory": "updraft",
-        "advisory_message": "when forced to stop flying — immediately rises 60 ft. vertically without provoking Opportunity Attacks — advisory record: flying-stop trigger and movement are GM-enforced (no consumer)."
+        "advisory_message": "when forced to stop flying — immediately rises 60 ft. vertically without provoking Opportunity Attacks — the flying-stop trigger and movement are GM-enforced."
       }
     ],
     "legendary_actions": [
@@ -68072,7 +68072,7 @@
         "name": "Shimmering Shield",
         "description": "The unicorn targets itself or one creature it can see within 60 feet of itself. The target gains 10 (3d6) Temporary Hit Points, and its AC increases by 2 until the end of the unicorn's next turn. The unicorn can't take this action again until the start of its next turn.",
         "advisory": "shimmering_shield",
-        "advisory_message": "10 (3d6) THP + AC+2 until end of unicorn's next turn, self or creature within 60 ft — GM-enforced: no THP/AC-bonus consumer, self-vs-ally chooser, gridless range; rolls ride GM adjudication"
+        "advisory_message": "10 (3d6) THP + AC+2 until end of unicorn's next turn, self or creature within 60 ft — GM-enforced; rolls ride GM adjudication"
       }
     ],
     "lair_actions": "Unicorns dwell in unspoiled forests, particularly where benevolent Fey creatures live.<br/><br/>The region containing a unicorn's lair is changed by its presence, creating the following effects:<br/><br/><b>Obscuring Foliage.</b> The unicorn and its allies have Advantage on Dexterity (Stealth) checks while within 1 mile of the lair.<br/><b>Positive Energy.</b> Whenever a creature within 1 mile of the lair regains Hit Points from a spell, it regains the maximum number of Hit Points possible. Additionally, the effects of curses are suppressed within 1 mile of the lair.<br/><br/>If the unicorn dies or moves its lair elsewhere, these effects end immediately.<br/>",
@@ -68227,7 +68227,7 @@
         "save_type": "Wisdom",
         "dc_success": "none",
         "range": "60 feet",
-        "save_effect": "Failure: The target obeys the vampire's one-word command on its next turn (GM-enforced — obey-the-command is not a registered condition and no command-word-to-condition consumer exists; Death Knight Dread Authority advisory twin MA-0058). Success: The target is unaffected."
+        "save_effect": "Failure: The target obeys the vampire's one-word command on its next turn (GM-enforced). Success: The target is unaffected."
       },
       {
         "name": "Deathless Strike",
@@ -68496,7 +68496,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "1-mile lair region modeled as a GM-positioned radius picker (no 1-mile token scale; gridless map). Lightly obscured has no obscurement/light-level consumer in this engine — GM-enforced. The vampire and creatures of its choice are unaffected — GM-enforced (no selective-immunity consumer). Persists until the vampire dies or moves its lair — GM-enforced (no initiative-20 lair seam / persistent-lair-state consumer)."
+          "advisory": "1-mile lair region — GM positions the radius. Lightly obscured is GM-enforced. The vampire and creatures of its choice are unaffected — GM-enforced. Persists until the vampire dies or moves its lair — GM-enforced."
         }
       }
     ],
@@ -68785,7 +68785,7 @@
         "save_type": "Wisdom",
         "dc_success": "none",
         "range": "60 feet",
-        "save_effect": "Failure: The target obeys the vampire's one-word command on its next turn (GM-enforced — obey-the-command is not a registered condition and no command-word-to-condition consumer exists; Death Knight Dread Authority advisory twin MA-0058). Success: The target is unaffected."
+        "save_effect": "Failure: The target obeys the vampire's one-word command on its next turn (GM-enforced). Success: The target is unaffected."
       },
       {
         "name": "Umbral Strike",
@@ -72874,7 +72874,7 @@
           "radius_ft": 20,
           "effect_key": "lair_sand_cloud",
           "repeat_save": true,
-          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save (DC stamped on condition meta) for PCs is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced (no NPC turn-end zone-save consumer)."
+          "advisory": "Blinded persists 1 minute; a creature repeats the DC 15 Constitution save at the end of each of its turns, ending the effect on itself on a success — the PC repeat save is enforced; NPC turn-end auto-repeat and 1-minute expiry are GM-enforced."
         },
         "duration": "blinded 1 minute (repeat save ends early; advisory)"
       }
@@ -73004,7 +73004,7 @@
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
-        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced — no flame/gas consumer)."
+        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced)."
       },
       {
         "name": "Dispersing Wind",
@@ -73012,7 +73012,7 @@
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
-        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced — no flame/gas consumer)."
+        "save_effect": "Failure: The target is pushed 15 feet away from the dragon and knocked prone. Success: unaffected. This effect deals no damage. Gases and vapors are dispersed by the wind, unprotected flames are extinguished, and protected flames have a 50 percent chance of being extinguished (flame/gas clauses are GM-enforced)."
       }
     ],
     "traits": [],
@@ -73145,7 +73145,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced (no obscurement model in this engine). Persists until initiative count 20 on the next round."
+          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced. Persists until initiative count 20 on the next round."
         },
         "duration": "until initiative count 20 next round (advisory)"
       },
@@ -73157,7 +73157,7 @@
           "no_save": true,
           "noun": "fog",
           "effect_key": "lair_fog_cloud",
-          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced (no obscurement model in this engine). Persists until initiative count 20 on the next round."
+          "advisory": "No saving throw (canonical fog cloud lair action — lightly obscured area). Obscurement and line-of-sight adjudication is GM-enforced. Persists until initiative count 20 on the next round."
         },
         "duration": "until initiative count 20 next round (advisory)"
       }
@@ -73566,7 +73566,7 @@
     "lair_actions": [
       {
         "name": "Grasping Roots",
-        "description": "Grasping roots and vines erupt in a 20-foot radius centered on a point on the ground that the dragon can see within 120 feet of it. That area becomes difficult terrain, and each creature there must succeed on a DC 15 Strength saving throw or be restrained by the roots and vines. A creature can be freed if it or another creature takes an action to make a DC 15 Strength check and succeeds. The roots and vines wilt away when the dragon uses this lair action again or when the dragon dies. Difficult terrain is GM-enforced (no zone/movement-cost consumer); the DC 15 Strength action to break free and the wilt-when-reused/on-death expiry are GM-enforced (no rescue-engine or lair-cadence consumer).",
+        "description": "Grasping roots and vines erupt in a 20-foot radius centered on a point on the ground that the dragon can see within 120 feet of it. That area becomes difficult terrain, and each creature there must succeed on a DC 15 Strength saving throw or be restrained by the roots and vines. A creature can be freed if it or another creature takes an action to make a DC 15 Strength check and succeeds. The roots and vines wilt away when the dragon uses this lair action again or when the dragon dies. Difficult terrain is GM-enforced; the DC 15 Strength action to break free and the wilt-when-reused/on-death expiry are GM-enforced.",
         "save_dc": 15,
         "save_type": "Strength",
         "dc_success": "none",
@@ -73582,7 +73582,7 @@
       },
       {
         "name": "Wall of Thorns",
-        "description": "A wall of tangled brush bristling with thorns springs into existence on a solid surface within 120 feet of the dragon. The wall is up to 60 feet long, 10 feet high, and 5 feet thick, and it blocks line of sight. When the wall appears, each creature in its area must make a DC 15 Dexterity saving throw. A creature that fails the save takes 18 (4d8) piercing damage and is pushed 5 feet out of the wall's space, appearing on whichever side of the wall it wants. A creature can move through the wall, albeit slowly and painfully. For every 1 foot a creature travels through the wall, it must spend 4 feet of movement. Furthermore, a creature in the wall's space must make a DC 15 Dexterity saving throw once each round it's in contact with the wall, taking 18 (4d8) piercing damage on a failed save, or half as much damage on a successful one. Each 10-foot section of wall has AC 5, 15 hit points, vulnerability to fire damage, resistance to bludgeoning and piercing damage, and immunity to psychic damage. The wall sinks back into the ground when the dragon uses this lair action again or when the dragon dies. The recurring once-each-round contact-save cadence, the exact 5-foot push out of the wall's space (the MA-0079 push-marker parse expects a \"pushed up to N feet\" clause), the wall object stats (AC 5, 15 hit points per 10-foot section, vulnerability to fire, resistance to bludgeoning and piercing, immunity to psychic), the 4-feet-of-movement-per-1-foot cost, and the sinks-back-when-reused/on-death expiry are GM-enforced (no zone/object/movement-cost/lair-cadence consumer).",
+        "description": "A wall of tangled brush bristling with thorns springs into existence on a solid surface within 120 feet of the dragon. The wall is up to 60 feet long, 10 feet high, and 5 feet thick, and it blocks line of sight. When the wall appears, each creature in its area must make a DC 15 Dexterity saving throw. A creature that fails the save takes 18 (4d8) piercing damage and is pushed 5 feet out of the wall's space, appearing on whichever side of the wall it wants. A creature can move through the wall, albeit slowly and painfully. For every 1 foot a creature travels through the wall, it must spend 4 feet of movement. Furthermore, a creature in the wall's space must make a DC 15 Dexterity saving throw once each round it's in contact with the wall, taking 18 (4d8) piercing damage on a failed save, or half as much damage on a successful one. Each 10-foot section of wall has AC 5, 15 hit points, vulnerability to fire damage, resistance to bludgeoning and piercing damage, and immunity to psychic damage. The wall sinks back into the ground when the dragon uses this lair action again or when the dragon dies. The recurring once-each-round contact-save cadence, the exact 5-foot push out of the wall's space, the wall object stats (AC 5, 15 hit points per 10-foot section, vulnerability to fire, resistance to bludgeoning and piercing, immunity to psychic), the 4-feet-of-movement-per-1-foot cost, and the sinks-back-when-reused/on-death expiry are GM-enforced.",
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "half",
@@ -73730,7 +73730,7 @@
       },
       {
         "name": "Tremor",
-        "description": "A tremor shakes the lair in a 60-foot radius around the dragon. Each creature other than the dragon on the ground in that area must succeed on a DC 15 Dexterity saving throw or be knocked prone. The dragon and flying creatures are excluded from the area (ground/flight gate is GM-enforced — no ground-state consumer).",
+        "description": "A tremor shakes the lair in a 60-foot radius around the dragon. Each creature other than the dragon on the ground in that area must succeed on a DC 15 Dexterity saving throw or be knocked prone. The dragon and flying creatures are excluded from the area (ground/flight gate is GM-enforced).",
         "save_dc": 15,
         "save_type": "Dexterity",
         "dc_success": "none",
@@ -75242,7 +75242,7 @@
         "trigger": "When the Ziz is targeted by a ranged attack.",
         "description": "Ziz folds its wings for armor, adding +5 to AC against the triggering attack.",
         "advisory": "wing_shield",
-        "advisory_message": "when targeted by a ranged attack — folds wings for armor, +5 to AC against the triggering attack — advisory record: no ranged-target reaction gate or temporary-AC-vs-trigger consumer exists; GM-enforced."
+        "advisory_message": "when targeted by a ranged attack — folds wings for armor, +5 to AC against the triggering attack — GM-enforced."
       }
     ],
     "legendary_actions": [
