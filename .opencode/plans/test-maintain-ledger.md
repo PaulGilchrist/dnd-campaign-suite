@@ -290,3 +290,85 @@ run2#2300: log/LogEntryRendering -> maintained (4->4) + registry-coverage guard 
 - Suite: lint clean; 3619 files, 36,740 passed, ZERO failures EXIT:0 (236s). Evidence /tmp/batch270.log.
 - Tests 36,795 -> 36,740 (net -55 across 15 lanes; incl. movementBudget vacuity fixes + 55 dead mocks purged across 3 lanes). Queue 551 -> 537 = -14 +1 same-day re-entry discipline... verified strict drop holds. All 15 lanes disk-gated.
 - Headline: map/hex-map surface fully swept today — 2 NEW 🔴 no-legacy fallbacks (ItemsPanel.jsx:89-91 players||[], useMapLoader.js:135 gridSize||DEFAULT); 2 previously-VACUOUS laws made falsifiable (movementBudget purity, POILayer isEnterable); WSAD 3D-camera exclusivity + GM-only fog authorship pinned for first time; ENTRY_COMPONENTS registry-coverage guard added (new unrouted key now fails).
+
+
+## Batch #271 (INTERRUPTED at 11/15 on 2026-11-28 21:49 session stop; RESUME-FLUSHED 2026-12-10) — run2#2301-#2311
+run2#2301: hex-map/useTravelToolSync -> maintained (17->13 cases, sync-seam only); REC shared-trip.test.js:150 dup cancel scenario -> fold lane-unwired negative.
+run2#2302: hex-map/HexMap.travel -> maintained (25->22) +tool-deactivation hint-clear arm (HexMap.jsx:399-401 was unowned); weather:null trivial pin fixed; 2 crossed deliveries, disk decided once.
+run2#2303: hex-map/useEncounterGeneration -> maintained (14->11 cases); second delivery of same content = echo, counted once.
+run2#2304: hex-map/useMapLoader.travelState -> maintained (9->7 blocks/10 runs) dup gate arm + pace-table restatement cut; gate-law title now states executed law ('mode OR destination not AND').
+run2#2305: common/EventDialog -> maintained (23->19); 📌 EventDialog.jsx:39-40 inline styles.
+run2#2306: combat/coverService -> maintained (10->9) mode:'off' arm added to bytes-off law; name-exclusion falsifiable w/ own-tokens on interior cells; read-channel aliases + unknown-round arms; REC half-cover-sign collapse.
+run2#2307: encounters/autoEncounterService -> maintained (7 tests) +no-enforcement-row arm +audit-write-failure branch pin + honest rename of 'legacy copy' misnomer.
+run2#2308: encounter/ma1742-yochlol-spellcasting -> maintained (6->2 twin recipe) regex->exact log bytes; owners green.
+run2#2309: encounter/ma1783-young-green-roots-chip -> maintained (2->2) citation repair to name-cites.
+run2#2310: encounter/ma1814-yuan-ti-abomination-spellcasting -> maintained (7->2 twin recipe); REC malison trio byte-plain prune (ma1827/ma1830/ma1834).
+run2#2311: encounter/ma1818-infiltrator -> maintained (5->2 twin recipe) 2/2 green; a premature-read correction wobbled it at 21:48, FINAL SEAL confirmed disk truth = LANDED.
+## Batch #271 STOP NUMBERS (2026-11-28): completed 2903 / remaining 526 (total 3429). Boundary never fired (session stop 21:49). Phantoms discarded x4 this batch (trio-mirror, MonsterCardModal.spells, monster-spells deletion, mounting) — never counted.
+## RESUME (2026-12-10 16:25): 12-day gap — other work sessions landed (bug-file entries to 2026-12-07; +257 test files; 1113 changed-since-maintained). Fresh queue rebuild: total 3686 | QUEUE 1169 (unmarked:38 undated:18 changed-since-maintained:1113) | completed 2517. Queue-jump is gap-explained (new files + churn), NOT a stall. Batch #272 starts at fresh queue head (CampaignBuilder.session-links-chip.test.jsx). Marker canon = local date 2026-12-10 (machine clock verified; env-prompt date was stale).
+
+## Batch #272 (RUN4 batch #273, run2#2312-#2326, 2026-12-10)
+run2#2312: campaign-builder/CampaignBuilder.session-links-chip -> maintained (2->1) two regression tests consolidated; exact row-scoped chip-set toEqual closes stray-id + object-chip gaps.
+run2#2313: char-sheet/SheetMiniStatBar -> maintained (2->3) NEW currentHp=0 edge test (catches ??->|| regression showing full HP at 0 HP); sole owner of sheet-mini-statbar.
+run2#2314: char-summary/CharSummary.WindWalkRevertPopup -> maintained (4->3) dup refusal render consolidated; service-mechanics duplication shed to windWalkService.test.js; gap noted: reverted-phase badge label unpinned.
+run2#2315: char-summary/charSummaryCalc.wind-walk -> maintained (3->3 cases/2 blocks) ruleset tests -> it.each w/ full-surface rows (2024 row was weak, gained badge/flag pins); REC wind_walk resistanceTypes fold (charSummaryCalc.js:216) zero coverage.
+run2#2316: char-sheet/modals/BlindnessDeafnessModal.multi-target -> maintained (5->4) cap pair -> it.each; shared-base-owned test removed (wiring assertion kept inside); NPC/player lanes through REAL base.
+run2#2317: chronicle/PreviouslyCard -> maintained (4->4 strengthened) absence-proof + log-fetched precondition; redundant class-contract test folded; localStorage key pin dropped; NEW hook-clamp test (zero prior coverage).
+run2#2318: common/ConcentrationPromptModal.adopt-fence -> maintained (2->2 strengthened) exact single-call URL equality both faces (one-GET law); unstubAllGlobals -> afterEach (stub-leak fix).
+run2#2319: common/DeathSavePromptModal.ladder -> maintained (4->3 defs/4 cases) ambiguous count string -> asymmetric bank; yield test gained precondition; bank pair -> table; sibling-owned call assertions shed.
+run2#2320: common/YourTurnCue -> maintained (5->1 it.each/5 rows) each row kills a distinct mutant of the visibility gate; sole owner.
+run2#2321: common/promptStakes -> maintained (13->6 blocks/18 cases) +3 previously-untested branches (none-with-figures, generic-without-figures, unknown-mode fallback promptStakes.js:54) + sourceName alias branch; they-fallback -> full toBe.
+run2#2322: hex-map/JourneyTrailLayer -> maintained (3->2) distinct dot positions pinned (old test passed on collapsed/NaN pixels); silence cases -> it.each x3.
+run2#2323: hex-map/POIBindModal -> maintained (7->7 strengthened) exact mutated-draft shape; NEW rejected-lane degradation live-branch test (Promise.allSettled guard; Promise.all regression = permanent spinner); 📌 questsService.js:9 JSDoc inaccuracy.
+run2#2324: hex-map/POIContextMenu.bind -> maintained (4->4 strengthened) exactly-once contracts + menu-presence guards + full row-shift chain; dead clearAllMocks purged; ⚠ 2 POIContextMenu.jsx geometry bugs (:132 hasLink over-count 22px dead space; :104/:113/:304 picker-baseline 6px collision).
+run2#2325: hex-map/POILayer.label-screen-floor -> maintained (6->4) two consolidation pairs; world-board lift proof added (toBeGreaterThan(3)); sole owner of screen-floor law.
+run2#2326: hex-map/POILayer.label-zoom -> maintained (3->3 strengthened) hidden-POI gate one-sidedness (GM contrast render); NaN fixture coords fixed (col/row); boundary-name pin.
+
+## Batch #272 GREEN — RUN4 run2#2312-#2326 (2026-12-10)
+## Batch #272 — PROGRESS: completed 2532 / remaining 1154 (total 3686)
+- Suite: lint clean; 3906 files, 39,547 passed, ZERO failures EXIT:0. Evidence /tmp/batch272.log.
+- Suite totals grew vs Nov-28 (3619/36,740) via the 12-day gap (+257 src test files + server tests), not this batch; this batch was net-trim (15 lanes, several consolidations).
+- Queue 1169 -> 1154 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- Headline: batch #271 resume-flushed at session start; hex-map/POI family swept; 2 NEW ⚠ POIContextMenu geometry bugs (hasLink height over-count; link-picker baseline collision); promptStakes gained 3 previously-untested branches; YourTurnCue 5->1 mutant-killing it.each; JourneyTrailLayer dot-collapse vacuity fixed.
+
+## Batch #273 lanes (RUN4 run2#2327-#2341, 2026-12-10)
+run2#2327: hex-map/POILayer.story -> maintained (8->7 cases/3 blocks) four click-routing tests -> 2x2 it.each + payload strengthening; label test redundant w/ label-zoom deleted; exact-set upgrades. Folder 821 green.
+run2#2328: hex-map/POIPopover -> maintained (10->10) 4 strengthening rewrites: header contract (POI label != settlement name) asserted; multi-line firstLine truncation genuine; full attitude->class table; anchor test live-ref rewrite (old null-ref path production never takes = NaN blind spot).
+run2#2329: hex-map/QuestPinLayer -> maintained (7->6) gating tests -> it.each; status faces merged; normalize-canon dup removed; fan test -> behavioral contract (not ±10 constant). 🗑 QuestPinLayer.jsx:38 unreachable fallback.
+run2#2330: hex-map/hooks/useMapLoader.journey-trail -> maintained (13->11) malformed-entry dup removed (journeyTrail.test.js owner); foreign-append pair -> one quiet-board contract; single-PUT coalescing pin + reset render-state. ⚠ useMapLoader.js:408-470 travelStateRef/travelInit never reset on create/rejected lane (adopt path does) = cross-map trip resurrection.
+run2#2331: hex-map/hooks/usePoiStoryData -> maintained (7->8) SSE lanes -> 4-case parameterization + refetch-not-merge + exactly-once pins; NEW superseded-campaign guard (:57,:70).
+run2#2332: hex-map/hooks/usePoiWeave -> maintained (8->9) weak empty-draft -> strong bound-row; trail-reset trimmed to hook-unique wiring; NEW big-picture commit lane + popoverEnterable law (both previously untested).
+run2#2333: initiative/ConditionEffectBadges.save-lapsed-advisory -> maintained (5->4) cross-creature test FIXED from vacuous (passed if resolveTeTarget filter deleted) to falsifiable via own-row decoy.
+run2#2334: initiative/NarrationControl -> maintained (25->18 cases) mode faces -> parameterized it.each; 3 redundant/owned-elsewhere removed; aria-expanded pinned. Sibling TravelPanel 33/33.
+run2#2335: settlements/Settlements.player-description -> maintained (4->3) uncatchable refill test (refill only overwrites blanks) -> falsifiable merged test; sibling-owned render assertions trimmed. Folder 101 green.
+run2#2336: hooks/combat/attackBlockers.wind-walk -> maintained (3->2) pass-through pair -> it.each + refusal-row/legacy-absence pins; sole direct gate coverage (siblings mock the hook).
+run2#2337: hooks/combat/spellGates.heroesFeast -> maintained (4->5) BOTH ruleset rows pinned (sole disk-byte guard under LOUD fall-through); picker byte-flip leg + range threading; no-creature fall-through added. ⚠ 5e-prose off-by-one candidate (owner ruling).
+run2#2338: hooks/combat/spellGates.host-audit -> maintained (6->5) redundant trio pin removed (subsumption proven line-by-line); silent-swallow guards `in` -> `=== undefined` (catches explicit-undefined re-exposure); 5 tests map 1:1 to wiring layers. REC: useSpellMetamagicFlow.returnValue stale lists L182-265.
+run2#2339: hooks/runtime/useRuntimeState.charBucketWrites -> maintained (20->12) 8 redundant removed (5 core.test.js-owned, 2 same-branch, 2 subsumed); body/URL assertions added to 3 method-only tests; flush() helper. Sibling folder 189 green.
+run2#2340: hooks/ui/useNarration -> maintained (39->31) 7 redundant/same-branch removed (service logic owned by narrationService.test.js); engine-down -> sanitized-speak superset; NEW key-deleted phase; deterministic silence assertion. Siblings 81/81.
+run2#2341: hooks/ui/useSheetDeepLink -> maintained (8->7) auto-select + one-shot merged into strictly-stronger test; ownership split (parse/wiring/notice) honored.
+
+## Batch #273 GREEN — RUN4 run2#2327-#2341 (2026-12-10)
+## Batch #273 — PROGRESS: completed 2547 / remaining 1139 (total 3686)
+- Suite: lint clean; 3906 files, 39,517 passed, ZERO failures EXIT:0. Evidence /tmp/batch273.log.
+- Queue 1154 -> 1139 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- Headline: hex-map hooks + combat gates swept; 4 bug-ledger items (🗑 QuestPinLayer:38 dead fallback; ⚠ useMapLoader create-lane travelStateRef reset gap w/ cross-map resurrection path; ⚠ Heroes' Feast 5e-prose off-by-one OWNER-RULING candidate; 📌 useSpellMetamagicFlow stale lists); 2 vacuous tests made falsifiable (save-lapsed-advisory, Settlements refill); narration family 64 tests shed as service-owned redundancy.
+
+## Batch #274 GREEN — RUN4 run2#2342-#2356 (2026-12-10)
+## Batch #274 — PROGRESS: completed 2562 / remaining 1124 (total 3686)
+- Suite: lint clean; 3906 files, 39504 passed, ZERO failures EXIT:0. Evidence /tmp/batch274.log.
+- Queue 1139 -> 1124 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- Headline: narration + automation-handler belt swept; 1 vacuous assertion fixed (aiClient timer-clear); NEW coverage: actionRestriction disk-hole (tested nowhere before), guardian-of-faith real-halving math (keep-real spy), targetEffectsBucket 14->9; 4 empirically-dead vi.mocks purged (one pointed at a nonexistent module path); 7 📌 recs flushed (drain-matrix dup family x10 files, applyDamage:1217 seam gap, stale header, dead mocks x2, extraneous arg).
+
+## Batch #275 GREEN — RUN4 run2#2357-#2371 (2026-12-10)
+## Batch #275 — PROGRESS: completed 2577 / remaining 1109 (total 3686)
+- Suite: lint clean; 3906 files, 39415 passed, ZERO failures EXIT:0. Evidence /tmp/batch275.log.
+- Queue 1124 -> 1109 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- MILESTONE: dateless 0 + unmarked 0 — queue is now 100% changed-since-maintained (3686/3686 dated markers).
+- Headline: drain-matrix census 77->3 (distinct-pair derivation); 4 NEW coverage gaps closed (revisited-hex re-append, tandem-footwork fold, 2024 shape-only AoE fallback type||shape, registry-driven bonus-action payload); 3 dead-code 🗑 + 2 misleading-comment ⚠ flushed; SpellDetailPopup family fully swept.
+
+## Batch #276 GREEN — RUN4 run2#2372-#2386 (2026-12-10)
+## Batch #276 — PROGRESS: completed 2592 / remaining 1094 (total 3686)
+- Suite: lint clean; 3906 files, 39386 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch276.log.
+- Queue 1109 -> 1094 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- Headline: first LIVE-PROVED 🔴 of the run (SpellDetailPopup.jsx:174 stray literal "0", renderToStaticMarkup proof); 2 dead-export 🗑 (bastionOfLaw handleClearWard, useComplexSpellHandlers shadow family); 2 owner-awareness ⚠ (saveProcessing legacy repeat_save fork w/ Arcanaloth live instance; targetless heal-confirm slot payment); handlePlainDamage drain family swept (ma1451/ma1645/ma1728, 3 new never-fabricated/refused-lane tests); one lane RETRY after a truncated zero-edit delivery (marker gate caught it).

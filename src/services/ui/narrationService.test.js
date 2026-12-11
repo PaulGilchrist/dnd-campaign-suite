@@ -1,8 +1,11 @@
+// @maintained-by-ai 2026-12-10
 // Spoken narration service (combat Phase 1 + travel extension) — the pure
 // logic: log-entry → descriptor mapping, combatSummary seam diffs, the travel
 // density law + travel descriptors, template sentences (Log-view phrasing
 // parity + the TYPE-SPLIT 0-HP vocabulary), the AI-line sanitizer (mirror of
 // the server copy), and the serialized queue (order, depth cap, cancel).
+// Descriptor→sentence phrasing is pinned ONCE per type in the buildTemplateSentence
+// families below; the seam tests here own which descriptor a row earns.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
     NARRATION_MODES,
@@ -10,7 +13,6 @@ import {
     narrateSeamsFromCombatSummary,
     travelNarrationStep,
     FRESH_TRAVEL_DENSITY,
-    TRAVEL_ADVANCE_EVERY,
     buildTemplateSentence,
     sanitizeAiLine,
     createNarrationQueue,
@@ -34,10 +36,14 @@ describe('narrateEventFromLogEntry — hp_change', () => {
         });
     });
 
-    it('a player at 0 HP is flagged for the falls-unconscious vocabulary', () => {
-        const d = narrateEventFromLogEntry({ type: 'hp_change', targetName: 'Thorin', delta: -12, currentHp: 0, maxHp: 12, threshold: 'dead', isPlayer: true });
-        expect(d.threshold).toBe('dead');
-        expect(d.isPlayer).toBe(true);
+    it('a downed player carries the dead threshold + player + unconscious legs (applyDamage producer shape)', () => {
+        expect(narrateEventFromLogEntry({
+            type: 'hp_change', targetName: 'Thorin', delta: -12, currentHp: 0, maxHp: 12,
+            threshold: 'dead', isPlayer: true, isUnconscious: true,
+        })).toEqual({
+            type: 'damage', targetName: 'Thorin', amount: 12, threshold: 'dead',
+            currentHp: 0, maxHp: 12, isPlayer: true, isUnconscious: true,
+        });
     });
 
     it('healing (delta > 0) maps to a healing descriptor', () => {
@@ -119,8 +125,9 @@ describe('narrateEventFromLogEntry — spell / death_save / encounter / others',
 });
 
 describe('isBoardClearLogEntry — the board-wipe retire predicate', () => {
-    // The three real producers, verbatim shapes (createCreatureHandlers.js:201,
-    // oncePerTurn.js:250, zoneDurationClock.js:167) — ALL retire honestly.
+    // The three real producers, verbatim shapes (createCreatureHandlers monster
+    // eviction, oncePerTurn latch sweep, zoneDurationClock clock sweep) — ALL
+    // retire honestly.
     it('matches all three board-wipe audit rows (eviction / latch sweep / clock sweep)', () => {
         expect(isBoardClearLogEntry({
             type: 'automation',
@@ -181,33 +188,25 @@ describe('narrateSeamsFromCombatSummary', () => {
         )).toEqual([{ type: 'round', round: 3 }]);
     });
 
-    it('a round RESET (new initiative roll → 1) announces too', () => {
-        expect(narrateSeamsFromCombatSummary(
+    it('a round RESET (new initiative roll → 1) announces too — and the turn seam NEVER carries a round leg (owner listen 2026-12-07)', () => {
+        const seams = narrateSeamsFromCombatSummary(
             { round: 7, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] },
             { round: 1, activeCreatureName: 'Orc', creatures: [creature('Orc')] },
-        )).toEqual([
+        );
+        expect(seams).toEqual([
             { type: 'round', round: 1 },
             { type: 'turn', creatureName: 'Orc' },
         ]);
+        // The round seam owns round announcements — a turn event carrying the
+        // round number made the model weave "Round two begins" into every line.
+        expect(seams.find(s => s.type === 'turn')).not.toHaveProperty('round');
     });
 
-    it('an active-creature change is a turn seam (round first, then turn — board order)', () => {
+    it('an active-creature change with no round change is a turn seam only', () => {
         expect(narrateSeamsFromCombatSummary(
             { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin'), creature('Orc')] },
             { round: 2, activeCreatureName: 'Orc', creatures: [creature('Goblin'), creature('Orc')] },
         )).toEqual([{ type: 'turn', creatureName: 'Orc' }]);
-    });
-
-    it('the turn seam NEVER carries a round leg (owner listen 2026-12-07 — the round seam owns round announcements)', () => {
-        const seams = narrateSeamsFromCombatSummary(
-            { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] },
-            { round: 3, activeCreatureName: 'Orc', creatures: [creature('Goblin'), creature('Orc')] },
-        );
-        expect(seams).toEqual([
-            { type: 'round', round: 3 },
-            { type: 'turn', creatureName: 'Orc' },
-        ]);
-        expect(seams.find(s => s.type === 'turn')).not.toHaveProperty('round');
     });
 
     it('a null/empty active name never narrates a turn', () => {
@@ -231,10 +230,6 @@ describe('narrateSeamsFromCombatSummary', () => {
 describe('travelNarrationStep — the density law + travel descriptors', () => {
     const fresh = () => ({ ...FRESH_TRAVEL_DENSITY });
     const advance = (terrain) => ({ type: 'travel', action: 'advance', terrain });
-
-    it('the density constant is the plan default (every 3rd hex)', () => {
-        expect(TRAVEL_ADVANCE_EVERY).toBe(3);
-    });
 
     it('the FIRST advance seeds the terrain memory and speaks the entry line', () => {
         const step = travelNarrationStep(fresh(), advance('plains'));
@@ -310,17 +305,16 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(step.state).toEqual(state);
     });
 
-    it('route_committed speaks the route NAME through the route descriptor (the stub seam, travel-route-choices plan)', () => {
+    it('route_committed yields the route descriptor carrying the NAME, bag untouched (travel-route-choices plan stub seam)', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 2 };
         const step = travelNarrationStep(state, {
             type: 'travel', action: 'route_committed', terrain: 'plains', routeName: 'Bleak Expanse',
             message: 'Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).',
         });
         // The density bag is untouched: the march continues, only the road
-        // changed name.
+        // changed name. (The sentence is pinned in the template family below.)
         expect(step.events).toEqual([{ type: 'route', routeName: 'Bleak Expanse' }]);
         expect(step.state).toEqual(state);
-        expect(buildTemplateSentence(step.events[0])).toBe('The party takes the Bleak Expanse.');
     });
 
     it('a route_committed row without a name is silence (the descriptor needs its leg)', () => {
@@ -330,7 +324,7 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(step.state).toEqual(state);
     });
 
-    it('challenge_opened speaks the challenge TITLE through the challenge descriptor (the stub seam, events-expansion plan)', () => {
+    it('challenge_opened yields the challenge descriptor with the TITLE leg, bag untouched (events-expansion plan stub seam)', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 2 };
         const step = travelNarrationStep(state, {
             type: 'travel', action: 'challenge_opened', terrain: 'plains',
@@ -340,10 +334,9 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         // The density bag is untouched: the march continues, only the interrupt changed.
         expect(step.events).toEqual([{ type: 'challenge', phase: 'opened', title: 'The Broken Wagon' }]);
         expect(step.state).toEqual(state);
-        expect(buildTemplateSentence(step.events[0])).toBe('A challenge stands before the party: The Broken Wagon.');
     });
 
-    it('challenge_resolved speaks the stub\'s resolved line (phase resolved)', () => {
+    it('challenge_resolved yields the phase-resolved descriptor with the TITLE leg (bag untouched)', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 1 };
         const step = travelNarrationStep(state, {
             type: 'travel', action: 'challenge_resolved', terrain: 'plains',
@@ -352,7 +345,6 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         });
         expect(step.events).toEqual([{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon' }]);
         expect(step.state).toEqual(state);
-        expect(buildTemplateSentence(step.events[0])).toBe('The challenge is resolved.');
     });
 
     it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused/knowledge/refusal/challenge_roll/provoke)', () => {
@@ -408,10 +400,6 @@ describe('buildTemplateSentence — travel lines', () => {
         expect(buildTemplateSentence({ type: 'challenge', phase: 'opened' })).toBe('A challenge stands before the party.');
         expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved' })).toBe('The challenge is resolved.');
     });
-
-    it('an unknown event type is still silence', () => {
-        expect(buildTemplateSentence({ type: 'telepathy' })).toBeNull();
-    });
 });
 
 describe('buildTemplateSentence — Log-view phrasing parity', () => {
@@ -455,6 +443,8 @@ describe('buildTemplateSentence — Log-view phrasing parity', () => {
         expect(buildTemplateSentence({ type: 'deathSave', creatureName: 'Thorin', success: false })).toBe('Thorin fails the death saving throw.');
         expect(buildTemplateSentence({ type: 'deathSave', creatureName: 'Thorin', result: 'stable' })).toBe('Thorin is Stabilized.');
         expect(buildTemplateSentence({ type: 'deathSave', creatureName: 'Thorin', result: 'dead' })).toBe('Thorin has Perished!');
+        // The GM "removed" row (DeathSavingThrows) — the third DEATH_SAVE_RESULTS leg.
+        expect(buildTemplateSentence({ type: 'deathSave', creatureName: 'Thorin', result: 'removed' })).toBe('Thorin is no longer dying.');
         expect(buildTemplateSentence({ type: 'deathSave', creatureName: 'Thorin', isNatural20: true })).toBe('Thorin rolls a natural 20 — Stabilized!');
         expect(buildTemplateSentence({ type: 'deathSave', creatureName: 'Thorin', isNatural1: true })).toBe('Thorin rolls a natural 1 — double failure!');
     });

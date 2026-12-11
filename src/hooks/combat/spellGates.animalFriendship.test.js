@@ -1,4 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
+// Deep lane for the Animal Friendship gate (spellGates.js gateAnimalFriendship) —
+// useSpellMetamagicFlow.gate.test.js explicitly delegates it here (async gates
+// sit outside its synchronous registry-breadth table). Scope boundary: the
+// generic extractMaxTargets "N targets" parsing + defensive branches are owned
+// by useSpellMetamagicFlow.upcast.test.js (Charm Monster / Banishment); the
+// paid-slot threading and the 2024-row data-drift guard are owned by
+// useSimpleSpellHandlers.animalFriendship.test.js; the downstream handler and
+// its death-gate belt are owned by animalFriendshipHandler.test.js. This file
+// pins ONLY the gate's own behavior: who the picker admits, the cap threading,
+// and the honest refusal face.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells2024 from '../../../public/data/2024/spells.json';
 
@@ -26,9 +36,9 @@ import { addEntry } from '../../services/ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
 
-// Data authority: 2024 Essentials row (the only spells.json carrying the
-// upcast_at_slot_level ladder for Animal Friendship; 5e row has none —
-// covered by the missing-data fallback test below).
+// Data authority: the 2024 Essentials row is the only spells.json carrying the
+// upcast_at_slot_level ladder for Animal Friendship (verified: the 5e row has
+// none — the no-ladder cap-fallback row below pins that shape).
 const AF = spells2024.find(s => s.name === 'Animal Friendship');
 
 function makeCs() {
@@ -55,7 +65,7 @@ async function gate(spell) {
   return { handled, pending: cfSetPending.mock.calls[0]?.[1], cfSetPending, setPopupHtml };
 }
 
-describe('SP-002 gateAnimalFriendship — beast-only picker + upcast maxTargets threading', () => {
+describe('SP-002 gateAnimalFriendship — beast-only picker, upcast cap threading, honest refusal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getCombatSummary.mockReturnValue(makeCs());
@@ -74,19 +84,42 @@ describe('SP-002 gateAnimalFriendship — beast-only picker + upcast maxTargets 
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it.each([2, 3, 9])('lv%d upcast threads the RAW +1/slot ladder (extractMaxTargets)', async (lv) => {
-    const { handled, pending } = await gate({ ...AF, isUpcast: true, upcastLevel: lv });
+  // The gate wires extractMaxTargets(spell) into the picker cap with a `|| 1`
+  // fallback. The ladder parsing itself is owned by the upcast lane; only this
+  // gate's threading is pinned here.
+  it.each([
+    { label: 'lv2 upcast threads the RAW +1/slot ladder', spell: { ...AF, isUpcast: true, upcastLevel: 2 }, expected: 2 },
+    { label: 'a row with no ladder (5e shape) falls back to a cap of 1', spell: { name: 'Animal Friendship', level: 1, range: '30 feet', casting_time: 'Action' }, expected: 1 },
+  ])('$label', async ({ spell, expected }) => {
+    const { handled, pending } = await gate(spell);
 
     expect(handled).toBe(true);
-    expect(pending.maxTargets).toBe(lv);
+    expect(pending.maxTargets).toBe(expected);
   });
 
-  it('excludes non-beast monsters from the picker', async () => {
+  // One mixed board through the single resolveBeasts loop: a living Beast is
+  // admitted; a humanoid is skipped by the type check; a 0-HP corpse Beast is
+  // skipped by the death gate (canonical isCreatureDead monster model) BEFORE
+  // any type lookup. Regression: bug-animal-friendship-charms-defeated-corpse —
+  // without the death filter a corpse stayed enabled in the picker and the full
+  // charm chain landed on the .creature-defeated card.
+  it('picker admits only living Beasts — humanoids and 0-HP corpses are skipped', async () => {
+    getCombatSummary.mockReturnValue({
+      creatures: [
+        { name: 'Wild_Sage_Druid', type: 'player' },
+        { name: 'Wolf 1', type: 'npc' },
+        { name: 'Wolf 2', type: 'npc' },
+        { name: 'Wolf 3', type: 'npc', currentHp: 0, maxHp: 11 },
+      ],
+    });
+    // Wolf 3 also resolves as a beast: if the death filter regressed, the
+    // corpse would enter the picker and this test would fail.
     getMonsterData.mockImplementation(async (name) =>
-      name === 'Wolf 1' ? { type: 'beast' } : { type: 'humanoid' });
+      name === 'Wolf 2' ? { type: 'humanoid' } : { type: 'beast' });
 
-    const { pending } = await gate({ ...AF });
+    const { handled, pending } = await gate({ ...AF });
 
+    expect(handled).toBe(true);
     expect(pending.creatureTargets).toEqual(['Wolf 1']);
   });
 
@@ -123,67 +156,5 @@ describe('SP-002 gateAnimalFriendship — beast-only picker + upcast maxTargets 
       description: 'Animal Friendship refused: no Beast targets are available. Nothing spent.',
       timestamp: expect.any(Number),
     });
-  });
-
-  it('the refusal row is written even without the popup sink (denial never depends on the UI)', async () => {
-    getMonsterData.mockResolvedValue({ type: 'humanoid' });
-
-    const cfSetPending = vi.fn();
-    const handled = await tryGateSpell('Animal Friendship', CAMPAIGN, cfSetPending, {
-      spell: { ...AF },
-      metaCtx: {},
-      playerStats: { name: 'Wild_Sage_Druid' },
-      characters: [],
-      isSorcerer: false,
-    });
-
-    expect(handled).toBe(true);
-    expect(cfSetPending).not.toHaveBeenCalled();
-    expect(addEntry).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses honestly when the only beast is a corpse (nothing living to charm)', async () => {
-    getCombatSummary.mockReturnValue({
-      creatures: [
-        { name: 'Wild_Sage_Druid', type: 'player' },
-        { name: 'Wolf', type: 'npc', currentHp: 0, maxHp: 11 },
-      ],
-    });
-
-    const { handled, cfSetPending, setPopupHtml } = await gate({ ...AF });
-
-    expect(handled).toBe(true);
-    expect(cfSetPending).not.toHaveBeenCalled();
-    expect(setPopupHtml).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      automationType: 'animal_friendship_refused',
-      reason: 'no_beast',
-    }));
-  });
-
-  // Regression: bug-animal-friendship-charms-defeated-corpse — resolveBeasts
-  // had NO death filter, so a 0-HP wolf corpse stayed ENABLED in the picker
-  // and the full charm chain (condition/clock/tracking key/log rows) landed
-  // on the .creature-defeated card.
-  it('excludes defeated beasts (0 HP = canonical isCreatureDead) from the picker', async () => {
-    getCombatSummary.mockReturnValue({
-      creatures: [
-        { name: 'Wild_Sage_Druid', type: 'player' },
-        { name: 'Wolf', type: 'npc', currentHp: 0, maxHp: 11 },
-        { name: 'Hawk', type: 'npc', currentHp: 5, maxHp: 5 },
-      ],
-    });
-
-    const { handled, pending } = await gate({ ...AF });
-
-    expect(handled).toBe(true);
-    expect(pending.creatureTargets).toEqual(['Hawk']);
-  });
-
-  it('falls back to a cap of 1 when upcast data is missing (5e data row shape)', async () => {
-    const { pending } = await gate({ name: 'Animal Friendship', level: 1, range: '30 feet', casting_time: 'Action' });
-
-    expect(pending.maxTargets).toBe(1);
   });
 });

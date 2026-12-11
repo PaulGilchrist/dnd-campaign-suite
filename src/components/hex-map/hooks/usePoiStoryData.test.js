@@ -1,10 +1,10 @@
-// @maintained-by-ai
-// usePoiStoryData (map-campaign-weave §2-3) — the four board-lane loader
-// contract: mount load of all four whitelisted lanes, the <kind>-list SSE
-// frame → re-fetch-the-changed-lane liveness (QuestBoard precedent — refetch,
-// never merge the frame row), fail-soft per lane, and the campaign-switch
-// reset. The frames themselves ride the ONE shared SSE connection (HexMap's
-// existing handleSSEEvent funnels them in — one-connection law).
+// @maintained-by-ai 2026-12-10
+// usePoiStoryData — the four board-lane loader contract: mount load of all
+// whitelisted lanes, `<kind>-list` SSE frame → refetch-the-changed-lane
+// liveness (QuestBoard precedent — refetch, never merge the frame row),
+// fail-soft per lane, and campaign-switch reset + late-resolve guard. The
+// frames ride the ONE shared SSE connection (HexMap's handleSSEEvent funnels
+// them in — one-connection law).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import usePoiStoryData from './usePoiStoryData.js';
@@ -29,11 +29,11 @@ import { loadFactionStandings } from '../../../services/campaign/factionsService
 
 const CAMPAIGN = 'test-campaign';
 
-describe('usePoiStoryData — mount load', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
+beforeEach(() => {
+    vi.clearAllMocks();
+});
 
+describe('usePoiStoryData — mount load', () => {
     it('loads all four whitelisted lanes on mount', async () => {
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
         await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
@@ -60,38 +60,63 @@ describe('usePoiStoryData — mount load', () => {
     });
 });
 
+describe('usePoiStoryData — campaign switch', () => {
+    it('switching campaigns reloads the lanes for the new campaign and a late load from the superseded one never lands', async () => {
+        let settleA;
+        loadSettlementBoard.mockImplementationOnce(() => new Promise((resolve) => { settleA = resolve; }));
+        const { result, rerender } = renderHook(({ campaign }) => usePoiStoryData(campaign), {
+            initialProps: { campaign: 'campaign-a' },
+        });
+        rerender({ campaign: 'campaign-b' });
+        await waitFor(() => expect(loadSettlementBoard).toHaveBeenLastCalledWith('campaign-b'));
+
+        // The new campaign's rows land through the same lane shape.
+        await waitFor(() => expect(result.current.lanes.npcs).toHaveLength(1));
+        expect(result.current.lanes.settlements).toEqual([{ name: 'Ironhaven' }]);
+
+        // A superseded campaign's in-flight load resolving late is discarded —
+        // it must not clobber the new campaign's rows.
+        settleA([{ name: 'Stalehaven' }]);
+        await waitFor(() => expect(loadSettlementBoard).toHaveBeenCalledTimes(2));
+        expect(result.current.lanes.settlements).toEqual([{ name: 'Ironhaven' }]);
+    });
+});
+
+// What each lane's refetch resolves to — distinct per lane so the frame's
+// target lane is the only one whose rows can change.
+const REFRESHED_ROWS = {
+    settlements: [{ name: 'Steelmarsh' }],
+    npcs: [{ name: 'Marta', attitude: 'hostile' }],
+    quests: [{ id: 'q-1', status: 'completed' }],
+    factions: [{ id: 'f-1', name: 'Consortium', standing: -1 }],
+};
+
 describe('usePoiStoryData — SSE lane-frame liveness', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('a quests-list frame re-fetches ONLY the quests lane (the QuestBoard refetch precedent)', async () => {
-        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
-        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
-        vi.clearAllMocks();
-        loadQuestBoard.mockResolvedValue([{ id: 'q-1', status: 'completed' }]);
-
-        result.current.handleLaneFrame({ key: `quests-list-${CAMPAIGN}` });
-
-        await waitFor(() => expect(result.current.lanes.quests[0].status).toBe('completed'));
-        expect(loadQuestBoard).toHaveBeenCalledTimes(1);
-        expect(loadSettlementBoard).not.toHaveBeenCalled();
-        expect(loadNpcBoard).not.toHaveBeenCalled();
-        expect(loadFactionStandings).not.toHaveBeenCalled();
-    });
-
     it.each([
         ['settlements', loadSettlementBoard],
         ['npcs', loadNpcBoard],
+        ['quests', loadQuestBoard],
         ['factions', loadFactionStandings],
-    ])('a %s-list frame refreshes its own lane', async (lane, loader) => {
+    ])('a %s-list frame re-fetches ONLY that lane (the QuestBoard refetch precedent)', async (lane, loader) => {
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
-        await waitFor(() => expect(result.current.lanes.settlements).toHaveLength(1));
+        await waitFor(() => expect(result.current.lanes[lane]).toHaveLength(1));
         vi.clearAllMocks();
+        loader.mockResolvedValueOnce(REFRESHED_ROWS[lane]);
 
         result.current.handleLaneFrame({ key: `${lane}-list-${CAMPAIGN}` });
 
-        await waitFor(() => expect(loader).toHaveBeenCalledTimes(1));
+        // The changed lane's new rows land through a refetch — the frame row
+        // is never merged in directly.
+        await waitFor(() => expect(result.current.lanes[lane]).toEqual(REFRESHED_ROWS[lane]));
+        expect(loader).toHaveBeenCalledTimes(1);
+        expect(loader).toHaveBeenCalledWith(CAMPAIGN);
+        // The other lanes are untouched by the frame.
+        for (const [other, otherLoader] of Object.entries({
+            settlements: loadSettlementBoard, npcs: loadNpcBoard,
+            quests: loadQuestBoard, factions: loadFactionStandings,
+        })) {
+            if (other !== lane) expect(otherLoader).not.toHaveBeenCalled();
+        }
     });
 
     it('frames for other campaigns / other lanes / non-list keys are inert', async () => {
@@ -106,23 +131,5 @@ describe('usePoiStoryData — SSE lane-frame liveness', () => {
 
         expect(loadQuestBoard).not.toHaveBeenCalled();
         expect(loadSettlementBoard).not.toHaveBeenCalled();
-    });
-});
-
-describe('usePoiStoryData — campaign switch', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('switching campaigns resets the lanes and reloads for the new campaign', async () => {
-        const { result, rerender } = renderHook(({ campaign }) => usePoiStoryData(campaign), {
-            initialProps: { campaign: 'campaign-a' },
-        });
-        await waitFor(() => expect(loadSettlementBoard).toHaveBeenCalledWith('campaign-a'));
-
-        rerender({ campaign: 'campaign-b' });
-        await waitFor(() => expect(loadSettlementBoard).toHaveBeenCalledWith('campaign-b'));
-        // The new campaign's rows land through the same lane shape.
-        await waitFor(() => expect(result.current.lanes.settlements).toEqual([{ name: 'Ironhaven' }]));
     });
 });

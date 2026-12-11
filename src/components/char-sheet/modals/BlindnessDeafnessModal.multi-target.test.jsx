@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Regression pin for bug-blindnessdeafness-multi-select-drops-targets-and-
 // freezes-stacker. The filed face: the picker accepted ANY number of ticks,
 // handleApplyOverride resolved ONLY the first selection (later targets were
@@ -7,8 +8,21 @@
 // "All targets resolved.", Escape/backdrop no-op, reload-only escape).
 // Unlike the sibling lanes (which mock the base), this lane mounts the REAL
 // AreaEffectTargetModalBase so the completion gate and the Done button are
-// pinned end-to-end, plus the maxTargets picker clamp.
-import { render, screen, fireEvent, within, act, cleanup } from '@testing-library/react';
+// pinned end-to-end.
+//
+// Coverage boundaries (do NOT re-add here):
+//  • The picker's cap FACE — disabled un-ticked rows + Max-N title, ticked
+//    row stays operable (deselect escape lane), over-cap click refusal — is
+//    pinned in shared/AreaEffectTargetModalBase.utils.test.jsx (renderTarget
+//    List) and shared/AreaEffectTargetModalBase.interactions.test.jsx
+//    (toggleTarget clamp). This lane only pins that maxTargets is WIRED
+//    through to the picker (one assertion in the cap test below).
+//  • Deep write contracts (sendSaveResult payload, addCondition/addExpiration
+//    shapes, log rows, consequence contract) → .handlers.test.jsx; the
+//    single-prompt resolve seam → .saveResult.test.jsx; the dismissed-save
+//    seam → .save-dismissed.test.jsx.
+
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 
@@ -88,13 +102,16 @@ function makeProps(overrides = {}) {
     };
 }
 
-// Walks the live picker: mount → effect chooser → tick names → commit CTA.
+const targetRow = (name) =>
+    [...document.querySelectorAll('label.abjure-target-row')]
+        .find(l => l.textContent.includes(name));
+
+// Walks the live picker: mount → effect chooser → tick names. Clicking the
+// commit CTA is the caller's job.
 function selectEffectAndTick(ticks) {
     fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
     ticks.forEach(name => {
-        const row = [...document.querySelectorAll('label.abjure-target-row')]
-            .find(l => l.textContent.includes(name));
-        fireEvent.click(within(row).getByRole('checkbox'));
+        fireEvent.click(within(targetRow(name)).getByRole('checkbox'));
     });
 }
 
@@ -105,13 +122,17 @@ const allResolvedLine = () =>
 
 describe('BlindnessDeafnessModal multi-target (real base)', () => {
     beforeEach(() => {
+        // Roll 1: every NPC save lands below DC 14 (1+2=3, 1+4=5) — the
+        // failed-save face the drop-bug silently skipped.
         diceRoller.rollD20.mockReturnValue(1);
         runtimeState.getRuntimeValue.mockReturnValue(null);
         utils.guid.mockReturnValue('test-guid-123');
     });
 
     afterEach(() => {
-        cleanup();
+        // setup.js already runs RTL cleanup() + clearActiveInstances() after
+        // each test. mockReset (not clearAllMocks) so return stubs cannot
+        // leak across tests.
         diceRoller.rollD20.mockReset();
         utils.guid.mockReset();
         runtimeState.getRuntimeValue.mockReset();
@@ -122,72 +143,35 @@ describe('BlindnessDeafnessModal multi-target (real base)', () => {
         savePromptService.sendSaveResult.mockReset();
     });
 
-    it('caps the picker at the slot-derived maxTargets and discloses (max 1) — the L2 payload face', () => {
-        // Level-2 cast: the handler payload carries maxTargets: 1 (1 + (2−2)).
-        render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 1 })} />);
-        selectEffectAndTick(['Goblin1', 'Orc Warrior']);
+    // ── Picker cap wiring (the slot-derived maxTargets payload) ──
 
-        // Second tick is refused by the base toggleTarget clamp: still 1/4
-        // (5 board rows − the caster), copy names the cap.
-        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
-        const cta = screen.getByRole('button', { name: /Blindness\/Deafness/ });
-        expect(cta.textContent).toContain('(1 target)');
-        expect(diceRoller.rollD20).not.toHaveBeenCalled();
-    });
+    it.each([
+        // L2 cast: the handler payload ships maxTargets 1 + (2−2) = 1.
+        { maxTargets: 1, ticks: ['Goblin1', 'Orc Warrior'] },
+        // L4 upcast payload: 1 + (4−2) = 3.
+        { maxTargets: 3, ticks: ['Goblin1', 'Orc Warrior', 'Elf Mage', 'Viconia'] },
+    ])('caps the picker at maxTargets $maxTargets: the over-cap tick is refused and disclosed, never resolved', ({ maxTargets, ticks }) => {
+        render(<BlindnessDeafnessModal {...makeProps({ maxTargets })} />);
+        selectEffectAndTick(ticks);
 
-    it('caps at the level-4 cap (max 3): a 4th tick is visibly refused', () => {
-        // Level-4 upcast payload: maxTargets = 1 + (4−2) = 3.
-        render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 3 })} />);
-        selectEffectAndTick(['Goblin1', 'Orc Warrior', 'Elf Mage', 'Viconia']);
-
-        expect(selectionNote().textContent).toBe('Targets selected: 3/4 (max 3)');
+        // The final tick exceeds the cap: the base's toggleTarget clamp holds
+        // the count at maxTargets (5 board rows − the caster = 4 eligible),
+        // the note discloses the cap, and the CTA pluralizes off the clamped
+        // count. Ticking alone never rolls.
+        const selected = ticks.length - 1;
+        expect(selectionNote().textContent).toBe(`Targets selected: ${selected}/4 (max ${maxTargets})`);
         expect(screen.getByRole('button', { name: /Blindness\/Deafness/ }).textContent)
-            .toContain('(3 targets)');
+            .toContain(`(${selected} target${selected === 1 ? '' : 's'})`);
+        // The refused tick's row shows the capped-face cue — proof the modal
+        // wires maxTargets through to the picker (the face behaviour itself
+        // is pinned in the base utils lane).
+        expect(targetRow(ticks[ticks.length - 1])).toHaveClass('abjure-target-disabled');
         expect(diceRoller.rollD20).not.toHaveBeenCalled();
     });
 
-    // Backlog AG 2026-12-03: the over-cap tick was a SILENT refusal. At cap
-    // the un-ticked rows now render visibly disabled with a Max-N title cue,
-    // the ticked row stays operable (deselect is the escape lane), and the
-    // below-cap face (count copy, tickability) is unchanged.
-    it('at cap disables un-ticked rows with a refusal cue, refuses the over-cap click, and deselect re-enables', () => {
-        render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 1 })} />);
-        fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
-
-        const rowFor = name => [...document.querySelectorAll('label.abjure-target-row')]
-            .find(l => l.textContent.includes(name));
-
-        // Below cap: every row tickable, no cue anywhere.
-        expect(rowFor('Orc Warrior')).not.toHaveClass('abjure-target-disabled');
-        expect(rowFor('Orc Warrior')).not.toHaveAttribute('title');
-
-        fireEvent.click(rowFor('Goblin1').querySelector('input'));
-
-        // At-cap face: ticked row stays fully operable, un-ticked rows dim
-        // with the explanatory title (the testable refusal cue).
-        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
-        expect(rowFor('Goblin1')).not.toHaveClass('abjure-target-disabled');
-        expect(rowFor('Goblin1').querySelector('input')).toBeEnabled();
-        const capped = rowFor('Orc Warrior');
-        expect(capped).toHaveClass('abjure-target-disabled');
-        expect(capped.querySelector('input')).toBeDisabled();
-        expect(capped).toHaveAttribute('title', 'Max 1 target — deselect one first');
-
-        // Refused click (checkbox AND name-span label lane) adds nothing.
-        fireEvent.click(capped.querySelector('input'));
-        fireEvent.click(capped.querySelector('.abjure-target-name'));
-        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
-
-        // Deselect at cap works, and the rows return to the tickable face.
-        fireEvent.click(rowFor('Goblin1').querySelector('input'));
-        expect(selectionNote().textContent).toBe('Targets selected: 0/4 (max 1)');
-        expect(rowFor('Orc Warrior')).not.toHaveClass('abjure-target-disabled');
-        fireEvent.click(rowFor('Orc Warrior').querySelector('input'));
-        expect(selectionNote().textContent).toBe('Targets selected: 1/4 (max 1)');
-    });
+    // ── NPC lane: EVERY selected target resolves through the REAL base ──
 
     it('auto-resolves EVERY selected NPC and reaches All targets resolved. + Done', () => {
-        diceRoller.rollD20.mockReturnValue(1); // 1+2=3 and 1+4=5 — both fail DC 14
         render(<BlindnessDeafnessModal {...makeProps({ maxTargets: 2 })} />);
         selectEffectAndTick(['Goblin1', 'Orc Warrior']);
 
@@ -205,9 +189,11 @@ describe('BlindnessDeafnessModal multi-target (real base)', () => {
         expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(2);
         expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
         // …and the freeze is dead: Done renders.
-        const done = within(stacker).getByRole('button', { name: 'Done' });
-        expect(done).toBeTruthy();
+        expect(within(stacker).getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
+
+    // ── Player lane: one prompt per selected player, resolved through the
+    // base's window-event routing; adjudication waits indefinitely. ──
 
     it('queues one save prompt per selected player, resolves both, and Done closes', () => {
         let seq = 0;

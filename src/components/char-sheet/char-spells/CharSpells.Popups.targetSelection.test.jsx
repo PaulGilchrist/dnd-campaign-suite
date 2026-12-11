@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 /**
  * CharSpells — target-selection modals (integration wiring).
  *
@@ -328,6 +328,7 @@ const SECONDARY_SPELLS = [
   { pending: 'pendingProtectionFromPoison', title: 'Protection from Poison', confirmLabel: 'Cast Protection from Poison', confirm: 'handleProtectionFromPoisonConfirm', skip: 'handleProtectionFromPoisonSkip', payload: asArray },
   { pending: 'pendingStoneSkin', title: 'Stone Skin', confirmLabel: 'Cast Stone Skin', confirm: 'handleStoneSkinConfirm', skip: 'handleStoneSkinSkip', payload: asTargetName },
   { pending: 'pendingLongstrider', title: 'Longstrider', confirmLabel: 'Cast Longstrider', confirm: 'handleLongstriderConfirm', skip: 'handleLongstriderSkip', payload: asArray },
+  { pending: 'pendingTrueSeeing', title: 'True Seeing', confirmLabel: 'Cast True Seeing', confirm: 'handleTrueSeeingConfirm', skip: 'handleTrueSeeingSkip', payload: asArray },
   { pending: 'pendingSpareTheDying', title: 'Spare the Dying', confirmLabel: 'Cast Spare the Dying', confirm: 'handleSpareTheDyingConfirm', skip: 'handleSpareTheDyingSkip', payload: asTargetObject },
   { pending: 'pendingDeathWard', title: 'Death Ward', confirmLabel: 'Cast Death Ward', confirm: 'handleDeathWardConfirm', skip: 'handleDeathWardSkip', payload: asArray },
   { pending: 'pendingHeroism', title: 'Heroism', confirmLabel: 'Cast Heroism', confirm: 'handleHeroismConfirm', skip: 'handleHeroismSkip', payload: asArray },
@@ -558,15 +559,22 @@ describe('CharSpells - Target selection modals', () => {
       expect(flow[spell.confirm]).toHaveBeenCalledTimes(1);
     });
 
-    it('caps multi-target selection at the pending maxTargets and dispatches all checked names in order', () => {
-      // If CharSpells dropped the maxTargets prop, the third target would stay
+    it.each([
+      { pending: 'pendingBless', title: 'Bless', confirm: 'handleBlessConfirm' },
+      // WW1 (bug-wind-walk-spells-tab-picker-never-renders): gateWindWalk arms
+      // maxTargets on the pending (disk byte 10); the renderer must thread it
+      // through flowMaxTargets so the chooser caps — and render its own copy.
+      { pending: 'pendingWindWalk', title: 'Wind Walk', confirm: 'handleWindWalkConfirm', description: /gaseous cloud forms for 8 hours/i },
+    ])('caps $title selection at the pending maxTargets and dispatches all checked names in order', ({ pending, title, confirm, description }) => {
+      // If the renderer dropped the maxTargets prop, the third target would stay
       // selectable and the payload would carry three names.
       castPending({
-        ...CREATURE_MODAL_SPELLS.find((s) => s.pending === 'pendingBless'),
+        ...CREATURE_MODAL_SPELLS.find((s) => s.pending === pending),
         state: { creatureTargets: ['Orc', 'Goblin', 'Ogre'], maxTargets: 2 },
       });
 
-      const dialog = screen.getByRole('dialog', { name: 'Bless' });
+      const dialog = screen.getByRole('dialog', { name: title });
+      if (description) expect(dialog).toHaveTextContent(description);
       fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Orc' }));
       fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Goblin' }));
       const ogre = within(dialog).getByRole('checkbox', { name: 'Ogre' });
@@ -574,27 +582,7 @@ describe('CharSpells - Target selection modals', () => {
       fireEvent.click(ogre);
       fireEvent.click(confirmButton(dialog));
 
-      expect(flow.handleBlessConfirm).toHaveBeenCalledWith(['Orc', 'Goblin']);
-    });
-
-    it('honors the Wind Walk gate maxTargets byte on the Spells-tab picker (WW1)', () => {
-      // gateWindWalk arms maxTargets: 10 (disk byte) on the pending; the
-      // renderer must thread it through flowMaxTargets so the chooser caps.
-      castPending({
-        ...CREATURE_MODAL_SPELLS.find((s) => s.pending === 'pendingWindWalk'),
-        state: { creatureTargets: ['Orc', 'Goblin', 'Ogre'], maxTargets: 2, range: '30 feet' },
-      });
-
-      const dialog = screen.getByRole('dialog', { name: 'Wind Walk' });
-      expect(dialog).toHaveTextContent(/gaseous cloud forms for 8 hours/i);
-      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Orc' }));
-      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Goblin' }));
-      const ogre = within(dialog).getByRole('checkbox', { name: 'Ogre' });
-      expect(ogre).toBeDisabled();
-      fireEvent.click(confirmButton(dialog));
-
-      expect(flow.handleWindWalkConfirm).toHaveBeenCalledWith(['Orc', 'Goblin']);
-      expect(flow.handleWindWalkSkip).not.toHaveBeenCalled();
+      expect(flow[confirm]).toHaveBeenCalledWith(['Orc', 'Goblin']);
     });
   });
 

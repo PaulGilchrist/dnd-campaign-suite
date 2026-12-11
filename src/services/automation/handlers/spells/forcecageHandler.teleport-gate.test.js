@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // W19=A (owner ruling 2026-11-30) — Forcecage teleport-attempt gate pins.
 // Book: teleport/interplanar exit forces a CHA save (success exits + te gone,
 // failure wastes the use + te stays); ethereal travel is blocked outright.
@@ -12,7 +13,6 @@ import * as logService from '../../../ui/logService.js';
 import * as dataLoader from '../../../ui/dataLoader.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as combatData from '../../../encounters/combatData.js';
-import storage from '../../../ui/storage.js';
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
@@ -28,7 +28,7 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
@@ -95,19 +95,15 @@ beforeEach(() => {
 });
 
 describe('gateForcecageTeleportAttempt — arming face', () => {
-  it('no forcecage te anywhere: null, zero disk reads, zero saves (non-caged cast untouched)', async () => {
-    seedEffects([]);
+  it.each([
+    ['no forcecage te anywhere (empty bucket)', []],
+    ['forcecage te on ANOTHER creature only', [{ target: 'Goblin', effect: 'forcecage', source: 'Vex', dc: 17 }]],
+  ])('caster not in a cage — %s: null, zero disk reads, zero saves (non-caged cast untouched)', async (_label, effects) => {
+    seedEffects(effects);
     const result = await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
     expect(result).toBeNull();
     expect(dataLoader.loadSpells).not.toHaveBeenCalled();
     expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-  });
-
-  it('forcecage te on ANOTHER creature only: null, zero disk reads (gate is caster-scoped)', async () => {
-    seedEffects([{ target: 'Goblin', effect: 'forcecage', source: 'Vex', dc: 17 }]);
-    const result = await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
-    expect(result).toBeNull();
-    expect(dataLoader.loadSpells).not.toHaveBeenCalled();
   });
 
   it('caged caster casting a NON-travel spell (Bless, no travel_mode row): passes ungated', async () => {
@@ -158,7 +154,7 @@ describe('gateForcecageTeleportAttempt — ethereal lane (no save)', () => {
 });
 
 describe('gateForcecageTeleportAttempt — CHA-save lane', () => {
-  it('success: save staged with the te.dc byte, cast proceeds (null), own te removed, foreign te untouched, zero concentration writes, attempt + escape rows', async () => {
+  it('success: save staged with the te.dc byte + resolveOnDismiss opt-in, cast proceeds (null), own te removed, foreign te untouched, zero concentration writes, attempt + escape rows', async () => {
     const foreignOnCaster = { target: 'Hero', effect: 'bane_penalty', source: 'Witch' };
     const foreignCage = { target: 'Goblin', effect: 'forcecage', source: 'Vex', dc: 17 };
     const ownCage = cage('Vex', 17);
@@ -169,22 +165,32 @@ describe('gateForcecageTeleportAttempt — CHA-save lane', () => {
     const result = await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
     expect(result).toBeNull();
 
-    // save staged against the CASTER with the stored dc byte, CHA, indefinite
+    // save staged against the CASTER with the stored dc byte, CHA, indefinite.
+    // resolveOnDismiss (GT-d=B): this gate is the only listener lane armed for
+    // the dismissal channel — without the opt-in savePrompt parks forever.
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
     const [cn, config] = savePrompt.createSaveListener.mock.calls[0];
     expect(cn).toBe(campaignName);
-    expect(config).toMatchObject({ targetName: 'Hero', saveType: 'CHA', saveDc: 17, dcSuccess: 'none' });
+    expect(config).toMatchObject({
+      targetName: 'Hero',
+      saveType: 'CHA',
+      saveDc: 17,
+      dcSuccess: 'none',
+      resolveOnDismiss: true,
+    });
     expect(config.sourceName).toBe('Forcecage (Vex)');
     // Escape-gate linkage (backlog 2026-12-01 run F): identifies THIS cage's
     // te row so the consumerless rescue lane can stamp a lapsed advisory on
     // it when a replayed page wins the escape with the chain dead.
     expect(config.gateEffect).toEqual({ effect: 'forcecage', target: 'Hero', source: 'Vex' });
 
-    // te write: own cage gone, foreign rows byte-untouched
+    // te write: own cage gone, foreign rows byte-untouched. The bucket still
+    // holds survivors → whole-bucket POST, never the drain-to-evict DELETE.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     const [tier, key, next] = runtimeState.setRuntimeValue.mock.calls[0];
     expect([tier, key]).toEqual(['campaign', 'targetEffects']);
     expect(next).toEqual([foreignOnCaster, foreignCage]);
+    expect(runtimeState.deleteRuntimeKey).not.toHaveBeenCalled();
 
     // campaign rows both ways: attempt + escape
     expect(rowsByType('forcecage_teleport_attempt')).toHaveLength(1);
@@ -197,7 +203,6 @@ describe('gateForcecageTeleportAttempt — CHA-save lane', () => {
     // store write of the whole success lane is the one targetEffects removal.
     expect(concentrationService.addConcentration).not.toHaveBeenCalled();
     expect(combatData.getCombatSummary).not.toHaveBeenCalled();
-    expect(storage.set).not.toHaveBeenCalled();
   });
 
   it('failure: cast nullified with refusal row (slot-wasted copy), te intact, zero te writes', async () => {
@@ -212,18 +217,10 @@ describe('gateForcecageTeleportAttempt — CHA-save lane', () => {
 
     const refused = rowsByType('forcecage_teleport_refused');
     expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toBe('save_failed');
     expect(refused[0].description).toContain('spell slot expended');
     expect(refused[0].description).toContain('remains trapped');
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('planar lane (Plane Shift, travel_mode planar) forces the same save at the te dc', async () => {
-    seedEffects([cage('Vex', 15)]);
-    mockTravelMode('planar');
-    resolveSave({ success: true });
-    const result = await gateForcecageTeleportAttempt(spell('Plane Shift'), caster, campaignName);
-    expect(result).toBeNull();
-    expect(savePrompt.createSaveListener.mock.calls[0][1].saveDc).toBe(15);
   });
 });
 
@@ -241,6 +238,7 @@ describe('gateForcecageTeleportAttempt — multi-cage', () => {
     // Both cages beaten — the drain empties the te bucket → drain-to-evict
     // DELETEs the campaign key (never a `[]` POST).
     expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(rowsByType('forcecage_teleport_escape')).toHaveLength(2);
   });
 
@@ -258,20 +256,24 @@ describe('gateForcecageTeleportAttempt — multi-cage', () => {
     expect(refused[0].description).toContain('Vex');
   });
 
-  it('two cages, WON then LOST: nullified and even the won cage STAYS (the creature never left)', async () => {
+  it.each([
+    ['LOST', { success: false }, 'save_failed'],
+    ['DISMISSED', { dismissed: true }, 'dismissed the escape save'],
+  ])('two cages, WON then %s: nullified — the won cage STAYS (zero writes, no escape row)', async (label, secondOutcome, expectedReason) => {
     seedEffects([cage('Vex', 15), cage('Morg', 18)]);
     mockTravelMode('teleport');
     savePrompt.createSaveListener
       .mockImplementationOnce(() => ({ promptId: 'p-a', promise: Promise.resolve({ success: true }) }))
-      .mockImplementationOnce(() => ({ promptId: 'p-b', promise: Promise.resolve({ success: false }) }));
+      .mockImplementationOnce(() => ({ promptId: 'p-b', promise: Promise.resolve(secondOutcome) }));
 
-    const result = await gateForcecageTeleportAttempt(spell('Word of Recall'), caster, campaignName);
+    const result = await gateForcecageTeleportAttempt(spell('Teleport'), caster, campaignName);
     expect(result?.automationPopup).toBeTruthy();
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(rowsByType('forcecage_teleport_escape')).toHaveLength(0);
     const refused = rowsByType('forcecage_teleport_refused');
     expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toBe(expectedReason);
     expect(refused[0].description).toContain('Morg');
   });
 });
@@ -308,8 +310,8 @@ describe('gateForcecageTeleportAttempt — GT-a=A escape clock cancel', () => {
     });
   }
 
-  it('all won: the defeated cage clock (source+target+forcecage-keyed) is cancelled on the caster store; foreign-target and foreign-effect entries byte-untouched', async () => {
-    const own = cage('Vex', 17);
+  it('planar-lane all won: save staged at the te dc, the defeated cage clock (source+target+forcecage-keyed) is cancelled on the caster store; foreign-target and foreign-effect entries byte-untouched', async () => {
+    const own = cage('Vex', 15);
     const match = clockEntry('Hero', 'Vex');
     const foreignTarget = clockEntry('Goblin', 'Vex');
     const foreignEffect = foreignEffectEntry();
@@ -317,15 +319,20 @@ describe('gateForcecageTeleportAttempt — GT-a=A escape clock cancel', () => {
       effects: [own],
       pending: { Vex: [match, foreignTarget, foreignEffect] },
     });
-    mockTravelMode('teleport');
+    mockTravelMode('planar');
     resolveSave({ success: true });
 
-    const result = await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
+    const result = await gateForcecageTeleportAttempt(spell('Plane Shift'), caster, campaignName);
     expect(result).toBeNull();
+
+    // planar travel gates exactly like teleport, at the cage's OWN stored dc.
+    expect(savePrompt.createSaveListener.mock.calls[0][1].saveDc).toBe(15);
 
     // The te removal EVICTs the emptied bucket (drain-to-evict DELETE), then
     // ONE POST for the caster-store clock cancel (different stores — no
-    // merged write possible, SF3 per-store idiom).
+    // merged write possible, SF3 per-store idiom). The exact kept list proves
+    // the stale Hero/Vex forcecage clock is GONE — a same-caster re-cage of
+    // Hero can never be early-swept by it.
     expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(runtimeState.setRuntimeValue.mock.calls[0]).toEqual([
@@ -354,26 +361,6 @@ describe('gateForcecageTeleportAttempt — GT-a=A escape clock cancel', () => {
     expect(clockWrites.find(c => c[0] === 'Witch')).toBeUndefined();
   });
 
-  it('re-cage after escape is NOT early-swept: post-escape the store holds no stale forcecage/Hero entry, so the fresh same-source arm is the only one present', async () => {
-    seedStores({
-      effects: [cage('Vex', 17)],
-      pending: { Vex: [clockEntry('Hero', 'Vex'), clockEntry('Goblin', 'Vex')] },
-    });
-    mockTravelMode('teleport');
-    resolveSave({ success: true });
-
-    await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
-
-    const [, , kept] = runtimeState.setRuntimeValue.mock.calls.find(c => c[0] === 'Vex');
-    // Simulate the immediate re-cage arm (addExpiration appends to the store
-    // as-is): the new entry must be the ONLY forcecage clock for Hero.
-    const fresh = clockEntry('Hero', 'Vex', { appliedRound: 9 });
-    const finalStore = [...kept, fresh];
-    const heroForcecageClocks = finalStore.filter(en => en.target === 'Hero'
-      && en.effects.some(ef => ef.type === 'remove_target_effect' && ef.effectKey === 'forcecage'));
-    expect(heroForcecageClocks).toEqual([fresh]);
-  });
-
   it('non-array/absent caster store is inert: te write only, zero clock writes (pre-GT bytes)', async () => {
     seedStores({ effects: [cage('Vex', 17)], pending: { Vex: null } });
     mockTravelMode('teleport');
@@ -381,7 +368,9 @@ describe('gateForcecageTeleportAttempt — GT-a=A escape clock cancel', () => {
 
     await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
 
-    // te drain-to-evict DELETEs; the absent caster store fabricates no clock write.
+    // te drain-to-evict DELETEs; the absent caster store fabricates no clock
+    // write (and the Array.isArray guard keeps a null store from crashing the
+    // escape — a throw here would kill the whole cast lane).
     expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
@@ -410,53 +399,10 @@ describe('gateForcecageTeleportAttempt — GT-d=B dismissal branch', () => {
     expect(rowsByType('forcecage_teleport_escape')).toHaveLength(0);
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
-
-  it('the gate arms its listener with the resolveOnDismiss opt-in (the ONLY lane flagged for it)', async () => {
-    seedEffects([cage('Vex', 17)]);
-    mockTravelMode('teleport');
-    resolveSave({ success: true });
-
-    await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
-
-    expect(savePrompt.createSaveListener.mock.calls[0][1].resolveOnDismiss).toBe(true);
-  });
-
-  it('two cages, WON then DISMISSED: nullified — the won cage STAYS (zero te/clock writes, the creature never left)', async () => {
-    const own = [cage('Vex', 15), cage('Morg', 18)];
-    seedEffects(own);
-    mockTravelMode('teleport');
-    savePrompt.createSaveListener
-      .mockImplementationOnce(() => ({ promptId: 'p-a', promise: Promise.resolve({ success: true }) }))
-      .mockImplementationOnce(() => ({ promptId: 'p-b', promise: Promise.resolve({ dismissed: true }) }));
-
-    const result = await gateForcecageTeleportAttempt(spell('Teleport'), caster, campaignName);
-    expect(result?.automationPopup).toBeTruthy();
-    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(rowsByType('forcecage_teleport_escape')).toHaveLength(0);
-    const refused = rowsByType('forcecage_teleport_refused');
-    expect(refused).toHaveLength(1);
-    expect(refused[0].reason).toBe('dismissed the escape save');
-    expect(refused[0].description).toContain('Morg');
-  });
-
-  it('dismissed is NOT a failed roll: no success byte is read, the save_lapsed/unresolved distinction holds', async () => {
-    // A dismissed detail carries no `success` field at all — the lane branches
-    // on `dismissed === true` BEFORE the success check, so the refused row is
-    // the dismissal copy, never the save_failed copy.
-    seedEffects([cage('Vex', 17)]);
-    mockTravelMode('teleport');
-    resolveSave({ dismissed: true });
-
-    await gateForcecageTeleportAttempt(spell('Misty Step'), caster, campaignName);
-
-    expect(rowsByType('forcecage_teleport_refused')[0].reason).not.toBe('save_failed');
-    const attempt = rowsByType('forcecage_teleport_attempt');
-    expect(attempt).toHaveLength(1);
-  });
 });
 
-describe('travel_mode disk parity (JSON authority — migration legs parse from the row)', () => {  const EXPECTED = {
+describe('travel_mode disk parity (JSON authority — migration legs parse from the row)', () => {
+  const EXPECTED = {
     'Misty Step': 'teleport',
     'Dimension Door': 'teleport',
     'Teleport': 'teleport',

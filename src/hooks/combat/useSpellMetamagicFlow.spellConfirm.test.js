@@ -1,28 +1,44 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-10
 //
-// CONFIRM-LANE AUTHORITY — the confirm twin of .skip.test.js (skip 19-row table).
-// Owns the gate → pending → CONFIRM contract for the lanes with no chooser spec table:
-//  - metamagic popup lane (useMetamagicHandler): confirm pays SP once at the popup's
-//    totalCost, writes NO spell row of its own (one-row law, improve
-//    attack-spell-double-cast-row 2026-12-03 — the commit's single canonical
-//    `spell` row lands via executeSpellCast → logGenericSpellCast; paid
-//    options/SP are disclosed by the dedicated metamagic_use row), pays the
-//    slot via prepareSpellCast, executes, clears pending. handleSkip is the
-//    mirror: casts UNMODIFIED (no spend) and also writes no row.
-//  - multi-target lane (useMultiTargetHandler): confirm/skip both log the full combat
-//    roster at RAW level; only metaCtx.multiTarget differs (confirm {secondTarget} vs {}).
-//  - Magic Missile lv1 baseline (CLA-389 pay-at-confirm): clear + execute threading;
-//    upcast arg matrix → .sp075-magicMissile-upcast; skip row → .skip.test.js.
+// CONFIRM-LANE AUTHORITY — the confirm twin of .skip.test.js. Owns the
+// gate → pending → CONFIRM contract for the lanes with no chooser spec table:
+//  - metamagic popup lane (useMetamagicHandler): confirm pays SP once at the
+//    popup's totalCost, writes NO spell row of its own (one-row law,
+//    improve attack-spell-double-cast-row 2026-12-03 — the commit's single
+//    canonical `spell` row lands via executeSpellCast → logGenericSpellCast;
+//    paid options/SP are disclosed by the dedicated metamagic_use row), maps
+//    the selected options onto metaCtx flags (EXACT — nothing else leaks in),
+//    pays the slot via prepareSpellCast, executes, clears pending.
+//    handleSkip is the mirror: casts UNMODIFIED (no spend) and writes no row.
+//  - multi-target lane (useMultiTargetHandler): confirm/skip both log the full
+//    combat roster at RAW level; only metaCtx.multiTarget differs (confirm
+//    {secondTarget} vs {}).
+//  - Remove Curse lv3 chooser-confirm lifecycle: the stamped cast row carries
+//    the CHOSEN target over the production { targetName } transport (SP-127
+//    mis-stamp family). removeCurse is absent from simple-handlers' SPELL_ROWS;
+//    confirm-payloads covers its dispatch + popup payload only.
+//  - Magic Missile all-zero distribution: the SILENT zero-write dismiss face —
+//    NOT the SP-005 refusal (that writes an automation row and keeps pending
+//    armed; both refusal faces + the paid confirm with real slot bytes live in
+//    useComplexSpellHandlers.magicMissile-unpaid.test.js).
+//  - psionic gate→confirm integration: the gate stamps psionicCost from the RAW
+//    spell level (queueSorceryMetamagic), confirm folds it into the logged
+//    spCost, and a stamped psionicCost is IGNORED without activation.
 // Owned elsewhere — do not duplicate here:
-//  - popup payload shapes:            useSpellMetamagicFlow/confirm-payloads.test.js
-//  - metamagic-handler psionic unit: useSpellMetamagicFlow/metamagic-handler.psionic.test.js
+//  - popup payload shapes + MM lv1 confirm threading (dart distribution →
+//    prepareSpellCast): useSpellMetamagicFlow/confirm-payloads.test.js
+//  - MM paid confirm (real slot bytes, onExecute distribution, zero lane log):
+//    useComplexSpellHandlers.magicMissile-unpaid.test.js (paid twin)
+//  - metamagic-handler psionic unit matrix, incl. the spell-detail
+//    usePsionicPayment opt-in forwarding: useSpellMetamagicFlow/metamagic-handler.psionic.test.js
 //  - two-stage chains (Resistance, PfE, Enhance Ability): .gate-two-stage.test.js
-//  - simple-spec confirm dispatch:   .simple-handlers.test.js (Remove Curse rows live HERE —
-//    removeCurse is absent from its SPELL_ROWS)
-//  - chooser skip lanes + refunds:   .skip.test.js; no-pending guards for spec keys:
-//    .handler-guards.test.js (metamagic/multi-target guards below are NOT in its sweep).
-// Levels are RAW, verified against public/data/spells.json + public/data/2024/spells.json
-// (Word of Radiance & psionic picks are 2024 cantrip-era names; lv3/lv1 fixtures were stale).
+//  - simple-spec confirm dispatch: .simple-handlers.test.js
+//  - chooser skip lanes + refunds: .skip.test.js; no-pending guards for spec
+//    keys: .handler-guards.test.js (metamagic/multi-target guards below are
+//    NOT in its sweep).
+// Levels/ranges are RAW, verified against public/data/spells.json +
+// public/data/2024/spells.json (Word of Radiance is a 2024 cantrip-era name;
+// option costs are the METAMAGIC_OPTIONS rows in metamagicRules.js).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -142,31 +158,51 @@ async function arm(result, spell) {
   });
 }
 
-// ── Metamagic popup lane: confirm pays → logs → executes → clears ────────────
-// One row per popup-cast shape. confirmCost = the popup's totalCost (options only;
-// CLA-271: psionic SP is prepareSpellCast's money, folded into the log, not spent).
+// ── Metamagic popup lane: confirm pays → logs → executes with flags → clears ──
+// One row per popup-cast shape. confirmCost = the popup's totalCost (options
+// only; CLA-271: psionic SP is prepareSpellCast's money, folded into the log,
+// not spent here).
 describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   const popupCases = [
-    { spell: 'Fireball', level: 3, options: [], cost: 0, flags: {} },
-    { spell: 'Fireball', level: 3, options: ['Empowered Spell'], cost: 1, flags: {} },
-    { spell: 'Shatter', level: 2, options: ['Distant Spell', 'Careful Spell'], cost: 2, flags: { metamagicDistant: true, metamagicCareful: true } },
-    { spell: 'Burning Hands', level: 1, options: ['Heightened Spell'], cost: 3, flags: { metamagicHeighten: true } },
+    {
+      // Zero-cost boundary: nothing spent, nothing logged — the slot is still
+      // paid and the spell still executes.
+      spell: 'Fireball', level: 3, range: '150 ft.',
+      options: [], cost: 0, twinTarget: null, flags: {},
+    },
+    {
+      // Full flag-mapper contract in one row: Empowered maps to NO metaCtx
+      // flag (damage-reroll lives downstream), so the EXACT-flags assertion
+      // also pins that flagless options leak nothing; Distant/Careful/Heightened
+      // each map to their flag. Cost = 1+1+1+3 (METAMAGIC_OPTIONS rows).
+      spell: 'Shatter', level: 2, range: '60 feet',
+      options: ['Empowered Spell', 'Distant Spell', 'Careful Spell', 'Heightened Spell'],
+      cost: 6, twinTarget: null,
+      flags: { metamagicDistant: true, metamagicCareful: true, metamagicHeighten: true },
+    },
+    {
+      // Twinned threads the popup's second target into metaCtx.metamagicTwinTarget;
+      // cost = spell_level (Chromatic Orb lv1 ⇒ 1 SP).
+      spell: 'Chromatic Orb', level: 1, range: '90 feet',
+      options: ['Twinned Spell'], cost: 1, twinTarget: 'Goblin B',
+      flags: { metamagicTwinTarget: 'Goblin B' },
+    },
   ];
 
   for (const tc of popupCases) {
-    it(`${tc.spell} lv${tc.level} + [${tc.options.join(', ') || 'none'}]: pay once, log, execute with flags, clear`, async () => {
+    it(`${tc.spell} lv${tc.level} + [${tc.options.join(', ') || 'none'}] (cost ${tc.cost}): pay once, log, execute with exact flags, clear`, async () => {
       const { result, onExecute } = renderFlow();
-      const spell = makeSpell({ name: tc.spell, level: tc.level });
+      const spell = makeSpell({ name: tc.spell, level: tc.level, range: tc.range });
 
       await arm(result, spell);
       expect(result.current.pendingMetamagic).not.toBeNull();
 
       await act(async () => {
-        await result.current.handleConfirm({ totalCost: tc.cost, options: tc.options });
+        await result.current.handleConfirm({ totalCost: tc.cost, options: tc.options, twinTarget: tc.twinTarget });
       });
 
       if (tc.cost > 0) {
@@ -179,24 +215,27 @@ describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () 
       }
 
       // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
-      // chooser writes NO `type:'spell'` row of its own — the commit's single
-      // canonical cast row lands via onExecute → executeSpellCast →
-      // logGenericSpellCast. Paid options/SP are disclosed by logMetamagicUse.
+      // chooser writes NO `type:'spell'` row of its own — the canonical cast
+      // row lands via onExecute → executeSpellCast → logGenericSpellCast, and
+      // paid options/SP are disclosed by logMetamagicUse alone.
       expect(addEntry).not.toHaveBeenCalled();
 
-      // Slot paid once at the RAW level, then executed with the metamagic flags.
-      // (Base lane: prepareMetamagicCast forwards pending.spell.isUpcast verbatim —
-      // undefined, not false, for a non-upcast spell.)
+      // Slot paid once at the RAW level, then executed. (The confirm lane
+      // forwards pending.spell.isUpcast verbatim — undefined, not false, for a
+      // non-upcast spell — so isUpcast is deliberately not asserted here.)
       expect(prepareSpellCast).toHaveBeenCalledTimes(1);
       expect(prepareSpellCast).toHaveBeenCalledWith(
         expect.objectContaining({ name: tc.spell, level: tc.level }),
         expect.any(Object),
         expect.objectContaining({ playerName: CASTER, campaignName: CAMPAIGN, usePsionicPayment: false })
       );
+      // EXACT metaCtx: the lane contributes nothing beyond the option-derived
+      // flags — no stray psionicSpell, no flagless-option leakage, no
+      // slotLevel for a non-upcast spell.
       expect(onExecute).toHaveBeenCalledTimes(1);
       expect(onExecute).toHaveBeenCalledWith(
         expect.objectContaining({ name: tc.spell }),
-        expect.objectContaining(tc.flags)
+        tc.flags
       );
       expect(result.current.pendingMetamagic).toBeNull();
     });
@@ -217,6 +256,7 @@ describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () 
     // One-row law: skip writes no spell row of its own — the canonical cast
     // row lands via executeSpellCast → logGenericSpellCast downstream.
     expect(addEntry).not.toHaveBeenCalled();
+    // Unmodified cast: empty metaCtx (no metamagic flags), isUpcast false.
     expect(prepareSpellCast).toHaveBeenCalledTimes(1);
     expect(prepareSpellCast).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Fireball' }),
@@ -224,6 +264,7 @@ describe('useSpellMetamagicFlow — metamagic popup lane confirm authority', () 
       expect.objectContaining({ playerName: CASTER, campaignName: CAMPAIGN, isUpcast: false })
     );
     expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onExecute).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fireball', level: 3 }), {});
     expect(result.current.pendingMetamagic).toBeNull();
   });
 });
@@ -235,41 +276,78 @@ describe('useSpellMetamagicFlow — multi-target lane confirm/skip authority', (
     vi.clearAllMocks();
   });
 
-  const multiCases = [
-    { label: 'confirm with secondTarget', call: (r) => r.handleMultiTargetConfirm({ secondTarget: 'Goblin B' }), metaCtx: { multiTarget: 'Goblin B' } },
-    { label: 'confirm without secondTarget', call: (r) => r.handleMultiTargetConfirm({}), metaCtx: {} },
-    { label: 'skip', call: (r) => r.handleMultiTargetSkip(), metaCtx: {} },
-  ];
+  // The roster row both handler faces stamp: the FULL combat roster, RAW level.
+  const rosterRow = () => expect.objectContaining({
+    type: 'spell',
+    characterName: CASTER,
+    targetName: 'Goblin A',
+    targets: ['Goblin A', 'Goblin B'],
+    spellName: 'Word of Radiance',
+    spellLevel: 0,
+    castingTime: 'Action',
+    timestamp: expect.any(Number),
+  });
 
-  for (const tc of multiCases) {
-    it(`Word of Radiance cantrip — ${tc.label}: executes, logs roster lv0, clears pending`, async () => {
-      const { result, onExecute } = renderFlow();
-      const spell = makeSpell({ name: 'Word of Radiance', level: 0, range: 'Self' });
-      getMultiTargetSpreadForSpell.mockReturnValueOnce({ range: '20 ft' });
-
-      await arm(result, spell);
-      expect(result.current.pendingMultiTarget).not.toBeNull();
-
-      await act(async () => {
-        await tc.call(result.current);
-      });
-
-      expect(onExecute).toHaveBeenCalledTimes(1);
-      expect(onExecute).toHaveBeenCalledWith(spell, expect.objectContaining(tc.metaCtx));
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-        type: 'spell',
-        characterName: CASTER,
-        targetName: 'Goblin A',
-        targets: ['Goblin A', 'Goblin B'],
-        spellName: 'Word of Radiance',
-        spellLevel: 0,
-        castingTime: '1 action',
-        timestamp: expect.any(Number),
-      }));
-      expect(result.current.pendingMultiTarget).toBeNull();
-    });
+  async function armWordOfRadiance(result) {
+    const spell = makeSpell({ name: 'Word of Radiance', level: 0, range: 'Self', casting_time: 'Action' });
+    getMultiTargetSpreadForSpell.mockReturnValueOnce({ range: '20 ft' });
+    await arm(result, spell);
+    return spell;
   }
+
+  it('confirm with secondTarget: logs the roster, threads metaCtx.multiTarget, executes, clears', async () => {
+    const { result, onExecute } = renderFlow();
+
+    const spell = await armWordOfRadiance(result);
+    expect(result.current.pendingMultiTarget).not.toBeNull();
+
+    await act(async () => {
+      await result.current.handleMultiTargetConfirm({ secondTarget: 'Goblin B' });
+    });
+
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onExecute).toHaveBeenCalledWith(spell, { multiTarget: 'Goblin B' });
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, rosterRow());
+    expect(result.current.pendingMultiTarget).toBeNull();
+  });
+
+  it('confirm without secondTarget: metaCtx carries NO multiTarget key', async () => {
+    const { result, onExecute } = renderFlow();
+
+    const spell = await armWordOfRadiance(result);
+    expect(result.current.pendingMultiTarget).not.toBeNull();
+
+    await act(async () => {
+      await result.current.handleMultiTargetConfirm({});
+    });
+
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onExecute).toHaveBeenCalledWith(spell, expect.any(Object));
+    // The falsy-secondTarget branch must not invent the key (exact-equality
+    // matchers would also pass for { multiTarget: undefined }).
+    expect(onExecute.mock.calls[0][1]).not.toHaveProperty('multiTarget');
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, rosterRow());
+    expect(result.current.pendingMultiTarget).toBeNull();
+  });
+
+  it('skip: logs the roster (skip owns its own log face), executes with empty metaCtx, clears', async () => {
+    const { result, onExecute } = renderFlow();
+
+    const spell = await armWordOfRadiance(result);
+    expect(result.current.pendingMultiTarget).not.toBeNull();
+
+    await act(async () => {
+      await result.current.handleMultiTargetSkip();
+    });
+
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onExecute).toHaveBeenCalledWith(spell, {});
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, rosterRow());
+    expect(result.current.pendingMultiTarget).toBeNull();
+  });
 });
 
 // ── Remove Curse lv3: chooser-confirm lifecycle (absent from simple-handlers) ──
@@ -279,7 +357,7 @@ describe('useSpellMetamagicFlow — Remove Curse confirm lifecycle', () => {
     vi.clearAllMocks();
   });
 
-  it('lv3 confirm dispatches Remove Curse once, logs one lv3 cast, clears pending', async () => {
+  it('lv3 confirm pays the slot once, dispatches Remove Curse, stamps one lv3 cast row with the chosen target, clears', async () => {
     const { result } = renderFlow();
 
     await arm(result, makeSpell({ name: 'Remove Curse', level: 3, range: 'Touch' }));
@@ -292,47 +370,35 @@ describe('useSpellMetamagicFlow — Remove Curse confirm lifecycle', () => {
     });
 
     expect(confirmRemoveCurse).toHaveBeenCalledTimes(1);
+    // The confirm seam is where the gated chooser pays (gates arm UNPAID).
+    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+    // One cast row, stamped with the CHOSEN creature — SP-127 mis-stamp family:
+    // targets must be the selection, never the whole candidate roster.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+      type: 'spell',
       spellName: 'Remove Curse',
       spellLevel: 3,
       targetName: 'Goblin A',
+      targets: ['Goblin A'],
     }));
     expect(result.current.pendingRemoveCurse).toBeNull();
   });
 });
 
-// ── Magic Missile lv1 baseline — clear + threading, zero lane-side log ────────
-// Upcast payment matrix → .sp075-magicMissile-upcast; skip row → .skip.test.js.
+// ── Magic Missile all-zero distribution: silent dismiss face ──────────────────
+// The lv1 PAID confirm baseline (slot pay + distribution threading + zero lane
+// log) lives in confirm-payloads.test.js (full-hook threading) and
+// useComplexSpellHandlers.magicMissile-unpaid.test.js (paid twin, real slot
+// bytes) — not duplicated here. The SP-005 unpaid refusal faces live in the
+// unpaid file too.
 
-describe('useSpellMetamagicFlow — Magic Missile lv1 confirm lane', () => {
+describe('useSpellMetamagicFlow — Magic Missile all-zero distribution dismiss', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('lv1 confirm pays the slot once, executes distribution at slotLevel 1, clears, logs nothing', async () => {
-    const { result, onExecute } = renderFlow();
-    const distribution = { 'Goblin A': 2, 'Goblin B': 1 };
-
-    await arm(result, makeSpell({ name: 'Magic Missile', level: 1, range: '120 feet', damage: spells5e.find(s => s.name === 'Magic Missile').damage }));
-    expect(result.current.pendingMagicMissile).not.toBeNull();
-
-    await act(async () => {
-      await result.current.handleMagicMissileConfirm({ distribution });
-    });
-
-    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-    expect(onExecute).toHaveBeenCalledTimes(1);
-    expect(onExecute).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Magic Missile', level: 1 }),
-      expect.objectContaining({ magicMissileDistribution: distribution, slotLevel: 1 })
-    );
-    // The lane logs NOTHING — executeMagicMissile owns the canonical cast entry.
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(result.current.pendingMagicMissile).toBeNull();
-  });
-
-  it('all-zero distribution is refused: no pay, no execute, no log — pending cleared', async () => {
+  it('all-zero distribution dismisses the popup: nothing paid, nothing executed, nothing logged — pending cleared', async () => {
     const { result, onExecute } = renderFlow();
 
     await arm(result, makeSpell({ name: 'Magic Missile', level: 1, range: '120 feet', damage: spells5e.find(s => s.name === 'Magic Missile').damage }));
@@ -342,6 +408,8 @@ describe('useSpellMetamagicFlow — Magic Missile lv1 confirm lane', () => {
       await result.current.handleMagicMissileConfirm({ distribution: { 'Goblin A': 0, 'Goblin B': 0 } });
     });
 
+    // The SILENT dismiss (contrast the SP-005 refusal, which writes an
+    // automation row and keeps pending armed): zero writes of any kind.
     expect(prepareSpellCast).not.toHaveBeenCalled();
     expect(onExecute).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
@@ -350,9 +418,11 @@ describe('useSpellMetamagicFlow — Magic Missile lv1 confirm lane', () => {
 });
 
 // ── Psionic Sorcery gate→confirm integration (CLA-271) ─────────────────────────
-// Handler-unit payment semantics → metamagic-handler.psionic.test.js. These rows own
-// what only the full hook can prove: the gate stamps psionicCost from the RAW spell
-// level (queueSorceryMetamagic) and confirm folds it into the logged spCost.
+// Handler-unit payment semantics → metamagic-handler.psionic.test.js (its
+// matrix incl. the spell-detail usePsionicPayment opt-in forwarding — not
+// duplicated here). These rows own what only the full hook can prove: the gate
+// stamps psionicCost from the RAW spell level (queueSorceryMetamagic), confirm
+// folds it into the logged spCost, and the stamp is inert without activation.
 
 describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration', () => {
   beforeEach(() => {
@@ -372,41 +442,17 @@ describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration',
       await result.current.handleConfirm({ totalCost: 1, options: ['Empowered Spell'], psionicActive: true });
     });
 
+    // Options cost only — the psionic SP is prepareSpellCast's money, never
+    // spent by the chooser itself.
     expect(spendSorceryPoints).toHaveBeenCalledTimes(1);
     expect(spendSorceryPoints).toHaveBeenCalledWith(CASTER, 1, CAMPAIGN, 10);
     // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
     // folded psionic cost is disclosed by the dedicated `metamagic_use` row
-    // (logMetamagicUse args); the chooser writes NO `spell` row of its own —
-    // the canonical cast row lands via executeSpellCast downstream.
+    // (logMetamagicUse args); the chooser writes NO `spell` row of its own.
     expect(addEntry).not.toHaveBeenCalled();
     expect(logMetamagicUse).toHaveBeenCalledWith(
       CAMPAIGN, CASTER, 'Suggestion', ['Empowered Spell', 'Psionic Sorcery'], 3,
     );
-    expect(onExecute).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.objectContaining({ psionicSpell: true })
-    );
-  });
-
-  it('spell-detail opt-in (usePsionicPayment) forwards through the pending even with checkbox off', async () => {
-    const { result, onExecute } = renderFlow();
-
-    await arm(result, makeSpell({ name: 'Suggestion', level: 2, range: '30 feet', usePsionicPayment: true }));
-
-    await act(async () => {
-      await result.current.handleConfirm({ totalCost: 0, options: [], psionicActive: false });
-    });
-
-    expect(spendSorceryPoints).not.toHaveBeenCalled();
-    expect(prepareSpellCast).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.objectContaining({ psionicSpell: true }),
-      expect.objectContaining({ usePsionicPayment: true })
-    );
-    expect(logMetamagicUse).toHaveBeenCalledWith(
-      CAMPAIGN, CASTER, 'Suggestion', ['Psionic Sorcery'], 2,
-    );
-    expect(addEntry).not.toHaveBeenCalled();
     expect(onExecute).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ psionicSpell: true })
@@ -422,6 +468,9 @@ describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration',
       await result.current.handleConfirm({ totalCost: 1, options: ['Subtle Spell'] });
     });
 
+    // The ONLY pin for "gate-stamped psionicCost > 0 is ignored without
+    // activation" — the unit matrix's non-psionic rows all carry psionicCost 0
+    // and cannot catch an unguarded fold (useMetamagicHandler.js:78).
     expect(spendSorceryPoints).toHaveBeenCalledWith(CASTER, 1, CAMPAIGN, 10);
     expect(logMetamagicUse).toHaveBeenCalledWith(
       CAMPAIGN, CASTER, 'Suggestion', ['Subtle Spell'], 1,

@@ -1,11 +1,14 @@
+// @maintained-by-ai 2026-12-10
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Faithful Hound handler pins.
 // 5e-only disk row (2024 has none — census): duration '8 hours',
 // concentration FALSE, attack_type melee, damage {Piercing, {'4':'4d8'}},
 // written bite bonus "spellcasting ability modifier + proficiency bonus",
 // bite once "At the start of each of your turns" within 5 feet.
-// Pins: cast recipe (force-record + raw-arg {4800,'rest'} clock + drain
-// matrix + summons log), MA-1215 data-hole refusal, and the row resolver's
-// refusal family + bite latch + attack payload (Spiritual Weapon twin).
+// Pins: cast recipe (force-record + raw-arg {4800,'rest'} clock + summons
+// log + recast refresh/expiry-drop), MA-1215 data-hole refusal, and the
+// row resolver's refusal family + round latch + attack payload (Spiritual
+// Weapon twin). Generic drain-matrix mechanics are pinned in
+// src/services/rules/effects/expirationQueue.test.js — not re-pinned here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -39,7 +42,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, resolveFaithfulHoundBite } from './faithfulHoundHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as logPoster from '../../../ui/logService.js';
@@ -72,7 +74,7 @@ describe('faithfulHoundHandler (lane GZ)', () => {
   });
 
   describe('cast recipe', () => {
-    it('stamps the force-record with the written bite numbers, arms {4800,"rest"}, logs the summons', async () => {
+    it('stamps the force-record with the written bite numbers, arms the {4800,"rest"} clock, logs the summons', async () => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [] });
 
       const result = await handle(makeAction(), playerStats, CAMPAIGN_NAME, null);
@@ -92,6 +94,9 @@ describe('faithfulHoundHandler (lane GZ)', () => {
         biteRound: null,
       });
 
+      // Handler-owned clock shape: 8 hours ⇒ finite 4800 rounds, sweep class
+      // 'rest'. The queue's drain/maturity mechanics for that shape are
+      // expirationQueue.test.js's job — only the raw args are pinned here.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: PLAYER_NAME,
@@ -100,12 +105,6 @@ describe('faithfulHoundHandler (lane GZ)', () => {
         rounds: 4800,
         until: 'rest',
       });
-      const row = { target: PLAYER_NAME, effects: [{ type: 'remove_active_buff', buffName: 'Faithful Hound' }], appliedRound: 5, expiryRounds: 4800, expireOnCreatureName: null, until: 'rest' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 4804, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [row], expiredCount: 0, changed: false });
-      expect(processExpirationList([row], 4805, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [], expiredCount: 1, changed: true });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         type: 'summons',
@@ -113,6 +112,36 @@ describe('faithfulHoundHandler (lane GZ)', () => {
         summonedCreatures: [`Faithful Hound (${PLAYER_NAME})`],
       }));
       expect(result.payload.description).toContain('4d8 piercing');
+    });
+
+    it('re-cast refreshes the single standing hound and drops its queued expiry (clock restarts)', async () => {
+      runtimeByStore({
+        [`${PLAYER_NAME}.activeBuffs`]: [
+          { name: 'Faithful Hound', effect: 'faithful_hound', biteRound: 2, activatedRound: 1 },
+          { name: 'Bless', effect: 'bless' },
+        ],
+        [`${PLAYER_NAME}.pendingExpirations`]: [
+          { effects: [{ type: 'remove_active_buff', buffName: 'Faithful Hound' }] },
+          { effects: [{ type: 'remove_active_buff', buffName: 'Bless' }] },
+        ],
+      });
+
+      await handle(makeAction(), playerStats, CAMPAIGN_NAME, null);
+
+      // Refresh, not append: still one hound, latch reset, other buffs intact.
+      const buffWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
+      expect(buffWrite[2]).toHaveLength(2);
+      expect(buffWrite[2][0]).toMatchObject({
+        name: 'Faithful Hound',
+        biteRound: null,
+        activatedRound: 5,
+        attackBonus: 8,
+      });
+      expect(buffWrite[2][1]).toMatchObject({ name: 'Bless' });
+
+      // The stale hound expiry is dropped so the fresh clock is the only one.
+      const expWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'pendingExpirations');
+      expect(expWrite[2]).toEqual([{ effects: [{ type: 'remove_active_buff', buffName: 'Bless' }] }]);
     });
 
     it('MA-1215 data hole: missing damage ladder refuses with zero writes', async () => {
@@ -130,7 +159,7 @@ describe('faithfulHoundHandler (lane GZ)', () => {
     });
   });
 
-  describe('resolveFaithfulHoundBite — row resolver (Spiritual Weapon refusal family twin)', () => {
+  describe('resolveFaithfulHoundBite — row resolver (Spiritual Weapon twin)', () => {
     const houndBuff = {
       name: 'Faithful Hound',
       effect: 'faithful_hound',
@@ -166,40 +195,45 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('no armed target → refusal', async () => {
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
-      damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME }] });
+    const targetGateCases = [
+      {
+        label: 'no target armed on the initiative card',
+        expectMessage: 'no target armed',
+        setup: () => {
+          runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
+          damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME }] });
+        },
+      },
+      {
+        label: 'armed target is dead (campaign lastAttack fallback)',
+        expectMessage: 'is dead',
+        setup: () => {
+          damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME }, { name: 'Goblin', currentHp: 0 }] });
+          runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'lastAttack') return { targetName: 'Goblin' };
+            if (name === PLAYER_NAME && key === 'activeBuffs') return [houndBuff];
+            return undefined;
+          });
+        },
+      },
+      {
+        label: "armed target out of the hound's 5-ft bite range",
+        expectMessage: 'not within 5 feet',
+        setup: () => {
+          runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
+          damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }, { name: 'Goblin', currentHp: 9 }] });
+          rangeCheck.isWithinRange.mockResolvedValue(false);
+        },
+      },
+    ];
+
+    it.each(targetGateCases)('refuses: $label — no latch write', async ({ setup, expectMessage }) => {
+      setup();
 
       const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
 
       expect(res.refused).toBe(true);
-      expect(res.message).toContain('no target armed');
-    });
-
-    it('dead target → refusal', async () => {
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
-      damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME }, { name: 'Goblin', currentHp: 0, targetName: undefined }] });
-      runtimeState.getRuntimeValue.mockImplementation((name, key) => {
-        if (name === 'campaign' && key === 'lastAttack') return { targetName: 'Goblin' };
-        if (name === PLAYER_NAME && key === 'activeBuffs') return [houndBuff];
-        return undefined;
-      });
-
-      const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
-
-      expect(res.refused).toBe(true);
-      expect(res.message).toContain('is dead');
-    });
-
-    it('out of 5-ft range of the hound marker → refusal', async () => {
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
-      damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }, { name: 'Goblin', currentHp: 9 }] });
-      rangeCheck.isWithinRange.mockResolvedValue(false);
-
-      const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
-
-      expect(res.refused).toBe(true);
-      expect(res.message).toContain('not within 5 feet');
+      expect(res.message).toContain(expectMessage);
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 

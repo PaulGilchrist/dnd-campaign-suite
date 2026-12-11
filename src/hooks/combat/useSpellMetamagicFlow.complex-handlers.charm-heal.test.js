@@ -1,12 +1,20 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Charm/heal confirm routing for useSpellMetamagicFlow (SIMPLE_SPELL_SPECS lane).
 // Owns: Charm Person / Charm Monster trigger threading (charmPersonTargets /
-// charmMonsterTargets + characters) and Healing Word / Heal object-target confirms
-// incl. missing-target guards. Owned elsewhere: popup payloads → confirm-payloads,
-// skip lanes → skip.test.js, upcast slot levels → cla086-upcast-slot.test.js,
-// no-pending guards → handler-guards.test.js. Spell levels/casting times are
-// disk-derived from public/data/spells.json (Charm Person lv1, Charm Monster lv4,
-// Healing Word lv1 bonus, Heal lv6).
+// charmMonsterTargets + characters + the SP-127 cast row), the object-target heal
+// family (Healing Word / Heal) — base-level confirm payloads and their
+// missing-target guards — plus two parked unique routings (Prismatic Spray
+// onExecute hand-off, Protection from Evil and Good consume-then-apply). Owned
+// elsewhere: popup payloads → confirm-payloads, selectors →
+// useSimpleSpellHandlers.confirm-targets-sweep, no-pending guards →
+// handler-guards, HW upcast lv3 slot stamp → cla086-upcast-slot, Cure Wounds lv1
+// + its guard → complex-handlers.spells, gate arming → gate. NOTE: the
+// same-named handlers useComplexSpellHandlers.js returns (charm/heal/prismatic/
+// revivify/healing-word/cure-wounds) are dead shadow code — index.js only
+// destructures animalShapes/truePolymorph/magicMissile from it (family already
+// filed in cla086-upcast-slot's header). Spell levels/casting times/ranges are
+// disk-derived from public/data/spells.json (Charm Person lv1, Charm Monster
+// lv4, Healing Word lv1 bonus, Heal lv6, Prismatic Spray lv7, PEG lv1).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
@@ -216,155 +224,156 @@ async function renderGated(spellOverrides = {}, playerOverrides = {}) {
   return { result, onExecute, setPopupHtml, playerStats, spell };
 }
 
-describe('useSpellMetamagicFlow — Charm Person confirm lane', () => {
+// ─── Charm confirm lanes ─────────────────────────────────────────────────────
+// Both charms ride the same triggerSpell spec factory (SIMPLE_SPELL_SPECS) with
+// per-spec metaCtx keys — one parameterized lane pins each spec's threading,
+// the SP-127 cast row, and the pending clear. No sibling executes these
+// confirms (confirm-payloads has no charm row; the sweep file pins the
+// selectors only, not the runner).
+
+const CHARM_ROWS = [
+  {
+    spell: { name: 'Charm Person', level: 1, casting_time: '1 action', range: '30 feet' },
+    pending: 'pendingCharmPerson',
+    handler: 'handleCharmPersonConfirm',
+    service: '../../services/rules/features/charmPersonService.js',
+    trigger: 'triggerCharmPerson',
+    metaKey: 'charmPersonTargets',
+    creatureTargets: ['Goblin A', 'Goblin B', 'Goblin C'],
+    log: { spellName: 'Charm Person', spellLevel: 1, castingTime: '1 action' },
+  },
+  {
+    spell: { name: 'Charm Monster', level: 4, casting_time: '1 action', range: '30 feet' },
+    pending: 'pendingCharmMonster',
+    handler: 'handleCharmMonsterConfirm',
+    service: '../../services/rules/features/charmMonsterService.js',
+    trigger: 'triggerCharmMonster',
+    metaKey: 'charmMonsterTargets',
+    creatureTargets: ['Goblin A', 'Goblin B', 'Goblin C'],
+    log: { spellName: 'Charm Monster', spellLevel: 4, castingTime: '1 action' },
+  },
+];
+
+describe('useSpellMetamagicFlow — charm confirm lanes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('gates humanoid targets, threads them to triggerCharmPerson, logs the cast, clears pending', async () => {
-    const { result, spell } = await renderGated();
+  for (const row of CHARM_ROWS) {
+    it(`${row.log.spellName} confirm threads ${row.metaKey} to the trigger, logs the chooser selection, clears pending`, async () => {
+      const { result, spell } = await renderGated(row.spell);
 
-    // gateCharmPerson resolves humanoids (monsterUtils mock) into creatureTargets
-    expect(result.current.pendingCharmPerson).not.toBeNull();
-    expect(result.current.pendingCharmPerson.creatureTargets).toEqual(['Goblin A', 'Goblin B', 'Goblin C']);
+      // The gate resolves humanoid candidates (monsterUtils mock) into the pending.
+      expect(result.current[row.pending]).not.toBeNull();
+      expect(result.current[row.pending].creatureTargets).toEqual(row.creatureTargets);
 
-    const { triggerCharmPerson } = await import('../../services/rules/features/charmPersonService.js');
+      const service = await import(row.service);
+      const trigger = service[row.trigger];
 
-    await act(async () => {
-      await result.current.handleCharmPersonConfirm(['Goblin A']);
-    });
+      await act(async () => {
+        await result.current[row.handler](['Goblin A']);
+      });
 
-    // CLA-219 shape: charm targets + characters ride the trigger metaCtx
-    expect(triggerCharmPerson).toHaveBeenCalledWith(
-      spell,
-      expect.objectContaining({ charmPersonTargets: ['Goblin A'], characters: [] }),
-      expect.objectContaining({ name: 'TestSorcerer' }),
-      CAMPAIGN,
-      null,
-    );
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-      type: 'spell',
-      characterName: 'TestSorcerer',
-      targetName: 'Goblin A',
+      // CLA-219 shape: charm targets + characters ride the trigger metaCtx.
+      expect(trigger).toHaveBeenCalledWith(
+        spell,
+        expect.objectContaining({ [row.metaKey]: ['Goblin A'], characters: [] }),
+        expect.objectContaining({ name: 'TestSorcerer' }),
+        CAMPAIGN,
+        null,
+      );
       // SP-127 sweep (2026-12-06): the cast row reports ONLY the chooser
       // selection — the old allTargets default stamped every gate candidate.
-      targets: ['Goblin A'],
-      spellName: 'Charm Person',
-      spellLevel: 1,
-      castingTime: '1 action',
-      timestamp: expect.any(Number),
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+        type: 'spell',
+        characterName: 'TestSorcerer',
+        targetName: 'Goblin A',
+        targets: ['Goblin A'],
+        ...row.log,
+        timestamp: expect.any(Number),
+      });
+      expect(result.current[row.pending]).toBeNull();
     });
-    expect(result.current.pendingCharmPerson).toBeNull();
-  });
+  }
 });
 
-describe('useSpellMetamagicFlow — Charm Monster confirm lane', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+// ─── Object-target heal family: Healing Word + Heal ─────────────────────────
+// Both take the { targetName } object payload and guard a missing targetName
+// (per-runner lines in useSimpleSpellHandlers.js). Healing Word's lv3 upcast
+// stamp is owned by cla086-upcast-slot; this lane pins the BASE-level payload
+// (bare spell first arg + healSlotLevel fallback) and Heal's wrapper shape —
+// neither is asserted with the full call in any sibling.
 
-  it('routes confirm targets to triggerCharmMonster and clears pending', async () => {
-    const { result, spell } = await renderGated({ name: 'Charm Monster', level: 4 });
-
-    expect(result.current.pendingCharmMonster).not.toBeNull();
-
-    const { triggerCharmMonster } = await import('../../services/rules/features/charmMonsterService.js');
-
-    await act(async () => {
-      await result.current.handleCharmMonsterConfirm(['Goblin A']);
-    });
-
-    expect(triggerCharmMonster).toHaveBeenCalledWith(
-      spell,
-      expect.objectContaining({ charmMonsterTargets: ['Goblin A'], characters: [] }),
-      expect.objectContaining({ name: 'TestSorcerer' }),
-      CAMPAIGN,
-      null,
-    );
-    expect(result.current.pendingCharmMonster).toBeNull();
-  });
-});
-
-describe('useSpellMetamagicFlow — Healing Word confirm lane', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('threads the object target with the paid slot level to triggerHealingWord and clears pending', async () => {
-    const { result, spell } = await renderGated({ name: 'Healing Word', level: 1, casting_time: '1 bonus action' });
-
-    expect(result.current.pendingHealingWord).not.toBeNull();
-
-    const { triggerHealingWord } = await import('../../services/rules/features/healingWordService.js');
-
-    await act(async () => {
-      await result.current.handleHealingWordConfirm({ targetName: 'Goblin A' });
-    });
-
-    // runHealingWord builds metaCtx via healSlotLevel (no upcast → base level 1)
-    expect(triggerHealingWord).toHaveBeenCalledWith(
+const HEAL_ROWS = [
+  {
+    spell: { name: 'Healing Word', level: 1, casting_time: '1 bonus action', range: '60 feet' },
+    handler: 'handleHealingWordConfirm',
+    pending: 'pendingHealingWord',
+    service: '../../services/rules/features/healingWordService.js',
+    trigger: 'triggerHealingWord',
+    // runHealingWord passes the pending spell bare; slotLevel falls back to the
+    // base makePending level (no upcast stamp) via healSlotLevel.
+    expected: (spell) => [
       spell,
       { targetName: 'Goblin A', slotLevel: 1 },
       expect.objectContaining({ name: 'TestSorcerer' }),
       CAMPAIGN,
       null,
-    );
-    expect(result.current.pendingHealingWord).toBeNull();
-  });
-
-  it('does not trigger healing without a selected target', async () => {
-    const { result } = await renderGated({ name: 'Healing Word', level: 1, casting_time: '1 bonus action' });
-
-    const { triggerHealingWord } = await import('../../services/rules/features/healingWordService.js');
-
-    await act(async () => {
-      await result.current.handleHealingWordConfirm({});
-    });
-
-    expect(triggerHealingWord).not.toHaveBeenCalled();
-    expect(result.current.pendingHealingWord).toBeNull();
-  });
-});
-
-describe('useSpellMetamagicFlow — Heal confirm lane', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('routes the object target to triggerHeal at the pending spell level and clears pending', async () => {
-    const { result } = await renderGated({ name: 'Heal', level: 6, range: '60 feet' });
-
-    expect(result.current.pendingHeal).not.toBeNull();
-
-    const { triggerHeal } = await import('../../services/rules/features/healService.js');
-
-    await act(async () => {
-      await result.current.handleHealConfirm({ targetName: 'Goblin A' });
-    });
-
-    // runHeal wraps { name, spell, level: pending.spellLevel } for the trigger
-    expect(triggerHeal).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Heal', level: 6 }),
+    ],
+  },
+  {
+    spell: { name: 'Heal', level: 6, casting_time: '1 action', range: '60 feet' },
+    handler: 'handleHealConfirm',
+    pending: 'pendingHeal',
+    service: '../../services/rules/features/healService.js',
+    trigger: 'triggerHeal',
+    // runHeal wraps { name, spell, level: pending.spellLevel } for the trigger.
+    expected: (spell) => [
+      expect.objectContaining({ name: 'Heal', spell, level: 6 }),
       { targetName: 'Goblin A' },
       expect.objectContaining({ name: 'TestSorcerer' }),
       CAMPAIGN,
       null,
-    );
-    expect(result.current.pendingHeal).toBeNull();
+    ],
+  },
+];
+
+describe('useSpellMetamagicFlow — object-target heal confirm family', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
-  it('does not heal without a selected target', async () => {
-    const { result } = await renderGated({ name: 'Heal', level: 6, range: '60 feet' });
+  for (const row of HEAL_ROWS) {
+    it(`${row.spell.name} confirm routes the target at the base slot level and clears pending`, async () => {
+      const { result, spell } = await renderGated(row.spell);
 
-    const { triggerHeal } = await import('../../services/rules/features/healService.js');
+      expect(result.current[row.pending]).not.toBeNull();
 
-    await act(async () => {
-      await result.current.handleHealConfirm({});
+      const service = await import(row.service);
+      const trigger = service[row.trigger];
+
+      await act(async () => {
+        await result.current[row.handler]({ targetName: 'Goblin A' });
+      });
+
+      expect(trigger).toHaveBeenCalledWith(...row.expected(spell));
+      expect(result.current[row.pending]).toBeNull();
     });
 
-    expect(triggerHeal).not.toHaveBeenCalled();
-    expect(result.current.pendingHeal).toBeNull();
-  });
+    it(`${row.spell.name} confirm without a targetName does not trigger the heal`, async () => {
+      const { result } = await renderGated(row.spell);
+
+      const service = await import(row.service);
+      const trigger = service[row.trigger];
+
+      await act(async () => {
+        await result.current[row.handler]({});
+      });
+
+      expect(trigger).not.toHaveBeenCalled();
+      expect(result.current[row.pending]).toBeNull();
+    });
+  }
 });
 
 // Non-charm/heal routings with no happy-path test in any sibling file —
@@ -381,20 +390,35 @@ describe('useSpellMetamagicFlow — retained unique confirm routings', () => {
       pending: 'pendingPrismaticSpray',
       handler: 'handlePrismaticSprayConfirm',
       arg: ['Goblin A'],
-      // prismatic_spray spec: run = onExecute(spell, { selectedTargets })
-      assert: ({ onExecute, spell }) => expect(onExecute).toHaveBeenCalledWith(spell, { selectedTargets: ['Goblin A'] }),
+      // prismatic_spray spec: run = onExecute(spell, { selectedTargets });
+      // castLogOwnedByExecution — the execution pipeline owns the cast row,
+      // the seam stamps NOTHING (one-canonical-row law).
+      assert: async ({ onExecute, spell }) => {
+        expect(onExecute).toHaveBeenCalledWith(spell, { selectedTargets: ['Goblin A'] });
+        expect(addEntry).not.toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'spell' }));
+      },
     },
     {
       spell: { name: 'Protection from Evil and Good', level: 1, range: 'Touch' },
       pending: 'pendingProtectionFromEvilAndGood',
       handler: 'handleProtectionFromEvilAndGoodConfirm',
       arg: ['Goblin A'],
-      // consumeThenApply spec: holy-water material is consumed, then apply runs
+      // consumeThenApply spec: the holy-water material is consumed, then the
+      // automation applies with the selection threaded through.
       assert: async ({ playerStats }) => {
         const automation = await import('../../services/automation/index.js');
         const { consumeMaterial } = await import('../../services/rules/spells/materialComponents.js');
         expect(consumeMaterial).toHaveBeenCalledWith(playerStats, 'Flask of Holy Water (25 gp)', CAMPAIGN);
-        expect(automation.applyProtectionFromEvilAndGood).toHaveBeenCalledTimes(1);
+        expect(automation.applyProtectionFromEvilAndGood).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'Protection from Evil and Good',
+            automation: { type: 'protection_from_evil_and_good' },
+          }),
+          playerStats,
+          CAMPAIGN,
+          null,
+          ['Goblin A'],
+        );
       },
     },
   ];

@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 /*
  * useMapLoader — journey trail lane (map-campaign-weave §4).
  *
@@ -7,15 +7,16 @@
  * save-ref stamp + one debounced PUT), the deliberate GM reset (state + key
  * strip), the publisher-stamp legs (trip snapshot carries the trail; a null
  * exit over a non-empty trail publishes the trail-only object), SSE adoption
- * (render state converges; the save lane is NOT rewritten — the quiet-board
- * zero-PUT contract), and the quiet-open census (a settled trail-only doc
- * PUTs nothing).
+ * (render state converges and the save lane stays untouched — the quiet-board
+ * zero-PUT contract — until the next local write stamps the adopted trail),
+ * and the quiet-open census (a settled trail-only doc PUTs nothing).
  *
  * Lane map (do NOT duplicate across these files):
  * - travelInit derivation from loaded travelState -> useMapLoader.travelState.test.js
  * - setTravelStateRef/persistence general contract -> useMapLoader.api.test.js
  * - trip reconcile/quiet-adopt                    -> useMapLoader.quiet-adopt-reconcile.test.js
- * - the pure trail math (caps, dedupe, sync)      -> services/maps/journeyTrail.test.js
+ * - the pure trail math (normalize-on-read, caps, dedupe, sync)
+ *                                                  -> services/maps/journeyTrail.test.js
  *
  * Harness mirrors useMapLoader.api.test.js (transport + config mocked; the
  * hook's own state/reducer logic runs for real).
@@ -125,18 +126,6 @@ describe('useMapLoader — journey trail seeding', () => {
         await settleAutosave();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
-
-    it('malformed trail entries in the doc normalize away (a hand-edited doc cannot poison the renderer)', async () => {
-        const result = await renderLoaded({
-            visitedHexes: [{ col: 1, row: 2 }, { col: 'x', row: 2 }, null],
-            visitedPois: ['poi-1', '', 42, 'poi-1'],
-        });
-
-        expect(result.current.journeyTrail).toEqual({
-            visitedHexes: [{ col: 1, row: 2 }],
-            visitedPois: ['poi-1'],
-        });
-    });
 });
 
 describe('useMapLoader — journey trail write lanes', () => {
@@ -184,6 +173,8 @@ describe('useMapLoader — journey trail write lanes', () => {
         expect(result.current.travelStateRef.current).toEqual({ ...trip, visitedHexes: [{ col: 1, row: 0 }], visitedPois: [] });
 
         await settleAutosave();
+        // The two version bumps (trip publish + append) coalesce into ONE PUT.
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         const [, , body] = mapsService.saveMapData.mock.calls[0];
         expect(body.travelState).toEqual({ ...trip, visitedHexes: [{ col: 1, row: 0 }], visitedPois: [] });
     });
@@ -193,7 +184,6 @@ describe('useMapLoader — journey trail write lanes', () => {
         act(() => {
             result.current.appendJourneyTrail({ hex: { col: 2, row: 2 } });
         });
-        mapsService.saveMapData.mockClear();
 
         // The trip exits: the publisher emits null (its no-trip contract)…
         act(() => { result.current.setTravelStateRef(null); });
@@ -232,6 +222,7 @@ describe('useMapLoader — journey trail write lanes', () => {
         act(() => { result.current.resetJourneyTrail(); });
 
         expect(result.current.travelStateRef.current).toEqual(trip);
+        expect(result.current.journeyTrail).toEqual({ visitedHexes: [], visitedPois: [] });
     });
 });
 
@@ -240,7 +231,7 @@ describe('useMapLoader — journey trail SSE adoption', () => {
         vi.clearAllMocks();
     });
 
-    it('a foreign append converges the render state and writes NOTHING (quiet-board zero-PUT contract)', async () => {
+    it('a foreign append converges the render state and writes NOTHING — the NEXT local write stamps the adopted trail (quiet-board contract)', async () => {
         const result = await renderLoaded(null);
         mapsService.saveMapData.mockClear();
 
@@ -251,26 +242,21 @@ describe('useMapLoader — journey trail SSE adoption', () => {
             });
         });
 
+        // Render state converges; the save lane is untouched — an adoption
+        // alone never flushes (the quiet-board zero-PUT contract).
         expect(result.current.journeyTrail).toEqual({ visitedHexes: [{ col: 5, row: 5 }], visitedPois: [] });
-        // The save lane is untouched — an adoption alone never flushes.
         expect(result.current.travelStateRef.current).toBeNull();
         await settleAutosave();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
-    });
 
-    it('the NEXT local write stamps the adopted trail (adoption is not lost)', async () => {
-        const result = await renderLoaded(null);
-        act(() => {
-            result.current.adoptJourneyTrailFromDoc({ visitedHexes: [{ col: 5, row: 5 }], visitedPois: [] });
-        });
-        mapsService.saveMapData.mockClear();
-
+        // The adoption lives in the trail ref: the NEXT local write stamps it
+        // through (adoption is not lost).
         act(() => {
             result.current.appendJourneyTrail({ hex: { col: 6, row: 5 } });
         });
-
         expect(result.current.journeyTrail.visitedHexes).toEqual([{ col: 5, row: 5 }, { col: 6, row: 5 }]);
         await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         const [, , body] = mapsService.saveMapData.mock.calls[0];
         expect(body.travelState.visitedHexes).toEqual([{ col: 5, row: 5 }, { col: 6, row: 5 }]);
     });

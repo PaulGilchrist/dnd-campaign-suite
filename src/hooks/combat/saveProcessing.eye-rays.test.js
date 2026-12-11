@@ -5,7 +5,7 @@
 // dispatcher, so the zombie legs are folded into the shared tests below.
 // Rays/DCs/types are derived from monsters.json — never hardcoded.
 // Byte-inert for rows without context.eyeRay.
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-10
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import monsters from '../../../public/data/monsters.json';
 
@@ -63,24 +63,12 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
     playerIsImmuneToCondition: () => false,
 }));
 
+// The ray grant legs are mocked below and no clause arm on these paths
+// (saveMargin/successImmunity/saveVariant…) fires, so addExpiration is never
+// invoked here — the mock only keeps the real module graph (and its own
+// suite's exhaustive ladder proofs, expirationQueue.test.js) out of this
+// dispatcher seam.
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
-    // Lane C (2026-11-29): mirrors of the real pure ladder exports
-    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
-    // the addExpiration bytes; the exhaustive ladder proof lives in
-    // expirationQueue.test.js.
-    sweepClassForRounds: (rounds) => {
-        if (!Number.isFinite(rounds)) return undefined;
-        if (rounds < 10) return undefined;
-        if (rounds < 600) return 'combat';
-        if (rounds < 14400) return 'rest';
-        return 'longRest';
-    },
-    sweepClassEarlyEndCopy: (until) => {
-        if (until === 'combat') return 'a new combat or a rest ends it earlier';
-        if (until === 'rest') return 'a rest ends it earlier';
-        if (until === 'longRest') return 'a long rest ends it earlier';
-        return null;
-    },
     addExpiration: vi.fn(),
 }));
 
@@ -163,7 +151,11 @@ describe('saveProcessing Eye Rays dispatcher (MA-0374 Beholder / MA-0383 Zombie)
             targetName: T,
             ray: { key: 'slowing', save_dc: BH_ROW.save_dc, te_grants: ['speed_half', 'no_reactions', 'no_action_and_bonus_action'] },
         });
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(32);
+        // The 0-HP advisory is gated on the damage actually zeroing the target
+        // (newHp 28 here) — a failed ray save alone must never log it.
+        expect(zeroHpAdvisories()).toHaveLength(0);
     });
 
     it('Beholder Zombie d4 row rides the identical dispatcher: grant + Poisoned condition, DC 14', async () => {
@@ -180,17 +172,11 @@ describe('saveProcessing Eye Rays dispatcher (MA-0374 Beholder / MA-0383 Zombie)
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(16);
     });
 
-    it('damageless rays roll no dice but still delegate the grant — Restrained and the Zombie Paralyzed ladder', async () => {
+    it('damageless ray (dc_success:none) rolls no dice, lands its condition, and still delegates the grant', async () => {
         await resolveSave(rayContext(BH_ROW, pickRay(BH_ROW, 'telekinetic')), false, 4);
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(applyEyeRayFailedGrants).toHaveBeenCalledTimes(1);
         expect(runtimeStore[`${T}.activeConditions`]).toContain('restrained');
-
-        applyEyeRayFailedGrants.mock.calls.length = 0;
-        await resolveSave(rayContext(ZOMBIE_ROW, pickRay(ZOMBIE_ROW, 'paralyzing')), false, 2);
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(applyEyeRayFailedGrants).toHaveBeenCalledTimes(1);
-        expect(applyEyeRayFailedGrants.mock.calls[0][0].ray).toMatchObject({ ladder: 'paralyzed', save_dc: ZOMBIE_ROW.save_dc });
     });
 
     it('zero_hp_clause rays log the eye_ray_zero_hp_advisory on EITHER outcome', async () => {
@@ -205,8 +191,9 @@ describe('saveProcessing Eye Rays dispatcher (MA-0374 Beholder / MA-0383 Zombie)
                 addEntryLogs.length = 0;
                 await resolveSave(rayContext(row, ray), success, success ? 20 : 3);
                 const adv = zeroHpAdvisories();
-                expect(adv.length).toBeGreaterThan(0);
+                expect(adv).toHaveLength(1);
                 expect(adv[0].characterName).toBe(T);
+                expect(adv[0].sourceName).toBe(BH);
                 expect(adv[0].description).toContain(ray.zero_hp_clause);
             }
         }
@@ -216,6 +203,10 @@ describe('saveProcessing Eye Rays dispatcher (MA-0374 Beholder / MA-0383 Zombie)
         applyDamageToTarget.mockImplementation(async (_cs, _target, finalDamage) => ({ finalDamage, newHp: 0 }));
         const claw = { saveDc: BH_ROW.save_dc, saveType: 'Dexterity', attackerName: BH, actionName: 'Claw', dcSuccess: 'half', autoDamageFormula: '2d6', autoDamageDamageType: 'Slashing', saveConditions: [] };
         await resolveSave(claw, false, 3);
+        // The row itself resolved fully (damage applied, target at 0 HP) —
+        // only the EYE-RAY lanes stay inert, proving the gates key on
+        // context.eyeRay rather than the save silently no-opping.
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyEyeRayFailedGrants).not.toHaveBeenCalled();
         expect(zeroHpAdvisories()).toHaveLength(0);
     });

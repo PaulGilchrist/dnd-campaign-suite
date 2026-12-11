@@ -1,10 +1,16 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
-// gateMetamagic registry BREADTH seam: every spell in spellGateMap must flip its
-// pending<Key> with the right shape/targets when routed through the hook.
+// @maintained-by-ai 2026-12-10
+// gateMetamagic registry BREADTH seam: every spell in the gateRegistry table must
+// flip its pending<Key> with the right shape/targets when routed through the hook.
+// Table rows share one execution path, so each table is asserted as ONE aggregated
+// offenders-style test (the spellGates.host-audit.test.js house pattern) — per-row
+// `it`s added count, not confidence.
 // Deep per-gate behavior lives in the spellGates.* lanes (hex, bane, magicMissile,
 // revivify, animalFriendship, spareTheDying, wardingBond, mageArmor); two-stage UI
 // in gate-two-stage; Sorcerer payment/auto-level in gate-sorcerer; material gate in
 // gate-material; confirm/skip execution in spellConfirm and complex-handlers lanes.
+// Magic Missile dart derivation is owned by spellGates.magicMissile.test.js (real
+// disk damage_at_slot_level rows + the 1–9 effective-slot ladder) and gate
+// registration by spellGates.host-audit.test.js (dynamic producer probe).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -167,43 +173,64 @@ const gateRegistry = [
 ];
 
 describe('useSpellMetamagicFlow — gateMetamagic registry breadth', () => {
-  for (const { name, level, pendingKey, maxTargets, casterIncluded, casterExcluded } of gateRegistry) {
-    it(`opens ${pendingKey} for ${name} lv${level}`, () => {
-      const pending = gate({ name, level }, pendingKey);
-
-      expect(pending).not.toBeNull();
-      expect(pending.spellName).toBe(name);
-      expect(pending.spellLevel).toBe(level);
-      if (maxTargets !== undefined) {
-        expect(pending.maxTargets).toBe(maxTargets);
+  it('every gateRegistry spell opens its pending<Key> with name/level, target shape and cap', () => {
+    const failures = [];
+    for (const { name, level, pendingKey, maxTargets, casterIncluded, casterExcluded } of gateRegistry) {
+      try {
+        const pending = gate({ name, level }, pendingKey);
+        const fail = (msg) => failures.push(`${pendingKey} (${name}): ${msg}`);
+        if (!pending) {
+          fail('gate did not arm its pending');
+          continue;
+        }
+        if (pending.spellName !== name) fail(`spellName is ${JSON.stringify(pending.spellName)}`);
+        if (pending.spellLevel !== level) fail(`spellLevel is ${JSON.stringify(pending.spellLevel)}`);
+        if (maxTargets !== undefined && pending.maxTargets !== maxTargets) {
+          fail(`maxTargets is ${JSON.stringify(pending.maxTargets)}, expected ${maxTargets}`);
+        }
+        if (casterIncluded && !pending.creatureTargets?.includes('TestSorcerer')) {
+          fail('includeCaster gate missing the caster from creatureTargets');
+        }
+        if (casterExcluded) {
+          if (pending.creatureTargets?.includes('TestSorcerer')) fail('excludeCaster gate listed the caster');
+          if (!pending.creatureTargets?.includes('Goblin A')) fail('excludeCaster gate missing Goblin A from creatureTargets');
+        }
+      } catch (e) {
+        failures.push(`${pendingKey} (${name}): threw ${e?.message}`);
       }
-      if (casterIncluded) {
-        expect(pending.creatureTargets).toContain('TestSorcerer');
-      }
-      if (casterExcluded) {
-        expect(pending.creatureTargets).not.toContain('TestSorcerer');
-        expect(pending.creatureTargets).toContain('Goblin A');
-      }
-    });
-  }
+    }
+    expect(failures, `registry breadth failures:\n${failures.join('\n')}`).toEqual([]);
+  });
 });
 
-describe('useSpellMetamagicFlow — includeCaster gates open on an empty board', () => {
-  for (const { name, level, pendingKey } of gateRegistry.filter(s => s.casterIncluded)) {
-    it(`${name} still includes the caster with no creatures in combat`, () => {
+describe('useSpellMetamagicFlow — empty board', () => {
+  it('includeCaster gates still arm the caster alone with no creatures in combat', () => {
+    const failures = [];
+    for (const { name, level, pendingKey } of gateRegistry.filter(s => s.casterIncluded)) {
       getCombatSummary.mockReturnValueOnce({ creatures: [] });
       const pending = gate({ name, level }, pendingKey);
+      if (pending?.creatureTargets?.join() !== 'TestSorcerer') {
+        failures.push(`${pendingKey} (${name}): creatureTargets is ${JSON.stringify(pending?.creatureTargets)}`);
+      }
+    }
+    expect(failures, `empty-board includeCaster failures:\n${failures.join('\n')}`).toEqual([]);
+  });
 
-      expect(pending).not.toBeNull();
-      expect(pending.creatureTargets).toEqual(['TestSorcerer']);
-    });
-  }
+  it('excludeCaster gates decline on an empty board and the cast falls through to the metamagic lane', () => {
+    getCombatSummary.mockReturnValueOnce({ creatures: [] });
+    const shape = gate({ name: 'Banishment', level: 4 });
+
+    expect(shape.pendingBanishment).toBeNull();
+    // A declined gate must not swallow the cast — the sorcerer metamagic queue opens.
+    expect(shape.pendingMetamagic).not.toBeNull();
+    expect(shape.pendingMetamagic.spellName).toBe('Banishment');
+  });
 });
 
 // ── Monster-type-resolution gates (no spellGates.* lane for these) ──────────
 
 describe('useSpellMetamagicFlow — monster-data-gated spells', () => {
-  it('sets pendingHoldMonster with maxTargets from upcast_at_slot_level', () => {
+  it('Hold Monster parses maxTargets from upcast_at_slot_level at the effective slot', () => {
     const pending = gate({
       name: 'Hold Monster',
       level: 5,
@@ -217,44 +244,40 @@ describe('useSpellMetamagicFlow — monster-data-gated spells', () => {
     expect(pending.maxTargets).toBe(2);
   });
 
-  it('opens pendingHoldPerson for humanoid monsters only', async () => {
-    getMonsterData.mockResolvedValue({ type: 'humanoid' });
-    const { result } = renderHook(() =>
-      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
-    );
-    await act(async () => {
-      result.current.gateMetamagic(makeSpell({ name: 'Hold Person', level: 2 }));
-    });
-    expect(result.current.pendingHoldPerson).not.toBeNull();
+  it('humanoid-only gates (Hold Person, Charm Person) arm only while a humanoid is on the board', async () => {
+    const humanoidGates = [
+      { name: 'Hold Person', level: 2, pendingKey: 'pendingHoldPerson' },
+      { name: 'Charm Person', level: 1, pendingKey: 'pendingCharmPerson' },
+    ];
+    for (const { name, level, pendingKey } of humanoidGates) {
+      getMonsterData.mockResolvedValue({ type: 'humanoid' });
+      const opened = renderHook(() =>
+        useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
+      );
+      await act(async () => {
+        opened.result.current.gateMetamagic(makeSpell({ name, level }));
+      });
+      expect(opened.result.current[pendingKey], `${name} must arm on a humanoid board`).not.toBeNull();
 
-    getMonsterData.mockResolvedValue({ type: 'Ooze' });
-    const refused = renderHook(() =>
-      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
-    );
-    await act(async () => {
-      refused.result.current.gateMetamagic(makeSpell({ name: 'Hold Person', level: 2 }));
-    });
-    expect(refused.result.current.pendingHoldPerson).toBeNull();
-  });
-
-  it('sets pendingCharmPerson for humanoids', async () => {
-    getMonsterData.mockResolvedValue({ type: 'humanoid' });
-    const { result } = renderHook(() =>
-      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
-    );
-    await act(async () => {
-      result.current.gateMetamagic(makeSpell({ name: 'Charm Person', level: 1 }));
-    });
-
-    expect(result.current.pendingCharmPerson).not.toBeNull();
+      getMonsterData.mockResolvedValue({ type: 'Ooze' });
+      const refused = renderHook(() =>
+        useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
+      );
+      await act(async () => {
+        refused.result.current.gateMetamagic(makeSpell({ name, level }));
+      });
+      expect(refused.result.current[pendingKey], `${name} must stay closed on a non-humanoid board`).toBeNull();
+    }
   });
 });
 
-// ── Class-restricted and party-scoped gates ───────────────────────────────────
+// ── Class-restricted gate ─────────────────────────────────────────────────────
 
 describe('useSpellMetamagicFlow — Sorcerer-only shapechange gate', () => {
-  it('opens pendingShapechange for a Sorcerer, not for a Wizard', () => {
-    expect(gate({ name: 'Shapechange', level: 9 }).pendingShapechange).not.toBeNull();
+  it('opens pendingShapechange for a Sorcerer (caster included), not for a Wizard', () => {
+    const pending = gate({ name: 'Shapechange', level: 9 }, 'pendingShapechange');
+    expect(pending).not.toBeNull();
+    expect(pending.creatureTargets).toContain('TestSorcerer');
 
     const { result } = renderHook(() =>
       useSpellMetamagicFlow({ playerStats: { name: 'TestWizard', class: { name: 'Wizard' }, level: 5 }, campaignName: 'TestCampaign', onExecute: vi.fn() })
@@ -280,39 +303,23 @@ describe('useSpellMetamagicFlow — Animal Shapes gate', () => {
 
 // ── Damage-type payloads ───────────────────────────────────────────────────────
 
-describe('useSpellMetamagicFlow — Protection from Energy gate', () => {
-  it('prefers damageTypes from the spell automation', () => {
-    const pending = gate({ name: 'Protection from Energy', level: 3, automation: { damageTypes: ['Psychic'] } }, 'pendingProtectionFromEnergy');
+describe('useSpellMetamagicFlow — damage-type payloads', () => {
+  const PFE_DEFAULT = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
+  const ALL_TYPES = [
+    'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
+    'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
+  ];
+  const damageTypeCases = [
+    { label: 'Protection from Energy prefers the spell automation damageTypes', spell: { name: 'Protection from Energy', level: 3, automation: { damageTypes: ['Psychic'] } }, pendingKey: 'pendingProtectionFromEnergy', expected: ['Psychic'] },
+    { label: 'Protection from Energy falls back to the 5-type default list', spell: { name: 'Protection from Energy', level: 3, automation: null }, pendingKey: 'pendingProtectionFromEnergy', expected: PFE_DEFAULT },
+    { label: 'Resistance carries all 11 standard damage types', spell: { name: 'Resistance', level: 0 }, pendingKey: 'pendingResistance', expected: ALL_TYPES },
+  ];
 
-    expect(pending).not.toBeNull();
-    expect(pending.damageTypes).toEqual(['Psychic']);
-  });
-
-  it('uses the default 5-type list when spell has no automation', () => {
-    const pending = gate({ name: 'Protection from Energy', level: 3, automation: null }, 'pendingProtectionFromEnergy');
-
-    expect(pending.damageTypes).toEqual(['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder']);
-  });
-});
-
-describe('useSpellMetamagicFlow — Resistance damage types', () => {
-  it('carries all 11 standard damage types', () => {
-    const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance');
-
-    expect(pending.damageTypes).toEqual([
-      'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-      'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
-    ]);
-  });
-});
-
-describe('useSpellMetamagicFlow — Magic Missile dart count', () => {
-  it('scales with effective slot level: derived from the canonical disk damage_at_slot_level rows (run-BK 2026-12-06)', () => {
-    // Disk authority (public/data/spells.json): '3d4 + 3' → 3 darts at lv1,
-    // '5d4 + 5' → 5 darts at lv3 — dart count = the row's dice count.
-    const mmDamage = { damage_type: 'Force', damage_at_slot_level: { 1: '3d4 + 3', 3: '5d4 + 5' } };
-    expect(gate({ name: 'Magic Missile', level: 1, damage: mmDamage }).pendingMagicMissile.totalMissiles).toBe(3);
-    expect(gate({ name: 'Magic Missile', level: 3, damage: mmDamage }).pendingMagicMissile.totalMissiles).toBe(5);
+  it('arms damageTypes: spell automation wins, else the gate default list', () => {
+    for (const { label, spell, pendingKey, expected } of damageTypeCases) {
+      const pending = gate(spell, pendingKey);
+      expect(pending?.damageTypes, label).toEqual(expected);
+    }
   });
 });
 

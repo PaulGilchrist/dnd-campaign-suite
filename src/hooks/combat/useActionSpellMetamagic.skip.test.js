@@ -1,4 +1,11 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
+// Authoritative lane for handleActionMetamagicSkip: clear pending, pay nothing,
+// write NO cast row of its own (one-row law, improve attack-spell-double-cast-row,
+// 2026-12-03 — the chooser's duplicate actor row was deleted; the commit's single
+// canonical `spell` chronicle row lands via executeSpellCast → logGenericSpellCast),
+// and fire the pending action with an empty metaCtx. Plus the no-pending no-op.
+// Queuing, confirm payment, AoE guards, and modal routing are owned by the sibling
+// lanes (castClick / confirm / aoeClick / modalRouting / attackClick / base).
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';
@@ -8,6 +15,9 @@ import {
   makeAttack,
   setupBeforeEach,
 } from './useActionSpellMetamagic.test-utils.js';
+import { spendSorceryPoints, logMetamagicUse } from './useMetamagic.js';
+import { addEntry } from '../../services/ui/logService.js';
+import { executeSpellCast } from '../../services/rules/spells/spellCastService.js';
 
 vi.mock('./useMetamagic.js', () => ({
   getCurrentSorceryPoints: vi.fn(() => 5),
@@ -35,37 +45,22 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
   executeSpellCast: vi.fn(() => Promise.resolve(null)),
 }));
 
-// Skip lane: handleActionMetamagicSkip must clear pending, write NO cast row
-// of its own, and fire the pending action with an empty metaCtx. One-row law
-// (improve attack-spell-double-cast-row, 2026-12-03): the commit's single
-// canonical `spell` chronicle row is owned by executeSpellCast →
-// logGenericSpellCast — the chooser used to stack a duplicate actor row
-// (metamagic: [], spCost: 0) on top of it; that producer is deleted
-// (no-legacy). Queuing, confirm payment, AoE guards, and modal routing
-// are owned by the sibling lanes (castClick / confirm / aoeClick /
-// modalRouting / attackClick).
 describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
   setupBeforeEach();
 
-  const sorcererWith = (...spells) =>
-    makeHookProps({
+  it('clears pending, pays nothing, logs no row, and casts with an empty metaCtx', async () => {
+    const props = makeHookProps({
       playerStats: {
         name: 'TestSorcerer',
         class: { name: 'Sorcerer' },
         level: 5,
-        spellAbilities: { spells },
+        spellAbilities: { spells: [makeSpell()] },
       },
     });
-
-  it('clears pending, logs nothing, and casts with empty metaCtx', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-    const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
-
-    const props = sorcererWith(makeSpell());
     const { result } = renderHook(() => useActionSpellMetamagic(props));
 
     await act(async () => {
-      result.current.handleActionSpellDamageClick(makeAttack());
+      await result.current.handleActionSpellDamageClick(makeAttack());
     });
     expect(result.current.pendingActionMetamagic).not.toBeNull();
 
@@ -74,18 +69,21 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
     });
 
     expect(result.current.pendingActionMetamagic).toBeNull();
+    // Skip never pays: no sorcery points spent, no metamagic audit row —
+    // the difference between skip and a free confirm.
+    expect(spendSorceryPoints).not.toHaveBeenCalled();
+    expect(logMetamagicUse).not.toHaveBeenCalled();
+    // One-row law: the skip face writes NO `spell` row of its own; the commit's
+    // single canonical cast row lands via executeSpellCast → logGenericSpellCast.
     expect(addEntry).not.toHaveBeenCalled();
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
     expect(executeSpellCast.mock.calls[0][1]).toEqual({});
   });
 
-  it('does not log or call spell services when skipping with no pending action', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-    const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
-
+  it('does nothing when there is no pending action', () => {
     const { result } = renderHook(() => useActionSpellMetamagic(makeHookProps()));
 
-    await act(async () => {
+    act(() => {
       result.current.handleActionMetamagicSkip();
     });
 

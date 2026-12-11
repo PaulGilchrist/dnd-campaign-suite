@@ -1,12 +1,14 @@
+// @maintained-by-ai 2026-12-10
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Guardian of Faith handler pins.
 // Disk rows QUOTED (both rulesets): duration '8 hours', concentration FALSE,
 // damage 20 Radiant flat ladder, dc {DEX, half}, written 60-damage vanish
-// clause — the GX brief's "Until Dispelled / class 5" guess is REJECTED by
-// the bytes: the lane is the 'rest' ladder rung, not a class-5 hold.
-// Pins: cast recipe (force-record buff + raw-arg {4800,'rest'} clock +
-// drain matrix + summons log), the MA-1215 data-hole refusal, and the
-// turn-start tick (save prompt registration, fail/success damage, pool
-// accounting, vanish-at-0, ally/self/dead/out-of-range skips).
+// clause — the 'rest' ladder rung (finite 4800 rounds), NOT a class-5 hold.
+// This lane pins the HANDLER contract only: cast recipe (force-record buff +
+// {4800,'rest'} arm + summons log), the MA-1215 data-hole refusal, and the
+// turn-start tick (save prompt, fail/success damage through the REAL
+// computeDamageAfterSave, pool accounting, vanish-at-0, skips, dismissal).
+// Queue semantics of the armed row are owned by
+// src/services/rules/effects/concentrationBackstopDrainMatrix.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -30,14 +32,17 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
   isWithinRange: vi.fn(async () => true),
 }));
 
-vi.mock('../../../rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn(),
-  computeDamageAfterSave: (raw, saveSuccess, dcSuccess) => {
-    if (!saveSuccess) return raw;
-    if (dcSuccess === 'half') return Math.floor(raw / 2);
-    return 0;
-  },
-}));
+// Keep-real SPY computeDamageAfterSave: the real half/full/none arithmetic
+// executes live (its semantics are owned verbatim by applyDamage.helpers.test.js
+// — a re-implementation mock here would duplicate that business logic); damage
+// APPLICATION stays mocked (lane boundary).
+vi.mock('../../../rules/combat/applyDamage.js', async (importActual) => {
+  const actual = await importActual();
+  return {
+    applyDamageToTarget: vi.fn(),
+    computeDamageAfterSave: vi.fn(actual.computeDamageAfterSave),
+  };
+});
 
 vi.mock('../../common/savePrompt.js', () => ({
   createSaveListener: vi.fn(),
@@ -55,7 +60,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyGuardianOfFaithTurnStart } from './guardianOfFaithHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as combatData from '../../../encounters/combatData.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as applyDamage from '../../../rules/combat/applyDamage.js';
@@ -103,7 +107,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
   });
 
   describe('cast recipe', () => {
-    it('stamps the force-record with the disk-authored numbers, arms {4800,"rest"}, logs the summons', async () => {
+    it('stamps the force-record with the disk-authored numbers, arms the {4800,"rest"} clock, logs the summons', async () => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [] });
       const action = {
         name: 'Guardian of Faith',
@@ -117,11 +121,13 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       const result = await handle(action, { name: PLAYER_NAME, spellAbilities: { saveDc: 15 }, proficiency: 3 }, CAMPAIGN_NAME, null);
 
       const buffWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
+      expect(buffWrite).toBeDefined();
       expect(buffWrite[0]).toBe(PLAYER_NAME);
       expect(buffWrite[2][0]).toMatchObject({
         name: 'Guardian of Faith',
         effect: 'guardian_of_faith',
         duration: '8_hours',
+        slotLevel: 4,
         damage: 20,
         damageType: 'Radiant',
         saveType: 'DEX',
@@ -133,7 +139,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       });
 
       // Ladder law: authored '8 hours' ⇒ 8×600 = 4800 FINITE rounds,
-      // ≥1h <24h rung ⇒ until 'rest' (initiative roll never drains it).
+      // ≥1h <24h rung ⇒ until 'rest' (an initiative roll never drains it).
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: PLAYER_NAME,
@@ -142,12 +148,6 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
         rounds: 4800,
         until: 'rest',
       });
-      const row = { target: PLAYER_NAME, effects: [{ type: 'remove_active_buff', buffName: 'Guardian of Faith' }], appliedRound: 3, expiryRounds: 4800, expireOnCreatureName: null, until: 'rest' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 4802, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [row], expiredCount: 0, changed: false });
-      expect(processExpirationList([row], 4803, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [], expiredCount: 1, changed: true });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ type: 'summons', summonSource: 'spell' }));
       expect(result.payload.description).toContain('DC 15');
@@ -179,11 +179,15 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('victim starting its turn in range owes the DEX save; a failed save pays full damage and decrements the pool', async () => {
+    it.each([
+      { save: 'FAILS', success: false, dealt: 20, poolAfter: 40 },
+      { save: 'SUCCEEDS', success: true, dealt: 10, poolAfter: 50 },
+    ])('a victim that $save its DEX save pays $dealt Radiant (dc_success half) and decrements the pool to $poolAfter', async ({ success, dealt, poolAfter }) => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF()] });
       combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
-      savePrompt.createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve({ promptId: 'p1', success: false }) });
-      applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: 20 });
+      const promptId = `p-${String(success)}`;
+      savePrompt.createSaveListener.mockReturnValue({ promptId, promise: Promise.resolve({ promptId, success }) });
+      applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: dealt });
 
       await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
       await flushMicrotasks();
@@ -196,30 +200,13 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       }));
       await vi.waitFor(() => {
         expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
-          expect.anything(), 'Goblin 1', 20, ['Radiant'],
+          expect.anything(), 'Goblin 1', dealt, ['Radiant'],
           expect.objectContaining({ attackerName: PLAYER_NAME })
         );
       });
       const poolWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
-      expect(poolWrite[2][0].poolRemaining).toBe(40);
-    });
-
-    it('a successful save pays HALF (dc_success half) and decrements the pool by the halved damage', async () => {
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF()] });
-      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
-      savePrompt.createSaveListener.mockReturnValue({ promptId: 'p2', promise: Promise.resolve({ promptId: 'p2', success: true }) });
-      applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: 10 });
-
-      await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
-      await flushMicrotasks();
-
-      await vi.waitFor(() => {
-        expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
-          expect.anything(), 'Goblin 1', 10, ['Radiant'], expect.anything()
-        );
-      });
-      const poolWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
-      expect(poolWrite[2][0].poolRemaining).toBe(50);
+      expect(poolWrite).toBeDefined();
+      expect(poolWrite[2][0].poolRemaining).toBe(poolAfter);
     });
 
     it('the written clause: dealing the last of the 60-damage pool removes the guardian and logs the vanish', async () => {
@@ -237,16 +224,19 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
         }));
       });
       const removeWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
+      expect(removeWrite).toBeDefined();
       expect(removeWrite[2]).toEqual([]);
     });
 
     it('skips: the holder itself, ally-listed creatures, dead victims, and out-of-range victims', async () => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF()] });
-      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, type: 'player', currentHp: 20 }, { name: 'Goblin 1', type: 'monster', currentHp: 0 }] });
 
+      // holder itself — no self-trigger
+      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, type: 'player' }] });
       await applyGuardianOfFaithTurnStart(PLAYER_NAME, CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
 
+      // ally-listed creature — stance convention
       allySel.getAllyList.mockReturnValue(['Goblin 1']);
       combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 20 }] });
       await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
@@ -254,7 +244,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       allySel.getAllyList.mockReturnValue([]);
 
       // dead victim
-      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, type: 'player', currentHp: 20 }, { name: 'Goblin 1', type: 'monster', currentHp: 0 }] });
+      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 0 }] });
       await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
 

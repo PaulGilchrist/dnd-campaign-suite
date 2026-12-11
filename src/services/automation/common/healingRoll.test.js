@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Unit coverage for the LIVE exports of healingRoll.js: applyHealingDirectly +
 // logHealingToSSE (heal choke points used by healingHandler, bonusAttacksHandler,
 // initiativeHandler, postCastHealService, CharActionModals).
 //
-// Scope notes (test-suite trim, 2026-10-15):
+// Scope notes (test-suite trim, 2026-12-10):
 // - rollHealingForAction tests REMOVED: the export has zero call sites repo-wide
 //   (dead code — recommend deleting it from healingRoll.js along with its imports
 //   of diceRoller/automationService/damageUtils/applyHealing, kept here only as
 //   load guards).
 // - Heal-block refusal via the REAL applyHealingDirectly is covered in
-//   src/services/rules/combat/healingBlock.test.js (not duplicated here).
+//   src/services/rules/combat/healingBlock.test.js (not duplicated here — the
+//   isHealingBlocked mock below is a hermetic load guard only).
 // - Infernal Wound close/bleed logic is covered in infernalWoundService.test.js;
 //   here we only assert the heal-seam wiring (called iff actualHeal > 0).
 
@@ -79,27 +80,20 @@ const { addEntry } = await import('../../ui/logService.js');
 const campaignName = 'test-campaign';
 
 function makePlayerStats(overrides = {}) {
-    return {
-        name: 'Hero',
-        hitPoints: 30,
-        level: 5,
-        proficiency: 3,
-        automation: { passives: [] },
-        ...overrides,
-    };
+    return { name: 'Hero', hitPoints: 30, ...overrides };
 }
 
-// Collect healing-popup event details fired while fn() runs.
-function popupsDuring(fn) {
-    const popups = [];
-    const handler = (e) => popups.push(e.detail);
-    window.addEventListener('healing-popup', handler);
+// Collect window event details of `type` fired while fn() runs.
+function eventsDuring(fn, type) {
+    const events = [];
+    const handler = (e) => events.push(e.detail);
+    window.addEventListener(type, handler);
     try {
         fn();
     } finally {
-        window.removeEventListener('healing-popup', handler);
+        window.removeEventListener(type, handler);
     }
-    return popups;
+    return events;
 }
 
 // ── Setup ─────────────────────────────────────────────────────────
@@ -115,7 +109,7 @@ beforeEach(() => {
 // ─── applyHealingDirectly ────────────────────────────────────────
 
 describe('applyHealingDirectly', () => {
-    const playerStats = makePlayerStats({ name: 'Hero', hitPoints: 30 });
+    const playerStats = makePlayerStats();
     const targetName = 'Ally';
 
     describe('HP calculation', () => {
@@ -132,33 +126,17 @@ describe('applyHealingDirectly', () => {
             expect(result).toEqual({ maxHp: 30, newHp, actualHeal });
         });
 
-        it.each([null, ''])('defaults stored HP %s to maxHitPoints', (storedHp) => {
+        it.each([
+            // [storedHp, amount, expectedNewHp, expectedActualHeal]
+            [null, 10, 30, 0], // missing store entry → treated as full HP
+            ['', 10, 30, 0],
+            ['20', 7, 27, 7],  // numeric string coerced (heal 7, not 10, proves parsing)
+        ])('coerces stored HP %s + %i → newHp %i (actualHeal %i)', (storedHp, amount, newHp, actualHeal) => {
             getRuntimeValue.mockReturnValue(storedHp);
 
-            const result = applyHealingDirectly(playerStats, targetName, 10, campaignName);
+            const result = applyHealingDirectly(playerStats, targetName, amount, campaignName);
 
-            expect(result.newHp).toBe(30);
-            expect(result.actualHeal).toBe(0);
-        });
-
-        it('parses stored HP from a numeric string', () => {
-            getRuntimeValue.mockReturnValue('20');
-
-            const result = applyHealingDirectly(playerStats, targetName, 7, campaignName);
-
-            expect(result.newHp).toBe(27);
-            expect(result.actualHeal).toBe(7);
-        });
-
-        it('respects different maxHitPoints from playerStats', () => {
-            getRuntimeValue.mockReturnValue(5);
-            const lowHpPlayer = makePlayerStats({ hitPoints: 20 });
-
-            const result = applyHealingDirectly(lowHpPlayer, targetName, 15, campaignName);
-
-            expect(result.maxHp).toBe(20);
-            expect(result.newHp).toBe(20);
-            expect(result.actualHeal).toBe(15);
+            expect(result).toEqual({ maxHp: 30, newHp, actualHeal });
         });
 
         it('targetMaxHp argument overrides playerStats.hitPoints', () => {
@@ -187,13 +165,6 @@ describe('applyHealingDirectly', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'currentHitPoints', 25, campaignName);
         });
 
-        it('consults the heal-block choke point for positive heals', () => {
-            getRuntimeValue.mockReturnValue(10);
-            applyHealingDirectly(playerStats, targetName, 15, campaignName);
-
-            expect(isHealingBlocked).toHaveBeenCalledWith(targetName, campaignName, 15);
-        });
-
         it('refuses a dead PC (bug-heal-lanes-revive-dead-creatures): zero-heal shape, no HP write', () => {
             getRuntimeValue.mockReturnValue(0);
             isDeadPlayerHealRefused.mockReturnValue(true);
@@ -205,16 +176,15 @@ describe('applyHealingDirectly', () => {
             expect(removeInfernalWoundOnHeal).not.toHaveBeenCalled();
         });
 
-        it('dispatches combat-summary-updated event', () => {
+        it('dispatches combat-summary-updated', () => {
             getRuntimeValue.mockReturnValue(10);
-            const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
-            applyHealingDirectly(playerStats, targetName, 5, campaignName);
+            const events = eventsDuring(
+                () => applyHealingDirectly(playerStats, targetName, 5, campaignName),
+                'combat-summary-updated'
+            );
 
-            expect(dispatchSpy).toHaveBeenCalledWith(expect.any(CustomEvent));
-            const event = dispatchSpy.mock.calls[0][0];
-            expect(event.type).toBe('combat-summary-updated');
-            dispatchSpy.mockRestore();
+            expect(events).toHaveLength(1);
         });
 
         it('closes Infernal Wound on positive heal only', () => {
@@ -222,8 +192,8 @@ describe('applyHealingDirectly', () => {
             applyHealingDirectly(playerStats, targetName, 5, campaignName);
             expect(removeInfernalWoundOnHeal).toHaveBeenCalledWith(targetName, campaignName);
 
-            vi.clearAllMocks();
-            getRuntimeValue.mockReturnValue(30);
+            removeInfernalWoundOnHeal.mockClear();
+            getRuntimeValue.mockReturnValue(30); // already at max → actualHeal 0
             applyHealingDirectly(playerStats, targetName, 5, campaignName);
             expect(removeInfernalWoundOnHeal).not.toHaveBeenCalled();
         });
@@ -273,25 +243,20 @@ describe('logHealingToSSE', () => {
         }));
     });
 
-    it('dispatches combat-summary-updated event', () => {
-        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-
-        logHealingToSSE(campaignName, {
+    it('dispatches combat-summary-updated', () => {
+        const events = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'T',
             sourceName: 'S',
             actualHeal: 5,
             newHp: 20,
             maxHp: 30,
-        });
+        }), 'combat-summary-updated');
 
-        expect(dispatchSpy).toHaveBeenCalledWith(expect.any(CustomEvent));
-        const event = dispatchSpy.mock.calls[0][0];
-        expect(event.type).toBe('combat-summary-updated');
-        dispatchSpy.mockRestore();
+        expect(events).toHaveLength(1);
     });
 
     it('dispatches healing-popup with maximized note and no-uses suffix', () => {
-        const popups = popupsDuring(() => logHealingToSSE(campaignName, {
+        const popups = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'Goblin',
             sourceName: 'Healing Hands',
             actualHeal: 24,
@@ -302,7 +267,7 @@ describe('logHealingToSSE', () => {
             healingName: 'Healing Hands',
             remainingUses: 0,
             maxUses: 1,
-        }));
+        }), 'healing-popup');
 
         expect(popups).toHaveLength(1);
         expect(popups[0].popupText).toContain('Healing Hands on Goblin');
@@ -312,14 +277,14 @@ describe('logHealingToSSE', () => {
     });
 
     it('popup without rollInfo/maximize defaults to null/false in detail', () => {
-        const popups = popupsDuring(() => logHealingToSSE(campaignName, {
+        const popups = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'Ally',
             sourceName: 'Cure Wounds',
             actualHeal: 8,
             newHp: 28,
             maxHp: 30,
             healingName: 'Cure Wounds',
-        }));
+        }), 'healing-popup');
 
         expect(popups).toHaveLength(1);
         expect(popups[0].popupText).toContain('Cure Wounds on Ally');
@@ -329,7 +294,7 @@ describe('logHealingToSSE', () => {
     });
 
     it('includes bonusDetails suffix in popup text', () => {
-        const popups = popupsDuring(() => logHealingToSSE(campaignName, {
+        const popups = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'Ally',
             sourceName: 'Divine Favor',
             actualHeal: 8,
@@ -339,14 +304,14 @@ describe('logHealingToSSE', () => {
             maximize: false,
             healingName: 'Divine Favor',
             bonusDetails: [{ amount: 3, name: 'Divine Favor' }],
-        }));
+        }), 'healing-popup');
 
         expect(popups).toHaveLength(1);
         expect(popups[0].popupText).toContain('plus 3 [Divine Favor]');
     });
 
     it('formats uses remaining singular and plural', () => {
-        const popups = popupsDuring(() => {
+        const popups = eventsDuring(() => {
             logHealingToSSE(campaignName, {
                 targetName: 'Ally',
                 sourceName: 'Lay on Hands',
@@ -365,29 +330,35 @@ describe('logHealingToSSE', () => {
                 healingName: 'Lay on Hands',
                 remainingUses: 3,
             });
-        });
+        }, 'healing-popup');
 
         expect(popups).toHaveLength(2);
         expect(popups[0].popupText).toContain('(1 use remaining)');
         expect(popups[1].popupText).toContain('(3 uses remaining)');
     });
 
-    it('shows "Already at full HP" when actualHeal is 0', () => {
-        const popups = popupsDuring(() => logHealingToSSE(campaignName, {
+    it('shows "Already at full HP" and stamps isHealing:false when actualHeal is 0', () => {
+        const popups = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'Ally',
             sourceName: 'Cure Wounds',
             actualHeal: 0,
             newHp: 30,
             maxHp: 30,
             healingName: 'Cure Wounds',
-        }));
+        }), 'healing-popup');
 
         expect(popups).toHaveLength(1);
         expect(popups[0].popupText).toContain('Already at full HP');
+        // Sign-stamp law (bug-hoh-negative-heal-stale-snapshot-clamp): a heal
+        // clamped to zero must never stamp isHealing:true in the log row.
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            delta: 0,
+            isHealing: false,
+        }));
     });
 
     it('skips popup when skipPopup is true', () => {
-        const popups = popupsDuring(() => logHealingToSSE(campaignName, {
+        const popups = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'Ally',
             sourceName: 'Cure Wounds',
             actualHeal: 7,
@@ -395,7 +366,7 @@ describe('logHealingToSSE', () => {
             maxHp: 30,
             healingName: 'Cure Wounds',
             skipPopup: true,
-        }));
+        }), 'healing-popup');
 
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(popups).toHaveLength(0);

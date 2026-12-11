@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -129,5 +129,19 @@ describe('SpellDetailPopup - Improved Illusions alongside Psychic Spells', () =>
 
     expect(screen.getByText(PSYCHIC_SPELLS_BANNER)).toBeInTheDocument();
     expect(screen.queryByText(IMPROVED_ILLUSIONS_BANNER)).not.toBeInTheDocument();
+  });
+
+  // Psychic Spells is class-gated to Warlocks; Improved Illusions is not.
+  it('hides the Psychic Spells banner for a non-Warlock holding both passives, while Improved Illusions still shows', () => {
+    renderPopup(
+      makeSpell(),
+      makeIllusionistStats([
+        { type: 'psychic_spells' },
+        { type: 'improved_illusions' },
+      ])
+    );
+
+    expect(screen.queryByText(PSYCHIC_SPELLS_BANNER)).not.toBeInTheDocument();
+    expect(screen.getByText(IMPROVED_ILLUSIONS_BANNER)).toBeInTheDocument();
   });
 });

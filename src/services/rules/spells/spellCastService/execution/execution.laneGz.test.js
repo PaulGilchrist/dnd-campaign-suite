@@ -1,13 +1,18 @@
+// @maintained-by-ai 2026-12-10
 // LANE GZ (GX4=C owner ruling 2026-11-30) — hub-leg end-to-end pins.
-// Proves the triggerSpellsGz legs sit on the RIGHT chains of
+//
+// Proves the ./triggerSpellsGz.js legs sit on the RIGHT chains of
 // executeSpellCast and consume the cast BEFORE the generic damage/save
-// paths (the pre-lane misclick: Guardian of Faith fired its 20-Radiant
-// DEX save burst at CAST TIME through savePath; Faithful Hound rolled its
-// 4d8 through noSavePath; Armor of Agathys rolled 5 Cold through
+// paths (the pre-lane misclick this lane fixed: Guardian of Faith fired
+// its 20-Radiant DEX save burst at CAST TIME through savePath; Faithful
+// Hound rolled its 4d8 and Armor of Agathys its 5 Cold through
 // noSavePath; True Seeing cast with zero effect).
-// ./triggerSpells.js keeps its exhaustive factory (the hub imports it);
-// ./triggerSpellsGz.js stays REAL (mocking the leaf's executeHandler import
-// keeps every GZ handler module out of the graph).
+//
+// Mock strategy: ./triggerSpells.js keeps its exhaustive factory (the hub
+// imports it); ./triggerSpellsGz.js stays REAL so the hub→leg wiring is
+// exercised — mocking only the leaf's executeHandler import keeps every GZ
+// handler module out of the graph. The rider-surface mocks below neuter
+// post-cast effects so these pins assert ONLY chain placement.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const automationBarrel = vi.hoisted(() => ({ executeHandler: vi.fn(async () => null) }));
@@ -26,11 +31,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getStore: vi.fn(() => new Map()),
 }));
 
-// Neuter the whole pre/post-cast rider surface (these pins assert ONLY the
-// chain placement):
-vi.mock('../../../../rules/combat/damageUtils.js', () => ({ getCombatContext: vi.fn(async () => null) }));
 vi.mock('../../../combat/damageUtils.js', () => ({ getCombatContext: vi.fn(async () => null) }));
-vi.mock('../../../../encounters/combatData.js', () => ({ getCombatSummary: vi.fn(() => null), loadCombatSummary: vi.fn(async () => null), getCurrentCombatRound: vi.fn(() => 1) }));
 vi.mock('../../../../../services/encounters/combatData.js', () => ({ getCombatSummary: vi.fn(() => null), loadCombatSummary: vi.fn(async () => null), getCurrentCombatRound: vi.fn(() => 1) }));
 vi.mock('../../../features/healingWordService.js', () => ({ triggerHealingWord: vi.fn(async () => null) }));
 vi.mock('../../postCastHealService.js', () => ({ triggerPostCastSelfHeals: vi.fn(async () => null), triggerPostCastAllyHeals: vi.fn(async () => null) }));
@@ -65,6 +66,8 @@ vi.mock('./savePath.js', () => ({ handleSavePath: vi.fn(async () => null) }));
 vi.mock('./noSavePath.js', () => ({ handleNoSavePath: vi.fn(async () => null) }));
 
 import { executeSpellCast } from './index.js';
+import { handleSavePath } from './savePath.js';
+import { handleNoSavePath } from './noSavePath.js';
 
 const CAMPAIGN = 'TestCampaign';
 
@@ -77,28 +80,33 @@ const playerStats = {
   abilities: [],
 };
 
-function services(rollAttack = vi.fn(), rollDamage = vi.fn()) {
+function services() {
   return {
-    rollAttack, rollDamage, playerStats,
+    rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats,
     getTargetInfo: async () => ({ name: 'Goblin' }),
     attackerPos: null, targetPos: null, featEffects: [],
     campaignName: CAMPAIGN, mapName: null, characters: [],
   };
 }
 
-const DISK_SPELLS = {
-  // 2024 row (damage ladder, no dc, attack_type melee) — pre-lane misclick
+// Each row is a disk row whose damage/dc/attack_type bytes are ZONE/TURN
+// triggers, never cast bursts. `token` is the code-synthesized automation
+// type the wired hub leg must dispatch (exact token shapes are unit-pinned
+// in ./triggerSpellsGz.test.js; here we pin WHICH leg the hub wires, and
+// that it consumes the cast before the generic damage/save paths).
+const GZ_ROWS = [
+  // 2024 row (damage ladder, no dc, attack_type melee) — pre-lane it
   // rolled a 5-Cold no-save attack at cast.
-  'Armor of Agathys': { name: 'Armor of Agathys', school: 'Abjuration', level: 1, casting_time: 'Bonus Action', duration: '1 hour', concentration: false, attack_type: 'melee', damage: { damage_type: 'Cold', damage_at_slot_level: { '1': '5' } } },
-  // both-ruleset row (damage + DEX dc) — pre-lane misclick fired the 20
-  // Radiant save burst against the armed target at cast.
-  'Guardian of Faith': { name: 'Guardian of Faith', school: 'Conjuration', level: 4, casting_time: '1 action', duration: '8 hours', concentration: false, damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } },
-  // 5e row (4d8 melee ladder) — pre-lane misclick rolled the bite at cast.
-  'Faithful Hound': { name: 'Faithful Hound', school: 'Conjuration', level: 4, casting_time: '1 action', duration: '8 hours', concentration: false, attack_type: 'melee', damage: { damage_type: 'Piercing', damage_at_slot_level: { '4': '4d8' } } },
-  // no-formula row — reached the NO-DAMAGE chain; pre-lane it cast with
+  { token: 'armor_of_agathys', spell: { name: 'Armor of Agathys', school: 'Abjuration', level: 1, casting_time: 'Bonus Action', duration: '1 hour', concentration: false, attack_type: 'melee', damage: { damage_type: 'Cold', damage_at_slot_level: { '1': '5' } } } },
+  // both-ruleset row (damage + DEX dc) — pre-lane it fired the 20-Radiant
+  // save burst against the armed target at cast.
+  { token: 'guardian_of_faith', spell: { name: 'Guardian of Faith', school: 'Conjuration', level: 4, casting_time: '1 action', duration: '8 hours', concentration: false, damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } } },
+  // 5e row (4d8 melee ladder) — pre-lane it rolled the bite at cast.
+  { token: 'faithful_hound', spell: { name: 'Faithful Hound', school: 'Conjuration', level: 4, casting_time: '1 action', duration: '8 hours', concentration: false, attack_type: 'melee', damage: { damage_type: 'Piercing', damage_at_slot_level: { '4': '4d8' } } } },
+  // no-formula row — reaches the NO-DAMAGE chain; pre-lane it cast with
   // zero effect beyond the cast log.
-  'True Seeing': { name: 'True Seeing', school: 'Divination', level: 6, casting_time: '1 action', duration: '1 hour', concentration: false },
-};
+  { token: 'true_seeing', spell: { name: 'True Seeing', school: 'Divination', level: 6, casting_time: '1 action', duration: '1 hour', concentration: false } },
+];
 
 describe('lane GZ hub legs (execution/index.js chain placement)', () => {
   beforeEach(() => {
@@ -106,33 +114,27 @@ describe('lane GZ hub legs (execution/index.js chain placement)', () => {
     automationBarrel.executeHandler.mockResolvedValue(null);
   });
 
-  for (const [name, spell] of Object.entries(DISK_SPELLS)) {
-    it(`${name} dispatches exactly ONE code-synthesized token through the hub — the generic damage/save paths never fire`, async () => {
-      const { rollAttack, rollDamage, ...rest } = services();
+  for (const { token, spell } of GZ_ROWS) {
+    it(`${spell.name} dispatches exactly ONE ${token} token through the hub — the generic damage/save paths never fire`, async () => {
+      const pack = services();
 
-      await executeSpellCast({ ...spell }, { slotLevel: spell.level }, { rollAttack, rollDamage, ...rest });
+      await executeSpellCast({ ...spell }, { slotLevel: spell.level }, pack);
 
       expect(automationBarrel.executeHandler).toHaveBeenCalledTimes(1);
-      expect(automationBarrel.executeHandler.mock.calls[0][0].automation.type).toBe(
-        name.toLowerCase().replace(/[^a-z0-9]+/g, '_')
-      );
-      expect(rollAttack).not.toHaveBeenCalled();
-      // savePath/noSavePath modules stay untouched (their vi.fn zero-call):
-      const savePath = await import('./savePath.js');
-      const noSavePath = await import('./noSavePath.js');
-      expect(savePath.handleSavePath).not.toHaveBeenCalled();
-      expect(noSavePath.handleNoSavePath).not.toHaveBeenCalled();
+      expect(automationBarrel.executeHandler.mock.calls[0][0].automation.type).toBe(token);
+      expect(pack.rollAttack).not.toHaveBeenCalled();
+      expect(handleSavePath).not.toHaveBeenCalled();
+      expect(handleNoSavePath).not.toHaveBeenCalled();
     });
   }
 
-  it('an unarmored byte-identical control (Fireball) dispatches NOTHING through the Gz legs and still reaches noSavePath', async () => {
-    const servicesPack = services();
+  it('a non-GZ control (Fireball) is NOT consumed by the Gz legs — it still reaches noSavePath', async () => {
+    const pack = services();
     const fireball = { name: 'Fireball', school: 'Evocation', level: 3, casting_time: '1 action', duration: 'Instantaneous', damage: { damage_type: 'Fire', damage_at_slot_level: { '3': '8d6' } } };
 
-    await executeSpellCast(fireball, { slotLevel: 3 }, servicesPack);
+    await executeSpellCast(fireball, { slotLevel: 3 }, pack);
 
     expect(automationBarrel.executeHandler).not.toHaveBeenCalled();
-    const noSavePath = await import('./noSavePath.js');
-    expect(noSavePath.handleNoSavePath).toHaveBeenCalledTimes(1);
+    expect(handleNoSavePath).toHaveBeenCalledTimes(1);
   });
 });

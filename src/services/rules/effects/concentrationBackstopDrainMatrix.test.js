@@ -1,31 +1,44 @@
+// @maintained-by-ai 2026-12-10
 /**
  * Lane G2 (owner ruling D1=B 2026-11-29, executed 2026-11-29) — the per-family
  * REAL-TABLE DRAIN MATRIX for all 32 concentration families converted to
  * fix#32-Hex BACKSTOP clocks (Lane E dossier Table 1A, 42 sites).
  *
- * Every family's handler/modal test pins its own EXACT raw addExpiration args
- * (the emitter contract). This file drives the REAL expirationQueue consumer
- * (entryDrainsAtSweepSeam / processExpirationList / sweepCombatScopedExpirations,
- * fix#41/#43 house pattern) over each converted family's PINNED clock shape and
- * proves the two halves of the owner duration law (AGENTS.md 'Duration policy',
- * universal elapsed-time ladder):
+ * The FAMILIES roster below is the lane's CENSUS RECORD: every converted
+ * family with its disk-quoted duration (verified against
+ * public/data/spells.json + public/data/2024/spells.json 2026-11-29). Both
+ * ruleset texts land on the SAME rung for every family (the parser only reads
+ * the minute/hour clause), so one authored string per family pins the rung.
+ *
+ * 2026-12-10 maintenance pass — per-family describe.each (77 tests) re-ran
+ * the same PURE parser on repeated disk strings and the same queue shape on
+ * repeated round counts. Consolidated to the minimum without weakening:
+ *   • DERIVATION drives the canonical parser on every DISTINCT (authored,
+ *     rounds) pair in the roster — identical quotes are the identical input.
+ *   • The drain matrix drives the REAL expirationQueue consumer
+ *     (entryDrainsAtSweepSeam / processExpirationList, fix#41/#43 house
+ *     pattern) on every DISTINCT round shape in the roster — seam behavior
+ *     branches only on the derived class (combat vs rest) and the maturity
+ *     arithmetic is count-agnostic.
+ * The two halves of the owner duration law (AGENTS.md 'Duration policy',
+ * universal elapsed-time ladder) still get proved:
  *   1. DERIVATION — the pinned {rounds, until} is exactly what the canonical
  *      law parser clauseDurationClock computes from the disk-authored
- *      duration string quoted for that family (rows verified against
- *      public/data/spells.json + public/data/2024/spells.json 2026-11-29).
- *      Nothing here is hand-classified: the class comes from sweepClassForRounds.
+ *      duration string quoted for that family. Nothing is hand-classified:
+ *      the class comes from sweepClassForRounds.
  *   2. SEAM BEHAVIOR — a 'combat' rung drains at newCombat, shortRest AND
- *      longRest; a 'rest' rung SURVIVES newCombat (hour-scale clocks are never
- *      initiative-drained) and drains at shortRest + longRest; every entry
- *      matures at appliedRound + rounds (count maturity is the whichever-first
- *      partner of the sweeps). CONCENTRATION remains the primary ender at every
- *      site (clearPendingExpirations, concentrationService.js:289, untouched) —
- *      these clocks are BACKSTOP ONLY.
- * Facet rows: Blade Ward 5e (class-1 rounds:2 ender, drains at NO seam),
- * Blade Ward 2024 ({10,'combat'}), Forcecage both rungs ({600,'rest'}),
- * Dominate slot legs (Person/Beast {10,'combat'} vs Monster {600,'rest'}),
- * and the Imprisonment class-5 NO-ENTRY doctrine (no row exists to drain — the
- * GM badge-✕ release is the only ender).
+ *      longRest; a 'rest' rung SURVIVES newCombat (hour-scale clocks are
+ *      never initiative-drained) and drains at shortRest + longRest; every
+ *      entry matures at appliedRound + rounds (count maturity is the
+ *      whichever-first partner of the sweeps). CONCENTRATION remains the
+ *      primary ender at every site (clearPendingExpirations,
+ *      concentrationService.js:289, untouched) — these clocks are BACKSTOP
+ *      ONLY.
+ * Sibling coverage (NOT duplicated here): sweepClassForRounds ladder
+ * boundaries + entryDrainsAtSweepSeam class×seam matrix + processExpirationList
+ * maturity truth table → expirationQueue.test.js; bare-form clauseDurationClock
+ * parsing + indefinite refusal → zoneDurationClock.test.js; sub-minute class-1
+ * no-seam controls → parkedSitesG3DrainMatrix.test.js.
  */
 import { describe, it, expect, vi } from 'vitest';
 
@@ -106,73 +119,75 @@ const FAMILIES = [
     { family: 'Foresight (GX1=A ender clock — concentration FALSE both rulesets)', authored: '8 hours', rounds: 4800 },
 ];
 
-function pinnedRow(f) {
+function pinnedRow(rounds) {
     return {
         target: OWNER,
-        effects: [{ type: 'remove_active_buff', buffName: f.family }],
+        effects: [{ type: 'remove_active_buff', buffName: 'Backstop' }],
         appliedRound: 7,
-        expiryRounds: f.rounds,
+        expiryRounds: rounds,
         expireOnCreatureName: null,
-        until: sweepClassForRounds(f.rounds),
+        until: sweepClassForRounds(rounds),
     };
 }
 
-describe('Lane G2 concentration-family backstop clocks — derivation + real drain matrix', () => {
-    it('the whole 37-row roster is covered (42 sites / 32 families + per-ruleset facet rows + GX1=A Foresight ender clock)', () => {
-        expect(FAMILIES).toHaveLength(37);
-    });
+// The census stays whole; the tests run each DISTINCT parser input and each
+// DISTINCT queue shape exactly once. A roster row whose authored quote and
+// rounds disagree with the parser survives dedup (keyed by both) and fails.
+const DERIVATION_CASES = [...new Map(FAMILIES.map((f) => [`${f.authored}|${f.rounds}`, f])).values()];
+const DISTINCT_ROUNDS = [...new Set(FAMILIES.map((f) => f.rounds))].sort((a, b) => a - b);
 
-    describe.each(FAMILIES)('$family', (f) => {
-        it('DERIVATION round-trip: the canonical parser on the quoted disk text yields the pinned {rounds, until} — class never hand-classified', () => {
-            expect(clauseDurationClock(f.authored)).toEqual({
+describe('Lane G2 concentration-family backstop clocks — derivation + real drain matrix', () => {
+    it('DERIVATION round-trip: the canonical parser on every distinct disk quote yields the pinned {rounds, until} — class never hand-classified', () => {
+        for (const f of DERIVATION_CASES) {
+            expect(clauseDurationClock(f.authored), `${f.authored} (${f.family})`).toEqual({
                 rounds: f.rounds,
                 until: sweepClassForRounds(f.rounds),
             });
-        });
+        }
+    });
 
-        it('drain matrix (real queue): class seams + maturity exactly at appliedRound+rounds + silent through the prior tick', () => {
-            const row = pinnedRow(f);
-            const combat = f.rounds < 600;
-            expect(row.until).toBe(combat ? 'combat' : 'rest');
+    it('drain matrix (real queue): every distinct pinned shape — class seams + maturity exactly at appliedRound+rounds + silent through the prior tick', () => {
+        for (const rounds of DISTINCT_ROUNDS) {
+            const row = pinnedRow(rounds);
+            const combat = rounds < 600;
+            const label = `${rounds} rounds`;
+            expect(row.until, label).toBe(combat ? 'combat' : 'rest');
             // 'combat' drains at ALL three seams; 'rest' NEVER at a new
             // initiative roll (survives-other-seams leg), drains at both rests.
-            expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(combat);
-            expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-            expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+            expect(entryDrainsAtSweepSeam(row, 'newCombat'), label).toBe(combat);
+            expect(entryDrainsAtSweepSeam(row, 'shortRest'), label).toBe(true);
+            expect(entryDrainsAtSweepSeam(row, 'longRest'), label).toBe(true);
             // Maturity (class-agnostic): silent + retained one tick early,
             // drains exactly once at the seam.
             const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            expect(processExpirationList([row], row.appliedRound + row.expiryRounds - 1, OWNER, CAMPAIGN, 'Nobody'))
+            expect(processExpirationList([row], row.appliedRound + row.expiryRounds - 1, OWNER, CAMPAIGN, 'Nobody'), label)
                 .toEqual({ processed: [row], expiredCount: 0, changed: false });
-            expect(processExpirationList([row], row.appliedRound + row.expiryRounds, OWNER, CAMPAIGN, 'Nobody'))
+            expect(processExpirationList([row], row.appliedRound + row.expiryRounds, OWNER, CAMPAIGN, 'Nobody'), label)
                 .toEqual({ processed: [], expiredCount: 1, changed: true });
             expect(spy).not.toHaveBeenCalled();
             spy.mockRestore();
-        });
+        }
     });
 
-    describe('facet doctrines', () => {
-        it('Blade Ward 5e (disk "1 round", concentration FALSE): class-1 rounds:2 ender clock drains at NO sweep seam; maturity at +2 is the determinate clearer', () => {
-            expect(sweepClassForRounds(2)).toBeUndefined();
-            const row = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
-            expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-            expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(false);
-            expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(false);
-            expect(processExpirationList([row], 8, OWNER, CAMPAIGN, 'Nobody'))
-                .toEqual({ processed: [row], expiredCount: 0, changed: false });
-            expect(processExpirationList([row], 9, OWNER, CAMPAIGN, 'Nobody'))
-                .toEqual({ processed: [], expiredCount: 1, changed: true });
-            // Authored '1 round' carries NO minute/hour clause: the law parser
-            // refuses to fabricate a ≥1-minute conversion for it (sub-minute row).
-            expect(clauseDurationClock('1 round')).toBeUndefined();
-        });
-
-        it('Imprisonment class 5 (both disk rows "Until dispelled"): NO queue entry exists by construction — an unmarked row drains at NO seam, and the parser refuses to fabricate a class for indefinite text', () => {
-            expect(clauseDurationClock('Until dispelled')).toBeUndefined();
-            const neverRow = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: Infinity, expireOnCreatureName: null };
-            expect(entryDrainsAtSweepSeam(neverRow, 'newCombat')).toBe(false);
-            expect(entryDrainsAtSweepSeam(neverRow, 'shortRest')).toBe(false);
-            expect(entryDrainsAtSweepSeam(neverRow, 'longRest')).toBe(false);
-        });
+    it('facet doctrines: sub-minute Blade Ward 5e ("1 round") and class-5 Imprisonment ("Until dispelled") get NO fabricated clock, and their unmarked rows drain at NO sweep seam', () => {
+        // Blade Ward 5e (disk "1 round", concentration FALSE): class-1
+        // rounds:2 ender clock. The authored text carries NO minute/hour
+        // clause — the law parser refuses to fabricate a ≥1-minute conversion
+        // for a sub-minute row, and the ladder gives it no marker.
+        expect(clauseDurationClock('1 round')).toBeUndefined();
+        expect(sweepClassForRounds(2)).toBeUndefined();
+        const bladeWard = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
+        expect(entryDrainsAtSweepSeam(bladeWard, 'newCombat')).toBe(false);
+        expect(entryDrainsAtSweepSeam(bladeWard, 'shortRest')).toBe(false);
+        expect(entryDrainsAtSweepSeam(bladeWard, 'longRest')).toBe(false);
+        // Imprisonment class 5 (both disk rows "Until dispelled"): NO queue
+        // entry exists by construction — the parser never fabricates a class
+        // for indefinite text, and an unmarked row drains at no seam (the GM
+        // badge-✕ release is the only ender).
+        expect(clauseDurationClock('Until dispelled')).toBeUndefined();
+        const neverRow = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: Infinity, expireOnCreatureName: null };
+        expect(entryDrainsAtSweepSeam(neverRow, 'newCombat')).toBe(false);
+        expect(entryDrainsAtSweepSeam(neverRow, 'shortRest')).toBe(false);
+        expect(entryDrainsAtSweepSeam(neverRow, 'longRest')).toBe(false);
     });
 });

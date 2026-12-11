@@ -1,65 +1,49 @@
+// @maintained-by-ai 2026-12-10
 // promptStakes (player-experience-polish P1) — the one plain-English
 // consequence sentence per prompt family. Pure builders: every branch is a
-// restatement of a fact the prompt payload already carries.
+// restatement of a fact the prompt payload already carries. One parameterized
+// table per clause family pins the exact copy for every branch, including the
+// no-figures and unknown-mode fallbacks.
 import { describe, it, expect } from 'vitest';
 import { buildSaveStakesLine, buildConcentrationStakesLine, buildDeathStakesLine } from './promptStakes.js';
 
-describe('buildSaveStakesLine — damage-bearing prompts', () => {
-  it('half mode names the figures and both outcomes', () => {
-    const line = buildSaveStakesLine({
-      sourceName: 'Red Dragon Breath', rawDamage: 18, damageType: 'Fire', dcSuccess: 'half',
-    });
-    expect(line).toBe("What's at risk: 18 Fire damage from Red Dragon Breath — half on a success, all on a failure.");
-  });
-
-  it('half mode without figures still states the consequence (the subsumed-note case)', () => {
-    const line = buildSaveStakesLine({
-      sourceName: 'Lightning Breath', dcSuccess: 'half',
-    });
-    expect(line).toBe("What's at risk: the Lightning Breath damage — half on a success, all on a failure.");
-  });
-
-  it('none mode promises nothing lands on a success', () => {
-    const line = buildSaveStakesLine({ sourceName: 'Finger of Death', rawDamage: 0, dcSuccess: 'none' });
-    expect(line).toBe("What's at risk: the Finger of Death effect — none of it lands on a success.");
-  });
-
-  it('full mode states the damage stands either way', () => {
-    const line = buildSaveStakesLine({ sourceName: 'Infernal Glaive', dcSuccess: 'full' });
-    expect(line).toBe("What's at risk: the Infernal Glaive damage lands either way — this save decides the additional effect.");
-  });
-
-  it('a formula-only payload folds the formula into the amount', () => {
-    const line = buildSaveStakesLine({
-      sourceName: 'Wall of Fire', damageFormula: '5d8', damageType: 'Fire', dcSuccess: 'half',
-    });
-    expect(line).toContain('5d8 Fire damage from Wall of Fire');
-  });
-
-  it('an unnamed mode falls to the generic clause', () => {
-    const line = buildSaveStakesLine({ sourceName: 'Trap', rawDamage: 7, damageType: 'Piercing' });
-    expect(line).toBe("What's at risk: 7 Piercing damage from Trap — the save decides what lands.");
+describe('buildSaveStakesLine — dcSuccess clause per mode', () => {
+  it.each([
+    ['half with figures', { sourceName: 'Red Dragon Breath', rawDamage: 18, damageType: 'Fire', dcSuccess: 'half' },
+      "What's at risk: 18 Fire damage from Red Dragon Breath — half on a success, all on a failure."],
+    ['half without figures', { sourceName: 'Lightning Breath', dcSuccess: 'half' },
+      "What's at risk: the Lightning Breath damage — half on a success, all on a failure."],
+    ['none with figures', { sourceName: 'Finger of Death', rawDamage: 18, damageType: 'Necrotic', dcSuccess: 'none' },
+      "What's at risk: 18 Necrotic damage from Finger of Death — none of it lands on a success."],
+    ['none without figures', { sourceName: 'Finger of Death', dcSuccess: 'none' },
+      "What's at risk: the Finger of Death effect — none of it lands on a success."],
+    ['full', { sourceName: 'Infernal Glaive', dcSuccess: 'full' },
+      "What's at risk: the Infernal Glaive damage lands either way — this save decides the additional effect."],
+    ['generic with figures', { sourceName: 'Trap', rawDamage: 7, damageType: 'Piercing' },
+      "What's at risk: 7 Piercing damage from Trap — the save decides what lands."],
+    ['generic folds a damage formula into the amount', { sourceName: 'Wall of Fire', damageFormula: '5d8', damageType: 'Fire' },
+      "What's at risk: 5d8 Fire damage from Wall of Fire — the save decides what lands."],
+    ['unknown mode falls to the generic clause without figures', { sourceName: 'Trap', dcSuccess: 'mystery' },
+      "What's at risk: the Trap effect — the save decides what lands."],
+  ])('%s', (_name, payload, expected) => {
+    expect(buildSaveStakesLine(payload)).toBe(expected);
   });
 });
 
-describe('buildSaveStakesLine — condition and bare prompts', () => {
-  it('a condition save names the condition', () => {
-    expect(buildSaveStakesLine({ condition: 'Poisoned' }))
-      .toBe("What's at risk: Poisoned on a failure.");
-  });
-
-  it('saveConditions[0] is the fallback condition clause', () => {
-    expect(buildSaveStakesLine({ saveConditions: ['Frightened'] }))
-      .toBe("What's at risk: Frightened on a failure.");
-  });
-
-  it('a bare prompt gets the incoming-effect line, never a doubled article', () => {
-    expect(buildSaveStakesLine({})).toBe("What's at risk: the incoming effect lands on a failure.");
-  });
-
-  it('a named source without figures or mode names the source effect', () => {
-    expect(buildSaveStakesLine({ sourceName: 'Power Word Kill' }))
-      .toBe("What's at risk: the Power Word Kill effect on a failure.");
+describe('buildSaveStakesLine — no-figures tail', () => {
+  it.each([
+    ['condition names the condition', { condition: 'Poisoned' },
+      "What's at risk: Poisoned on a failure."],
+    ['saveConditions[0] is the fallback condition clause', { saveConditions: ['Frightened'] },
+      "What's at risk: Frightened on a failure."],
+    ['a named source names its effect', { sourceName: 'Power Word Kill' },
+      "What's at risk: the Power Word Kill effect on a failure."],
+    ['name is an accepted source alias', { name: 'Ambush' },
+      "What's at risk: the Ambush effect on a failure."],
+    ['a bare prompt gets the incoming-effect line, never a doubled article', {},
+      "What's at risk: the incoming effect lands on a failure."],
+  ])('%s', (_name, payload, expected) => {
+    expect(buildSaveStakesLine(payload)).toBe(expected);
   });
 
   it('null current is inert', () => {
@@ -83,6 +67,6 @@ describe('buildConcentrationStakesLine / buildDeathStakesLine', () => {
   });
 
   it('death falls back to they with no target name', () => {
-    expect(buildDeathStakesLine()).toContain('three failures and they dies');
+    expect(buildDeathStakesLine()).toBe("What's at risk: three failures and they dies; three successes and they stabilizes. A natural 20 restores 1 HP; a natural 1 counts as two failures.");
   });
 });

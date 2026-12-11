@@ -1,11 +1,16 @@
+// @maintained-by-ai 2026-12-10
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Armor of Agathys handler pins.
 // 2024-only disk row (5e has no Agathys row — census): '1 hour',
 // concentration FALSE, Range Self, temp HP = Cold rider = damage_at_slot_level.
 // Pins: cast recipe (temp HP via canonical setTempHp, exact buff stamp,
-// raw-arg {600,'rest'} clock, drain matrix, log), the MA-1215 data-hole
-// refusal, and the applyDamage seam legs — melee-hit Cold rider, ranged
-// rejection, hit-identity guard, and the "ends early if you have no
-// Temporary Hit Points" early ender.
+// raw-arg {600,'rest'} clock, log), upcast scaling, the MA-1215 data-hole
+// refusal, and the applyDamage seam legs — melee-hit Cold rider, the
+// non-qualifying-attack gate matrix (miss / ranged / foreign identity /
+// no attack), and the "ends early if you have no Temporary Hit Points"
+// early ender (raw-order leg + unconditional no-hit leg).
+// Owned elsewhere, NOT re-pinned here: replace-if-larger temp-HP law
+// (tempHpBuffHandler.bolsteringTreats.test.js, REAL setTempHp) and
+// 'rest'-class queue drain semantics (expirationQueue.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -27,7 +32,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, armorOfAgathysOnDamageApplied } from './armorOfAgathysHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as logPoster from '../../../ui/logService.js';
 
 const CAMPAIGN_NAME = 'TestCampaign';
@@ -83,7 +87,9 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
         CAMPAIGN_NAME,
       ]]);
 
-      // Raw-arg clock: disk '1 hour' ⇒ FINITE 600 rounds + DERIVED 'rest'.
+      // Raw-arg clock: disk '1 hour' ⇒ FINITE 600 rounds + DERIVED 'rest'
+      // (the {600,'rest'} row's drain semantics are owned by
+      // expirationQueue.test.js — the handler's contract is these args).
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: PLAYER_NAME,
@@ -92,13 +98,6 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
         rounds: 600,
         until: 'rest',
       });
-
-      const row = { target: PLAYER_NAME, effects: [{ type: 'remove_active_buff', buffName: 'Armor of Agathys' }], appliedRound: 4, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 603, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [row], expiredCount: 0, changed: false });
-      expect(processExpirationList([row], 604, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [], expiredCount: 1, changed: true });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         type: 'ability_use',
@@ -123,16 +122,32 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(buffWriteCalls()[0][2][0].slotLevel).toBe(3);
     });
 
-    it('larger-replaces temp HP law: existing 12 pool survives a fresh 5 cast', async () => {
+    it('recast refreshes in place: one buff row (not a duplicate), stale queued expiry dropped, temp HP pool passes through the setter', async () => {
+      const staleAgathys = { name: 'Armor of Agathys', effect: 'armor_of_agathys', coldDamage: 5, duration: '1_hour', slotLevel: 1, sourceCharacter: PLAYER_NAME };
+      const other = { name: 'Other', effect: 'other' };
       runtimeByStore({
         [`${PLAYER_NAME}.tempHp`]: 12,
-        [`${PLAYER_NAME}.activeBuffs`]: [],
+        [`${PLAYER_NAME}.activeBuffs`]: [staleAgathys, other],
+        [`${PLAYER_NAME}.pendingExpirations`]: [{ effects: [{ type: 'remove_active_buff', buffName: 'Armor of Agathys' }], appliedRound: 1, expiryRounds: 600 }],
       });
 
-      const result = await handle(makeAction(1), { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
+      await handle(makeAction(3), { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
 
-      expect(tempHpWriteCalls()).toEqual([[PLAYER_NAME, 'tempHp', 12, CAMPAIGN_NAME]]);
-      expect(result.payload.description).toContain('12 temporary hit points');
+      // Replace-in-place: the stale lv1 row becomes the lv3 row at the same
+      // position; 'Other' survives. No duplicate Agathys row.
+      expect(buffWriteCalls()).toEqual([[
+        PLAYER_NAME,
+        'activeBuffs',
+        [{ name: 'Armor of Agathys', effect: 'armor_of_agathys', coldDamage: 15, duration: '1_hour', slotLevel: 3, sourceCharacter: PLAYER_NAME }, other],
+        CAMPAIGN_NAME,
+      ]]);
+      // The old queued clock for this buff is dropped before the new one arms.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'pendingExpirations', [], CAMPAIGN_NAME);
+      // setTempHp standing value passes through (12 existing < 15 new ⇒ 15).
+      expect(tempHpWriteCalls()).toEqual([[PLAYER_NAME, 'tempHp', 15, CAMPAIGN_NAME]]);
+      // Exactly one fresh clock armed.
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+      expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 600, until: 'rest' }));
     });
 
     it('MA-1215 data hole: missing damage ladder refuses LOUD with a refusal row and ZERO state writes', async () => {
@@ -197,30 +212,30 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(buffWriteCalls()).toEqual([]);
     });
 
-    it('RANGED hits never trigger the rider (written text: melee attack roll)', async () => {
-      runtimeByStore({
-        [`${PLAYER_NAME}.activeBuffs`]: holderBuff,
-        [`${PLAYER_NAME}.tempHp`]: 3,
+    // The rider gate (written text "hits you with a melee attack roll" +
+    // the CLA-297 attack-identity law): every non-qualifying application
+    // must be a full no-op — no rider damage, no state writes, no log row.
+    const nonQualifyingAttacks = [
+      ['a miss', { ...meleeHit, hit: false }],
+      ['a ranged hit', { ...meleeHit, weaponType: 'ranged' }],
+      ['a foreign target identity', { ...meleeHit, targetName: 'SomeoneElse' }],
+      ['no attack identity at all', null],
+    ];
+    for (const [label, existingAttack] of nonQualifyingAttacks) {
+      it(`${label} never triggers the rider`, async () => {
+        runtimeByStore({
+          [`${PLAYER_NAME}.activeBuffs`]: holderBuff,
+          [`${PLAYER_NAME}.tempHp`]: 3,
+        });
+        const args = seamArgs({ existingAttack });
+
+        await armorOfAgathysOnDamageApplied(args);
+
+        expect(args.applyDamage).not.toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logPoster.addEntry).not.toHaveBeenCalled();
       });
-      const args = seamArgs({ existingAttack: { ...meleeHit, weaponType: 'ranged' } });
-
-      await armorOfAgathysOnDamageApplied(args);
-
-      expect(args.applyDamage).not.toHaveBeenCalled();
-    });
-
-    it('misses and foreign attack identities never trigger the rider', async () => {
-      runtimeByStore({
-        [`${PLAYER_NAME}.activeBuffs`]: holderBuff,
-        [`${PLAYER_NAME}.tempHp`]: 3,
-      });
-
-      await armorOfAgathysOnDamageApplied(seamArgs({ existingAttack: { ...meleeHit, hit: false } }));
-      await armorOfAgathysOnDamageApplied(seamArgs({ existingAttack: { ...meleeHit, targetName: 'SomeoneElse' } }));
-      await armorOfAgathysOnDamageApplied(seamArgs({ existingAttack: null }));
-
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
+    }
 
     it('early ender: temp HP drained to 0 removes the buff and logs the written clause', async () => {
       runtimeByStore({
@@ -256,7 +271,7 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(logPoster.addEntry).not.toHaveBeenCalled();
     });
 
-    it('LATE-ender leg: any damage source (even a foreign/no-attack application) that empties the pool ends the spell', async () => {
+    it('early ender is unconditional: a no-hit application (no attacker, no attack identity) with an empty pool still ends the spell', async () => {
       runtimeByStore({
         [`${PLAYER_NAME}.activeBuffs`]: holderBuff,
         [`${PLAYER_NAME}.tempHp`]: 0,

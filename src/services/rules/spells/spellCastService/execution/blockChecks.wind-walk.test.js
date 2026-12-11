@@ -1,12 +1,26 @@
-// LANE WW2 W3 (owner dispatch 2026-11-30): gaseous/reverting SPELLCAST block.
-// Two legs, one per machine phase, each riding an ESTABLISHED seam:
-//  • gaseous minute — the disk-derived buff row carries blocksSpellcasting
-//    (Wild Shape shape_shift twin), consumed by the existing
-//    checkBlockedBySpellcastingBuff leg below; refusal type derives from the
-//    buff effect → 'wind_walk_refused' (already the W13=A family name).
-//  • reverting-to-CLOUD minute — the cloud buff is (correctly) not standing
-//    while the authored condition still bars casting, so the WW2 leg in the
-//    same function refuses via the refusalLog family + standard popup.
+// @maintained-by-ai 2026-12-10
+// WW2 W3 lane (owner dispatch 2026-11-30): the reverting-minute SPELLCAST block —
+// the ONLY wind-walk-specific code path in blockChecks.js (:55-67). Every sibling
+// seals isWindWalkReverting → false (blockChecks.test.js:151-158 explicitly
+// delegates the reverting refusal bytes HERE), so this leg is pinned nowhere else.
+// The predicate's own phase discrimination lives at its canonical home
+// (windWalkService.test.js 'W3 predicates').
+//
+// PRUNED 2026-12-10 (improve-and-trim pass) — facts this file used to re-pin,
+// owned elsewhere with stricter bytes:
+//  • gaseous-minute cast block — rides the ESTABLISHED blocksSpellcasting leg
+//    (zero new machinery; the file header said so): leg consumption + refusalType
+//    derivation + exact popup/log bytes are pinned by blockChecks.test.js B2
+//    (Rage → stance_refused, strict) and blockChecks.beast-spells.test.js
+//    (shape_shift); the production buff row (blocksSpellcasting:true) is strict-
+//    pinned at BOTH write sites (windWalkHandler.test.js cast stamp,
+//    windWalkService.test.js to_cloud re-grant); the wind_walk_refused family is
+//    pinned by windWalkService.test.js press refusals + attackBlockers.wind-walk.
+//  • 'reverted' phase casts freely — same gate path as blockChecks.test.js B1
+//    (predicate false → no blocking buff → null, silent); the phase leg
+//    (reverted ⇒ not reverting) is pinned at windWalkService.test.js 'W3
+//    predicates'.
+// NO-CLOCK: the block is instantaneous — no timers (#mandatory).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -27,25 +41,13 @@ const CAMPAIGN = 'test-campaign';
 const PC = { name: 'Bard Bo' };
 const SPELL = { name: 'Fireball', components: ['V', 'S'], level: 3 };
 
-describe('WW2 W3 checkBlockedBySpellcastingBuff — Wind Walk legs', () => {
+// REAL (not mocked): windWalkService + refusalLog — this lane's whole point is
+// the blockChecks wiring over the live predicate/refusal machinery; only the
+// runtime store and the log sink are sealed.
+describe('WW2 W3 checkBlockedBySpellcastingBuff — reverting-minute leg', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     runtimeState.getRuntimeValue.mockReturnValue(null);
-  });
-
-  it('gaseous buff (blocksSpellcasting byte) refuses via the existing leg: wind_walk_refused row + popup', async () => {
-    runtimeState.getRuntimeValue.mockImplementation((name, key) => (
-      key === 'activeBuffs'
-        ? [{ name: 'Wind Walk', effect: 'wind_walk', duration: '8 hours', flySpeed: 300, hover: false, resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'], blocksSpellcasting: true, sourceCharacter: 'Druid Alice' }]
-        : null
-    ));
-
-    const result = await checkBlockedBySpellcastingBuff(SPELL, PC, CAMPAIGN);
-
-    expect(result?.automationPopup?.payload?.description).toContain('cannot be cast while Bard Bo is under Wind Walk');
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      automationType: 'wind_walk_refused',
-    }));
   });
 
   it('reverting-to-cloud minute (no buff standing): refusalLog row + popup, cast refused', async () => {
@@ -57,24 +59,28 @@ describe('WW2 W3 checkBlockedBySpellcastingBuff — Wind Walk legs', () => {
 
     const result = await checkBlockedBySpellcastingBuff(SPELL, PC, CAMPAIGN);
 
-    expect(result?.automationPopup?.payload?.description).toContain('mid-Wind Walk transformation');
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+    expect(result).toStrictEqual({
+      automationPopup: {
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Wind Walk',
+          description: 'Fireball cannot be cast — Bard Bo is mid-Wind Walk transformation (incapacitated/Stunned through the 1-minute change).',
+        },
+      },
+    });
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    const [campaign, entry] = addEntry.mock.calls[0];
+    expect(campaign).toBe('test-campaign');
+    const { timestamp, ...rest } = entry;
+    expect(typeof timestamp).toBe('number');
+    expect(rest).toStrictEqual({
       type: 'automation',
       automationType: 'wind_walk_refused',
       reason: 'wind_walk_transformation_in_progress',
-      description: expect.stringContaining('Nothing spent.'),
-    }));
-  });
-
-  it("'reverted' phase (normal form, spell clock live) casts freely — the restriction is a 'in this form' clause", async () => {
-    runtimeState.getRuntimeValue.mockImplementation((name, key) => (
-      key === 'windWalkForm'
-        ? { phase: 'reverted', direction: null, source: 'Druid Alice', restriction: 'dash_or_revert' }
-        : null
-    ));
-
-    const result = await checkBlockedBySpellcastingBuff(SPELL, PC, CAMPAIGN);
-    expect(result).toBeNull();
-    expect(addEntry).not.toHaveBeenCalled();
+      characterName: 'Bard Bo',
+      abilityName: 'Wind Walk',
+      description: 'Wind Walk refused: Bard Bo is mid-1-minute Wind Walk transformation back to cloud form. Nothing spent.',
+    });
   });
 });

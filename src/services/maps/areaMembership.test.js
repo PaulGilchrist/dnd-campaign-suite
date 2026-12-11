@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Pure area-membership math for the Forcecage picker's in-modal area helper
 // (backlog 2026-12-01 run D, owner shape "A"). Mirrors the sync aura-lane
 // convention (coronaAuraUtils): the caller carries the map document, the
@@ -62,12 +63,11 @@ beforeEach(() => {
 });
 
 describe('authoredCubeSideFt', () => {
-    it('parses the 5e disk shape {type:"cube", size:20}', () => {
-        expect(authoredCubeSideFt({ type: 'cube', size: 20 })).toBe(20);
-    });
-
-    it('parses the 2024 disk shape {shape:"cage", size:"20 feet on a side"}', () => {
-        expect(authoredCubeSideFt({ shape: 'cage', size: '20 feet on a side' })).toBe(20);
+    it.each([
+        ['5e disk shape {type:"cube", size:20}', { type: 'cube', size: 20 }],
+        ['2024 disk shape {shape:"cage", size:"20 feet on a side"}', { shape: 'cage', size: '20 feet on a side' }],
+    ])('parses the %s', (_label, areaOfEffect) => {
+        expect(authoredCubeSideFt(areaOfEffect)).toBe(20);
     });
 
     it('returns null for non-cube shapes and unparseable/absent data', () => {
@@ -109,11 +109,8 @@ describe('computeCubeMembership', () => {
         expect(m.outside).toEqual(['Adjacent']);
     });
 
-    it('returns null when the center has no positioned token', () => {
+    it('returns null when the area is unmeasurable (no positioned center, missing/garbage grid or side)', () => {
         expect(computeCubeMembership(MAP_5FT, CANDIDATES, 'GhostPC', 20)).toBeNull();
-    });
-
-    it('returns null on missing/garbage gridSize or side (no measurable area)', () => {
         expect(computeCubeMembership({ ...MAP_5FT, gridSize: undefined }, CANDIDATES, 'Wizard', 20)).toBeNull();
         expect(computeCubeMembership({ ...MAP_5FT, gridSize: 0 }, CANDIDATES, 'Wizard', 20)).toBeNull();
         expect(computeCubeMembership(MAP_5FT, CANDIDATES, 'Wizard', null)).toBeNull();

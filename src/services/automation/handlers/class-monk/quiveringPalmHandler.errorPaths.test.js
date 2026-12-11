@@ -1,17 +1,18 @@
-// @maintained-by-ai 2026-10-15
-// Deterministic error-path contract for applyShockwave(): both addEntry rejection
-// catches ([quiveringPalm] Error: at handler L191/L212 — owned exclusively here)
-// must log without throwing, and the `finalDamage ?? finalDamage` fallback in
-// applyShockwaveDamage (handler L243) must prevent a spurious resistance-adjust
-// error log. NB: shockwave.test.js's similarly-named fallback test is vacuous —
-// getCombatSummary leaks `null` from the preceding test, so applyDamageToTarget
-// is never called there and the ?? fallback is never taken.
+// @maintained-by-ai 2026-12-10
+// Seam map for the quiveringPalm cluster: THIS file owns the applyShockwave()
+// error lanes — both addEntry(...).catch() sites (the '[quiveringPalm] Error:'
+// tag on the save-damage prompt and final-result logs) and the canonical
+// ?? no-finalDamage detector in applyShockwaveDamage (a damage result without
+// finalDamage must NOT log a spurious resistance-adjust error). Sibling lanes:
+// handle() log catches → catchCoverage.test.js / successCatch.test.js;
+// shockwave edge cases + the resistance-adjust console.error →
+// shockwave.test.js; DC resolution → saveDc.test.js; happy popup copy → .test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks ──────────────────────────────────────────────────────
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
@@ -55,34 +56,21 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 
 const campaignName = 'test-campaign';
 
-function makePlayerStats(overrides = {}) {
-  return {
-    name: 'TestMonk',
-    level: 17,
-    proficiencyBonus: 6,
-    abilities: [
-      { name: 'Strength', bonus: 2 },
-      { name: 'Wisdom', bonus: 3 },
-      { name: 'Dexterity', bonus: 2 },
-    ],
-    class: {
-      class_levels: [{ level: 17, focus_points: 4 }],
-    },
-    ...overrides,
-  };
+const DEFAULT_ROLL = { total: 55, rolls: [10, 10, 10, 10, 10, 5, 0, 0, 0, 0], modifier: 0 };
+
+// applyShockwave consumes only playerStats.name (buildSaveDc is mocked);
+// the fuller fixture shapes in sibling files serve handle()'s resource lanes.
+function makePlayerStats() {
+  return { name: 'TestMonk' };
 }
 
-function makeAction(automation = {}) {
+function makeAction() {
   return {
     name: 'Quivering Palm',
     automation: {
       type: 'quivering_palm',
-      casting_time: 'passive',
-      cost: { amount: 3, resource: 'kiPoints' },
-      trigger: 'action',
       damageExpression: '10d12',
       damageType: 'Force',
-      ...automation,
     },
   };
 }
@@ -98,87 +86,60 @@ function makeFailedSaveListener() {
   };
 }
 
-// ── Tests: applyShockwave() — addEntry rejection error paths ───
+// ── Tests: applyShockwave() error paths ────────────────────────
 
-describe('quiveringPalmHandler.applyShockwave — addEntry rejection', () => {
+describe('quiveringPalmHandler.applyShockwave — error paths', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-
+    // Full baseline: every test overrides only the seam it targets — no
+    // order-dependent mock leakage.
     buildSaveDc.mockReturnValue(15);
     createSaveListener.mockReturnValue(makeFailedSaveListener());
-    rollExpression.mockReturnValue({ total: 55, rolls: [10, 10, 10, 10, 10, 5, 0, 0, 0, 0], modifier: 0 });
+    rollExpression.mockReturnValue(DEFAULT_ROLL);
+    getCombatSummary.mockReturnValue({ creatures: [{ name: 'Goblin' }] });
+    addEntry.mockImplementation(() => Promise.resolve());
     applyDamageToTarget.mockReturnValue({ finalDamage: 55 });
   });
 
-  it('handles first addEntry rejection (save-damage log) without throwing', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    // applyShockwave logs twice: save-damage prompt then final result.
-    // Reject the first; the second must still resolve.
-    addEntry.mockReturnValueOnce(Promise.reject(new Error('log error 1')));
-    addEntry.mockReturnValue(Promise.resolve());
-
-    const consoleSpy = vi.spyOn(console, 'error');
-
-    const result = await applyShockwave(action, ps, campaignName, 'Goblin');
-
-    expect(consoleSpy).toHaveBeenCalledWith('[quiveringPalm] Error:', new Error('log error 1'));
-    expect(result.type).toBe('popup');
-    expect(result.payload.finalDamage).toBe(55);
-
-    consoleSpy.mockRestore();
-  });
-
-  it('handles second addEntry rejection (final result log) without throwing', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    // First log (save-damage prompt) resolves; the second (final result log) rejects.
-    addEntry.mockReturnValueOnce(Promise.resolve());
-    addEntry.mockReturnValueOnce(Promise.reject(new Error('log error 2')));
-    addEntry.mockReturnValue(Promise.resolve());
+  // applyShockwave logs twice (save-damage prompt, then final result).
+  // Whichever log rejects, the rejection must be swallowed, reported to
+  // console, and must not break the shockwave popup.
+  it.each([1, 2])('addEntry rejection at log call #%i is swallowed and reported', async (rejectAt) => {
+    const logError = new Error(`log failure ${rejectAt}`);
+    let call = 0;
+    addEntry.mockImplementation(() => {
+      call += 1;
+      return call === rejectAt ? Promise.reject(logError) : Promise.resolve();
+    });
 
     const consoleSpy = vi.spyOn(console, 'error');
 
-    const result = await applyShockwave(action, ps, campaignName, 'Goblin');
+    const result = await applyShockwave(makeAction(), makePlayerStats(), campaignName, 'Goblin');
 
-    expect(consoleSpy).toHaveBeenCalledWith('[quiveringPalm] Error:', new Error('log error 2'));
+    expect(consoleSpy).toHaveBeenCalledWith('[quiveringPalm] Error:', logError);
+    // Both log sites are still attempted despite the rejection.
     expect(addEntry).toHaveBeenCalledTimes(2);
     expect(result.type).toBe('popup');
     expect(result.payload.finalDamage).toBe(55);
 
     consoleSpy.mockRestore();
   });
-});
 
-// ── Tests: applyShockwave() — ?? fallback branch ───────────────
-
-describe('quiveringPalmHandler.applyShockwave — ?? fallback', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('uses finalDamage from ?? fallback when applyDamageToTarget returns no finalDamage', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    buildSaveDc.mockReturnValue(15);
-    createSaveListener.mockReturnValue(makeFailedSaveListener());
-    rollExpression.mockReturnValue({ total: 55, rolls: [10, 10, 10, 10, 10, 5, 0, 0, 0, 0], modifier: 0 });
-    // getCombatSummary must return a summary so applyShockwaveDamage actually calls
-    // applyDamageToTarget — otherwise the ?? fallback is never reached.
-    getCombatSummary.mockReturnValue({ creatures: [{ name: 'Goblin' }] });
+  // Canonical ?? no-finalDamage detector: the damage result is read
+  // synchronously, so a result WITHOUT finalDamage must be treated as "no
+  // resistance adjustment" — never a spurious 'Damage adjusted by
+  // resistances' error. (Production applyDamageToTarget is async, so this
+  // branch is defensive; the sync result shape below is the one that
+  // discriminates the ?? operator.)
+  it('does not log a spurious resistance-adjust error when the damage result lacks finalDamage', async () => {
     applyDamageToTarget.mockReturnValue({});
 
     const consoleSpy = vi.spyOn(console, 'error');
 
-    const result = await applyShockwave(action, ps, campaignName, 'Goblin');
+    const result = await applyShockwave(makeAction(), makePlayerStats(), campaignName, 'Goblin');
 
+    // Guard against vacuity: the damage lane must actually have been reached.
     expect(applyDamageToTarget).toHaveBeenCalled();
-    // The ?? fallback keeps actualDamage === finalDamage, so no false
-    // "resistance adjustment" error is logged (without the fallback this
-    // would log "Damage adjusted by resistances: 55 → undefined").
     expect(consoleSpy).not.toHaveBeenCalled();
     expect(result.payload.finalDamage).toBe(55);
 

@@ -1,11 +1,11 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // W13=A (owner ruling 2026-11-30) — the shared refusal-row writer behind the
-// fleet-wide player-facing refusal pattern. Pins the exemplar byte shape (maze_
-// refused / material_refused family in useSpellMetamagicGates.js): type
+// fleet-wide player-facing refusal pattern. Pins the exemplar byte shape
+// (maze_refused / material_refused family in useSpellMetamagicGates.js): type
 // 'automation', automationType '<feature-slug>_refused', machine reason token,
 // human description ending "Nothing spent.", timestamp — and the
-// console.error-only failure path (a failed refusal row NEVER throws into the
-// refusal itself, and never adds a timer).
+// console.error-only failure path (a failed refusal row never rejects into the
+// refusal itself).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../ui/logService.js', () => ({
@@ -20,13 +20,9 @@ beforeEach(() => {
 });
 
 describe('featureSlug', () => {
-    it('lowercases, drops apostrophes, collapses punctuation to single underscores', () => {
+    it('normalizes a feature name to a snake_case slug, falling back to "action"', () => {
         expect(featureSlug("Nature's Sanctuary")).toBe('natures_sanctuary');
         expect(featureSlug('Channel Divinity: Vow of Enmity')).toBe('channel_divinity_vow_of_enmity');
-        expect(featureSlug('Radiance of the Dawn')).toBe('radiance_of_the_dawn');
-    });
-
-    it('falls back like the noTargetRefusal slug twin', () => {
         expect(featureSlug(undefined)).toBe('action');
         expect(featureSlug('!!!')).toBe('action');
     });
@@ -59,7 +55,7 @@ describe('logFeatureRefusal', () => {
         });
     });
 
-    it('a rejected addEntry lands in console.error only — the call never rejects and never timers', async () => {
+    it('a rejected addEntry lands in console.error only — the call still resolves', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         addEntry.mockRejectedValueOnce(new Error('offline'));
 
@@ -70,6 +66,7 @@ describe('logFeatureRefusal', () => {
             why: 'no Channel Divinity charges remaining.',
         })).resolves.toBeUndefined();
 
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(errSpy).toHaveBeenCalledWith('[refusalLog:holy_nimbus_refused]', expect.any(Error));
         errSpy.mockRestore();
     });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-10
 // MA-0711: Faerie Dragon Euphoria Breath — the MA-0087 slowed-rider clause
 // ("can't take reactions" → registered te no_reactions) was picker-only; the
 // shapeless inline block-save row (no range, picker never opens) left ZERO
@@ -12,6 +12,10 @@
 // clause stay byte-inert. The rounds:2 /next-turn/ fork of the same lane is
 // pinned on live data by saveProcessing.ma1872-cthulhu-madness-whisper.test.
 // (sub-minute fork: plain finite clock, NO marker — save-margin-rider split).
+// Queue-side consumption of the emitted finite+marker envelope (exact-round
+// maturity, sweep-seam drain) is pinned in
+// services/rules/effects/expirationQueue.test.js; the producer→real-queue
+// integration pattern lives in saveProcessing.save-margin-rider.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -72,18 +76,6 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 const addExpiration = vi.fn();
 vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
     addExpiration: (...args) => addExpiration(...args),
-}));
-
-// The owner-law legs below feed the PRODUCED stamp through the REAL
-// expirationQueue (vi.importActual); its clearExpirationEffects import goes
-// through this spy so each drain seam's clear leg is observable without
-// loading the full ~45-handler consumer.
-const clearExpirationEffects = vi.fn();
-vi.mock('../../services/rules/effects/clearExpirationEffects.js', () => ({
-    clearExpirationEffects: (...args) => clearExpirationEffects(...args),
-    // §15 mock-surface: NB-1 (lane B 2026-11-29) added registerExpiryLegHandler
-    // (FP service registers its immunity-grant leg at module init).
-    registerExpiryLegHandler: vi.fn(),
 }));
 
 import { processSaveRoll } from './saveProcessing.js';
@@ -190,50 +182,5 @@ describe('MA-0711 Euphoria Breath inline failed-save no_reactions te', () => {
     it('rows without the clause are byte-inert: no te even on a failed save', async () => {
         await resolveSave({ ...euphoriaContext, actionName: 'Bite', slowedClauses: null }, false, 2);
         expectNothingGranted();
-    });
-
-    // OWNER DURATION LAW legs (lane 6 facet 1, 2026-11-29 — save-margin-rider
-    // :308-351 pattern): route the PRODUCED stamp (addExpiration args
-    // captured above) through the REAL expirationQueue consumer. Maturity
-    // fires at EXACTLY appliedRound + 10 (getCurrentCombatRound() === 1),
-    // never earlier and never wall-clocked; the until:'combat' marker makes
-    // a new-initiative-roll/rest sweep drain the clock EARLIER — whichever
-    // seam hits first wins.
-    it('maturity-at-exactly-round-N leg: the emitted finite+marker stamp is held one round below its count and clears at appliedRound+10, silent and exactly-once', async () => {
-        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
-        await resolveSave({ ...euphoriaContext }, false, 6);
-
-        const args = addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(10);
-        expect(args.until).toBe('combat');
-        queue.addExpiration(args);
-        const armed = runtimeStore[`${DRAGON}.pendingExpirations`];
-        expect(armed).toHaveLength(1);
-        expect(armed[0]).toMatchObject({ target: TARGET, appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null });
-
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(queue.processExpirationList(armed, 10, DRAGON, campaignName, TARGET))
-            .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        expect(clearExpirationEffects).not.toHaveBeenCalled();
-
-        const result = queue.processExpirationList(armed, 11, DRAGON, campaignName, TARGET);
-        expect(result).toMatchObject({ expiredCount: 1, changed: true });
-        expect(result.processed).toEqual([]);
-        expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-        expect(clearExpirationEffects).toHaveBeenCalledWith(args.effects, TARGET, DRAGON, campaignName, armed[0]);
-        expect(spy).not.toHaveBeenCalled(); // finite+marker ages SILENTLY — never a corrupt-entry warning
-        spy.mockRestore();
-    });
-
-    it('sweep-early leg: the same finite+marker stamp drains at the sweep seam (new initiative roll / rest) before its 10-round count matures', async () => {
-        const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
-        await resolveSave({ ...euphoriaContext }, false, 6);
-
-        const args = addExpiration.mock.calls[0][0];
-        queue.addExpiration(args);
-        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: DRAGON })).toBe(1);
-        expect(runtimeStore[`${DRAGON}.pendingExpirations`]).toEqual([]);
-        expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-        expect(clearExpirationEffects).toHaveBeenCalledWith(args.effects, TARGET, DRAGON, campaignName, expect.objectContaining({ expiryRounds: 10, until: 'combat' }));
     });
 });

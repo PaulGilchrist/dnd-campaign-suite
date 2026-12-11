@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Lapsed-gate advisory render lane (backlog 2026-12-01 run F): a te row
 // stamped `advisory: 'save_lapsed'` by the consumerless rescue lane
 // (savePrompt.js) must read on the mounted sheet / Initiative badge as
@@ -5,9 +6,9 @@
 // GM never re-runs a cage nobody is actually in. Locks:
 //  • a forcecage te carrying the advisory renders the suffixed label and the
 //    registry hint copy in the tooltip, on top of the normal Forcecaged copy;
-//  • the same te WITHOUT the advisory renders the untouched byte-identical
-//    badge (the normal adjudication face);
-//  • an advisory on ANOTHER creature's row marks nothing here;
+//  • an advisory on ANOTHER creature's row leaves this creature's own
+//    unstamped badge on its normal face (target filter is load-bearing —
+//    the own-row badge must be present for the negative to bite);
 //  • the fold is generic over the registry fallback too (any stored te key);
 //  • an unknown advisory key renders no fabricated hint (common-lane honesty).
 // Mock convention (getRuntimeValue + neutral computeConditionEffects) per
@@ -73,16 +74,16 @@ describe('ConditionEffectBadges — save_lapsed te advisory (run F lapsed-gate f
         expect(badge.title).toContain('Remove it manually');
     });
 
-    it('unstamped forcecage row: badge label and tooltip stay byte-identical to the normal adjudication face (no hint)', () => {
-        renderBadges([forcecageTe()]);
+    it('an advisory on another creature\'s row leaves this creature\'s own unstamped badge on its normal face (no suffix, no hint)', () => {
+        // Own unstamped forcecage row renders the badge; the stamped row is
+        // the decoy — if the target filter in applyEffectAdvisories were
+        // dropped, the Goblin's advisory would land on DustWisp's badge.
+        renderBadges([
+            forcecageTe(),
+            { ...forcecageTe(), target: 'Goblin', advisory: 'save_lapsed' },
+        ]);
         expect(screen.getByText('Forcecaged')).toBeInTheDocument();
         expect(screen.queryByText('Forcecaged (lapsed)')).not.toBeInTheDocument();
-        expect(screen.queryByTitle(/Escape save succeeded/)).not.toBeInTheDocument();
-    });
-
-    it('the advisory on another creature\'s forcecage row marks nothing on this creature', () => {
-        renderBadges([{ ...forcecageTe(), target: 'Goblin', advisory: 'save_lapsed' }]);
-        expect(screen.queryByText(/lapsed/i)).not.toBeInTheDocument();
         expect(screen.queryByTitle(/Escape save succeeded/)).not.toBeInTheDocument();
     });
 

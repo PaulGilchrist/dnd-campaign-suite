@@ -1,15 +1,18 @@
+// @maintained-by-ai 2026-12-10
 // LANE GZ (GX4=C owner ruling 2026-11-30) — True Seeing handler pins.
 // Hour-scale truesight lane: disk rows quote '1 hour', concentration FALSE
 // (both rulesets). Pins: picker popup shape, exact activeBuffs stamp, the
-// {600,'rest'} ladder clock DERIVED from the disk duration text, the drain
-// matrix legs, the re-cast refresh + stale-expiry drop, and the MA-1215
-// no-fabrication leg for unparseable duration.
+// {600,'rest'} ladder clock DERIVED from the disk duration text (the seam/
+// maturity semantics of that clock are owned by expirationQueue.test.js and
+// expirations_expireStaleEffects.test.js — this lane pins only that the
+// handler arms exactly that clock), multi-target fan-out, the re-cast
+// refresh + stale-expiry drop, and the MA-1215 no-fabrication leg for
+// unparseable duration.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  setRuntimeObject: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
 }));
 
@@ -22,14 +25,6 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
-vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-  rangeToFeet: vi.fn(() => 5),
-}));
-
-vi.mock('../../common/targetResolver.js', () => ({
-  resolveMapPositions: vi.fn(),
-}));
-
 vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
 }));
@@ -37,7 +32,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyTrueSeeing } from './trueSeeingHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as logPoster from '../../../ui/logService.js';
 
@@ -75,7 +69,9 @@ describe('trueSeeingHandler (lane GZ)', () => {
           name: 'True Seeing',
           creatureTargets: ['Ally1', PLAYER_NAME],
           range: 'Touch',
-          rangeFt: 5,
+          // Real rangeToFeet('Touch') — MELEE_RANGE_FT 8 is the canonical
+          // value pinned by rangeValidation.test.js.
+          rangeFt: 8,
           duration: '1 hour',
           attackerPos: null,
         },
@@ -112,7 +108,10 @@ describe('trueSeeingHandler (lane GZ)', () => {
       ]]);
 
       // Owner duration law: authored '1 hour' ⇒ FINITE 600 rounds (1 round =
-      // 6 s) + DERIVED sweep class 'rest' via clauseDurationClock.
+      // 6 s) + DERIVED sweep class 'rest' via clauseDurationClock. Seam and
+      // maturity semantics for that clock live in expirationQueue.test.js
+      // (law ladder + seam table) and expirations_expireStaleEffects.test.js
+      // (maturity truth table) — this lane pins the handler arms exactly it.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: 'Ally1',
@@ -121,16 +120,6 @@ describe('trueSeeingHandler (lane GZ)', () => {
         rounds: 600,
         until: 'rest',
       });
-
-      // Drain matrix (lane G1 same-class canon as longstrider): survives a
-      // new-initiative-roll seam, drains at BOTH rests, matures at
-      // appliedRound + 600.
-      const row = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'True Seeing' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 606, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [row], expiredCount: 0, changed: false });
-      expect(processExpirationList([row], 607, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody')).toEqual({ processed: [], expiredCount: 1, changed: true });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         type: 'ability_use',
@@ -150,9 +139,25 @@ describe('trueSeeingHandler (lane GZ)', () => {
       });
     });
 
-    it('refreshes a standing True Seeing by name (no stacking) and drops the stale queued clock first', async () => {
+    it('fans out one buff write and one clock per target, with plural copy', async () => {
       runtimeByStore({
-        [`${PLAYER_NAME}.activeBuffs`]: [{ name: 'True Seeing', effect: 'true_seeing', seeInvisibleRange: 120, duration: '1_hour', sourceCharacter: PLAYER_NAME }],
+        [`${PLAYER_NAME}.activeBuffs`]: [],
+        'Ally1.activeBuffs': [],
+        'Ally2.activeBuffs': [],
+      });
+
+      const result = await applyTrueSeeing(makeAction(), { name: PLAYER_NAME }, CAMPAIGN_NAME, null, ['Ally1', 'Ally2']);
+
+      expect(buffWriteCalls().map(call => call[0])).toEqual(['Ally1', 'Ally2']);
+      expect(expirations.addExpiration.mock.calls.map(call => call[0].targetName)).toEqual(['Ally1', 'Ally2']);
+      expect(result.payload.description).toBe('Ally1, Ally2 gain truesight out to 120 feet for 1 hour.');
+    });
+
+    it('refreshes a standing True Seeing in place (no stacking, stale fields overwritten) and drops the stale queued clock first', async () => {
+      runtimeByStore({
+        // Standing row carries STALE values (60-ft range, old caster) so the
+        // refresh is observable, not just "length stayed 1".
+        [`${PLAYER_NAME}.activeBuffs`]: [{ name: 'True Seeing', effect: 'true_seeing', seeInvisibleRange: 60, duration: '1_hour', sourceCharacter: 'OldCaster' }],
         [`${PLAYER_NAME}.pendingExpirations`]: [
           { target: PLAYER_NAME, effects: [{ type: 'remove_active_buff', buffName: 'True Seeing' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
           { target: PLAYER_NAME, effects: [{ type: 'remove_active_buff', buffName: 'Longstrider' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
@@ -163,7 +168,13 @@ describe('trueSeeingHandler (lane GZ)', () => {
 
       const writes = buffWriteCalls();
       expect(writes).toHaveLength(1);
-      expect(writes[0][2]).toHaveLength(1);
+      expect(writes[0][2]).toEqual([{
+        name: 'True Seeing',
+        effect: 'true_seeing',
+        seeInvisibleRange: 120,
+        duration: '1_hour',
+        sourceCharacter: PLAYER_NAME,
+      }]);
       // Stale-clock drop wrote the kept-foreign-entry list back to the store.
       const expiryWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'pendingExpirations');
       expect(expiryWrite[2]).toHaveLength(1);

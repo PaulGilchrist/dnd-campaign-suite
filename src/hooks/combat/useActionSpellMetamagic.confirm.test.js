@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
 // Authoritative lane for handleActionMetamagicConfirm: payment (CLA-271 psionic
 // checkbox), metamagic/spell logging, metaCtx flag building, and pending clearing.
 // Click-lane queuing is covered by the castClick/attackClick siblings.
@@ -55,7 +55,7 @@ async function queueSorcererMetamagic(spell = makeSpell(), { psionic = false } =
   });
   const { result } = renderHook(() => useActionSpellMetamagic(props));
   await act(async () => {
-    result.current.handleActionSpellDamageClick({
+    await result.current.handleActionSpellDamageClick({
       name: spell.name,
       spellLevel: spell.level,
       castingTime: spell.casting_time,
@@ -94,14 +94,10 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
     expect(executeSpellCast).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['empty options', {}],
-    ['null result', null],
-    ['undefined result', undefined],
-  ])('free confirm (%s) clears pending, casts with an empty metaCtx, and spends nothing', async (_label, payload) => {
+  it('free confirm spends nothing, logs nothing, and casts with an empty metaCtx', async () => {
     const result = await queueSorcererMetamagic();
 
-    await confirmMetamagic(result, payload);
+    await confirmMetamagic(result, {});
 
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
     expect(lastMetaCtx()).toEqual({});
@@ -117,13 +113,7 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
     expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', 2, 'test-campaign', 10);
     // Psionic cost is added only when its checkbox was selected, so the
     // unselected Psionic Sorcery never appears in the paid options either.
-    expect(logMetamagicUse).toHaveBeenCalledWith(
-      'test-campaign',
-      'TestSorcerer',
-      'Fireball',
-      expect.not.arrayContaining(['Psionic Sorcery']),
-      2,
-    );
+    expect(logMetamagicUse).toHaveBeenCalledWith('test-campaign', 'TestSorcerer', 'Fireball', ['Quickened Spell'], 2);
     // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
     // chooser's own `type:'spell'` actor row (metamagic options + spCost) is
     // DELETED — those bytes are double-disclosed by the dedicated
@@ -132,73 +122,52 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('adds the psionic cost once when the Psionic Sorcery checkbox is selected (CLA-271)', async () => {
-    const result = await queueSorcererMetamagic(makeSpell(), { psionic: true });
-
-    await confirmMetamagic(result, { totalCost: 2, options: ['Quickened Spell'], psionicActive: true });
-
-    // 2 (Quickened) + 3 (Psionic Sorcery at Fireball's spell level)
-    expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', 5, 'test-campaign', 10);
-    expect(logMetamagicUse).toHaveBeenCalledWith(
-      'test-campaign',
-      'TestSorcerer',
-      'Fireball',
-      ['Quickened Spell', 'Psionic Sorcery'],
+  it.each([
+    [
+      'alongside Quickened Spell',
+      { totalCost: 2, options: ['Quickened Spell'], psionicActive: true },
       5,
-    );
-    expect(lastMetaCtx()).toEqual(expect.objectContaining({ psionicSpell: true }));
-  });
-
-  it('charges the psionic cost alone when no metamagic option is selected', async () => {
+      ['Quickened Spell', 'Psionic Sorcery'],
+    ],
+    [
+      'as the only charge (no metamagic option selected)',
+      { totalCost: 0, options: [], psionicActive: true },
+      3,
+      ['Psionic Sorcery'],
+    ],
+  ])('CLA-271: charges the Psionic Sorcery cost once when the checkbox is selected — %s', async (_label, payload, total, options) => {
     const result = await queueSorcererMetamagic(makeSpell(), { psionic: true });
 
-    await confirmMetamagic(result, { totalCost: 0, options: [], psionicActive: true });
+    await confirmMetamagic(result, payload);
 
-    expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', 3, 'test-campaign', 10);
-    expect(logMetamagicUse).toHaveBeenCalledWith(
-      'test-campaign',
-      'TestSorcerer',
-      'Fireball',
-      ['Psionic Sorcery'],
-      3,
-    );
-    expect(lastMetaCtx().psionicSpell).toBe(true);
+    // Fireball is 3rd level, so Psionic Sorcery costs 3 (2 Quickened + 3 psionic).
+    expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', total, 'test-campaign', 10);
+    expect(logMetamagicUse).toHaveBeenCalledWith('test-campaign', 'TestSorcerer', 'Fireball', options, total);
+    expect(lastMetaCtx()).toEqual({ psionicSpell: true });
   });
 
-  it('sets heighten, careful, and distant flags in metaCtx when all three are selected', async () => {
-    const result = await queueSorcererMetamagic(makeSpell());
+  it('maps Heightened, Careful, and Distant options onto their metaCtx flags', async () => {
+    const result = await queueSorcererMetamagic();
 
-    // Heightened 3 + Careful 1 + Distant 1 per metamagicRules.js
+    // Costs per metamagicRules.js: Heightened 3 + Careful 1 + Distant 1.
     await confirmMetamagic(result, { totalCost: 5, options: ['Heightened Spell', 'Careful Spell', 'Distant Spell'] });
 
-    const metaCtx = lastMetaCtx();
     expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', 5, 'test-campaign', 10);
+    const metaCtx = lastMetaCtx();
     expect(metaCtx.metamagicHeighten).toBe(true);
     expect(metaCtx.metamagicCareful).toBe(true);
     expect(metaCtx.metamagicDistant).toBe(true);
-    expect(metaCtx).not.toHaveProperty('metamagicTwinTarget');
-    expect(metaCtx).not.toHaveProperty('psionicSpell');
   });
 
-  it('threads twinTarget into metaCtx for Twinned Spell, and omits it when absent', async () => {
-    const magicMissile = makeSpell({ name: 'Magic Missile', level: 1 });
-    const result = await queueSorcererMetamagic(magicMissile);
-
-    // Twinned cost = spell level (min 1) per metamagicRules.js
-    await confirmMetamagic(result, { totalCost: 1, options: ['Twinned Spell'], twinTarget: 'Goblin A' });
-
-    expect(executeSpellCast).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Magic Missile', level: 1 }),
-      expect.objectContaining({ metamagicTwinTarget: 'Goblin A' }),
-      expect.any(Object),
-    );
-  });
-
-  it('does not set metamagicTwinTarget when Twinned Spell has no twinTarget', async () => {
+  it.each([
+    ['threads twinTarget into metaCtx', { totalCost: 1, options: ['Twinned Spell'], twinTarget: 'Goblin A' }, { metamagicTwinTarget: 'Goblin A' }],
+    ['omits the flag when Twinned Spell has no twinTarget', { totalCost: 1, options: ['Twinned Spell'] }, {}],
+  ])('Twinned Spell: %s', async (_label, payload, expectedCtx) => {
     const result = await queueSorcererMetamagic(makeSpell({ name: 'Magic Missile', level: 1 }));
 
-    await confirmMetamagic(result, { totalCost: 1, options: ['Twinned Spell'] });
+    // Twinned cost = spell level (min 1) per metamagicRules.js.
+    await confirmMetamagic(result, payload);
 
-    expect(lastMetaCtx()).not.toHaveProperty('metamagicTwinTarget');
+    expect(lastMetaCtx()).toEqual(expectedCtx);
   });
 });

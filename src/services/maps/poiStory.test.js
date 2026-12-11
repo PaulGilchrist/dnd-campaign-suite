@@ -1,8 +1,9 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // poiStory read helpers (map-campaign-weave §1-3) — the binding-level test
 // (hasAnyBinding) and the story index every weave surface renders from
-// (buildPoiStory): resolution against the four board lanes, dangling-binding
-// honesty (never ghosts), and the quest-pin feed. Pure functions.
+// (buildPoiStory → usePoiWeave → POIPopover/QuestPinLayer/trail): resolution
+// against the four board lanes, dangling-binding honesty (never ghosts), and
+// the quest-pin feed. Pure functions.
 import { hasAnyBinding, buildPoiStory } from './poiStory.js';
 
 const LANES = {
@@ -24,32 +25,27 @@ const LANES = {
 };
 
 describe('poiStory — hasAnyBinding', () => {
-    it('is false for null/undefined rows and for rows without binding fields', () => {
+    it('reads unbound for absence, empty lists, and malformed values (render safety — the server owns shape)', () => {
+        // The canonical unbound shape is ABSENCE, but every degenerate shape reads unbound too.
         expect(hasAnyBinding(null)).toBe(false);
         expect(hasAnyBinding(undefined)).toBe(false);
         expect(hasAnyBinding({ id: 'poi-1', type: 'camp', label: 'X' })).toBe(false);
-    });
-
-    it('is false for empty list shapes (the canonical unbound shape is ABSENCE — but an empty list reads as unbound too)', () => {
         expect(hasAnyBinding({ questIds: [], npcIds: [], factionTags: [] })).toBe(false);
+        expect(hasAnyBinding({ questIds: 'not-an-array' })).toBe(false);
+        expect(hasAnyBinding({ settlementId: '' })).toBe(false);
     });
 
-    it('is true for each binding field on its own', () => {
+    it('reads bound when any single binding field is present', () => {
         expect(hasAnyBinding({ settlementId: 'Ironhaven' })).toBe(true);
         expect(hasAnyBinding({ questIds: ['q-1'] })).toBe(true);
         expect(hasAnyBinding({ npcIds: ['Marta'] })).toBe(true);
         expect(hasAnyBinding({ factionTags: ['f-1'] })).toBe(true);
     });
-
-    it('tolerates malformed field values without throwing (render safety, not validation — the server owns shape)', () => {
-        expect(hasAnyBinding({ questIds: 'not-an-array' })).toBe(false);
-        expect(hasAnyBinding({ settlementId: '' })).toBe(false);
-    });
 });
 
 describe('poiStory — buildPoiStory', () => {
-    it('answers empty indices for no POIs / no lanes', () => {
-        const story = buildPoiStory([], LANES);
+    it('answers empty indices for missing POI input and for lanes-less campaigns', () => {
+        const story = buildPoiStory(undefined, LANES);
         expect(story.boundPoiIds.size).toBe(0);
         expect(story.byPoi.size).toBe(0);
         expect(story.questPins).toEqual([]);
@@ -67,17 +63,18 @@ describe('poiStory — buildPoiStory', () => {
         expect(story.byPoi.has('p-unbound')).toBe(false);
     });
 
-    it('resolves every binding field against its lane (settlement by NAME, npcs by NAME, quests/factions by id)', () => {
+    it('resolves each binding field against its lane (settlements/npcs by NAME, quests/factions by id) and drops dangling or malformed entries, order preserved', () => {
         const story = buildPoiStory([{
             id: 'p-1',
             settlementId: 'Ironhaven',
-            questIds: ['q-1', 'q-2'],
+            questIds: [null, 'q-gone', '', 'q-2', 'q-1'],
             npcIds: ['Marta Copperkettle', 'Oldhem'],
             factionTags: ['f-1'],
         }], LANES);
         const resolved = story.byPoi.get('p-1');
         expect(resolved.settlement.name).toBe('Ironhaven');
-        expect(resolved.quests.map(q => q.id)).toEqual(['q-1', 'q-2']);
+        // Non-string/empty entries and dangling ids drop; binding order is kept (not sorted).
+        expect(resolved.quests.map(q => q.id)).toEqual(['q-2', 'q-1']);
         expect(resolved.npcs.map(n => n.name)).toEqual(['Marta Copperkettle', 'Oldhem']);
         expect(resolved.factions.map(f => f.id)).toEqual(['f-1']);
     });
@@ -108,13 +105,9 @@ describe('poiStory — buildPoiStory', () => {
         expect(pins).toHaveLength(3);
         expect(pins.map(p => p.quest.id)).toEqual(['q-1', 'q-2', 'q-1']);
         expect(pins.map(p => p.poi.id)).toEqual(['p-1', 'p-2', 'p-2']);
-        // The pin carries the lane row itself (status rides through) + the POI row.
-        expect(pins[0].quest).toBe(LANES.quests[0]);
-        expect(pins[0].poi.id).toBe('p-1');
-    });
-
-    it('mixes resolved and dangling ids inside one list field (order preserved, misses dropped)', () => {
-        const story = buildPoiStory([{ id: 'p-1', questIds: ['q-gone', 'q-1', 'q-2'] }], LANES);
-        expect(story.byPoi.get('p-1').quests.map(q => q.id)).toEqual(['q-1', 'q-2']);
+        // QuestPinLayer colors active pins and fades settled ones by the quest's
+        // status — the lane row (status included) rides through on every pin.
+        expect(pins[0].quest.status).toBe('active');
+        expect(pins[1].quest.status).toBe('completed');
     });
 });

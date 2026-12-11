@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // POI story popover (map-campaign-weave §2) — the read-only card's render
 // contract: settlement face (playerDescription with the atmosphere fallback,
 // services count, rumor teaser, GM-only deep link), quest section with live
@@ -7,6 +7,7 @@
 // (× button + Escape). The anchor math itself is pinned in hexViewMath's own
 // suite (popoverScreenAnchor is pure there); jsdom's zero-size rect answers
 // the container-corner fallback, which this file asserts as a style presence.
+import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import POIPopover from './POIPopover.jsx';
@@ -27,8 +28,10 @@ const SETTLEMENT = {
     rumors: ['The wards need a sacrifice.', 'Second rumor stays off the card.'],
 };
 
-const QUEST = { id: 'q-1', name: 'The Lost Artifact', status: 'active', description: 'Find the relic.', rewards: '500 gp' };
+const QUEST = { id: 'q-1', name: 'The Lost Artifact', status: 'active', description: 'Find the relic.\nThe hidden second line stays off the card.', rewards: '500 gp' };
 const NPC = { name: 'Marta Copperkettle', attitude: 'positive' };
+const NPC_NEGATIVE = { name: 'Bronn the Grim', attitude: 'negative' };
+const NPC_NO_ATTITUDE = { name: 'The Quiet Stranger' };
 const FACTION = { id: 'f-1', name: 'The Iron Consortium' };
 
 const story = (overrides = {}) => ({
@@ -36,26 +39,36 @@ const story = (overrides = {}) => ({
     ...overrides,
 });
 
-const renderPopover = (props = {}) => render(
-    <div style={{ position: 'relative', width: 800, height: 600 }}>
-        <svg width="800" height="600" />
-        <POIPopover
-            poi={POI}
-            story={story()}
-            view={{ panX: 0, panY: 0, zoom: 2, svgWidth: 600, svgHeight: 400 }}
-            svgRef={{ current: null }}
-            isLocalhost={false}
-            onClose={vi.fn()}
-            {...props}
-        />
-    </div>,
-);
+// Production wires a LIVE svgRef (HexMap.jsx) — the helper attaches a real
+// ref to the rendered svg so the measure lane runs as it does in the field
+// (jsdom's zero-size rect then answers the container corner, per
+// hexViewMath's pinned popoverScreenAnchor contract).
+const renderPopover = (props = {}) => {
+    const svgRef = createRef();
+    return render(
+        <div style={{ position: 'relative', width: 800, height: 600 }}>
+            <svg ref={svgRef} width="800" height="600" />
+            <POIPopover
+                poi={POI}
+                story={story()}
+                view={{ panX: 0, panY: 0, zoom: 2, svgWidth: 600, svgHeight: 400 }}
+                svgRef={svgRef}
+                isLocalhost={false}
+                onClose={vi.fn()}
+                {...props}
+            />
+        </div>,
+    );
+};
 
 describe('POIPopover — settlement section', () => {
-    it('renders the settlement face: name, size badge, playerDescription blurb, government, population, services count, rumor teaser', () => {
+    it('renders the settlement face: header type + POI label, name, size badge, playerDescription blurb, government, population, services count, rumor teaser', () => {
         renderPopover({ story: story({ settlement: SETTLEMENT }) });
 
         expect(screen.getByTestId('poi-popover')).toBeInTheDocument();
+        // Header: the POI's own type and label — NOT the settlement name.
+        expect(screen.getByText('Settlement')).toBeInTheDocument();
+        expect(screen.getByText('The Hold')).toBeInTheDocument();
         expect(screen.getByTestId('poi-popover-settlement')).toBeInTheDocument();
         expect(screen.getByText('Ironhaven')).toBeInTheDocument();
         expect(screen.getByText('Town')).toBeInTheDocument();
@@ -89,23 +102,25 @@ describe('POIPopover — settlement section', () => {
 });
 
 describe('POIPopover — quest / npc / faction sections', () => {
-    it('renders the quest section with the status pill, objective first line and reward', () => {
+    it('renders the quest section with the status pill, the objective FIRST LINE only and reward', () => {
         renderPopover({ story: story({ quests: [QUEST] }) });
 
         expect(screen.getByTestId('poi-popover-quests')).toBeInTheDocument();
         expect(screen.getByText('The Lost Artifact')).toBeInTheDocument();
         expect(screen.getByText('active')).toBeInTheDocument();
         expect(screen.getByText('Find the relic.')).toBeInTheDocument();
+        expect(screen.queryByText(/second line/)).not.toBeInTheDocument();
         expect(screen.getByText(/500 gp/)).toBeInTheDocument();
     });
 
-    it('renders NPC chips with the attitude class and faction chips', () => {
-        renderPopover({ story: story({ npcs: [NPC], factions: [FACTION] }) });
+    it('renders NPC chips covering the full attitude class table (buff/debuff/neutral fallback) and faction chips', () => {
+        renderPopover({ story: story({ npcs: [NPC, NPC_NEGATIVE, NPC_NO_ATTITUDE], factions: [FACTION] }) });
 
         expect(screen.getByTestId('poi-popover-npcs')).toBeInTheDocument();
-        expect(screen.getByText('Marta Copperkettle')).toBeInTheDocument();
-        const npcBadge = screen.getByText('Marta Copperkettle').closest('.creature-badge');
-        expect(npcBadge.className).toContain('effect-buff');
+        const badgeCls = (name) => screen.getByText(name).closest('.creature-badge').className;
+        expect(badgeCls('Marta Copperkettle')).toContain('effect-buff');
+        expect(badgeCls('Bronn the Grim')).toContain('effect-debuff');
+        expect(badgeCls('The Quiet Stranger')).toContain('effect-neutral');
         expect(screen.getByTestId('poi-popover-factions')).toBeInTheDocument();
         expect(screen.getByText('The Iron Consortium')).toBeInTheDocument();
     });
@@ -149,12 +164,15 @@ describe('POIPopover — enter lane + dismiss laws', () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('anchors at the container corner on a zero-size rect (jsdom fallback) — the card still renders positioned', () => {
+    it('anchors through the live svg ref — jsdom\'s zero-size rect answers the container corner and the card renders positioned (never NaN)', () => {
         const { container } = renderPopover({ story: story({ settlement: SETTLEMENT }) });
         const card = container.querySelector('.poi-popover');
-        // svgRef.current is null → no measurement → no inline position (the
-        // component renders unpositioned rather than at NaN coordinates).
         expect(card).toBeInTheDocument();
-        expect(card.getAttribute('style')).toBeNull();
+        // Live ref → the measure lane runs → the pure function's
+        // container-corner answer ({ left: 8, top: 8 }) lands as the
+        // component's one dynamic inline style. The math itself is pinned
+        // in hexViewMath's own suite.
+        expect(card.style.left).toBe('8px');
+        expect(card.style.top).toBe('8px');
     });
 });

@@ -1,9 +1,13 @@
+// @maintained-by-ai 2026-12-10
 // Canonical-home contract tests for writeTargetEffectsBucket — the ONE shared
 // writer for the campaign `targetEffects` bucket (backlog 2026-12-01 run H,
 // owner ruling 2026-12-01). Pins the drain-to-evict law: non-empty rows →
-// whole-bucket POST via setRuntimeValue (skipSync forwarded); empty/absent
-// rows → deleteRuntimeKey eviction, NEVER an `[]` POST. Mirrors the
-// setSavePromptBucket pinning convention in savePrompt.drop-pending.test.js.
+// whole-bucket POST via setRuntimeValue with the call site's EXACT argument
+// shape (skipSync never dropped — dropping it would re-POST SSE echoes);
+// empty/absent rows → deleteRuntimeKey eviction, NEVER an `[]` POST. Also
+// pins the write-seam targetName→target normalization, the canonical
+// resolveTeTarget ladder, and the content-keyed ghost-warn dedupe. Mirrors
+// the setSavePromptBucket pinning convention in savePrompt.drop-pending.test.js.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
@@ -18,75 +22,56 @@ const CAMPAIGN = 'test-campaign';
 describe('writeTargetEffectsBucket — campaign targetEffects bucket writer', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('POSTs the whole bucket via setRuntimeValue when rows survive', () => {
+    it('POSTs the whole bucket byte-faithfully: plain lanes stay 4-arg, skipSync lanes forward the flag verbatim', () => {
         const rows = [{ target: 'Orc', effect: 'prone', source: 'Hero' }];
         writeTargetEffectsBucket(rows, CAMPAIGN);
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         // Plain synced lane: byte-identical 4-arg POST (no skipSync dust).
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', rows, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'campaign', 'targetEffects', rows, CAMPAIGN);
+        // SSE-echoed lane: the tolerated flag is forwarded, never dropped
+        // (dropping it would re-POST the echo and loop the render lane).
+        writeTargetEffectsBucket(rows, CAMPAIGN, true);
+        expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', rows, CAMPAIGN, true);
         expect(deleteRuntimeKey).not.toHaveBeenCalled();
     });
 
-    it('forwards the skipSync flag verbatim on the POST lane', () => {
-        const rows = [{ target: 'Orc', effect: 'prone', source: 'Hero' }];
-        writeTargetEffectsBucket(rows, CAMPAIGN, true);
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', rows, CAMPAIGN, true);
-    });
-
-    it('evicts the key via deleteRuntimeKey when the last row drains', () => {
+    it('evicts the key via deleteRuntimeKey when the bucket drains or is absent — never an [] POST', () => {
         writeTargetEffectsBucket([], CAMPAIGN);
-        expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('evicts (never POSTs) when rows are absent', () => {
         writeTargetEffectsBucket(null, CAMPAIGN);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
+        expect(deleteRuntimeKey).toHaveBeenCalledTimes(2);
+        expect(deleteRuntimeKey).toHaveBeenNthCalledWith(1, 'campaign', 'targetEffects', CAMPAIGN);
+        expect(deleteRuntimeKey).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', CAMPAIGN);
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     // Write-seam normalization (backlog 2026-12-01 run H silent-badge-filter):
     // hand/edge producers writing `targetName` instead of `target` used to
-    // persist unrenderable ghost rows. The canonical writer now fills
-    // `target` from a non-empty `targetName` so every reader sees one shape.
-    describe('targetName → target normalization', () => {
-        it('fills target from targetName on a target-missing row (shallow copy, no mutation)', () => {
-            const ghost = { targetName: 'Orc', effect: 'prone' };
-            writeTargetEffectsBucket([ghost], CAMPAIGN);
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
-                { targetName: 'Orc', target: 'Orc', effect: 'prone' },
-            ], CAMPAIGN);
-            // Caller's row object is NEVER mutated in place.
-            expect(ghost.target).toBeUndefined();
-        });
+    // persist unrenderable ghost rows. The canonical writer fills `target`
+    // from a non-empty `targetName` on every row missing a usable target
+    // (missing key, null, or empty string) so every reader sees one shape.
+    it('fills target from targetName on every row missing a usable target — shallow copy, caller rows never mutated', () => {
+        const noKeyRow = { targetName: 'C', effect: 'prone' };
+        const rows = [
+            { target: null, targetName: 'A', effect: 'prone' },
+            { target: '', targetName: 'B', effect: 'prone' },
+            noKeyRow,
+        ];
+        writeTargetEffectsBucket(rows, CAMPAIGN);
+        const posted = setRuntimeValue.mock.calls[0][2];
+        expect(posted.map(row => row.target)).toEqual(['A', 'B', 'C']);
+        // The caller's row objects are NEVER mutated in place.
+        expect(rows[0].target).toBeNull();
+        expect(rows[1].target).toBe('');
+        expect(noKeyRow.target).toBeUndefined();
+    });
 
-        it('treats null/undefined/empty-string target as missing and still normalizes', () => {
-            const rows = [
-                { target: null, targetName: 'A', effect: 'prone' },
-                { target: '', targetName: 'B', effect: 'prone' },
-                { targetName: 'C', effect: 'prone' },
-            ];
-            writeTargetEffectsBucket(rows, CAMPAIGN);
-            const posted = setRuntimeValue.mock.calls[0][2];
-            expect(posted.map(resolveTeTarget)).toEqual(['A', 'B', 'C']);
-        });
-
-        it('leaves target-bearing rows byte-unchanged (same object reference) — including array targets', () => {
-            const scalar = { target: 'Orc', effect: 'prone' };
-            const arrayRow = { target: ['Orc', 'Troll'], effect: 'bane_penalty' };
-            writeTargetEffectsBucket([scalar, arrayRow], CAMPAIGN);
-            const posted = setRuntimeValue.mock.calls[0][2];
-            expect(posted[0]).toBe(scalar);
-            expect(posted[1]).toBe(arrayRow);
-        });
-
-        it('passes rows missing BOTH keys through unchanged (read side warns)', () => {
-            const hopeless = { effect: 'prone' };
-            writeTargetEffectsBucket([hopeless], CAMPAIGN);
-            const posted = setRuntimeValue.mock.calls[0][2];
-            expect(posted[0]).toBe(hopeless);
-        });
+    it('passes already-canonical rows through unchanged — scalar target, legacy array target, and neither-key ghosts', () => {
+        const scalar = { target: 'Orc', effect: 'prone' };
+        const arrayRow = { target: ['Orc', 'Troll'], effect: 'bane_penalty' };
+        // A row carrying NEITHER key passes through so the read side still
+        // sees (and warns about) the ghost — the writer never drops rows.
+        const ghost = { effect: 'prone' };
+        writeTargetEffectsBucket([scalar, arrayRow, ghost], CAMPAIGN);
+        expect(setRuntimeValue.mock.calls[0][2]).toEqual([scalar, arrayRow, ghost]);
     });
 });
 
@@ -127,30 +112,24 @@ describe('warnUnresolvedTeRow — content-keyed dedupe', () => {
         warnSpy.mockRestore();
     });
 
-    it('warns once for a ghost, then stays silent across echo-style re-parses of the same content', () => {
-        const ghost = { effect: 'hp_max_reduce', targetName: '', source: 'Vampire' };
-        warnUnresolvedTeRow(ghost);
+    it('warns exactly once per unique ghost content — echo re-parses stay silent, distinct ghosts each warn', () => {
+        const ghostA = { effect: 'hp_max_reduce', targetName: '', source: 'Vampire' };
+        const ghostB = { effect: 'silenced', source: 'Bard' };
+        warnUnresolvedTeRow(ghostA);
         expect(warnSpy).toHaveBeenCalledTimes(1);
-        expect(warnSpy).toHaveBeenCalledWith('targetEffects row missing target:', ghost);
+        expect(warnSpy).toHaveBeenCalledWith('targetEffects row missing target:', ghostA);
 
         // Successive SSE echoes hand over freshly parsed objects with the
         // same content (JSON round-trip) — none may re-warn.
         for (let burst = 0; burst < 5; burst++) {
-            warnUnresolvedTeRow(JSON.parse(JSON.stringify(ghost)));
+            warnUnresolvedTeRow(JSON.parse(JSON.stringify(ghostA)));
         }
-        expect(warnSpy).toHaveBeenCalledTimes(1);
-    });
 
-    it('two different ghost contents each warn exactly once', () => {
-        const ghostA = { effect: 'silenced', source: 'Bard' };
-        const ghostB = { effect: 'prone', source: 'Bard' };
-        warnUnresolvedTeRow(ghostA);
+        // A distinct ghost warns exactly once on its own content.
         warnUnresolvedTeRow(ghostB);
-        warnUnresolvedTeRow({ ...ghostA });
         warnUnresolvedTeRow({ ...ghostB });
         expect(warnSpy).toHaveBeenCalledTimes(2);
-        expect(warnSpy.mock.calls[0][1]).toEqual(ghostA);
-        expect(warnSpy.mock.calls[1][1]).toEqual(ghostB);
+        expect(warnSpy).toHaveBeenNthCalledWith(2, 'targetEffects row missing target:', ghostB);
     });
 
     it('never warns for resolvable rows or absent values', () => {

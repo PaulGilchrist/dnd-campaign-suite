@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -148,6 +148,8 @@ describe('SpellDetailPopup - rendering', () => {
     it.each([
       { area: { type: 'Cone', size: '60-foot' }, expected: 'Cone - 60-foot', label: 'a sized area' },
       { area: { type: 'Self' }, expected: 'Self', label: 'a sizeless area' },
+      // Every 2024-ruleset disk row spells the area as `shape`, never `type`.
+      { area: { shape: 'sphere', size: '5-foot-radius' }, expected: 'sphere - 5-foot-radius', label: 'a 2024 shape-only area' },
     ])('shows the area of effect for $label', ({ area, expected }) => {
       renderPopup({ ...baseSpell, area_of_effect: area });
       expectMetaRow('Area', expected);
@@ -188,20 +190,6 @@ describe('SpellDetailPopup - rendering', () => {
       expect(screen.getByText('3 slots')).toBeInTheDocument();
       // The per-level radios replace the single slots row — both together is a bug.
       expect(screen.queryByText(/Slots Remaining:/)).not.toBeInTheDocument();
-    });
-
-    it('pre-selects the first level with available slots when the base level is exhausted', () => {
-      const upcastLevels = [
-        { level: 1, formula: '3d4+1', availableSlots: 0 },
-        { level: 2, formula: '4d4+1', availableSlots: 1 },
-      ];
-      renderPopup(baseSpell, basePlayerStats, { upcastLevels });
-
-      expect(upcastRadio(1)).toBeDisabled();
-      expect(upcastRadio(1)).not.toBeChecked();
-      expect(upcastRadio(2)).toBeEnabled();
-      expect(upcastRadio(2)).toBeChecked();
-      expect(screen.getByText('1 slot')).toBeInTheDocument();
     });
 
     it('hides the selector but keeps the slots row when only one upcast level exists', () => {

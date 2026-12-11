@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 // CLA-322: Spell Breaker — spell detail popup casting-time display.
 // Scope: this file owns ONLY the popup's "Casting Time:" meta row.
 // Related CLA-322 coverage lives elsewhere — do not duplicate it here:
@@ -127,32 +127,25 @@ const expectCastingTime = (value) => {
 };
 
 describe('SpellDetailPopup — Spell Breaker casting time display (CLA-322)', () => {
-  it('shows "Bonus Action" in the Casting Time row for a listed spell', () => {
-    renderPopup(dispelMagic(), wizardStats([spellBreaker()]));
-    expectCastingTime('Bonus Action');
-  });
-
-  it('is registry-driven: any spell listed in bonusActionSpells converts, overriding its base casting_time', () => {
+  it.each([
+    // Disk-faithful fixture: the Abjurer lv10 passive lists Dispel Magic.
+    ['a spell listed in bonusActionSpells displays "Bonus Action"', dispelMagic(), spellBreaker()],
     // Counterspell's base casting_time is "Reaction" — a hard-coded
     // "Dispel Magic" check or a casting_time-first display would fail here.
-    renderPopup(
-      counterspell(),
-      wizardStats([spellBreaker({ bonusActionSpells: ['Counterspell'] })]),
-    );
+    ['any listed spell converts, overriding its base casting_time', counterspell(), spellBreaker({ bonusActionSpells: ['Counterspell'] })],
+  ])('%s', (_label, spell, passive) => {
+    renderPopup(spell, wizardStats([passive]));
     expectCastingTime('Bonus Action');
   });
 
-  it('shows the base casting time without the Spell Breaker passive', () => {
-    renderPopup(dispelMagic(), wizardStats([]));
-    expectCastingTime('Action');
-    expect(screen.queryByText('Bonus Action')).not.toBeInTheDocument();
-  });
-
-  it('leaves spells outside bonusActionSpells unchanged, even when listed in slotRetentionSpells', () => {
+  it.each([
+    ['without the Spell Breaker passive the base casting time shows', dispelMagic(), wizardStats([]), 'Action'],
     // Counterspell sits in slotRetentionSpells but not bonusActionSpells —
     // slot retention must not leak into the casting-time display.
-    renderPopup(counterspell(), wizardStats([spellBreaker()]));
-    expectCastingTime('Reaction');
+    ['a spell listed only in slotRetentionSpells keeps its base time', counterspell(), wizardStats([spellBreaker()]), 'Reaction'],
+  ])('%s', (_label, spell, stats, baseTime) => {
+    renderPopup(spell, stats);
+    expectCastingTime(baseTime);
     expect(screen.queryByText('Bonus Action')).not.toBeInTheDocument();
   });
 });

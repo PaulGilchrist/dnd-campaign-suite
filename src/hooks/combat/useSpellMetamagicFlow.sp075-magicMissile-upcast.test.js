@@ -1,15 +1,33 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
-// SP-075: handleMagicMissileConfirm hardcoded isUpcast:false and slotLevel from
-// spell.level, so prepareSpellCast paid the lv1 slot even when the popup carried a
-// Level 2/4 selection on spell.upcastLevel — the lv-N slot was never paid and
-// executeMagicMissile logged 3 darts. Pins the CLA-312 effective-level threading
-// through the confirm lane (isFreeCastAuthorized + prepareSpellCast + onExecute
-// args) and the byte-identical lv1 baseline. Gate-side dart totals are pinned
-// upstream in spellGates.magicMissile.test.js; execution-side dart rolls in
-// spellCastService execution helpers — this file owns only the confirm lane.
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+// @maintained-by-ai 2026-12-10
+// SP-075: handleMagicMissileConfirm hardcoded isUpcast:false and took slotLevel
+// from spell.level, so prepareSpellCast paid the lv1 slot even when the popup
+// carried a Level 2/4 selection on spell.upcastLevel — the lv-N slot was never
+// paid and executeMagicMissile logged 3 darts. This file pins the CLA-312
+// effective-level threading through the confirm lane: the popup's upcast choice
+// reaches isFreeCastAuthorized (slotLevel arg), the prepareSpellCast options
+// (isUpcast/upcastLevel) and the metaCtx handed to onExecute — one pay, one
+// execute, pending cleared.
+//
+// The case matrix IS the producer payload space: SpellDetailPopup onCast emits
+// { isUpcast: false, upcastLevel: undefined } at base level or { isUpcast: true,
+// upcastLevel: N > spell.level } when upcast — never a same-level upcastLevel.
+// A second upcast tier adds no branch (no level-specific code exists in this
+// lane), so it is not repeated here.
+//
+// Owned elsewhere (cited, not duplicated):
+//  - gate-side dart totals + pending payload: spellGates.magicMissile.test.js
+//    (the 1–9 dart matrix: spellDamageUtils.magicMissileDarts.test.js)
+//  - execution-side dice from metaCtx.slotLevel:
+//    spellCastService/execution/helpers.sp075-magicMissile-upcast.test.js
+//  - unpaid-refusal face on this seam:
+//    useSpellMetamagicFlow/useComplexSpellHandlers.magicMissile-unpaid.test.js
+//  - lv1 execution-path threading is ALSO pinned in .spellConfirm.test.js and
+//    confirm-payloads.test.js; this file owns the PAYMENT-OPTIONS contract
+//    (isUpcast/upcastLevel/slotLevel into prepare) at both tiers.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
+import { prepareSpellCast, isFreeCastAuthorized } from '../../services/rules/spells/spellPreparationService.js';
 import spells5e from '../../../public/data/spells.json';
 
 vi.mock('./useMetamagic.js', () => ({
@@ -80,15 +98,6 @@ Object.defineProperty(window, 'dispatchEvent', {
 const CAMPAIGN = 'test-campaign';
 const CASTER = 'DivinationWizard';
 
-let prepareSpellCast;
-let isFreeCastAuthorized;
-
-beforeAll(async () => {
-  const prep = await import('../../services/rules/spells/spellPreparationService.js');
-  prepareSpellCast = prep.prepareSpellCast;
-  isFreeCastAuthorized = prep.isFreeCastAuthorized;
-});
-
 function renderFlow(onExecute) {
   return renderHook(() => useSpellMetamagicFlow({
     playerStats: { name: CASTER, class: { name: 'Wizard' }, level: 20 },
@@ -100,13 +109,13 @@ function renderFlow(onExecute) {
   }));
 }
 
-// Popup shape (SpellDetailPopup onCast): upcasts arrive as isUpcast + upcastLevel
-// while spell.level stays 1. Darts = 3 + (slotLevel - 1) per spells.json
-// higher_level text, distributed across two goblins (2 to B, rest to A).
+// Confirm cases mirror SpellDetailPopup onCast: upcasts arrive as isUpcast +
+// upcastLevel while spell.level stays 1. Darts = 3 + (slotLevel - 1) per the
+// spells.json higher_level text, distributed across two goblins (2 to B, rest
+// to A).
 const CONFIRM_CASES = [
-  { label: 'lv1 baseline: isUpcast false, slotLevel 1 — byte-compatible legacy', spell: {}, slotLevel: 1, isUpcast: false },
-  { label: 'lv2 upcast: isUpcast true + upcastLevel 2 threaded, slotLevel 2', spell: { isUpcast: true, upcastLevel: 2 }, slotLevel: 2, isUpcast: true },
-  { label: 'lv4 upcast: isUpcast true + upcastLevel 4 threaded, slotLevel 4', spell: { isUpcast: true, upcastLevel: 4 }, slotLevel: 4, isUpcast: true },
+  { label: 'lv1 baseline: isUpcast false, no upcastLevel — pays slot 1', spell: { isUpcast: false }, slotLevel: 1, isUpcast: false },
+  { label: 'lv2 upcast: upcastLevel 2 threaded, pays slot 2', spell: { isUpcast: true, upcastLevel: 2 }, slotLevel: 2, isUpcast: true },
 ];
 
 describe('SP-075 Magic Missile — confirm lane pays the upcast slot', () => {
@@ -132,18 +141,23 @@ describe('SP-075 Magic Missile — confirm lane pays the upcast slot', () => {
         ...spell,
       });
     });
-    // Gate armed with the effective-level dart total (full totals matrix lives
-    // in spellGates.magicMissile.test.js — this only proves confirm had pending
-    // state to consume before cfClearPending).
+    // Gate armed the pending at the effective-level dart total (full totals
+    // matrix lives in spellGates.magicMissile.test.js — this only proves confirm
+    // had pending state to consume before cfClearPending).
     expect(result.current.pendingMagicMissile.totalMissiles).toBe(darts);
 
     await act(async () => {
       await result.current.handleMagicMissileConfirm({ distribution });
     });
 
+    // Free-cast was checked at the EFFECTIVE slot level, not the base level.
     expect(isFreeCastAuthorized).toHaveBeenCalledWith(CASTER, 'Magic Missile', slotLevel, expect.any(Object), CAMPAIGN);
-    const prepareArgs = prepareSpellCast.mock.calls.find(c => c[0]?.name === 'Magic Missile');
-    expect(prepareArgs).toBeDefined();
+    // CLA-389: the MM gate early-returns before the generic prepare — the slot
+    // is paid exactly ONCE, at confirm.
+    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+    const prepareArgs = prepareSpellCast.mock.calls[0];
+    // The spell handed to prepare keeps the disk lv1 row — the effective level
+    // rides the options/metaCtx, never a rewritten spell.level.
     expect(prepareArgs[0]).toEqual(expect.objectContaining({ name: 'Magic Missile', level: 1 }));
     expect(prepareArgs[1]).toEqual(expect.objectContaining({ magicMissileDistribution: distribution, slotLevel }));
     expect(prepareArgs[2]).toEqual(expect.objectContaining({
@@ -152,8 +166,10 @@ describe('SP-075 Magic Missile — confirm lane pays the upcast slot', () => {
       isUpcast,
       ...(isUpcast ? { upcastLevel: slotLevel } : {}),
     }));
+    // Exactly one execute: the unrewritten spell + the distribution/slot metaCtx.
+    expect(onExecute).toHaveBeenCalledTimes(1);
     expect(onExecute).toHaveBeenCalledWith(
-      expect.any(Object),
+      expect.objectContaining({ name: 'Magic Missile', level: 1 }),
       expect.objectContaining({ magicMissileDistribution: distribution, slotLevel })
     );
     expect(result.current.pendingMagicMissile).toBeNull();

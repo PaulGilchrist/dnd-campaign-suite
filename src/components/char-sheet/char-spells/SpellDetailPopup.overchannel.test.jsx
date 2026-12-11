@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 // Overchannel channel of SpellDetailPopup: checkbox eligibility, the live
 // necrotic-damage notice driven by the REAL damage table in overchannelHandler
 // (un-mocked on purpose — it is pure given the mocked runtime store), and the
@@ -141,9 +141,10 @@ describe('SpellDetailPopup - Overchannel', () => {
       expect(screen.queryByText('First use: no necrotic damage')).not.toBeInTheDocument();
     });
 
+    // Two cases cover both wiring dimensions the popup adds on top of the
+    // handler's unit-pinned table: level multiplication (2 dice × level 3)
+    // and prior-use increment (use #3 → 3 dice × level 1).
     it.each([
-      { level: 1, priorUses: 1, expectedUse: 'use #2', expectedDamage: '2d12' },
-      { level: 2, priorUses: 1, expectedUse: 'use #2', expectedDamage: '4d12' },
       { level: 3, priorUses: 1, expectedUse: 'use #2', expectedDamage: '6d12' },
       { level: 1, priorUses: 2, expectedUse: 'use #3', expectedDamage: '3d12' },
     ])('warns of $expectedDamage Necrotic self-damage at $expectedUse after $priorUses prior use(s) on a level $level slot', ({ level, priorUses, expectedUse, expectedDamage }) => {
@@ -161,10 +162,11 @@ describe('SpellDetailPopup - Overchannel', () => {
   });
 
   describe('cast payload', () => {
+    // Both directions of the mapping; the untick-to-false toggle mechanics
+    // are already pinned by the notice test (checkbox unchecked after 2 clicks).
     it.each([
       { label: 'unticked', clicks: 0, expectedOverchannel: false },
       { label: 'ticked', clicks: 1, expectedOverchannel: true },
-      { label: 'ticked then unticked', clicks: 2, expectedOverchannel: false },
     ])('passes overchannel:$expectedOverchannel in the spell and metaCtx when $label', ({ clicks, expectedOverchannel }) => {
       mockOverchannelUseCount(0);
       const onCast = renderPopup();

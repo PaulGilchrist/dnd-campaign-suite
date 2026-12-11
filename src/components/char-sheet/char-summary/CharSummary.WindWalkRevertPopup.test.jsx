@@ -1,10 +1,15 @@
+// @maintained-by-ai 2026-12-10
 // Wind Walk badge popup wiring (backlog 2026-11-30 run B): CharSummary's
-// ContextFeatureBadges press lane must route the {type:'popup'} that
-// pressWindWalkRevert RETURNS into the sheet popup host (spell-lane
-// setPopupHtml pattern via DiceRollContext) — previously the return value was
-// discarded and a mid-revert re-press produced zero on-sheet feedback.
-// These pins run the REAL windWalkService against a functional runtime mock so
-// the exact refusal/arm payloads (not fabricated shapes) are asserted.
+// badge-press lane must route the {type:'popup'} that pressWindWalkRevert
+// RETURNS into the sheet popup host (spell-lane setPopupHtml pattern via
+// DiceRollContext) — previously the return value was discarded and a
+// mid-revert re-press produced zero on-sheet feedback. The press mechanics
+// themselves (anchor arm, clock bytes, condition legs, log rows) are owned by
+// windWalkService.test.js; this file pins ONLY the component wiring: both
+// popup return paths (refusal + arm) reach the host, the refused press adds
+// no duplicate log row or re-arm write, and no anchor renders no badge.
+// These pins run the REAL windWalkService against a functional runtime mock
+// so the exact refusal/arm payloads (not fabricated shapes) are asserted.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
@@ -155,7 +160,7 @@ beforeEach(() => {
 });
 
 describe('CharSummary — Wind Walk badge revert popup wiring', () => {
-    it('mid-revert re-press renders the refusal payload the service returns on the sheet popup host', () => {
+    it('mid-revert re-press: the refusal payload reaches the sheet popup host, with exactly ONE refusal row and no re-arm write', () => {
         useFunctionalStore({ 'Thorin.windWalkForm': makeAnchor({ phase: 'reverting', direction: 'to_normal' }) });
         const setPopupHtml = vi.fn();
         const badge = renderWithPopupHost(setPopupHtml);
@@ -163,22 +168,16 @@ describe('CharSummary — Wind Walk badge revert popup wiring', () => {
 
         fireEvent.click(badge);
 
+        // The wiring-unique pin: the service's refusal popup is NOT discarded
+        // but rendered on the sheet popup host.
         expect(setPopupHtml).toHaveBeenCalledTimes(1);
         expect(setPopupHtml).toHaveBeenCalledWith({
             type: 'automation_info',
             name: 'Wind Walk',
             description: expect.stringContaining('Nothing spent.'),
         });
-        expect(setPopupHtml.mock.calls[0][0].description).toContain('already underway');
-    });
-
-    it('a refused re-press still writes exactly ONE wind_walk_refused log row (wiring adds no duplicate)', () => {
-        useFunctionalStore({ 'Thorin.windWalkForm': makeAnchor({ phase: 'reverting', direction: 'to_cloud' }) });
-        const setPopupHtml = vi.fn();
-        const badge = renderWithPopupHost(setPopupHtml);
-
-        fireEvent.click(badge);
-
+        // The press logged the refusal exactly once (the wiring adds no
+        // duplicate row) and wrote nothing to the target bucket.
         const rows = refusalRows();
         expect(rows).toHaveLength(1);
         expect(rows[0][1]).toEqual(expect.objectContaining({
@@ -187,50 +186,40 @@ describe('CharSummary — Wind Walk badge revert popup wiring', () => {
             reason: 'revert_already_in_progress',
             characterName: 'Thorin',
         }));
-        // No re-arm: the refusal arm wrote nothing to the target bucket.
         expect(setRuntimeObject).not.toHaveBeenCalled();
     });
 
-    it('press while gaseous (NOT mid-revert): arms the revert machine and shows the arm popup, no refusal row', () => {
-        const stores = useFunctionalStore({
+    it('press while gaseous: the arm-success popup rides the same wiring on the revert-affordance badge', () => {
+        useFunctionalStore({
             'Thorin.windWalkForm': makeAnchor(),
             'campaign.targetEffects': [],
             'Thorin.activeConditions': [],
         });
         const setPopupHtml = vi.fn();
         const badge = renderWithPopupHost(setPopupHtml);
+        expect(badge).toHaveTextContent('Wind Walk — Revert (1 min)');
 
         fireEvent.click(badge);
 
-        // Anchor armed exactly as before the wiring (reverting / to_normal).
-        expect(stores['Thorin.windWalkForm'].phase).toBe('reverting');
-        expect(stores['Thorin.windWalkForm'].direction).toBe('to_normal');
-        // The popup shown is the ARM success copy, never a refusal.
+        // Arm-path return ALSO rides the popup wiring (never a refusal copy);
+        // the anchor/clock/log mechanics it triggers are pinned in
+        // windWalkService.test.js, so only the host routing is asserted here.
         expect(setPopupHtml).toHaveBeenCalledTimes(1);
         expect(setPopupHtml).toHaveBeenCalledWith({
             type: 'automation_info',
             name: 'Wind Walk',
             description: expect.stringContaining('begins the 1-minute transformation'),
         });
-        expect(setPopupHtml.mock.calls[0][0].description).not.toContain('refused');
-        expect(refusalRows()).toHaveLength(0);
-        expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Wind Walk',
-            description: expect.stringContaining('begins to revert to its normal form'),
-        }));
     });
 
-    it('no popup host subscription needed when badge absent: no anchor renders no Wind Walk badge at all', () => {
+    it('no anchor: no Wind Walk badge renders at all', () => {
         useFunctionalStore({});
-        const setPopupHtml = vi.fn();
         render(
-            <DiceRollContext.Provider value={{ popupHtml: null, setPopupHtml, _isShared: false }}>
+            <DiceRollContext.Provider value={{ popupHtml: null, setPopupHtml: vi.fn(), _isShared: false }}>
                 <CharSummary playerStats={mockPlayerStats} campaignName={mockCampaignName} exhaustionLevel={0} />
             </DiceRollContext.Provider>
         );
 
         expect(screen.queryByRole('button', { name: /Wind Walk/ })).not.toBeInTheDocument();
-        expect(setPopupHtml).not.toHaveBeenCalled();
     });
 });

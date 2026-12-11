@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Psionic handler UNIT seam (CLA-271): useMetamagicHandler.handleConfirm payment
 // arithmetic only — metamagic-options SP spent once, the Psionic Sorcery payment
 // forwarded to prepareSpellCast (which owns slot skip), option/label application
 // (Psionic Sorcery appended), and logged spCost totals. Gate→confirm wiring and
 // gate psionicCost stamping live in useSpellMetamagicFlow.spellConfirm.test.js;
 // popup payload breadth in confirm-payloads.test.js.
+// The stamped-but-declined fold (a gate-stamped psionicCost > 0 ignored when
+// psionicActive is off — useMetamagicHandler.js:78) is pinned END-TO-END in
+// spellConfirm.test.js, the stronger version (real gate stamping + full chain);
+// the non-psionic rows here carry psionicCost 0, so it is NOT duplicated here.
 // Pinned against public/data/2024: Quickened Spell costs 2 SP (classes.json);
 // Detect Thoughts is level 2 on the Aberrant Mind psionic list ⇒ psionicCost 2.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

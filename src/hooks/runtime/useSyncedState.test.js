@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Canonical home for the useSyncedState HOOK contract — the preferred read/write
 // hook of the server-first architecture (AGENTS.md). Covers the hook's own
-// behaviour: defaultValue resolution vs store.has(), the local write path
-// (store update + re-render + POST to server), functional updaters against the
-// ref, external subscription, identity/re-render guards, unmount cleanup, and
-// prop switching. Deterministic: fetch is mocked, no timers, no app coupling.
+// behaviour: defaultValue resolution vs store.has() (incl. stored undefined),
+// the local write path (store update + re-render + POST to server), functional
+// updaters against the ref, the write-promise pass-through used to serialize
+// follow-up writes, external subscription, identity/re-render guards, unmount
+// cleanup, and prop switching. Deterministic: fetch is mocked, no timers, no
+// app coupling.
 // Scope split: raw store API (get/setRuntimeValue/seed/clear, campaign-level URL
 // routing, valuesEqual store guards) lives in useRuntimeState.core.test.js;
 // setRuntimeObject in useRuntimeState.setRuntimeObject.test.js; the useRuntimeValue
@@ -38,7 +40,7 @@ describe('useSyncedState', () => {
   });
 
   describe('initialization', () => {
-    it('uses defaultValue only when the store lacks the key; any stored value (incl. null, 0, empty structures) wins', () => {
+    it('uses defaultValue only when the store lacks the key; any stored value (incl. undefined, null, 0, empty structures) wins', () => {
       seedTrackedResources('test-char', {
         nullVal: null,
         hp: 0,
@@ -55,7 +57,8 @@ describe('useSyncedState', () => {
       );
       expect(unset.current).toEqual([20, expect.any(Function)]);
 
-      // Stored falsy/complex values are NOT replaced by defaultValue.
+      // Stored falsy/complex values are NOT replaced by defaultValue — a
+      // presence check (store.has), not a truthiness or ?? fallback.
       const cases = [
         ['nullVal', 'default'],
         ['hp', 20],
@@ -75,6 +78,10 @@ describe('useSyncedState', () => {
       }
     });
 
+    // seedTrackedResources cannot express a stored undefined (its change guard
+    // treats absent == undefined), so seed the store directly. The hook must
+    // still see the key as PRESENT (store.has) and return undefined, not the
+    // defaultValue.
     it('returns a stored undefined as a present value instead of defaultValue', () => {
       getStore('test-char').set('value', undefined);
       const { result } = renderHook(() =>
@@ -145,6 +152,26 @@ describe('useSyncedState', () => {
       });
       expect(result.current[0]).toBe(42);
       expect(getRuntimeValue('test-char', 'hp')).toBe(42);
+    });
+
+    it('returns the server write promise for campaign-key writes so callers can serialize a follow-up write behind it', async () => {
+      // Contract (improve 2026-11-20, MusicPlayer evict order): campaign-key
+      // writes hand back setRuntimeValue's POST promise so a second write to
+      // the same key can await the first. Character-bucket lanes return
+      // undefined (documented in useSyncedState.js).
+      seedTrackedResources('campaign', { music: { mood: 'calm' } });
+      const { result } = renderHook(() =>
+        useSyncedState('campaign', 'music', null, 'test-campaign'),
+      );
+
+      let posted;
+      await act(async () => {
+        posted = result.current[1]({ mood: 'battle' });
+      });
+      expect(posted).toBeInstanceOf(Promise);
+      await posted;
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch.mock.calls[0][0]).toBe('/api/campaigns/test-campaign/music');
     });
 
     it('does not re-render when setValue sets the same value (identity guard)', async () => {

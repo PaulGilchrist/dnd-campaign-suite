@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-10
 // MA-1451: Shadow "Draining Swipe" Strength-drain rider — the fix that made
 // the promised numeric drain LAND (was FAIL(a) zero-state, §942: zero producers
 // AND zero consumers app-wide). Locks: (1) shadow.actions[0] authors the
@@ -8,7 +8,8 @@
 // numeric abilityDrain payload that lane's shape cannot express); (2) on every
 // resolved hit the consumer rolls the die, registers the ability_score_drain te
 // ledger {baseScore, drained, score}, logs the roll + the grant, and never
-// touches HP via the drain itself; (3) cumulative accumulation across hits
+// touches HP via the drain itself — an unresolvable base score pays an honest
+// refusal advisory, NEVER a fabricated ledger; (3) cumulative accumulation across hits
 // without re-fetching the statblock; (4) the RAW death clause clamps lethal
 // via the canonical applyDamageToTarget choke point (MA-0352 twin); (5) no
 // addExpiration clock — W22=A (owner ruling 2026-11-30): indeterminate RAW
@@ -20,7 +21,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
-    rollExpression: vi.fn((formula) => formula === '1d4' ? { rolls: [3], total: 3 } : { rolls: [5], total: 7 }),
+    // The only die rolled on this lane is the 1d4 drain; any other formula is
+    // an unexpected call and must fail the test honestly (null), not mask it.
+    rollExpression: vi.fn((formula) => formula === '1d4' ? { rolls: [3], total: 3 } : null),
     rollExpressionDoubled: vi.fn(),
     parseConstant: vi.fn(),
     formatDamageFormula: vi.fn((formula) => formula),
@@ -188,6 +191,20 @@ describe('MA-1451 Shadow Draining Swipe ability_score_drain producer', () => {
             'Shadow 1',
             { ability: 'str', baseScore: 11, drained: 7, score: 4, duration: 'until_cured' },
         );
+    });
+
+    it('REFUSAL: an unresolvable base score pays no ledger — honest advisory, primary leg untouched, no fabricating a score', async () => {
+        // Statblock without a str entry: the drain rolls, then refuses — the
+        // "never fabricated" contract (resolveDrainBaseScore → null).
+        getMonsterData.mockResolvedValue({ name: 'Bandit', ability_scores: { dex: 12, con: 12 } });
+
+        await resolveHit();
+
+        expect(registerTargetEffect).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1); // necrotic leg only
+        const refusal = logEntries().find(e => e.automationType === 'ability_drain_refused');
+        expect(refusal.description).toContain('not resolvable');
+        expect(logEntries().some(e => e.condition === 'Strength Drain')).toBe(false);
     });
 
     it('DEATH CLAUSE: score reaching 0 clamps lethal via applyDamageToTarget + logs ability_drain_lethal', async () => {

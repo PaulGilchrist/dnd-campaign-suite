@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Unit contract for the `<kind>-list` frame merge (improve 2026-12-07
 // drafts-approve-payload-adoption) — the ONE adoption path every mounted
 // planner view and the Drafts panel runs. Producer-bug frames (missing
@@ -11,18 +12,21 @@ const byId = { idOf: r => r.id };
 describe('applyListFrame', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('created appends a new row, replace-in-place keeps order', () => {
+  it('upsert merges row mutations: created appends, updated replaces in place, renamed adopts at the old position, self-echo reuses the array', () => {
     const rows = [{ name: 'a' }, { name: 'b' }];
+    // created: new row lands at the end
     expect(applyListFrame(rows, { action: 'created', id: 'c', row: { name: 'c' } }, byName))
       .toEqual([{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+    // updated: in-place replace keeps order and never duplicates
     expect(applyListFrame(rows, { action: 'updated', id: 'a', row: { name: 'a', size: 'city' } }, byName))
       .toEqual([{ name: 'a', size: 'city' }, { name: 'b' }]);
-  });
-
-  it('upsert matching the incoming row identity never duplicates', () => {
-    const rows = [{ name: 'a' }];
-    expect(applyListFrame(rows, { action: 'updated', id: 'a', row: { name: 'a', v: 2 } }, byName))
-      .toEqual([{ name: 'a', v: 2 }]);
+    // renamed: the OLD identity is replaced by the incoming row
+    expect(applyListFrame(rows, { action: 'renamed', id: 'a', row: { name: 'z' } }, byName))
+      .toEqual([{ name: 'z' }, { name: 'b' }]);
+    // self-echoed frame (same row reference) returns the SAME array — no pointless re-render
+    const row = { name: 'a' };
+    const echoed = [row];
+    expect(applyListFrame(echoed, { action: 'updated', id: 'a', row }, byName)).toBe(echoed);
   });
 
   it('deleted retires by id', () => {
@@ -33,12 +37,6 @@ describe('applyListFrame', () => {
   it('replaced adopts the whole rows payload', () => {
     expect(applyListFrame([{ name: 'a' }], { action: 'replaced', rows: [{ id: 'x' }, { id: 'y' }] }, byId))
       .toEqual([{ id: 'x' }, { id: 'y' }]);
-  });
-
-  it('renamed swaps the OLD identity for the incoming row', () => {
-    const rows = [{ name: 'a' }, { name: 'b' }];
-    expect(applyListFrame(rows, { action: 'renamed', id: 'a', row: { name: 'z' } }, byName))
-      .toEqual([{ name: 'z' }, { name: 'b' }]);
   });
 
   it('row-set-neutral actions pass through untouched', () => {
@@ -53,12 +51,6 @@ describe('applyListFrame', () => {
     expect(applyListFrame(rows, { action: 'deleted' }, byName)).toBe(rows);
     expect(applyListFrame(rows, { action: 'replaced' }, byName)).toBe(rows);
     expect(spy).toHaveBeenCalledTimes(3);
-  });
-
-  it('an identical row reference returns the SAME array (no pointless re-render)', () => {
-    const row = { name: 'a' };
-    const rows = [row];
-    expect(applyListFrame(rows, { action: 'updated', id: 'a', row }, byName)).toBe(rows);
   });
 });
 

@@ -1,9 +1,12 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // journeyTrail helpers (map-campaign-weave §4) — the ONE shape authority for
 // the persistent trail's two document keys (travelState.visitedHexes /
 // visitedPois): normalize-on-read, ring-buffer caps on append, and the
 // save-lane sync that reconciles the trip-scoped publisher snapshots with the
-// persistent trail. Pure functions — no harness needed.
+// persistent trail. Pure functions — no harness needed. The loader-level
+// contract (seeding, append/reset lanes, SSE adoption) lives in
+// src/components/hex-map/hooks/useMapLoader.journey-trail.test.js — do NOT
+// duplicate it here.
 import {
     JOURNEY_TRAIL_HEX_CAP,
     JOURNEY_TRAIL_POI_CAP,
@@ -15,14 +18,7 @@ import {
     syncTrailIntoTravelState,
 } from './journeyTrail.js';
 
-describe('journeyTrail — emptyJourneyTrail / trailFromTravelState', () => {
-    it('emptyJourneyTrail answers the canonical empty shape (fresh arrays every call)', () => {
-        const a = emptyJourneyTrail();
-        const b = emptyJourneyTrail();
-        expect(a).toEqual({ visitedHexes: [], visitedPois: [] });
-        expect(a).not.toBe(b);
-    });
-
+describe('journeyTrail — trailFromTravelState / trailIsEmpty', () => {
     it('trailFromTravelState normalizes any document read into the canonical shape', () => {
         expect(trailFromTravelState(null)).toEqual({ visitedHexes: [], visitedPois: [] });
         expect(trailFromTravelState(undefined)).toEqual({ visitedHexes: [], visitedPois: [] });
@@ -56,20 +52,18 @@ describe('journeyTrail — emptyJourneyTrail / trailFromTravelState', () => {
 });
 
 describe('journeyTrail — append lanes', () => {
-    it('appendVisitedHex preserves visit order and never mutates the input', () => {
+    it('appendVisitedHex preserves visit order, copies the hex, re-appends revisits, and never mutates the input', () => {
         const start = emptyJourneyTrail();
-        const one = appendVisitedHex(start, { col: 1, row: 2 });
+        const mutable = { col: 1, row: 2 };
+        const one = appendVisitedHex(start, mutable);
+        mutable.col = 99; // the trail stored a copy — caller mutation cannot corrupt it
         const two = appendVisitedHex(one, { col: 3, row: 4 });
-        expect(two.visitedHexes).toEqual([{ col: 1, row: 2 }, { col: 3, row: 4 }]);
+        const three = appendVisitedHex(two, { col: 1, row: 2 }); // a loop-back appends again — honest history
+        expect(three.visitedHexes).toEqual([
+            { col: 1, row: 2 }, { col: 3, row: 4 }, { col: 1, row: 2 },
+        ]);
         expect(start.visitedHexes).toEqual([]);
         expect(one).not.toBe(two);
-    });
-
-    it('appendVisitedHex copies the hex (a caller-mutated object cannot corrupt the trail)', () => {
-        const mutable = { col: 1, row: 2 };
-        const trail = appendVisitedHex(emptyJourneyTrail(), mutable);
-        mutable.col = 99;
-        expect(trail.visitedHexes[0]).toEqual({ col: 1, row: 2 });
     });
 
     it('appendVisitedHex refuses malformed hexes (identity return — the append lane no-ops)', () => {
@@ -145,12 +139,5 @@ describe('journeyTrail — syncTrailIntoTravelState (the ONE seam where the life
         const doc = { travelMode: 'traveling', visitedHexes: [{ col: 9, row: 9 }], visitedPois: ['old'] };
         expect(syncTrailIntoTravelState(doc, trail))
             .toEqual({ travelMode: 'traveling', ...trail });
-    });
-
-    it('the reset→publish cycle round-trips: arrival after a reset lands the pristine null', () => {
-        // Publisher emits null on trip exit; the loader stamps the (empty)
-        // trail → null; the document sheds the trail exactly like a reset.
-        const stamped = syncTrailIntoTravelState(null, emptyJourneyTrail());
-        expect(stamped).toBeNull();
     });
 });

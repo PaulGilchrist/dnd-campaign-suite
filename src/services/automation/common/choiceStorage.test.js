@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // choiceStorage.js is a thin, stable wrapper: key mangling plus delegation to the
 // in-memory runtime store (fetch is inert in tests via src/test/setup.js).
-// This suite pins that public contract and should need no churn as the app changes.
+// This suite pins the public contract — round-trip fidelity, key isolation, and
+// campaign routing of writes — and should need no churn as the app changes.
+// NOTE: the PATCH wire lane and 404-fallback behavior belong to useRuntimeState
+// (pinned in hooks/runtime/useRuntimeState.charBucketWrites.test.js); only the
+// resolved campaign URL is asserted here.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { clearRuntimeState } from '../../../hooks/runtime/useRuntimeState.js';
 import { getChosenRuntimeValue, setChosenRuntimeValue } from './choiceStorage.js';
@@ -28,26 +32,24 @@ afterEach(() => {
 });
 
 describe('getChosenRuntimeValue / setChosenRuntimeValue', () => {
-    it('stores and retrieves various value types including falsy values', () => {
+    it('round-trips stored values including falsy ones', () => {
         const stats = makePlayerStats();
+        const cases = [
+            ['string', 'Fire'],
+            ['boolean false', false],
+            ['zero', 0],
+            ['empty string', ''],
+            ['null', null],
+            ['object', { key: 'val' }],
+        ];
 
-        setChosenRuntimeValue(stats, 'Number', 42, 'num');
-        setChosenRuntimeValue(stats, 'BooleanTrue', true, 'bool');
-        setChosenRuntimeValue(stats, 'BooleanFalse', false, 'disabled');
-        setChosenRuntimeValue(stats, 'Zero', 0, 'zero');
-        setChosenRuntimeValue(stats, 'EmptyString', '', 'empty');
-        setChosenRuntimeValue(stats, 'Null', null, 'field');
-        setChosenRuntimeValue(stats, 'Array', ['a', 'b'], 'arr');
-        setChosenRuntimeValue(stats, 'Object', { key: 'val' }, 'obj');
-
-        expect(getChosenRuntimeValue(stats, 'Number', 'num')).toBe(42);
-        expect(getChosenRuntimeValue(stats, 'BooleanTrue', 'bool')).toBe(true);
-        expect(getChosenRuntimeValue(stats, 'BooleanFalse', 'disabled')).toBe(false);
-        expect(getChosenRuntimeValue(stats, 'Zero', 'zero')).toBe(0);
-        expect(getChosenRuntimeValue(stats, 'EmptyString', 'empty')).toBe('');
-        expect(getChosenRuntimeValue(stats, 'Null', 'field')).toBeNull();
-        expect(getChosenRuntimeValue(stats, 'Array', 'arr')).toEqual(['a', 'b']);
-        expect(getChosenRuntimeValue(stats, 'Object', 'obj')).toEqual({ key: 'val' });
+        for (const [label, value] of cases) {
+            setChosenRuntimeValue(stats, 'Round Trip', value, label);
+        }
+        for (const [label, value] of cases) {
+            const got = getChosenRuntimeValue(stats, 'Round Trip', label);
+            expect(got, `round-trip of ${label}`).toEqual(value);
+        }
     });
 
     it('isolates values by feature name, suffix, and player', () => {
@@ -83,31 +85,18 @@ describe('getChosenRuntimeValue / setChosenRuntimeValue', () => {
         expect(getChosenRuntimeValue(stats, 'Never Set', 'chosenType')).toBeNull();
     });
 
-    it('posts writes to playerStats.campaignName by default', () => {
+    it('routes each write to the resolved campaign — stats default or explicit override', () => {
         const stats = makePlayerStats();
         const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true });
 
         setChosenRuntimeValue(stats, 'Fire Shield', 'Fire', 'chosenType');
+        setChosenRuntimeValue(stats, 'Ice Shield', 'Cold', 'chosenType', 'OverrideCampaign');
 
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-        const [url, options] = fetchSpy.mock.calls[0];
-        expect(url).toContain('/api/campaigns/TestCampaign/alice');
-        // Char-bucket commits ride the scoped PATCH field-merge lane
-        // (bug-two-tab-char-bucket-post-reverts-acked-field-edit).
-        expect(options.method).toBe('PATCH');
-        expect(getChosenRuntimeValue(stats, 'Fire Shield', 'chosenType')).toBe('Fire');
-    });
-
-    it('routes writes to a campaignName override instead of playerStats.campaignName', () => {
-        const stats = makePlayerStats();
-        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true });
-
-        setChosenRuntimeValue(stats, 'Fire Shield', 'Fire', 'chosenType', 'OverrideCampaign');
-
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-        const [url] = fetchSpy.mock.calls[0];
-        expect(url).toContain('/api/campaigns/OverrideCampaign/alice');
-        expect(url).not.toContain('TestCampaign');
-        expect(getChosenRuntimeValue(stats, 'Fire Shield', 'chosenType', 'OverrideCampaign')).toBe('Fire');
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        const [defaultUrl] = fetchSpy.mock.calls[0];
+        const [overrideUrl] = fetchSpy.mock.calls[1];
+        expect(defaultUrl).toContain('/api/campaigns/TestCampaign/alice');
+        expect(overrideUrl).toContain('/api/campaigns/OverrideCampaign/alice');
+        expect(overrideUrl).not.toContain('TestCampaign');
     });
 });

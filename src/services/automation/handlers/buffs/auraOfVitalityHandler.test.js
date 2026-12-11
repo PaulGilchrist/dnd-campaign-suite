@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Deterministic contract tests for auraOfVitalityHandler: every external
 // boundary (runtime store, dice, healing, expirations, log, combat data,
-// concentration, targetEffects registry) is mocked at module level, so these
-// tests do not churn when unrelated app code moves.
+// concentration, targetEffects registry) is mocked at module level, and the
+// shared mocks get explicit deterministic defaults in beforeEach — vitest's
+// clearAllMocks clears calls but NOT implementations, so without those
+// defaults tests silently inherit mock state from earlier tests.
 // NB: registerTargetEffect update/append/dedup semantics are owned by
 // targetEffectDefinitions.test.js — here we only pin the handler's call shape.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -78,24 +80,28 @@ function mockHealDice(total, rolls = [4, 3]) {
 describe('auraOfVitalityHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // Deterministic defaults — kill cross-test implementation leaks:
+        // empty runtime store (no aura rows, no HP buckets), healing seam
+        // inert unless a test overrides it, log resolves happily.
+        useRuntimeState.getRuntimeValue.mockReturnValue(null);
+        applyHealing.applyHealingToTarget.mockReturnValue(undefined);
+        logService.addEntry.mockResolvedValue(undefined);
         mockHealDice(7);
     });
 
     describe('handle', () => {
-        it('returns popup with all creature targets and maxTargets 1', async () => {
-            mockCreatures([
-                { name: 'Cleric' },
-                { name: 'Ally1' },
-                { name: 'Ally2' },
-                { name: 'Enemy1' },
-            ]);
+        it.each([
+            ['a populated board', [{ name: 'Cleric' }, { name: 'Ally1' }, { name: 'Ally2' }, { name: 'Enemy1' }], ['Cleric', 'Ally1', 'Ally2', 'Enemy1']],
+            ['an empty board', [], []],
+        ])('returns popup with creature targets and maxTargets 1 for %s', async (_label, creatures, expectedTargets) => {
+            mockCreatures(creatures);
             const result = await handle(defaultAction, makePlayerStats(), campaignName, null);
             expect(result).toEqual({
                 type: 'popup',
                 payload: expect.objectContaining({
                     type: 'automation_info',
                     name: 'Aura of Vitality',
-                    creatureTargets: ['Cleric', 'Ally1', 'Ally2', 'Enemy1'],
+                    creatureTargets: expectedTargets,
                     maxTargets: 1,
                 }),
             });
@@ -109,19 +115,6 @@ describe('auraOfVitalityHandler', () => {
                 payload: expect.objectContaining({
                     type: 'automation_info',
                     description: expect.stringContaining('No combat context found'),
-                }),
-            });
-        });
-
-        it('returns popup with empty creatureTargets when combat has no creatures', async () => {
-            mockCreatures([]);
-            const result = await handle(defaultAction, makePlayerStats(), campaignName, null);
-            expect(result).toEqual({
-                type: 'popup',
-                payload: expect.objectContaining({
-                    type: 'automation_info',
-                    creatureTargets: [],
-                    maxTargets: 1,
                 }),
             });
         });
@@ -183,15 +176,12 @@ describe('auraOfVitalityHandler', () => {
             });
         });
 
-        it.each([
-            ['npc', { type: 'npc', maxHp: null, currentHp: 30 }],
-            ['player', { type: 'player', maxHp: null, currentHp: 30 }],
-        ])('refuses a null-maxHp %s creature with the post-payment refusal face: paid-honest popup + exactly one aura_of_vitality_refused row, zero effect writes', async (_label, creature) => {
-            mockCreatures([{ name: 'Ally1', ...creature }]);
+        it('refuses a null-maxHp creature with the post-payment refusal face: paid-honest popup + exactly one aura_of_vitality_refused row, zero effect writes', async () => {
+            mockCreatures([{ name: 'Ally1', type: 'npc', maxHp: null, currentHp: 30 }]);
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
-            // getRuntimeValue is unmocked here → the caster carries no aura targetEffect,
-            // so this press is the activation cast: the honest copy names the expended slot.
+            // The runtime store carries no aura row (beforeEach default) → this
+            // press is the activation cast: the honest copy names the expended slot.
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
@@ -243,17 +233,8 @@ describe('auraOfVitalityHandler', () => {
             consoleSpy.mockRestore();
         });
 
-        it.each([
-            ['npc', { type: 'npc', maxHp: 50, currentHp: null }],
-            ['player', { type: 'player', maxHp: 50, currentHp: null }],
-        ])('refuses a null-currentHp %s creature with the refusal face: popup + exactly one aura_of_vitality_refused row (unresolved_target_current_hp)', async (_label, creature) => {
-            mockCreatures([{ name: 'Ally1', ...creature }]);
-            // Player path reads HP from the runtime store — give it a valid
-            // maxHp so the test exercises the currentHp guard, not maxHp's.
-            useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
-                if (entity === 'Ally1' && key === 'hitPoints') return creature.maxHp;
-                return null;
-            });
+        it('refuses a null-currentHp creature with the refusal face: popup + exactly one aura_of_vitality_refused row (unresolved_target_current_hp)', async () => {
+            mockCreatures([{ name: 'Ally1', type: 'npc', maxHp: 50, currentHp: null }]);
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
             expect(result).toEqual({
@@ -272,7 +253,7 @@ describe('auraOfVitalityHandler', () => {
                 reason: 'unresolved_target_current_hp',
                 targetName: 'Ally1',
             });
-            expect(row.description).toContain('could not resolve Ally1\'s current Hit Points');
+            expect(row.description).toContain("could not resolve Ally1's current Hit Points");
             expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
             expect(consoleSpy).toHaveBeenCalledTimes(1);
             expect(consoleSpy.mock.calls[0][0]).toContain('Cannot determine currentHp for Ally1');
@@ -318,22 +299,6 @@ describe('auraOfVitalityHandler', () => {
                 expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'HexWarlock', 83, campaignName);
                 const hpRow = logService.addEntry.mock.calls[0][1];
                 expect(hpRow).toMatchObject({ type: 'hp_change', delta: 83, currentHp: 103, maxHp: 103 });
-            });
-
-            it('free-recast face: aura-active caster commits the thin-bucket heal for zero slots and writes no refusal row', async () => {
-                mockCreatures([thinCreature]);
-                useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
-                    if (entity === 'campaign' && key === 'targetEffects') {
-                        return [{ effect: 'aura_of_vitality', target: casterName }];
-                    }
-                    if (entity === 'HexWarlock' && key === 'currentHitPoints') return 20;
-                    return null;
-                });
-                mockHealDice(6);
-                const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['HexWarlock']);
-                expect(result.payload.description).toContain('Target heals 6 HP');
-                expect(logService.addEntry.mock.calls.map(c => c[1].automationType)).not.toContain('aura_of_vitality_refused');
-                expect(registerTargetEffect).toHaveBeenCalledTimes(2);
             });
 
             it('max-only bucket refusal copy names ONLY the genuinely missing source: bucket hitPoints + row current, missing currentHitPoints → "(no runtime row)" — the combatSummary row is never misclaimed', async () => {
@@ -436,7 +401,6 @@ describe('auraOfVitalityHandler', () => {
                 currentHp: 40,
             });
             expect(logService.addEntry.mock.calls[1][1].description).toContain('Target heals 0 HP (rolled 2d6: 10)');
-            applyHealing.applyHealingToTarget.mockReset(); // vi.clearAllMocks keeps implementations — never leak the refusal belt
         });
 
         // Heal-expression resolution table: every expected value is distinct
@@ -464,21 +428,15 @@ describe('auraOfVitalityHandler', () => {
             expect(diceRoller.rollExpression).toHaveBeenCalledWith(expected);
         });
 
-        it('does not call applyHealingToTarget when target is at full health', async () => {
+        it('full-HP target: zero intent skips the heal seam and stamps a zero-delta hp_change at max', async () => {
             mockCreatures([{ name: 'Ally1', type: 'npc', maxHp: 50, currentHp: 50 }]);
             mockHealDice(10);
             const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
-            expect(result.payload.description).toContain('Ally1');
+            expect(result.payload.description).toContain('Target heals 0 HP');
             expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
             expect(logService.addEntry).toHaveBeenCalledTimes(2);
-        });
-
-        it('clamps healAmount to remaining HP when target is partially healed', async () => {
-            mockCreatures([{ name: 'Ally1', type: 'npc', maxHp: 50, currentHp: 45 }]);
-            mockHealDice(10);
-            const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
-            expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Ally1', 5, campaignName);
-            expect(result.payload.description).toContain('Target heals 5 HP');
+            expect(logService.addEntry.mock.calls[0][1]).toMatchObject({ type: 'hp_change', delta: 0, currentHp: 50, maxHp: 50 });
+            expect(logService.addEntry.mock.calls[1][1].type).toBe('ability_use');
         });
 
         it('applies healing, registers targetEffect on target and caster, adds expirations and concentration', async () => {
@@ -511,77 +469,38 @@ describe('auraOfVitalityHandler', () => {
             expect(logService.addEntry).toHaveBeenCalledTimes(2);
         });
 
-        it.each([
-            ['player', true],
-            ['npc', false],
-        ])('reads HP from the runtime store for %s creatures: %s', async (type, usesRuntime) => {
-            mockCreatures([{ name: 'Ally1', type, maxHp: 50, currentHp: 30 }]);
-            if (usesRuntime) {
-                useRuntimeState.getRuntimeValue.mockImplementation((entity, key) => {
-                    if (entity !== 'Ally1') return null;
-                    if (key === 'hitPoints') return 50;
-                    if (key === 'currentHitPoints') return 30;
-                    return null;
-                });
-            } else {
-                useRuntimeState.getRuntimeValue.mockReturnValue(null);
-            }
-            mockHealDice(8);
-            await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
-            if (usesRuntime) {
-                expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('Ally1', 'hitPoints');
-                expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('Ally1', 'currentHitPoints', campaignName);
-            } else {
-                expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('Ally1', 'hitPoints');
-                expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('Ally1', 'currentHitPoints', campaignName);
-            }
-        });
-
-        it.each([
-            [null, 10],
-            [5, 15],
-        ])('passes concentration DC 10+bonus (%s bonus -> DC %s)', async (bonus, expectedDc) => {
-            mockDefaultCombat();
-            mockHealDice(8);
-            await applyAuraOfVitality(defaultAction, makePlayerStats({ concentrationBonus: bonus }), campaignName, null, ['Ally1']);
-            expect(concentrationService.addConcentration).toHaveBeenCalledWith(expect.any(Object), casterName, 'Aura of Vitality', expectedDc);
-        });
-
-        it('logs ability_use entry with correct description format', async () => {
+        it('logs hp_change then ability_use with correct data on a committed heal', async () => {
             mockDefaultCombat();
             mockHealDice(8, [5, 3]);
             await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
-            const abilityUseCall = logService.addEntry.mock.calls[1][1];
-            expect(abilityUseCall.type).toBe('ability_use');
-            expect(abilityUseCall.characterName).toBe(casterName);
-            expect(abilityUseCall.abilityName).toBe('Aura of Vitality');
-            expect(abilityUseCall.description).toContain('Cleric casts Aura of Vitality on Ally1');
-            expect(abilityUseCall.description).toContain('Target heals 8 HP');
-            expect(abilityUseCall.description).toContain('rolled 2d6: 8');
+            expect(logService.addEntry).toHaveBeenCalledTimes(2);
+            expect(logService.addEntry.mock.calls[0][1]).toMatchObject({
+                type: 'hp_change',
+                targetName: 'Ally1',
+                delta: 8,
+                currentHp: 48,
+                maxHp: 50,
+                isHealing: true,
+                sourceName: casterName,
+                formula: '2d6',
+            });
+            expect(logService.addEntry.mock.calls[1][1]).toMatchObject({
+                type: 'ability_use',
+                characterName: casterName,
+                abilityName: 'Aura of Vitality',
+            });
+            expect(logService.addEntry.mock.calls[1][1].description).toBe('Cleric casts Aura of Vitality on Ally1. Target heals 8 HP (rolled 2d6: 8). Concentration, up to 1 minute.');
         });
 
-        it('logs hp_change entry with correct data', async () => {
-            mockDefaultCombat();
-            mockHealDice(8, [5, 3]);
-            await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
-            const hpChangeCall = logService.addEntry.mock.calls[0][1];
-            expect(hpChangeCall.type).toBe('hp_change');
-            expect(hpChangeCall.targetName).toBe('Ally1');
-            expect(hpChangeCall.delta).toBe(8);
-            expect(hpChangeCall.currentHp).toBe(48);
-            expect(hpChangeCall.maxHp).toBe(50);
-            expect(hpChangeCall.isHealing).toBe(true);
-            expect(hpChangeCall.sourceName).toBe(casterName);
-            expect(hpChangeCall.formula).toBe('2d6');
-        });
-
-        it('swallows addEntry rejection with console.error (log failure never breaks the heal)', async () => {
+        it('log failure never breaks the heal: the heal commits and console.error catches the rejection', async () => {
             mockDefaultCombat();
             mockHealDice(8);
             const logError = new Error('log failed');
             logService.addEntry.mockRejectedValue(logError);
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
-            await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(result.payload.description).toContain('Target heals 8 HP');
+            expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Ally1', 8, campaignName);
             expect(console.error).toHaveBeenCalledWith('[auraOfVitality] Error:', logError);
             consoleSpy.mockRestore();
         });

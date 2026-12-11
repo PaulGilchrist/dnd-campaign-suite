@@ -1,24 +1,29 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
-// MA-1645: Vampire Nightbringer "Bite" attack-lane drain + regain CONSUMER
-// lane (handlePlainDamage). Row bytes, parseHitHpMaxReduce magnitude scope,
-// parseHitAttackerRecover grammar and buildHitConditionClause threading are
-// byte-pinned by the companion suite MonsterCardHelpers.ma1645-...test.js;
-// the hp_max_reduce drain core, ledger/clamp/registry/LR semantics and the
-// clauseless-row zero-state producer are owned by the MA-1489 suite +
-// hpMaxReduceService. This file locks only what the MA-1645 attack lane owns:
-// (1) equal_to:"secondary" drain consumes secondaryFinalDamage (NECROTIC),
-//     NEVER applyResult.finalDamage (PRIMARY Piercing — the honesty flag in
-//     the bug file: the plain byte-twin drains the WRONG pool);
+// @maintained-by-ai 2026-12-10
+// MA-1645: Vampire Nightbringer "Bite" attack-lane (handlePlainDamage) drain +
+// regain CONSUMER lane. Ownership map — do NOT re-litigate here: row bytes,
+// parseHitHpMaxReduce/parseHitAttackerRecover grammar and
+// buildHitConditionClause threading → MonsterCardHelpers.ma1645-...test.js;
+// the drain core, ledger accumulation, PC-victim shape, death clamp, registry
+// copy and clauseless-row zero state → the MA-1489 suite (+
+// handlePlainDamage.hitClause.test.js for the clauseless null) and
+// hpMaxReduceService; the SAVE-lane regain twin (full/half/zero/refused faces)
+// → saveProcessing.ma1639-vampire-bite-recover.test.js. This file locks only
+// what the MA-1645 attack lane owns:
+// (1) equal_to:"secondary" scope — drain AND regain consume
+//     secondaryFinalDamage (NECROTIC), NEVER applyResult.finalDamage (PRIMARY
+//     Piercing — the bug-file honesty flag: the plain byte-twin drains the
+//     WRONG pool); a zero secondary NEVER falls back to the primary (disk
+//     wording is canonical);
 // (2) hit_attacker_recover heals the ATTACKER the SAME RAW amount via the
 //     canonical applyHealingToTarget choke point (real service, fake cs —
 //     MA-1639 applySaveAttackerRecoverLeg mirror): cs currentHp + storage.set
 //     + recover log, full amount (disk RAW "equal to that amount", NOT half);
-// (3) accumulation: the te ledger {baseMax,reduced,max} sums across hits and
-//     the regain re-reads the attacker's raised currentHp;
-// (4) byte-inertia: the Specter equal_to:"damage" twin keeps consuming
-//     finalDamage with NO attacker heal; clauseless rows arm neither rider;
-// (5) a zero NECROTIC pool pays zero drain + zero regain, both logged honestly.
-// MA-1489/MA-1451 byte-twin mocking.
+// (3) byte-inertia — the Specter equal_to:"damage" twin drains finalDamage
+//     and heals NOBODY (attacker present in cs): the regain rider arms ONLY
+//     on its structured hit_attacker_recover key;
+// (4) the refused lane — an unresolvable attacker HP pool pays the honest
+//     hit_attacker_recover_refused advisory: no success log, no crash
+//     (result.actualHeal is never read on null), drain leg unaffected.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -178,57 +183,49 @@ describe('MA-1645 Nightbringer Bite attack-lane drain + regain', () => {
         expect(recover.description).toContain('100 → 109');
     });
 
-    it('NECROTIC-EQUAL HONESTY: drain amount never reads applyResult.finalDamage on secondary-scoped rows', async () => {
-        // Primary reduced (resistance) to 2 while NECROTIC pays full 9 — the drain MUST follow the 9.
-        const { victim } = await resolveHit({ primary: 6, secondary: 9, primaryFinal: 2 });
-        expect(victim.maxHp).toBe(990);
-    });
-
-    it('ACCUMULATE: standing ledger + second hit — max drops another 16, attacker climbs 109 → 125', async () => {
-        const standing = { target: VICTIM, effect: 'hp_max_reduce', baseMax: 999, reduced: 9, max: 990, source: ATTACKER, duration: 'until_cured' };
-        getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [standing] : null));
-        const cs = freshCs();
-        cs.creatures.find(c => c.name === ATTACKER).currentHp = 109;
-        cs.creatures.find(c => c.name === VICTIM).currentHp = 984;
-        cs.creatures.find(c => c.name === VICTIM).maxHp = 990;
-
-        const { victim, attacker } = await resolveHit({ cs, primary: 5, secondary: 16 });
-
-        expect(victim.maxHp).toBe(974);
-        expect(victim.currentHp).toBe(974);
-        expect(registerTargetEffect).toHaveBeenCalledWith(
-            'test-campaign',
-            VICTIM,
-            'hp_max_reduce',
-            ATTACKER,
-            { baseMax: 999, reduced: 25, max: 974, duration: 'until_cured' },
-        );
-        expect(attacker.currentHp).toBe(125);
-        expect(recoverLogs()[0].description).toContain('regains 16 Hit Points');
-        expect(recoverLogs()[0].description).toContain('109 → 125');
-    });
-
-    it('BYTE-INERTIA: Specter equal_to:"damage" twin drains finalDamage with NO regain; clauseless rows arm neither rider', async () => {
+    it('BYTE-INERTIA: Specter equal_to:"damage" twin drains finalDamage and heals NOBODY — the regain rider arms ONLY on its structured key', async () => {
+        // Attacker PRESENT in cs (unlike the MA-1489/MA-1728 fixtures): a
+        // damage-scope row must still heal no one — the regain rider's clause
+        // key is parser-pinned absent in the companion suite; this is the
+        // dispatch-side pin (a cross-armed rider would heal the 100 → 106).
         const { victim, attacker } = await resolveHit({ clause: buildHitConditionClause(SPECTER_DRAIN), includeSecondary: false });
 
-        expect(victim.maxHp).toBe(993);
+        expect(victim.maxHp).toBe(993); // finalDamage 6 consumed — the absent secondary pool (0) never leaks in
         expect(attacker.currentHp).toBe(100);
         expect(recoverLogs()).toHaveLength(0);
-
-        vi.clearAllMocks();
-        getRuntimeValue.mockReturnValue(null);
-        await resolveHit({ clause: null });
-
-        expect(registerTargetEffect).not.toHaveBeenCalled();
-        expect(logs().some(e => (e.automationType || '').startsWith('hp_max_reduce') || e.automationType === 'hit_attacker_recover' || e.condition === 'Max HP Reduced')).toBe(false);
     });
 
-    it('SECONDARY ZERO: necrotic pool reduced to 0 pays zero drain + zero regain, both logged honestly', async () => {
+    it('SECONDARY ZERO: a zero necrotic pool pays zero drain + zero regain and NEVER falls back to the primary — both logged honestly', async () => {
         const { victim, attacker } = await resolveHit({ secondary: 0 });
 
-        expect(victim.maxHp).toBe(999);
+        expect(victim.maxHp).toBe(999); // no primary-6 fallback
         expect(attacker.currentHp).toBe(100);
         expect(logs().some(e => e.automationType === 'hp_max_reduce' && /reduced by 0/.test(e.description))).toBe(true);
         expect(recoverLogs().some(e => /regains 0 Hit Points/.test(e.description))).toBe(true);
+    });
+
+    it('REFUSED: attacker HP unresolvable in cs → hit_attacker_recover_refused advisory instead of the heal, no crash, drain leg unaffected', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const cs = freshCs();
+            cs.creatures = cs.creatures.filter(c => c.name !== ATTACKER);
+
+            await resolveHit({ cs });
+
+            // The canonical choke point was still attempted (the real
+            // applyHealingToTarget → modifyHitPoints returns null for an
+            // absent creature) ...and the null result swaps the face log for
+            // the advisory — result.actualHeal is never read on null.
+            expect(recoverLogs()).toHaveLength(0);
+            const refused = logs().filter(e => e.automationType === 'hit_attacker_recover_refused');
+            expect(refused).toHaveLength(1);
+            expect(refused[0].description).toMatch(/drained 9 Hit Points/); // the refused face ALSO consumes the secondary pool
+            expect(refused[0].description).toMatch(/advisory only/);
+            expect(errSpy).toHaveBeenCalled();
+            // The drain leg is unaffected by the refused regain.
+            expect(cs.creatures.find(c => c.name === VICTIM).maxHp).toBe(990);
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 });

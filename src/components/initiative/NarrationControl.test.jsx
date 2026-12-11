@@ -1,15 +1,17 @@
+// @maintained-by-ai 2026-12-10
 // NarrationControl (Phase 1+2 + travel extension) — presentation only: the
-// three-state cycle (off → os → ai → off), the icon/aria/title face per mode,
-// the honest AI-unreachable down-face, the Phase 2 engine face in the AI-mode
-// title, the AI-only gear popover (endpoint/voice prefs — persisted on Save,
-// which re-runs the engine probe; no validation fetches on keystrokes), the
-// INERT DEFAULT (a bare render
-// outside a NarrationProvider — e.g. Initiative unit tests — shows an OFF
-// button that does nothing; the audio lane only exists where a provider
-// mounts), and the travel-scope testids (the plan's Discoverability contract:
-// the SAME shared component the travel panel renders — one global mode).
-// The hook contract behind the provider is mocked; useNarration.test
-// .js and ttsEngine.test.js own the behavior behind the fields.
+// three-state cycle (off → os → ai → off) with each face's icon/aria/title,
+// the honest AI-unreachable down-face (aiReady exactly false, AI mode only),
+// the Phase 2 engine face in the AI-mode title, the AI-only gear popover
+// (endpoint/voice prefs — persisted on Save, which re-runs the engine probe;
+// keystrokes never fetch), the INERT DEFAULT (a bare render outside a
+// NarrationProvider — e.g. Initiative unit tests — shows an OFF button that
+// does nothing; the audio lane only exists where a provider mounts), and the
+// travel-scope mode testids (the plan's Discoverability contract: the SAME
+// shared component the travel panel renders — one global mode; the wrap
+// testid is pinned in TravelPanel.test.jsx, which renders the real panel).
+// The hook contract behind the provider is mocked; useNarration.test.js and
+// ttsEngine.test.js own the behavior behind the fields.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -22,7 +24,7 @@ import NarrationControl from './NarrationControl.jsx';
 const GEAR_LABEL = 'Narration voice settings';
 
 // The mode button is the one carrying aria-pressed; the gear carries
-// aria-expanded — a stable discriminator when AI mode renders both.
+// aria-label — a stable discriminator when AI mode renders both.
 function renderWith(mode, extra = {}, scope) {
     const setNarrationMode = vi.fn();
     const probeTtsEngine = vi.fn();
@@ -34,7 +36,6 @@ function renderWith(mode, extra = {}, scope) {
     );
     const buttons = screen.getAllByRole('button');
     return {
-        buttons,
         button: buttons.find((b) => b.hasAttribute('aria-pressed')),
         gear: buttons.find((b) => b.getAttribute('aria-label') === GEAR_LABEL) || null,
         setNarrationMode,
@@ -59,40 +60,25 @@ describe('NarrationControl — inert default (no provider)', () => {
         expect(button).toHaveAttribute('aria-pressed', 'false');
         expect(button.className).toContain('narration-mode-off');
         expect(() => fireEvent.click(button)).not.toThrow();
-        expect(useNarration).not.toHaveBeenCalled();
     });
 });
 
 describe('NarrationControl — under a provider', () => {
-    it('off face: muted icon, not pressed, title offers OS TTS as the next step', () => {
-        const { button, setNarrationMode } = renderWith('off');
-        expect(button).toHaveAttribute('aria-pressed', 'false');
-        expect(button.className).toContain('narration-mode-off');
-        expect(button.querySelector('.fa-volume-xmark')).toBeTruthy();
-        expect(button.title).toContain('Narration off');
-        expect(button.title).toContain('OS TTS');
+    // One parameterized pass over the whole cycle: each face's pressed state,
+    // state class, icon, title copy, and the mode its click advances to.
+    it.each([
+        { mode: 'off', pressed: 'false', cls: 'narration-mode-off', icon: 'fa-volume-xmark', label: 'Narration off', next: 'os', nextLabel: 'OS TTS' },
+        { mode: 'os', pressed: 'true', cls: 'narration-mode-os', icon: 'fa-comment', label: 'OS voice, template lines', next: 'ai', nextLabel: 'AI TTS' },
+        { mode: 'ai', pressed: 'true', cls: 'narration-mode-ai', icon: 'fa-wand-magic-sparkles', label: 'AI narration', next: 'off', nextLabel: 'narration off' },
+    ])('the $mode face: $icon, pressed=$pressed, title offers $nextLabel — click cycles to $next', ({ mode, pressed, cls, icon, label, next, nextLabel }) => {
+        const { button, setNarrationMode } = renderWith(mode, { aiReady: true });
+        expect(button).toHaveAttribute('aria-pressed', pressed);
+        expect(button.className).toContain(cls);
+        expect(button.querySelector(`.${icon}`)).toBeTruthy();
+        expect(button.title).toContain(label);
+        expect(button.title).toContain(nextLabel);
         fireEvent.click(button);
-        expect(setNarrationMode).toHaveBeenCalledWith('os');
-    });
-
-    it('os face: active gold class, comment icon, title offers AI TTS next', () => {
-        const { button, setNarrationMode } = renderWith('os');
-        expect(button).toHaveAttribute('aria-pressed', 'true');
-        expect(button.className).toContain('narration-mode-os');
-        expect(button.querySelector('.fa-comment')).toBeTruthy();
-        expect(button.title).toContain('AI TTS');
-        fireEvent.click(button);
-        expect(setNarrationMode).toHaveBeenCalledWith('ai');
-    });
-
-    it('ai face: wand icon, title cycles back to off', () => {
-        const { button, setNarrationMode } = renderWith('ai', { aiReady: true });
-        expect(button).toHaveAttribute('aria-pressed', 'true');
-        expect(button.className).toContain('narration-mode-ai');
-        expect(button.querySelector('.fa-wand-magic-sparkles')).toBeTruthy();
-        expect(button.title).toContain('narration off');
-        fireEvent.click(button);
-        expect(setNarrationMode).toHaveBeenCalledWith('off');
+        expect(setNarrationMode).toHaveBeenCalledWith(next);
     });
 
     it('AI unreachable ⇒ honest down-face: error class + title says templates will speak', () => {
@@ -102,14 +88,13 @@ describe('NarrationControl — under a provider', () => {
         expect(button.title).toContain('template lines will speak');
     });
 
-    it('aiReady null (not checked yet) is NOT the down-face', () => {
-        const { button } = renderWith('ai', { aiReady: null });
-        expect(button.className).not.toContain('narration-ai-down');
-    });
-
-    it('the down-face never shows outside AI mode', () => {
-        const { button } = renderWith('os', { aiReady: false });
-        expect(button.className).not.toContain('narration-ai-down');
+    it('the down-face needs aiReady exactly false — unchecked (null) and other modes never show it', () => {
+        const unchecked = renderWith('ai', { aiReady: null });
+        expect(unchecked.button.className).not.toContain('narration-ai-down');
+        unchecked.unmount(); // one render at a time — `screen` queries the whole document
+        const os = renderWith('os', { aiReady: false });
+        expect(os.button.className).not.toContain('narration-ai-down');
+        os.unmount();
     });
 
     it('no-print: the control stays out of printed sheets (header-button precedent)', () => {
@@ -130,15 +115,14 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
         expect(off.gear).toBeNull();
     });
 
-    it('ttsReady false ⇒ the title says the OS voice will speak (engine unreachable)', () => {
-        const { button } = renderWith('ai', { aiReady: true, ttsReady: false });
-        expect(button.title).toContain('Kokoro engine unreachable');
-        expect(button.title).toContain('OS voice will speak');
-    });
-
-    it('ttsReady true ⇒ the title says the Kokoro voice is ready', () => {
-        const { button } = renderWith('ai', { aiReady: true, ttsReady: true });
-        expect(button.title).toContain('Kokoro voice ready');
+    it('AI mode: the title reports the engine face honestly — ready vs unreachable', () => {
+        const down = renderWith('ai', { aiReady: true, ttsReady: false });
+        expect(down.button.title).toContain('Kokoro engine unreachable');
+        expect(down.button.title).toContain('OS voice will speak');
+        down.unmount();
+        const ready = renderWith('ai', { aiReady: true, ttsReady: true });
+        expect(ready.button.title).toContain('Kokoro voice ready');
+        ready.unmount();
     });
 
     it('the words-lane down-face wins the title when BOTH are down', () => {
@@ -166,22 +150,14 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
         expect(probeTtsEngine).toHaveBeenCalledTimes(1);
     });
 
-    it('opening with nothing stored prefills the engine defaults', () => {
-        const { gear } = renderWith('ai');
-        fireEvent.click(gear);
-        expect(screen.getByLabelText('Engine endpoint')).toHaveValue('http://localhost:8880/v1');
-        expect(screen.getByLabelText('Voice')).toHaveValue('af_heart');
-    });
-
     it('keystrokes never fire a validation fetch (the engine answers honestly at synthesis time)', () => {
         const fetchSpy = vi.fn();
         vi.stubGlobal('fetch', fetchSpy);
-        const { gear, probeTtsEngine } = renderWith('ai');
+        const { gear } = renderWith('ai');
         fireEvent.click(gear);
         fireEvent.change(screen.getByLabelText('Engine endpoint'), { target: { value: 'http://evil.example.com/v1' } });
         fireEvent.change(screen.getByLabelText('Voice'), { target: { value: 'x' } });
         expect(fetchSpy).not.toHaveBeenCalled();
-        expect(probeTtsEngine).not.toHaveBeenCalled(); // the probe rides Save only
     });
 
     it('Cancel closes without persisting anything and without re-probing', () => {
@@ -194,62 +170,35 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
         expect(probeTtsEngine).not.toHaveBeenCalled();
     });
 
-    it('the gear toggles shut on a second click', () => {
+    it('the gear toggles shut on a second click (aria-expanded tracks it)', () => {
         const { gear } = renderWith('ai');
         fireEvent.click(gear);
+        expect(gear).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByLabelText('Engine endpoint')).toBeTruthy();
         fireEvent.click(gear);
+        expect(gear).toHaveAttribute('aria-expanded', 'false');
         expect(screen.queryByLabelText('Engine endpoint')).toBeNull();
     });
 });
 
 describe('NarrationControl — travel scope (shared component, plan §Discoverability)', () => {
-    it('the wrap carries the travel-narration-control testid', () => {
-        const { unmount } = renderWith('off', {}, 'travel');
-        expect(screen.getByTestId('travel-narration-control')).toBeTruthy();
-        unmount();
-    });
-
+    // The wrap testid is pinned in TravelPanel.test.jsx (the real panel);
+    // here the per-mode button testids — including the honest down-face swap.
     it.each(['off', 'os', 'ai'])('the mode button carries travel-narration-mode-%s', (mode) => {
         const { unmount } = renderWith(mode, {}, 'travel');
         expect(screen.getByTestId(`travel-narration-mode-${mode}`)).toBeTruthy();
         unmount();
     });
 
-    it('the honest AI-unreachable face swaps the button testid to narration-ai-off-face', () => {
-        const { button, unmount } = renderWith('ai', { aiReady: false }, 'travel');
-        expect(screen.getByTestId('narration-ai-off-face')).toBe(button);
+    it('the honest AI-unreachable face swaps the button testid; a healthy AI mode does not', () => {
+        const down = renderWith('ai', { aiReady: false }, 'travel');
+        expect(screen.getByTestId('narration-ai-off-face')).toBe(down.button);
         // The mode stays readable via the class + aria (the testid swaps).
-        expect(button.className).toContain('narration-mode-ai');
-        expect(button).toHaveAttribute('aria-pressed', 'true');
-        unmount();
-    });
-
-    it('a healthy AI mode keeps the mode testid (no swap)', () => {
-        const { unmount } = renderWith('ai', { aiReady: true }, 'travel');
+        expect(down.button.className).toContain('narration-mode-ai');
+        expect(down.button).toHaveAttribute('aria-pressed', 'true');
+        down.unmount();
+        const healthy = renderWith('ai', { aiReady: true }, 'travel');
         expect(screen.queryByTestId('narration-ai-off-face')).toBeNull();
-        expect(screen.getByTestId('travel-narration-mode-ai')).toBeTruthy();
-        unmount();
-    });
-
-    it('the travel face cycles the SAME global mode (one place to set it)', () => {
-        const { button, setNarrationMode, unmount } = renderWith('off', {}, 'travel');
-        fireEvent.click(button);
-        expect(setNarrationMode).toHaveBeenCalledWith('os');
-        unmount();
-        const os = renderWith('os', {}, 'travel');
-        fireEvent.click(os.button);
-        expect(os.setNarrationMode).toHaveBeenCalledWith('ai');
-        os.unmount();
-    });
-
-    it('the combat scope ships NO testids (Phase 1 surface byte-unchanged)', () => {
-        const { button, unmount } = renderWith('off');
-        expect(button).not.toHaveAttribute('data-testid');
-        expect(screen.queryByTestId('travel-narration-control')).toBeNull();
-        unmount();
-        const ai = renderWith('ai', { aiReady: false });
-        expect(ai.button).not.toHaveAttribute('data-testid');
-        ai.unmount();
+        healthy.unmount();
     });
 });

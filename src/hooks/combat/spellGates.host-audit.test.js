@@ -1,55 +1,40 @@
+// @maintained-by-ai 2026-12-10
 // Gate-picker host-audit guard (improvement backlog, 2026-11-30).
 //
 // WHY: bug-wind-walk-spells-tab-picker-never-renders — gateWindWalk wrote
 // pendingWindWalk into a per-hook-instance store NO host read (two stacked
 // layers: useSpellMetamagicFlow/index.js never re-exposed the trio, AND the
 // Spells-tab host never destructured/rendered it). The cast vanished silently.
-// Every future gate producer that ships without a renderer re-runs that exact
-// silent-swallow face, so this guard enumerates the producers DYNAMICALLY —
-// there is no hand-maintained key snapshot anywhere in this file (the
-// returnValue.test.js PENDING_GETTERS list predated windWalk/trueSeeing and
-// stayed green through the outage; that is the failure mode being retired).
+// A hand-maintained key list cannot catch that face — the returnValue.test.js
+// PENDING_GETTERS list predated windWalk/trueSeeing and stayed green through
+// the outage — so producers are enumerated DYNAMICALLY: getGateSpellNames()
+// exports the live spellGateMap registry, each gate is EXECUTED via
+// tryGateSpell against a permissive fixture with a RECORDING cfSetPending,
+// and the recorded pending keys are the proven producer set. A new gate is
+// picked up with zero test edits. Host source is read via Vite `?raw` imports
+// (pure text — no component execution, no react-refresh export).
 //
-// HOW producers are enumerated (AC2):
-//   1. getGateSpellNames() exports the live spellGateMap registry.
-//   2. Each gate is EXECUTED via tryGateSpell against a permissive fixture
-//      (mocked combat summary with present creatures, humanoid + beast monster
-//      rows, ally list, equipment) and a RECORDING cfSetPending. The recorded
-//      pending keys are the proven producer set — a new gate that sets a
-//      pending is picked up with zero test edits.
-//
-// WHAT COUNTS AS "RENDERED ON A HOST" (AC1/AC3 definitions):
-//   * pendingStates authority: buildPendingStates is probed with
-//     getPending = key => key, yielding the canonical pendingKey → pendingToken
-//     map (e.g. 'prismatic_spray' → 'pendingPrismaticSpray').
-//   * Flow layer (BOTH hosts read through it): the rendered hook's return
-//     object literally carries `pending<Token>` plus the confirm/skip runner
-//     names (default handle<Token>Confirm/Skip; the HANDLER_ALIASES table
-//     documents the irregular spell lanes). This is the layer whose drop
-//     silently undefined'd BOTH hosts in the Wind Walk bug.
-//   * Spells-tab host (the sheet's full popup host): every producer token
-//     appears in CharSpells.jsx (the useSpellMetamagicFlow destructure/prop-
-//     pass text) AND as a live renderer guard in one of the three char-spells
-//     popup files — `pending<Token>` (direct) or `flow<Pascal>` (renamed
-//     destructure) in CreatureTargetPopups/TargetSpellPopups/SpellTargetPopups
-//     source. A token referenced only by a comment cannot realistically match
-//     both shapes in the popup spec maps. The single exempt lane is
-//     SPELLS_TAB_EXEMPT below (row never lists on this tab — must instead
-//     prove the full CharActions chain).
-//   * CharActions host (its casting-lane SUBSET): the supported set is read
-//     DYNAMICALLY from CharActionSpellPopups.jsx — every `actionPending<Pascal>`
-//     prop the popups file references must have the complete live chain:
-//     CharActions.jsx destructures `pending<Pascal>: actionPending<Pascal>`,
-//     passes the prop `actionPending<Pascal>={actionPending<Pascal>}`, the flow
-//     exposes pending<Pascal> + runners, and pending<Pascal> maps back to a
-//     LIVE gate producer (no renderer pointing at a producerless pending).
-//     CharActions honestly gates only the subset of gated spells its Actions-
-//     tab lane surfaces (ally/touch pickers + Greater Restoration + Magic
-//     Missile) — the guard pins THAT set's integrity dynamically, while the
-//     Spells-tab host (the sheet's full popup host) must cover EVERY producer.
-//
-// Host source is read via Vite `?raw` imports (pure text — no component
-// execution, no react-refresh export added to a component file).
+// LAYERS GUARDED — one test per link of the producer→renderer chain (the
+// Wind Walk bug dropped two links at once):
+//   1. probe integrity — every registered gate arms exactly one pending under
+//      the fixture; a gate that arms nothing would be silently skipped by the
+//      dynamic audit below.
+//   2. pendingStates — every producer key has a getter, and no getter lacks
+//      a producer (dead wiring) outside the flow-core CORE_PENDING_KEYS.
+//   3. flow layer (BOTH hosts read through it) — useSpellMetamagicFlow's
+//      return carries `pending<Token>` with a DEFINED value (resting null)
+//      plus the confirm/skip runners (default handle<Token>Confirm/Skip; the
+//      HANDLER_ALIASES table documents the irregular lanes).
+//   4. Spells-tab host (the sheet's full popup host; must cover EVERY
+//      producer except the documented SPELLS_TAB_EXEMPT lane) — CharSpells.jsx
+//      destructures/passes the token AND one of the three char-spells popup
+//      files guards it (`pending<Token>` direct or renamed `flow<Pascal>`;
+//      a comment-only mention cannot realistically satisfy both shapes).
+//   5. CharActions host (casting-lane SUBSET) — the supported set is read
+//      DYNAMICALLY from CharActionSpellPopups.jsx: every `actionPending<Pascal>`
+//      needs the complete chain (CharActions destructure + prop pass, flow
+//      exposure + runners, live producer). SPELLS_TAB_EXEMPT keys may skip
+//      layer 4 ONLY by proving this host renders them.
 
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { renderHook } from '@testing-library/react';
@@ -400,7 +385,10 @@ describe('gate-picker host audit — every gate producer reaches a live renderer
     for (const key of producerKeys) {
       const token = tokenByKey.get(key);
       const pascal = token.slice('pending'.length);
-      if (!(token in flowShape)) {
+      // Resting values are null (getPending: pendingOps[type] || null), so an
+      // undefined value means the re-exposure was dropped or explicitly
+      // undefined'd — the same silent-swallow face as a missing key.
+      if (flowShape[token] === undefined) {
         failures.push(`${key} → ${token}: not returned by useSpellMetamagicFlow (index.js re-exposure dropped — hosts destructure undefined)`);
         continue;
       }
@@ -467,7 +455,7 @@ describe('gate-picker host audit — every gate producer reaches a live renderer
       if (!charActionsSrc.includes(`actionPending${pascal}={actionPending${pascal}}`)) {
         failures.push(`${key}: CharActions.jsx never passes actionPending${pascal} to CharActionSpellPopups`);
       }
-      if (!(token in flowShape)) {
+      if (flowShape[token] === undefined) {
         failures.push(`${key}: ${token} not returned by useSpellMetamagicFlow (CharActions destructure is undefined)`);
       }
       for (const handler of HANDLER_ALIASES[pascal] || [`handle${pascal}Confirm`, `handle${pascal}Skip`]) {
@@ -488,20 +476,5 @@ describe('gate-picker host audit — every gate producer reaches a live renderer
       }
     }
     expect(failures, `CharActions host chain gaps:\n${failures.join('\n')}`).toEqual([]);
-  });
-
-  it('the Wind Walk trio (regression pin for the filed bug) is live end-to-end', () => {
-    // The exact dead key from bug-wind-walk-spells-tab-picker-never-renders:
-    // producer gateWindWalk → pendingStates getter → flow return → CharSpells
-    // destructure → LATE_CREATURE_POPUP_RENDERERS guard.
-    expect(productions.get('wind walk')).toEqual(['windWalk']);
-    expect(tokenByKey.get('windWalk')).toBe('pendingWindWalk');
-    expect(flowShape).toHaveProperty('pendingWindWalk');
-    expect(typeof flowShape.handleWindWalkConfirm).toBe('function');
-    expect(typeof flowShape.handleWindWalkSkip).toBe('function');
-    expect(charSpellsSrc).toMatch(/\bpendingWindWalk\b/);
-    expect(creatureTargetPopupsSrc).toMatch(/\bh\.pendingWindWalk\b/);
-    expect(charActionsSrc).toContain('pendingWindWalk: actionPendingWindWalk');
-    expect(charActionSpellPopupsSrc).toMatch(/pending: 'actionPendingWindWalk'/);
   });
 });

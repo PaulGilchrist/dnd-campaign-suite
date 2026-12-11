@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // SheetMiniStatBar (player-experience-polish P5) — pure render of the sheet's
 // existing stats: AC / live HP / effective speed / condition count. The live
 // HP leg is the contract that matters (verification: a change from another
@@ -24,5 +25,12 @@ describe('SheetMiniStatBar', () => {
     const bar = screen.getByTestId('sheet-mini-statbar');
     expect(bar).toHaveTextContent('HP 59/59');
     expect(bar).toHaveTextContent('Cond 0');
+  });
+
+  it('renders zero live HP as 0/59, not the file max (death-save state must never show full HP)', () => {
+    render(<SheetMiniStatBar playerStats={STATS} currentHp={0} conditions={[]} speed={30} />);
+    const bar = screen.getByTestId('sheet-mini-statbar');
+    expect(bar).toHaveTextContent('HP 0/59');
+    expect(bar).not.toHaveTextContent('HP 59/59');
   });
 });

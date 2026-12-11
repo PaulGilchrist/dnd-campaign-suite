@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // ConcentrationPromptModal — reload-replay adopt lane behind the run-N clear
 // fence. The enter-seam snapshot itself stays mocked (this pins the ADOPT
 // seam, not the single-flight lane) but `filterLiveAdoptedPrompts` runs REAL
@@ -69,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   delete globalThis.EventSource;
 });
 
@@ -82,13 +83,11 @@ describe('ConcentrationPromptModal adopt lane behind the clear fence', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await drain();
 
-    expect(fetchMock.mock.calls[0][0]).toBe(`/api/campaigns/${CAMPAIGN}/${CHANGE_KEY}`);
+    // The ghost never mounts ⇒ no Done, no DELETE, no 404 — the ONLY request
+    // ever made was the fence's one scoped existence GET.
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`/api/campaigns/${CAMPAIGN}/${CHANGE_KEY}`]);
     expect(document.querySelector('.cnp-overlay')).toBeNull();
     expect(screen.queryByText(/CONSTITUTION/i)).not.toBeInTheDocument();
-    // Ghost never mounts ⇒ no Done, no DELETE, no 404 — the only request was
-    // the fence's existence GET.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
   });
 
   it('armed key that still exists server-side still replays through the same adopt lane', async () => {
@@ -100,7 +99,7 @@ describe('ConcentrationPromptModal adopt lane behind the clear fence', () => {
     await screen.findByText(/CONSTITUTION/i);
     expect(document.querySelector('.cnp-overlay')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Roll Con Save' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(`/api/campaigns/${CAMPAIGN}/${CHANGE_KEY}`);
-    vi.unstubAllGlobals();
+    // One scoped existence GET confirmed the live key — no repeat, no writes.
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`/api/campaigns/${CAMPAIGN}/${CHANGE_KEY}`]);
   });
 });

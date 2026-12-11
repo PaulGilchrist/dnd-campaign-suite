@@ -1,11 +1,13 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // usePoiWeave (map-campaign-weave) — the weave subsystem's write contract:
-// the ONE binding merge (bind sets the keys; unbind DELETES them — the
-// canonical unbound shape is absence, JSON drops undefined, so the stored row
-// and the in-memory row never carry a second "empty" shape), the popover
-// activation/close lanes, the GM bind door (arms the modal + retires the
-// popover), and the trail-reset staging (the shared confirm tier — cancel
-// inert, confirm fires resetJourneyTrail exactly once).
+// the ONE binding merge (apply sets the keys; an empty draft DELETES them —
+// the canonical unbound shape is absence, JSON drops undefined, so the stored
+// row and the in-memory row never carry a second "empty" shape), the popover
+// activation/close lane + its enter-ability law, the GM bind door (arms the
+// modal, retires the popover, closes at the commit), the big-picture framing
+// lane (ON fits the trail anchors, OFF leaves the view alone), and the
+// trail-reset wiring (the confirm closure fires resetJourneyTrail exactly
+// once — the staging mechanics themselves are pinned in useDeleteRequest.test).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import usePoiWeave from './usePoiWeave.js';
@@ -28,6 +30,9 @@ const renderWeave = (overrides = {}) => {
         poisRef.current = typeof updater === 'function' ? updater(poisRef.current) : updater;
     });
     const resetJourneyTrail = vi.fn();
+    const setZoom = vi.fn();
+    const setPanX = vi.fn();
+    const setPanY = vi.fn();
     const result = renderHook(() => usePoiWeave({
         campaignName: 'test-campaign',
         pois: [POI, OTHER],
@@ -38,17 +43,17 @@ const renderWeave = (overrides = {}) => {
         validLinkedMaps: new Set(),
         hexCols: 10,
         hexRows: 10,
-        setZoom: vi.fn(),
-        setPanX: vi.fn(),
-        setPanY: vi.fn(),
+        setZoom,
+        setPanX,
+        setPanY,
         svgRef: { current: null },
         panX: 0, panY: 0, zoom: 2, svgWidth: 600, svgHeight: 400,
         ...overrides,
     }));
-    return { ...result, setPois, resetJourneyTrail, getPois: () => poisRef.current };
+    return { ...result, setPois, resetJourneyTrail, setZoom, setPanX, setPanY, getPois: () => poisRef.current };
 };
 
-describe('usePoiWeave — the binding merge', () => {
+describe('usePoiWeave — the binding merge (GM bind door)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
@@ -69,22 +74,7 @@ describe('usePoiWeave — the binding merge', () => {
         expect(poi2).toBe(OTHER);
     });
 
-    it('empty draft lists write NO keys (the canonical unbound shape is absence — not "", not [])', () => {
-        const { result, getPois } = renderWeave();
-
-        act(() => {
-            result.current.handleApplyBinding('poi-1', { settlementId: '', questIds: [], npcIds: [], factionTags: [] });
-        });
-
-        const [poi1] = getPois();
-        expect('settlementId' in poi1).toBe(false);
-        expect('questIds' in poi1).toBe(false);
-        expect('npcIds' in poi1).toBe(false);
-        expect('factionTags' in poi1).toBe(false);
-        expect(poi1.label).toBe('Ironhaven'); // every other field survives
-    });
-
-    it('unbind DELETES previously-stored keys on the row', () => {
+    it('an empty draft DELETES previously-stored keys — the canonical unbound shape is absence, not "" or []', () => {
         const bound = { ...POI, settlementId: 'Ironhaven', questIds: ['q-1'], npcIds: ['Marta'], factionTags: ['f-1'] };
         const { result, getPois } = renderWeave({ pois: [bound] });
 
@@ -97,6 +87,7 @@ describe('usePoiWeave — the binding merge', () => {
         expect('questIds' in poi1).toBe(false);
         expect('npcIds' in poi1).toBe(false);
         expect('factionTags' in poi1).toBe(false);
+        expect(poi1.label).toBe('Ironhaven'); // every other field survives
     });
 
     it('apply retires the bind door (the modal closes at the commit)', () => {
@@ -112,12 +103,12 @@ describe('usePoiWeave — the binding merge', () => {
     });
 });
 
-describe('usePoiWeave — popover + trail-reset lanes', () => {
+describe('usePoiWeave — popover lane', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('activation arms the open POI (resolved live from the rows); close retires it', () => {
+    it('activation arms the open POI; close retires it', () => {
         const { result } = renderWeave();
 
         act(() => { result.current.handlePoiActivate(POI); });
@@ -137,26 +128,68 @@ describe('usePoiWeave — popover + trail-reset lanes', () => {
         expect(result.current.bindPoi?.id).toBe('poi-1');
     });
 
-    it('the trail reset stages through the confirm tier; cancel is inert; confirm fires the loader reset once', () => {
-        const { result, resetJourneyTrail } = renderWeave();
+    it('popoverEnterable mirrors POILayer\'s enter law — only visible + valid linked map + adjacent party', () => {
+        // Default fixture: the POI has no linkedMap and there is no party.
+        const first = renderWeave();
+        act(() => { first.result.current.handlePoiActivate(POI); });
+        expect(first.result.current.popoverEnterable).toBe(false);
 
-        expect(result.current.journeyTrailSize).toBe(1);
+        // Fully qualified: a visible POI whose linked map is valid, party one
+        // hex away (odd-r axial neighbours: (0,0) ↔ (0,1)).
+        const door = { id: 'poi-3', type: 'dungeon', label: 'Door', col: 0, row: 1, visible: true, linkedMap: 'dungeon-map.json' };
+        const second = renderWeave({
+            pois: [door],
+            partyPosition: { col: 0, row: 0 },
+            validLinkedMaps: new Set(['dungeon-map.json']),
+        });
+        act(() => { second.result.current.handlePoiActivate(door); });
+        expect(second.result.current.popoverEnterable).toBe(true);
+    });
+});
+
+describe('usePoiWeave — big-picture mode', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('ON frames the trail anchors through the fit; OFF leaves the view where the user left it', () => {
+        const { result, setZoom, setPanX, setPanY } = renderWeave();
+
+        act(() => { result.current.handleToggleBigPicture(); });
+        expect(result.current.bigPicture).toBe(true);
+        // The fit math is pinned in hexViewMath.test.js — here the law is that
+        // pressing ON actually commits a framed view to the board.
+        expect(setZoom).toHaveBeenCalledWith(expect.any(Number));
+        expect(setPanX).toHaveBeenCalledWith(expect.any(Number));
+        expect(setPanY).toHaveBeenCalledWith(expect.any(Number));
+
+        act(() => { result.current.handleToggleBigPicture(); });
+        expect(result.current.bigPicture).toBe(false);
+        // Pressing OFF moves nothing — the view stays where the user left it.
+        expect(setZoom).toHaveBeenCalledTimes(1);
+        expect(setPanX).toHaveBeenCalledTimes(1);
+        expect(setPanY).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('usePoiWeave — journey-trail reset', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('the reset request stages a confirm that fires the loader reset exactly once, then disarms', () => {
+        const { result, resetJourneyTrail } = renderWeave();
 
         act(() => { result.current.handleRequestTrailReset(); });
         expect(result.current.trailReset.pendingDelete).not.toBeNull();
         expect(resetJourneyTrail).not.toHaveBeenCalled();
 
-        act(() => { result.current.trailReset.cancelDelete(); });
-        expect(result.current.trailReset.pendingDelete).toBeNull();
-        expect(resetJourneyTrail).not.toHaveBeenCalled();
-
-        act(() => { result.current.handleRequestTrailReset(); });
         act(() => { result.current.trailReset.confirmDelete(); });
         expect(resetJourneyTrail).toHaveBeenCalledTimes(1);
         expect(result.current.trailReset.pendingDelete).toBeNull();
     });
 
-    it('the journey trail size counts hexes + landmarks', () => {
+    it('journeyTrailSize counts visited hexes + landmarks', () => {
         const { result } = renderWeave({
             journeyTrail: { visitedHexes: [{ col: 1, row: 1 }, { col: 2, row: 1 }], visitedPois: ['poi-1'] },
         });

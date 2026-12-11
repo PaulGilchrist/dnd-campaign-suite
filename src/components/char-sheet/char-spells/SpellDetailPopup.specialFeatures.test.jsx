@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 // CLA-322 Spell Breaker and Psychic Spells damage-type override — cast-payload behavior.
 // Casting-time display is covered in SpellDetailPopup.spellBreaker.test.jsx;
 // the registry helper in services/ui/spellSectionUtils.spellBreaker.test.js;
@@ -141,6 +141,33 @@ describe('SpellDetailPopup — special feature cast payloads', () => {
       const [castSpell, metaCtx] = onCast.mock.calls[0];
       expect(castSpell.name).toBe('Dispel Magic');
       expect(metaCtx.dispelAbilityCheckBonus).toBe(expectedBonus);
+    });
+
+    // CLA-322 is registry-driven at the payload seam too: the bonus must ride
+    // ANY spell listed in bonusActionSpells. A hard-coded spell.name ===
+    // 'Dispel Magic' check would pass the ladder cases above and fail here.
+    // (Level 9 → PB 4, deliberately distinct from the fixture's proficiency 3.)
+    it('grants the bonus to any spell listed in bonusActionSpells, not just Dispel Magic', () => {
+      const onCast = vi.fn();
+      const stats = makeStats({
+        level: 9,
+        automation: {
+          passives: [{ ...SPELL_BREAKER, bonusActionSpells: ['Counterspell'] }],
+          actions: [],
+        },
+      });
+      renderPopup(
+        makeSpell({ name: 'Counterspell', level: 3, casting_time: '1 reaction', school: 'Abjuration' }),
+        stats,
+        onCast,
+      );
+
+      fireEvent.click(castSpellButton());
+
+      expect(onCast).toHaveBeenCalledTimes(1);
+      const [castSpell, metaCtx] = onCast.mock.calls[0];
+      expect(castSpell.name).toBe('Counterspell');
+      expect(metaCtx.dispelAbilityCheckBonus).toBe(4);
     });
 
     it.each([

@@ -1,13 +1,18 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // POI bind editor (map-campaign-weave §1) — the staged-draft contract: lanes
-// load on open, the name-match assist one-clicks the starter-campaign case,
-// settlement search + pick / unbind, quest/NPC/faction toggles, Apply hands
-// the draft to the caller (the ONE setPois merge lives in usePoiWeave and is
-// pinned there), Cancel/Escape discard with zero writes. GM lanes (not board
-// lanes) feed the pickers — drafts included, the GM's choice.
+// load on open (a rejected lane degrades to an empty list — the services
+// throw on fetch failure), the name-match assist one-clicks the
+// starter-campaign case, settlement search + pick / unbind, quest/NPC/
+// faction toggles, Apply hands the toggled draft to the caller (the ONE
+// setPois merge lives in usePoiWeave and is pinned there), Cancel/Escape
+// discard with zero writes. GM lanes (not board lanes) feed the pickers —
+// drafts included, the GM's choice. Mock shapes match production: quests
+// arrive as a bare array (loadQuests), the other three as {key: [...]}
+// bodies — both unwrap branches ride the load test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import POIBindModal from './POIBindModal.jsx';
+import { loadSettlements } from '../../services/campaign/settlementsService.js';
 
 vi.mock('../../services/campaign/settlementsService.js', () => ({
     loadSettlements: vi.fn(() => Promise.resolve({
@@ -72,6 +77,20 @@ describe('POIBindModal — load + name-match assist', () => {
         expect(screen.getByText('The Iron Consortium')).toBeInTheDocument();
     });
 
+    it('a rejected lane degrades to an empty list — the other lanes still load', async () => {
+        vi.mocked(loadSettlements).mockRejectedValueOnce(new Error('settlements lane down'));
+        renderModal();
+        await waitLoaded();
+
+        // The settlement section resolves to its empty state (the load
+        // completed at all — a Promise.all regression would strand the
+        // modal on "Loading campaign lanes…"); the other lanes still render.
+        expect(screen.getByText('No settlements yet.')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-quest-q-1')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-npc-Marta Copperkettle')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-faction-f-1')).toBeInTheDocument();
+    });
+
     it('the label-equals-settlement-name case offers the one-click link (starter-campaign assist)', async () => {
         const { onApply } = renderModal();
         await waitLoaded();
@@ -87,8 +106,7 @@ describe('POIBindModal — load + name-match assist', () => {
     });
 
     it('an already-bound settlement shows the Bound row + Unbind; the name-match hides while bound to it', async () => {
-        const boundPoi = { ...POI, settlementId: 'Ironhaven' };
-        render(<POIBindModal campaignName="test-campaign" poi={boundPoi} onClose={vi.fn()} onApply={vi.fn()} />);
+        renderModal({ poi: { ...POI, settlementId: 'Ironhaven' } });
         await waitLoaded();
 
         expect(screen.getByText(/Bound:/)).toBeInTheDocument();
@@ -121,9 +139,8 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Riverwood' }));
     });
 
-    it('quest / NPC / faction checkboxes toggle draft membership (existing bindings pre-checked)', async () => {
-        const boundPoi = { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] };
-        render(<POIBindModal campaignName="test-campaign" poi={boundPoi} onClose={vi.fn()} onApply={vi.fn()} />);
+    it('checkboxes pre-check existing bindings, toggles edit the draft, and Apply carries the full toggled draft', async () => {
+        const { onApply } = renderModal({ poi: { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] } });
         await waitLoaded();
 
         const questOne = screen.getByTestId('poi-bind-quest-q-1');
@@ -138,6 +155,16 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
 
         fireEvent.click(screen.getByTestId('poi-bind-faction-f-1'));
         expect(screen.getByTestId('poi-bind-faction-f-1')).toBeChecked();
+
+        // The apply draft is the full staged shape — existing bindings kept,
+        // every toggle kind applied (the merge semantics live in usePoiWeave).
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', {
+            settlementId: '',
+            questIds: ['q-1', 'q-2'],
+            npcIds: [],
+            factionTags: ['f-1'],
+        });
     });
 
     it('Cancel and Escape both close with zero writes', async () => {
@@ -151,20 +178,5 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(onClose).toHaveBeenCalledTimes(2);
         expect(onApply).not.toHaveBeenCalled();
-    });
-
-    it('Apply hands the full draft to the caller (the merge semantics live in usePoiWeave)', async () => {
-        const { onApply } = renderModal();
-        await waitLoaded();
-
-        fireEvent.click(screen.getByTestId('poi-bind-quest-q-2'));
-        fireEvent.click(screen.getByTestId('poi-bind-apply'));
-
-        expect(onApply).toHaveBeenCalledWith('poi-1', {
-            settlementId: '',
-            questIds: ['q-2'],
-            npcIds: [],
-            factionTags: [],
-        });
     });
 });

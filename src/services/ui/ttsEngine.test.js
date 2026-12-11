@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Combat narration (Phase 2) — the Kokoro voice lane: per-client prefs
 // (defaults, persistence, garbage tolerance), the proxy synthesis call with
 // its two-sided timeout law, the Web Audio playback leg with honest
@@ -18,9 +19,11 @@ import {
 
 const PREFS = { endpoint: 'http://localhost:8880/v1', text: 'The goblin staggers.', voice: 'af_heart' };
 
-// A Web Audio fake whose sources auto-end on a microtask after start()/stop()
-// (the same seam stubSpeech uses for speechSynthesis). Instances are recorded
-// for stop() assertions.
+// A Web Audio fake whose sources auto-end on a microtask after start()
+// (the same seam stubSpeech uses for speechSynthesis) unless autoEnd is off —
+// the stopCurrentSpeech test turns it off so a source hangs until stopped.
+// stop() ALWAYS fires onended (real AudioBufferSourceNode semantics).
+// Instances are recorded for stop() assertions.
 class FakeSource {
     constructor() {
         this.onended = null;
@@ -31,7 +34,7 @@ class FakeSource {
     connect() {}
     start() {
         this.started = true;
-        Promise.resolve().then(() => { if (this.onended) this.onended(); });
+        if (FakeSource.autoEnd) Promise.resolve().then(() => { if (this.onended) this.onended(); });
     }
     stop() {
         this.stopped = true;
@@ -39,6 +42,7 @@ class FakeSource {
     }
 }
 FakeSource.instances = [];
+FakeSource.autoEnd = true;
 
 class FakeContext {
     constructor() {
@@ -62,6 +66,7 @@ beforeEach(() => {
     localStorage.clear();
     resetAudioEngine();
     FakeSource.instances = [];
+    FakeSource.autoEnd = true;
     FakeContext.decodeImpl = null;
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -166,26 +171,21 @@ describe('ttsEngine — playWav (the Web Audio leg)', () => {
 
     it('stopCurrentSpeech stops the playing source (mode-off / campaign swap)', async () => {
         vi.stubGlobal('AudioContext', FakeContext);
-        FakeSource.instances = [];
-        class SilentSource extends FakeSource {
-            start() { this.started = true; /* no auto-end — it hangs until stopped */ }
-        }
-        const origCreate = FakeContext.prototype.createBufferSource;
-        FakeContext.prototype.createBufferSource = function () { return new SilentSource(); };
+        FakeSource.autoEnd = false; // the source hangs until stopped
         const pending = playWav(new ArrayBuffer(16));
         await vi.waitFor(() => expect(FakeSource.instances).toHaveLength(1));
         stopCurrentSpeech();
         expect(await pending).toBe(true); // stop() fires onended — the queue's slot completes
         expect(FakeSource.instances[0].stopped).toBe(true);
-        FakeContext.prototype.createBufferSource = origCreate;
     });
 
     it('primeAudioContext resumes a suspended context (the enabling-click gesture)', () => {
         vi.stubGlobal('AudioContext', FakeContext);
         const ctx = primeAudioContext();
         expect(ctx).toBeTruthy();
+        expect(ctx.resume).not.toHaveBeenCalled(); // running — nothing to resume
         ctx.state = 'suspended';
         primeAudioContext();
-        expect(ctx.resume).toHaveBeenCalled();
+        expect(ctx.resume).toHaveBeenCalledTimes(1);
     });
 });

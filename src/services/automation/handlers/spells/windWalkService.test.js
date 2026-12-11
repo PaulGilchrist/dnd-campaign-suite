@@ -1,19 +1,22 @@
+// @maintained-by-ai 2026-12-10
 // LANE WW2 (owner dispatch 2026-11-30) — Wind Walk staged-revert machine +
-// descent service pins (windWalkService.js). Coverage: press lane (gaseous →
-// reverting: raw {10,'combat'} clock entry bytes on the TARGET store, te
-// stamp, condition apply, refusal arms via refusalLog for no-form /
-// already-reverting), the converging completion legs (both directions, plus
-// the anchor-gone cleanup that strands no condition), the W4 descent window
-// (maturity-only trigger vs early-sweep silence, parse-hole LOUD, safe
-// landing), the W3 predicates, and the revert-clock drain matrix through the
-// REAL entryDrainsAtSweepSeam ('combat' drains at newCombat + both rests —
-// byte-truth, the W-RULE-2 partner leg). The cast-lane pins (anchor stamp,
-// SF3 re-cast cancel, W1/W3 bytes) live in windWalkHandler.test.js; the
-// composite real-rest dispatch lives in windWalkService.rest-convergence.test.js.
+// descent service pins (windWalkService.js). Coverage: the press lane (both
+// rulesets' condition bytes arm the reverting anchor + raw {10,'combat'} clock
+// entry on the TARGET store + te stamp + condition apply; the reverted →
+// to_cloud trip back; refusal arms via refusalLog for no-form /
+// already-reverting; the condition-null disk hole runs the minute LOUD with NO
+// condition leg fabricated), the converging completion legs (both directions,
+// plus the anchor-gone cleanup that strands no condition and drains
+// idempotently), the W4 descent window (maturity-only trigger vs early-sweep
+// silence, parse-hole LOUD, safe landing + silent re-drain), and the W3
+// predicates. Neighbours: cast-lane pins (anchor stamp, SF3 re-cast cancel,
+// W1/W3 bytes) live in windWalkHandler.test.js; the composite real-rest
+// dispatch in windWalkService.rest-convergence.test.js; the revert-clock
+// drain-seam matrix itself in rules/effects/expirationQueue.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
@@ -25,13 +28,11 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../encounters/combatData.js', () => ({
   getCurrentCombatRound: vi.fn(() => 5),
-  getCombatSummary: vi.fn(() => null),
 }));
 
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
-import { entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
 import {
   pressWindWalkRevert,
   completeWindWalkRevert,
@@ -48,8 +49,8 @@ const CASTER = 'Druid Alice';
 const TARGET = 'Bard Bo';
 
 // The cast-stamped anchor exactly as windWalkHandler writes it from the 5e
-// disk row (conditionWhileReverting 'incapacitated'; the 2024 twin pins below
-// swap the byte to 'stunned').
+// disk row (conditionWhileReverting 'incapacitated'); the 2024 press case
+// below swaps the byte to 'stunned'.
 function makeState(overrides = {}) {
   return {
     phase: 'gaseous',
@@ -110,9 +111,12 @@ describe('windWalkService (lane WW2)', () => {
   });
 
   describe('press lane (W2 revert affordance)', () => {
-    it('press while gaseous: reverting anchor + condition + revert te + raw {10,combat} clock bytes + log row', () => {
+    it.each([
+      ['5e', 'incapacitated'],
+      ['2024', 'stunned'],
+    ])('%s disk row: press arms reverting anchor + condition + revert te + raw {10,combat} clock bytes + log row', (_ruleset, condition) => {
       useFunctionalStore({
-        [`${TARGET}.${WIND_WALK_FORM_KEY}`]: makeState(),
+        [`${TARGET}.${WIND_WALK_FORM_KEY}`]: makeState({ condition }),
         'campaign.targetEffects': [],
         [`${TARGET}.activeConditions`]: [],
       });
@@ -122,12 +126,12 @@ describe('windWalkService (lane WW2)', () => {
       const anchor = written(TARGET, WIND_WALK_FORM_KEY);
       expect(anchor.phase).toBe('reverting');
       expect(anchor.direction).toBe('to_normal');
-      expect(written(TARGET, 'activeConditions')).toEqual(['incapacitated']);
+      expect(written(TARGET, 'activeConditions')).toEqual([condition]);
       const clock = written(TARGET, 'pendingExpirations');
       expect(clock).toHaveLength(1);
       expect(clock[0]).toStrictEqual({
         target: TARGET,
-        effects: [{ type: 'wind_walk_revert_end', source: CASTER, condition: 'incapacitated' }],
+        effects: [{ type: 'wind_walk_revert_end', source: CASTER, condition }],
         appliedRound: 5,
         expiryRounds: 10,
         expireOnCreatureName: null,
@@ -143,20 +147,6 @@ describe('windWalkService (lane WW2)', () => {
         abilityName: 'Wind Walk',
         description: expect.stringContaining('begins to revert to its normal form (Wind Walk — a 10-round transformation'),
       }));
-    });
-
-    it('2024 byte: the same press arms the identical clock shape with the stunned condition leg', () => {
-      useFunctionalStore({
-        [`${TARGET}.${WIND_WALK_FORM_KEY}`]: makeState({ condition: 'stunned', hover: true }),
-        'campaign.targetEffects': [],
-      });
-
-      pressWindWalkRevert({ name: TARGET }, CAMPAIGN);
-
-      expect(written(TARGET, 'activeConditions')).toEqual(['stunned']);
-      expect(written(TARGET, 'pendingExpirations')[0].effects).toStrictEqual([
-        { type: 'wind_walk_revert_end', source: CASTER, condition: 'stunned' },
-      ]);
     });
 
     it("press while 'reverted' begins the trip BACK (prose: 'Until the spell ends, a creature can revert to cloud form' — not a new casting)", () => {
@@ -212,16 +202,10 @@ describe('windWalkService (lane WW2)', () => {
       pressWindWalkRevert({ name: TARGET }, CAMPAIGN);
 
       expect(spy).toHaveBeenCalledWith(expect.stringContaining('never guessed'));
+      expect(written(TARGET, WIND_WALK_FORM_KEY).phase).toBe('reverting');
       expect(written(TARGET, 'activeConditions')).toBeUndefined();
       expect(written(TARGET, 'pendingExpirations')[0].effects[0].condition).toBeNull();
       spy.mockRestore();
-    });
-
-    it("drain matrix (real entryDrainsAtSweepSeam): the armed 'combat' revert clock drains at newCombat, short rest AND long rest", () => {
-      const entry = { until: 'combat', expiryRounds: 10 };
-      expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
     });
   });
 
@@ -292,7 +276,7 @@ describe('windWalkService (lane WW2)', () => {
       }));
     });
 
-    it('anchor gone (spell ended mid-revert): the drain still strips condition + revert te and re-grants NOTHING', () => {
+    it('anchor gone (spell ended mid-revert): the drain strips condition + revert te and re-grants NOTHING; a second drain is a silent no-op', () => {
       useFunctionalStore({
         [`${TARGET}.${WIND_WALK_FORM_KEY}`]: null,
         [`${TARGET}.activeBuffs`]: [],
@@ -309,20 +293,19 @@ describe('windWalkService (lane WW2)', () => {
       expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
       expect(written(TARGET, 'activeBuffs')).toBeUndefined();
       expect(written(TARGET, WIND_WALK_FORM_KEY)).toBeUndefined();
-    });
+      expect(addEntry).not.toHaveBeenCalled();
 
-    it('revert-press then toggle-off convergence: a second drain of the same leg is an idempotent silent no-op', () => {
-      useFunctionalStore({
-        [`${TARGET}.${WIND_WALK_FORM_KEY}`]: null,
-        [`${TARGET}.activeConditions`]: [],
-        'campaign.targetEffects': [],
-      });
-
+      // Idempotence: with the condition already stripped and the bucket evicted,
+      // a repeat drain writes nothing and logs nothing.
+      addEntry.mockClear();
+      runtimeState.setRuntimeValue.mockClear();
+      runtimeState.setRuntimeObject.mockClear();
+      runtimeState.deleteRuntimeKey.mockClear();
       completeWindWalkRevert({ type: 'wind_walk_revert_end', source: CASTER, condition: 'incapacitated' }, TARGET, TARGET, CAMPAIGN);
-
       expect(addEntry).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeObject).not.toHaveBeenCalled();
+      expect(runtimeState.deleteRuntimeKey).not.toHaveBeenCalled();
     });
   });
 
@@ -360,12 +343,9 @@ describe('windWalkService (lane WW2)', () => {
       expect(descentRow[1].description).toBe(
         `${TARGET} is in cloud form and flying as Wind Walk ends — the creature descends 60 feet per round for 10 rounds (1 minute) until it lands, which it does safely.`);
       // PLAYER-VISIBLE COPY LAW (improve 2026-11-30): engine-implementation
-      // parentheticals are banned from the append-only log — the descent row
-      // must never carry the removed "60-ft altitude math is GM-enforced (no
-      // altitude state in this engine)" clause or its jargon tokens.
-      expect(descentRow[1].description).not.toMatch(/engine/i);
-      expect(descentRow[1].description).not.toMatch(/GM-enforced/i);
-      expect(descentRow[1].description).not.toMatch(/altitude/i);
+      // parentheticals are banned from the append-only log — guard the pinned
+      // row against future edits re-introducing them.
+      expect(descentRow[1].description).not.toMatch(/engine|GM-enforced|altitude/i);
     });
 
     it('EARLY rest-sweep drain (count not matured): anchor cleared, NO descent — W-RULE-2 rests end everything cleanly', () => {
@@ -407,7 +387,9 @@ describe('windWalkService (lane WW2)', () => {
       endWindWalkCloud({ type: 'wind_walk_cloud_end' }, TARGET, CASTER, CAMPAIGN, maturedClock);
 
       expect(spy).toHaveBeenCalledWith(expect.stringContaining('no numeric round count'));
+      expect(written(TARGET, WIND_WALK_FORM_KEY)).toBeNull();
       expect(runtimeState.setRuntimeObject).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
       spy.mockRestore();
     });
 
@@ -431,7 +413,7 @@ describe('windWalkService (lane WW2)', () => {
   });
 
   describe('W3 predicates', () => {
-    it('gaseous + dash_or_revert blocks the attack press; reverted/reverting/other-restriction do not', () => {
+    it('gaseous + dash_or_revert blocks the attack press; other names, phases and restrictions do not', () => {
       useFunctionalStore({ [`${TARGET}.${WIND_WALK_FORM_KEY}`]: makeState() });
       expect(isWindWalkGaseousBlocked(TARGET, 'Anyone', CAMPAIGN)).toBe(true);
       expect(isWindWalkGaseousBlocked('Nobody', 'Anyone', CAMPAIGN)).toBe(false);
@@ -443,7 +425,7 @@ describe('windWalkService (lane WW2)', () => {
       expect(isWindWalkGaseousBlocked(TARGET, 'Anyone', CAMPAIGN)).toBe(false);
     });
 
-    it('isWindWalkReverting is true only mid-transformation (either direction)', () => {
+    it('isWindWalkReverting is true only mid-transformation', () => {
       useFunctionalStore({ [`${TARGET}.${WIND_WALK_FORM_KEY}`]: makeState({ phase: 'reverting', direction: 'to_cloud' }) });
       expect(isWindWalkReverting(TARGET, CAMPAIGN)).toBe(true);
       useFunctionalStore({ [`${TARGET}.${WIND_WALK_FORM_KEY}`]: makeState({ phase: 'reverted' }) });

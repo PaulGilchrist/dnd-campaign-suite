@@ -1,19 +1,20 @@
+// @maintained-by-ai 2026-12-10
 // LANE WW2 (owner ruling W-RULE-2, dispatch 2026-11-30): "a short/long rest
-// ends EVERYTHING cleanly." This drives the REAL rest-clock dispatch pair the
-// short-rest lane runs (restRules-shortRest.js:466 sweepRestClocks → internal
-// sweepCombatScopedExpirations, then :542 clearAllExpirationEffects(name,
-// campaign, 'shortRest')) against the COMPOSITE Wind Walk state — cloud clock
-// {4800,'rest'} on the CASTER store + revert clock {10,'combat'} on the
-// TARGET store + cloud buff/te + revert te + the disk-authored revert
-// condition — and pins that after one seam the machine leaves NO stranded
-// leg: anchor, buffs, conditions (+meta), all three te rows and both clock
-// entries are gone, the descent window NEVER arms at an early rest drain
-// (maturity-only per prose "in cloud form and flying when the effect ends"),
-// and a reverting-to-cloud never re-grants a form whose spell just rest-ended.
-// The clearExpirationEffects/expirations graph loads REAL (only its heavy
-// siblings are mocked — the clearAllExpirationEffects_rest_cleanup.test.js
-// mock set); windWalkService is deliberately NOT mocked: converging on the
-// SAME full-cleanup handlers is the whole claim under test.
+// ends EVERYTHING cleanly." This file drives the REAL short-rest clock
+// dispatch pair applyShortRest runs (restRules-shortRest.js: sweepRestClocks
+// then clearAllExpirationEffects(name, campaign, 'shortRest')) against the
+// COMPOSITE Wind Walk state — cloud clock {4800,'rest'} on the CASTER store +
+// revert clock {10,'combat'} on the TARGET store + cloud buff/te + revert te +
+// the disk-authored revert condition. BOTH mid-revert directions must converge
+// on the SAME zero state: no stranded anchor, buff, condition (+meta), te row
+// or clock entry; the descent window NEVER arms at an early rest drain
+// (maturity-only per prose "in cloud form and flying when the effect ends");
+// a reverting-to-cloud is never re-granted a form whose spell just rest-ended;
+// and per-creature seam law keeps another target's clock on the caster's store
+// armed. The clearExpirationEffects/expirations graph loads REAL (only its
+// heavy siblings are mocked — the clearAllExpirationEffects_rest_cleanup.test
+// .js house set); windWalkService is deliberately NOT mocked: converging on
+// the SAME full-cleanup handlers is the whole claim under test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -43,11 +44,6 @@ vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 5),
-  rangeToFeet: vi.fn(() => 30),
-}));
-
 vi.mock('../../../combat/automation/automationExpressions.js', () => ({
   evaluateAutoExpression: vi.fn(() => 1),
 }));
@@ -60,22 +56,8 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
   applyDamageToTarget: vi.fn(),
 }));
 
-vi.mock('../../buffs/tempHpService.js', () => ({
-  setTempHp: vi.fn(),
-}));
-
 vi.mock('../../../combat/summons/summonedCreatureService.js', () => ({
   removeSummonedCreatures: vi.fn(),
-}));
-
-vi.mock('./slowHandler.js', () => ({
-  processSlowRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('./tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
 }));
 
 vi.mock('./polymorphService.js', () => ({ revertPolymorph: vi.fn() }));
@@ -154,8 +136,9 @@ function compositeState(direction) {
 }
 
 async function dispatchShortRestClockSeams() {
-  // Byte-parity with applyShortRest's real clock legs (restRules-shortRest.js
-  // :466 + :542): the resting creature's own-store sweep, then the class-
+  // Byte-parity with applyShortRest's real clock legs (restRules-shortRest.js:
+  // sweepRestClocks, then clearAllExpirationEffects(name, campaign,
+  // 'shortRest')): the resting creature's own-store sweep, then the class-
   // aware from-me/to-me drain.
   await sweepRestClocks(CAMPAIGN, 'short', TARGET);
   clearAllExpirationEffects(TARGET, CAMPAIGN, 'shortRest');
@@ -166,38 +149,34 @@ describe('Wind Walk short-rest convergence (WW2 W-RULE-2, real drain dispatch)',
     vi.clearAllMocks();
   });
 
-  it('rest MID-REVERT (to normal): everything ends cleanly — no stranded condition, clock, buff, te or anchor', async () => {
-    const stores = useFunctionalStore(compositeState('to_normal'));
+  it.each(['to_normal', 'to_cloud'])(
+    'short rest mid-revert (%s): both legs converge on ONE clean zero state — no stranded anchor, condition (+meta), buff, te or clock; descent never arms; foreign rows and another target\'s clock stay armed',
+    async (direction) => {
+      const stores = useFunctionalStore(compositeState(direction));
 
-    await dispatchShortRestClockSeams();
+      await dispatchShortRestClockSeams();
 
-    expect(stores[`${TARGET}.${WIND_WALK_FORM_KEY}`]).toBeNull();
-    expect(stores[`${TARGET}.activeConditions`] || []).not.toContain('incapacitated');
-    expect(stores[`${TARGET}.activeBuffs`] || []).not.toEqual(expect.arrayContaining([expect.objectContaining({ effect: 'wind_walk' })]));
-    const te = stores['campaign.targetEffects'] || [];
-    expect(te.some(r => String(r.effect).startsWith('wind_walk'))).toBe(false);
-    expect(te.some(r => r.effect === 'wind_walk_descent')).toBe(false);
-    expect(te.some(r => r.effect === 'hex')).toBe(true); // foreign row untouched
-    const targetClocks = stores[`${TARGET}.pendingExpirations`] || [];
-    expect(targetClocks.some(e => e.effects.some(ef => ef.type === 'wind_walk_revert_end'))).toBe(false);
-    const casterClocks = stores[`${CASTER}.pendingExpirations`] || [];
-    expect(casterClocks.some(e => e.target === TARGET)).toBe(false);
-    // The OTHER clouded target's clock (Rogue Roz) is byte-untouched — a
-    // rest ends the RESTING creature's clocks only (per-creature seam law).
-    expect(casterClocks.some(e => e.target === 'Rogue Roz')).toBe(true);
-  });
-
-  it('rest MID-REVERT (back to cloud): converges on the SAME cleanup — the finished form is NEVER re-granted at a rest', async () => {
-    const stores = useFunctionalStore(compositeState('to_cloud'));
-
-    await dispatchShortRestClockSeams();
-
-    expect(stores[`${TARGET}.${WIND_WALK_FORM_KEY}`]).toBeNull();
-    expect(stores[`${TARGET}.activeConditions`] || []).not.toContain('incapacitated');
-    const buffs = stores[`${TARGET}.activeBuffs`] || [];
-    expect(buffs.some(b => b.effect === 'wind_walk')).toBe(false);
-    const te = stores['campaign.targetEffects'] || [];
-    expect(te.some(r => String(r.effect).startsWith('wind_walk'))).toBe(false);
-    expect(te.some(r => r.effect === 'wind_walk_descent')).toBe(false);
-  });
+      // Machine anchor gone — for to_cloud this also means the mid-dispatch
+      // re-grant is swept: a reverting-to-cloud is NEVER re-granted a form
+      // whose spell just rest-ended.
+      expect(stores[`${TARGET}.${WIND_WALK_FORM_KEY}`]).toBeNull();
+      // The revert minute's condition AND its meta ride down together.
+      expect(stores[`${TARGET}.activeConditions`] || []).not.toContain('incapacitated');
+      expect(stores[`${TARGET}.activeConditionMeta`] || {}).not.toHaveProperty('incapacitated');
+      // Cloud buff + every wind_walk te mirror (cloud / revert / descent) come
+      // down; the foreign row is untouched.
+      expect((stores[`${TARGET}.activeBuffs`] || []).some(b => b.effect === 'wind_walk')).toBe(false);
+      const te = stores['campaign.targetEffects'] || [];
+      expect(te.some(r => String(r.effect).startsWith('wind_walk'))).toBe(false);
+      expect(te.some(r => r.effect === 'hex')).toBe(true);
+      // Both clock legs drained and NO wind_walk leg re-armed on the resting
+      // creature — the early rest drain never arms the descent window.
+      const targetClocks = stores[`${TARGET}.pendingExpirations`] || [];
+      expect(targetClocks.some(e => e.effects.some(ef => String(ef.type).startsWith('wind_walk')))).toBe(false);
+      const casterClocks = stores[`${CASTER}.pendingExpirations`] || [];
+      expect(casterClocks.some(e => e.target === TARGET)).toBe(false);
+      // The OTHER clouded target's clock (Rogue Roz) is byte-untouched — a
+      // rest ends the RESTING creature's clocks only (per-creature seam law).
+      expect(casterClocks.some(e => e.target === 'Rogue Roz')).toBe(true);
+    });
 });

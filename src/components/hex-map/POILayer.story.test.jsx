@@ -1,11 +1,12 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-10
 // POILayer story-weave click routing (map-campaign-weave §2) — the zero-
 // regression contract: UNBOUND POIs keep today's click semantics byte-for-
 // byte (enterable → Enter, else inert drag area), BOUND POIs route their
 // click to the read-only popover (the enter lane moves INSIDE the card for
 // bound+enterable POIs), and the big-picture label gate lifts for bound POIs
-// only. Sibling suites own the sprite/tier faces (POILayer.test.jsx) and the
-// enter-click lane (POILayer.enter-click.test.jsx).
+// only. Sibling suites own the sprite/tier faces (POILayer.test.jsx), the
+// enter-click/pointer-capture lane (POILayer.enter-click.test.jsx), and the
+// at/above-zoom label gate (POILayer.label-zoom.test.jsx).
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import POILayer from './POILayer.jsx';
@@ -51,40 +52,23 @@ const renderLayer = (pois, props = {}) => {
 const hitRect = (container) => container.querySelector('rect.placed-hit-area');
 
 describe('POILayer — bound-POI click routing', () => {
-    it('an UNBOUND non-enterable POI keeps the dead drag-area click (no activate, no enter)', () => {
-        const { container, handlers } = renderLayer([UNBOUND]);
+    // The 2×2 routing matrix: binding (set membership) × enterability.
+    it.each([
+        { name: 'an UNBOUND non-enterable POI keeps the dead drag-area click', poi: UNBOUND, enter: 0, activate: 0 },
+        { name: 'a BOUND non-enterable POI routes its click to the popover', poi: BOUND, enter: 0, activate: 1 },
+        { name: "an UNBOUND enterable POI keeps the Enter lane (today's behavior)", poi: ENTERABLE_UNBOUND, enter: 1, activate: 0 },
+        { name: 'a BOUND enterable POI opens the popover — the Enter lane rides INSIDE the card', poi: ENTERABLE_BOUND, enter: 0, activate: 1 },
+    ])('$name', ({ poi, enter, activate }) => {
+        const { container, handlers } = renderLayer([poi]);
         fireEvent.click(hitRect(container));
 
-        expect(handlers.onPoiActivate).not.toHaveBeenCalled();
-        expect(handlers.onPoiEnter).not.toHaveBeenCalled();
+        expect(handlers.onPoiEnter).toHaveBeenCalledTimes(enter);
+        expect(handlers.onPoiActivate).toHaveBeenCalledTimes(activate);
+        if (enter) expect(handlers.onPoiEnter).toHaveBeenCalledWith(expect.objectContaining({ id: poi.id }));
+        if (activate) expect(handlers.onPoiActivate).toHaveBeenCalledWith(expect.objectContaining({ id: poi.id }));
     });
 
-    it('a BOUND non-enterable POI routes its click to the popover', () => {
-        const { container, handlers } = renderLayer([BOUND]);
-        fireEvent.click(hitRect(container));
-
-        expect(handlers.onPoiActivate).toHaveBeenCalledTimes(1);
-        expect(handlers.onPoiActivate.mock.calls[0][0].id).toBe('poi-b');
-        expect(handlers.onPoiEnter).not.toHaveBeenCalled();
-    });
-
-    it('an UNBOUND enterable POI keeps the Enter lane (today\'s behavior, byte-for-byte)', () => {
-        const { container, handlers } = renderLayer([ENTERABLE_UNBOUND]);
-        fireEvent.click(hitRect(container));
-
-        expect(handlers.onPoiEnter).toHaveBeenCalledTimes(1);
-        expect(handlers.onPoiActivate).not.toHaveBeenCalled();
-    });
-
-    it('a BOUND enterable POI opens the popover — the Enter lane rides INSIDE the card', () => {
-        const { container, handlers } = renderLayer([ENTERABLE_BOUND]);
-        fireEvent.click(hitRect(container));
-
-        expect(handlers.onPoiActivate).toHaveBeenCalledTimes(1);
-        expect(handlers.onPoiEnter).not.toHaveBeenCalled();
-    });
-
-    it('no boundPoiIds prop at all = today\'s world (every click routes the legacy way)', () => {
+    it('binding is set-driven: a settlementId field with no boundPoiIds set keeps the legacy dead click', () => {
         const { container, handlers } = renderLayer([BOUND], { boundPoiIds: null });
         fireEvent.click(hitRect(container));
 
@@ -96,23 +80,13 @@ describe('POILayer — bound-POI click routing', () => {
 describe('POILayer — big-picture label gate (bound POIs only)', () => {
     const labels = (container) => [...container.querySelectorAll('text.poi-label')].map(t => t.textContent);
 
-    it('below the minor-label zoom: unbound labels hide, bound labels hide too (gate off)', () => {
-        const { container } = renderLayer([UNBOUND, BOUND], { zoom: 1, boundPoiIds: boundIds });
-        expect(labels(container)).not.toContain('Camp');
-        expect(labels(container)).not.toContain('Ironhaven');
+    it('below the minor-label zoom with big-picture off, bound labels stay gated too', () => {
+        const { container } = renderLayer([UNBOUND, BOUND], { zoom: 1 });
+        expect(labels(container)).toEqual([]);
     });
 
     it('big-picture mode lifts the gate for the BOUND label only', () => {
-        const { container } = renderLayer([UNBOUND, BOUND], { zoom: 1, boundPoiIds: boundIds, bigPicture: true });
-        const shown = labels(container);
-        expect(shown).toContain('Ironhaven');
-        expect(shown).not.toContain('Camp');
-    });
-
-    it('at/above the gate both labels render without big-picture (the Phase-1 law stands)', () => {
-        const { container } = renderLayer([UNBOUND, BOUND], { zoom: 2 });
-        const shown = labels(container);
-        expect(shown).toContain('Camp');
-        expect(shown).toContain('Ironhaven');
+        const { container } = renderLayer([UNBOUND, BOUND], { zoom: 1, bigPicture: true });
+        expect(labels(container)).toEqual(['Ironhaven']);
     });
 });

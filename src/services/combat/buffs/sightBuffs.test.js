@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // LANE GZ (GX4=C owner ruling 2026-11-30) — sightBuffs leaf predicate pins:
 // truesight (True Seeing) subsumes See Invisibility per the disk text; the
 // discriminator drives the Senses-line wording.
@@ -13,12 +14,13 @@ describe('sightBuffs (lane GZ predicate leaf)', () => {
     expect(buffGrantsSeeInvisible(undefined)).toBe(false);
   });
 
-  it('array helpers are non-array-safe', () => {
+  it('array helpers scan buff lists, tolerate non-arrays, and keep the truesight discriminator exact', () => {
     expect(hasSeeInvisibleBuff([{ effect: 'rage' }, { effect: 'true_seeing' }])).toBe(true);
     expect(hasSeeInvisibleBuff([{ effect: 'rage' }])).toBe(false);
     expect(hasSeeInvisibleBuff(null)).toBe(false);
     expect(hasTrueSeeingBuff([{ effect: 'see_invisibility' }])).toBe(false);
     expect(hasTrueSeeingBuff([{ effect: 'true_seeing' }])).toBe(true);
     expect(hasTrueSeeingBuff(undefined)).toBe(false);
+    expect(hasTrueSeeingBuff([null])).toBe(false);
   });
 });

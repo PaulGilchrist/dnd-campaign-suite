@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-10
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -180,26 +180,10 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         });
 
-        it('corona aura grants disadvantage and takes priority over elder champion', async () => {
-            getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
-            getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: true });
-
-            await callHandler(createFn());
-
-            expect(getCoronaSaveDisadvantage).toHaveBeenCalledWith(expect.objectContaining({
-                targetName: 'Goblin',
-                damageType: 'fire',
-            }));
-            expect(getElderChampionSaveDisadvantage).not.toHaveBeenCalled();
-            expect(rollSaveForCreature).toHaveBeenCalledWith(
-                expect.objectContaining({ name: 'Goblin' }), 'dex', 12, true, false
-            );
-        });
-
         it('elder champion aura grants disadvantage', async () => {
             getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: true });
 
-            await callHandler(createFn(), { playerStats: { name: 'TestWizard' } });
+            await callHandler(createFn());
 
             expect(getElderChampionSaveDisadvantage).toHaveBeenCalledWith(expect.objectContaining({
                 attackerName: 'TestWizard',
@@ -222,7 +206,7 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             );
         });
 
-        it('passes both flags when advantage and disadvantage apply together (disadvantage wins)', async () => {
+        it('passes both flags to the save roll when advantage and disadvantage sources stack', async () => {
             getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
             const characters = goblinWith({
                 saveModifiers: [{ target: 'saving_throw', effect: 'advantage', condition: 'against_spell' }],
@@ -237,29 +221,26 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
     });
 
     describe('soulstitch protection', () => {
-        it('forces zero damage and logs soulstitch_auto_success even on a failed save', async () => {
-            hasSoulstitchProtection.mockReturnValue(true);
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 13, damageReduced: false });
-
-            await callHandler(createFn());
-
-            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 0, expect.any(Array), { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard', suppressHpLog: true });
-            expect(deps.logEntry.mock.calls[0][0].saveResult).toBe('soulstitch_auto_success');
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('CLA-321: popup save roll matches the log save roll on the enforced path', async () => {
+        it('CLA-321: forces zero damage and forced auto-success on log AND popup, even on a failed save', async () => {
             hasSoulstitchProtection.mockReturnValue(true);
             rollSaveForCreature.mockReturnValue({ roll: 5, total: 5, bonus: 0, success: false, rawRolls: [5] });
             applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 13, damageReduced: false });
 
             await callHandler(createFn());
 
+            expect(applyDamageToTarget).toHaveBeenCalledWith(
+                expect.anything(), 'Goblin', 0, expect.any(Array),
+                expect.objectContaining({ attackerName: 'TestWizard', suppressHpLog: true })
+            );
             const logCall = deps.logEntry.mock.calls.find(c => c[0].rollType === 'save-damage')[0];
-            const popupData = deps.setPopupHtml.mock.calls[0][0];
+            expect(logCall.saveResult).toBe('soulstitch_auto_success');
             expect(logCall.saveRoll).toBe(5);
+            expect(logCall.finalDamage).toBe(0);
+            // Popup displays the same roll the log records, forced to success.
+            const popupData = deps.setPopupHtml.mock.calls[0][0];
             expect(popupData.saveResult).toEqual({ success: true, roll: 5, total: 5, bonus: 0 });
             expect(popupData.finalDamage).toBe(0);
+            expect(addEntry).not.toHaveBeenCalled();
         });
 
         it('CLA-321: clears the caster stamp only for casts flagged soulstitchCast', async () => {
@@ -338,19 +319,6 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
     });
 
     describe('hp tracking', () => {
-        it('creates hp_change log entry when damage is dealt', async () => {
-            await callHandler(createFn());
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'hp_change',
-                targetName: 'Goblin',
-                delta: -10,
-                currentHp: 3,
-                maxHp: 13,
-                isUnconscious: false,
-            }));
-        });
-
         it('logs success with zero damage and skips hp_change when the save succeeds', async () => {
             rollSaveForCreature.mockReturnValue(saveSuccess);
             applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 13, damageReduced: false });

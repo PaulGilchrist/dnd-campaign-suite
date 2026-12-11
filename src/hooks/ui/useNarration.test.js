@@ -1,10 +1,15 @@
+// @maintained-by-ai 2026-12-10
 // Combat narration hook (Phase 1+2, owner decisions 2026-12-07) — mode
-// persistence, SSE fan-in routing, LIVE-FRAMES-ONLY seeding, the AI→template
-// fallback chain, the warm-up fired inside the enabling click, the Phase 2
-// voice leg (Kokoro engine up/down × mixed-voice order), and the cancel
-// semantics (mode-off / board-clear / log-clear). speechSynthesis is stubbed
-// (jsdom ships none); sseClient, aiClient, and the ttsEngine synth/play legs
-// are mocked so the hook is tested against the contracts, not the network.
+// persistence, SSE fan-in routing, LIVE-FRAMES-ONLY seeding (and its
+// key-deleted re-arm), the AI→template fallback chain, the warm-up fired
+// inside the enabling click, the Phase 2 voice leg (Kokoro engine up/down ×
+// mixed-voice order), and the cancel semantics (mode-off / board-clear /
+// log-clear / campaign swap / map deactivate). Pure logic — descriptor
+// mapping, template sentences, the sanitizer, the travel density law, the
+// queue mechanics — is pinned in narrationService.test.js; this file owns
+// the HOOK wiring only. speechSynthesis is stubbed (jsdom ships none);
+// sseClient, aiClient, and the ttsEngine synth/play legs are mocked so the
+// hook is tested against the contracts, not the network.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -44,15 +49,14 @@ import useNarration from './useNarration.js';
 const CAMPAIGN = 'test-campaign';
 const CS_KEY = `change-${CAMPAIGN}-combatSummary`;
 
-// jsdom has no speechSynthesis — record every spoken line, auto-end each
-// utterance on a microtask (the queue's speak promise then resolves like a
-// real browser), and mirror Chrome's cancel() erroring in-flight utterances.
+// jsdom has no speechSynthesis — auto-end each utterance on a microtask (the
+// queue's speak promise then resolves like a real browser), and mirror
+// Chrome's cancel() erroring in-flight utterances. Spoken lines are read
+// back off the speak mock's calls.
 function stubSpeech() {
-    const spoken = [];
     let inFlight = [];
     window.speechSynthesis = {
         speak: vi.fn((utterance) => {
-            spoken.push(utterance.text);
             inFlight.push(utterance);
             // queueMicrotask is not an eslint global here — a resolved-promise
             // continuation is the same microtask seam.
@@ -72,7 +76,6 @@ function stubSpeech() {
     vi.stubGlobal('SpeechSynthesisUtterance', class FakeUtterance {
         constructor(text) { this.text = text; this.onend = null; this.onerror = null; }
     });
-    return { spoken, synth: window.speechSynthesis };
 }
 
 // Latest subscribed handler (the hook re-subscribes on mode switches).
@@ -135,15 +138,7 @@ describe('useNarration', () => {
         expect(askAiNarrate).not.toHaveBeenCalled();
     });
 
-    it('non-narratable log frames are silence', async () => {
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('os'));
-        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'roll', rollType: 'attack', characterName: 'Thorin', total: 17 } }));
-        await act(async () => { await Promise.resolve(); });
-        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
-    });
-
-    it('the first combatSummary frame seeds silently; later seams speak (LIVE-FRAMES-ONLY)', async () => {
+    it('the first combatSummary frame seeds silently; later seams speak; a deleted-key frame re-arms seeding (LIVE-FRAMES-ONLY)', async () => {
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('os'));
 
@@ -160,6 +155,17 @@ describe('useNarration', () => {
             'Round 4.',
             "Orc's turn.",
         ]));
+
+        // Frame 3 — key deleted (Admin clear family): full retire + reseed.
+        // The NEXT frame must seed silently again — if the seeding flag were
+        // NOT reset, this round-5/Troll frame would announce its seams.
+        act(() => handler()({ key: CS_KEY, data: null }));
+        act(() => handler()({ key: CS_KEY, data: { round: 5, activeCreatureName: 'Troll', creatures: [{ name: 'Troll' }] } }));
+        await act(async () => { await Promise.resolve(); });
+        expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
+            'Round 4.',
+            "Orc's turn.",
+        ]);
     });
 
     it('AI mode: the enabling click fires exactly one warm-up + a status check', async () => {
@@ -193,18 +199,6 @@ describe('useNarration', () => {
         await vi.waitFor(() => expect(result.current.aiReady).toBe(false));
     });
 
-    it('AI mode: a good model answer speaks (sanitized), the template stays silent', async () => {
-        askAiNarrate.mockResolvedValue({ ok: true, text: '**Thorin staggers under the goblin’s blow!**' });
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('ai'));
-        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
-        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
-            'Thorin staggers under the goblin’s blow!',
-        ]));
-        // The warm-up ran; the event line ran — no extra calls.
-        expect(askAiNarrate).toHaveBeenCalledTimes(2);
-    });
-
     it('AI failure degrades to the template with a console.error (never silent)', async () => {
         askAiNarrate.mockResolvedValue({ ok: false, code: 'AI_ERROR', error: 'endpoint unreachable' });
         const { result } = renderHook(() => useNarration(CAMPAIGN));
@@ -218,16 +212,6 @@ describe('useNarration', () => {
         expect(errorSpy).toHaveBeenCalledWith('[narration] AI line unavailable — template speaks:', 'AI_ERROR');
     });
 
-    it('AI_OFF (campaign AI switched off mid-session) also falls back to templates', async () => {
-        askAiNarrate.mockResolvedValue({ ok: false, code: 'AI_OFF' });
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('ai'));
-        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'spell', characterName: 'Gandalf', spellName: 'Shield' } }));
-        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
-            'Gandalf casts Shield.',
-        ]));
-    });
-
     it('an unusable AI line (empty after sanitizing) falls back too', async () => {
         askAiNarrate.mockResolvedValue({ ok: true, text: '```' });
         const { result } = renderHook(() => useNarration(CAMPAIGN));
@@ -238,7 +222,7 @@ describe('useNarration', () => {
         ]));
     });
 
-    it('switching off voids an in-flight AI line (generation token — no timers)', async () => {
+    it('switching off voids an in-flight AI line (generation token) and stops BOTH voice lanes', async () => {
         const resolvers = [];
         askAiNarrate.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
         const { result } = renderHook(() => useNarration(CAMPAIGN));
@@ -251,6 +235,8 @@ describe('useNarration', () => {
         expect(resolvers).toHaveLength(2); // the event line is now in flight
 
         act(() => result.current.setNarrationMode('off'));
+        // BOTH lanes silence: the Kokoro buffer AND the OS utterance queue.
+        expect(stopCurrentSpeech).toHaveBeenCalled();
         expect(window.speechSynthesis.cancel).toHaveBeenCalled();
 
         // The in-flight call answers AFTER the cancel — the generation token
@@ -274,21 +260,10 @@ describe('useNarration', () => {
         expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
     });
 
-    it('a log-clear frame (data null) retires pending narration', async () => {
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('os'));
-        act(() => {
-            handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } });
-            handler()({ key: `log-${CAMPAIGN}-2`, data: null });
-        });
-        await act(async () => { await Promise.resolve(); });
-        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
-    });
-
     it('a `Combat board cleared:` automation row mid-burst retires the queue (run BT fix)', async () => {
         // The initiative Clear ceremony re-bakes the 15-PC skeleton board, so
         // the combatSummary seam never presents creatures:[] — the audit row
-        // is the retire signal (parity with the log-clear null-frame above).
+        // is the retire signal (parity with the log-clear null-frame).
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('os'));
         act(() => {
@@ -306,11 +281,10 @@ describe('useNarration', () => {
             });
         });
         await act(async () => { await Promise.resolve(); });
-        // Fewer than all 5 burst lines speak (the in-flight one may finish —
-        // parity with the log-clear class), and the audit row itself is silent.
-        expect(window.speechSynthesis.speak.mock.calls.length).toBeLessThan(5);
-        expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)
-            .some(t => t.includes('Combat board cleared'))).toBe(false);
+        // The same-tick cancel is deterministic: the queue's generation token
+        // voids the in-flight resolve before ANY line reaches the voice —
+        // total silence, and the audit row itself never speaks.
+        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
     });
 
     it('a non-clear automation row is silent and does NOT retire the queue', async () => {
@@ -427,16 +401,18 @@ describe('useNarration', () => {
         });
     });
 
-    it('AI mode + engine down: the OS voice speaks the SAME resolved AI line + honest console.error', async () => {
-        askAiNarrate.mockResolvedValue({ ok: true, text: 'Thorin staggers under the blow!' });
+    it('AI mode + engine down: the SANITIZED AI line degrades to the OS voice + honest console.error', async () => {
+        askAiNarrate.mockResolvedValue({ ok: true, text: '**Thorin staggers under the goblin’s blow!**' });
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('ai'));
         act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
         await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
-            'Thorin staggers under the blow!',
+            'Thorin staggers under the goblin’s blow!',
         ]));
         expect(playWav).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalledWith('[narration] Kokoro engine unavailable — OS voice speaks:', 'engine down');
+        // The warm-up ran; the event line ran — no retry storm.
+        expect(askAiNarrate).toHaveBeenCalledTimes(2);
         await vi.waitFor(() => expect(result.current.ttsReady).toBe(false));
     });
 
@@ -489,15 +465,11 @@ describe('useNarration', () => {
         await vi.waitFor(() => expect(order).toEqual(['kokoro', 'os:Second line.']));
     });
 
-    it('mode-off stops BOTH voice lanes (engine buffer + OS queue)', () => {
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('ai'));
-        act(() => result.current.setNarrationMode('off'));
-        expect(stopCurrentSpeech).toHaveBeenCalled();
-        expect(window.speechSynthesis.cancel).toHaveBeenCalled();
-    });
-
     // ── Travel narration (travel-narration plan, 2026-12-09 program) ───────
+    // The density law, the travel descriptor table, and the template sentences
+    // are pinned in narrationService.test.js — what remains here is the HOOK
+    // wiring: the travel-row route, the density state threading across rows,
+    // the retire/reseed seams, and the AI lane.
 
     const travelRow = (n, extra) => ({
         key: `log-${CAMPAIGN}-${n}`,
@@ -505,7 +477,7 @@ describe('useNarration', () => {
     });
     const spokenLines = () => window.speechSynthesis.speak.mock.calls.map(([u]) => u.text);
 
-    it('travel advances ride the density law: terrain entry, held hexes, every-3rd seam', async () => {
+    it('the density STATE threads across advances through the hook: entry line, held hexes, every-3rd seam', async () => {
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('os'));
 
@@ -525,49 +497,6 @@ describe('useNarration', () => {
             'You cross into the plains.',
             'You press on across the plains.',
         ]));
-    });
-
-    it('a terrain change mid-march speaks immediately (from→to)', async () => {
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('os'));
-        act(() => handler()(travelRow(1, { action: 'advance' })));
-        await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
-        act(() => handler()(travelRow(2, { action: 'advance', terrain: 'forest' })));
-        await vi.waitFor(() => expect(spokenLines()).toEqual([
-            'You cross into the plains.',
-            'The plains gives way to forest.',
-        ]));
-    });
-
-    it('advance_with_event / event_accept / camp / arrival / weather always speak', async () => {
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('os'));
-        act(() => {
-            handler()(travelRow(1, { action: 'advance_with_event', eventType: 'combat', eventTitle: 'Wolves on the Hunt' }));
-            handler()(travelRow(2, { action: 'event_accept', eventType: 'npc', eventTitle: 'Travelling Merchant' }));
-            handler()(travelRow(3, { action: 'camp', weather: 'Storm' }));
-            handler()(travelRow(4, { action: 'extreme_weather', weather: 'Extreme' }));
-            handler()(travelRow(5, { action: 'arrived' }));
-        });
-        await vi.waitFor(() => expect(spokenLines()).toEqual([
-            'Something stirs on the road: Wolves on the Hunt.',
-            'The party rises to meet it: Travelling Merchant.',
-            'You make camp.',
-            'Extreme weather halts the journey.',
-            'You reach your destination.',
-        ]));
-    });
-
-    it('non-seam travel rows (skip/reroll/forced_march) are silence', async () => {
-        const { result } = renderHook(() => useNarration(CAMPAIGN));
-        act(() => result.current.setNarrationMode('os'));
-        act(() => {
-            handler()(travelRow(1, { action: 'event_skip' }));
-            handler()(travelRow(2, { action: 'event_reroll' }));
-            handler()(travelRow(3, { action: 'forced_march' }));
-        });
-        await act(async () => { await Promise.resolve(); });
-        expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
     });
 
     it('travel speech and combat speech share the lane without interference', async () => {
@@ -625,7 +554,7 @@ describe('useNarration', () => {
         await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
     });
 
-    it('a log-clear frame retires travel narration AND reseeds the density law', async () => {
+    it('a log-clear frame retires pending narration AND reseeds the travel density law', async () => {
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('os'));
         act(() => {

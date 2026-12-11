@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Folder-confirm-payloads AUTHORITY: every popup-bearing confirm lane of the full
 // useSpellMetamagicFlow hook, exercised end-to-end (gateMetamagic → pending →
 // confirm → setPopupHtml). Levels/ranges are pinned against spells.json (RAW).
@@ -193,6 +193,15 @@ function renderWithSpell(spellName, level, overrides = {}) {
 // handler, the lane's terminal apply fn, what it resolves, and the exact payload
 // setPopupHtml must receive. popup: NO_POPUP → the lane discards the apply
 // result by design (resolved still carries a payload to prove the discard).
+// arg MUST match the production picker transport (verified against the mount
+// files): array = CreatureTargetPopups onConfirm(names) multi-select, or the
+// single-target [targetName] wrappers (Barkskin, Protection from Poison);
+// object = SecondaryTargetModal { targetName } wrappers (heal family,
+// Remove Curse, Regenerate, Revivify, Healing Word); string = bare
+// onTargetSelected pickers (Sanctuary, Stone Skin). Cast-row stamping of the
+// selection is owned by useSimpleSpellHandlers.confirm-targets-sweep.test.js
+// (selector-level) and useSpellMetamagicFlow.spellConfirm.test.js (Remove
+// Curse end-to-end) — rows here pin dispatch + popup payload only.
 const NO_POPUP = Symbol('no-popup');
 
 const POPUP_CASES = [
@@ -204,26 +213,27 @@ const POPUP_CASES = [
   { spell: 'Feign Death', level: 3, range: 'Touch', handler: 'handleFeignDeathConfirm', arg: ['Goblin A'], apply: automation.applyFeignDeath, popup: 'feignDeath-popup' },
   { spell: 'Longstrider', level: 1, range: 'Touch', handler: 'handleLongstriderConfirm', arg: ['Goblin A'], apply: automation.applyLongstriderEffect, popup: 'longstrider-popup' },
   { spell: 'Beacon of Hope', level: 3, range: '30 feet', handler: 'handleBeaconOfHopeConfirm', arg: ['Goblin A'], apply: automation.applyBeaconOfHopeEffect, popup: 'beaconOfHope-popup' },
-  { spell: 'Spare the Dying', level: 0, range: '15 feet', handler: 'handleSpareTheDyingConfirm', arg: ['Goblin C'], apply: automation.applySpareTheDyingEffect, popup: 'spareTheDying-popup' },
+  { spell: 'Spare the Dying', level: 0, range: '15 feet', handler: 'handleSpareTheDyingConfirm', arg: { targetName: 'Goblin C' }, apply: automation.applySpareTheDyingEffect, popup: 'spareTheDying-popup' },
   { spell: 'Death Ward', level: 4, range: 'Touch', handler: 'handleDeathWardConfirm', arg: ['Goblin A'], apply: automation.applyDeathWardEffect, popup: 'deathWard-popup' },
   { spell: 'Heroism', level: 1, range: 'Touch', handler: 'handleHeroismConfirm', arg: ['Goblin A'], apply: automation.applyHeroism, popup: 'heroism-popup' },
   { spell: 'Circle of Power', level: 5, range: 'Self', handler: 'handleCircleOfPowerConfirm', arg: ['Goblin A'], apply: automation.applyCircleOfPowerEffect, popup: 'circleOfPower-popup' },
   { spell: 'Compulsion', level: 4, range: '30 feet', handler: 'handleCompulsionConfirm', arg: ['Goblin A'], apply: automation.applyCompulsionEffect, popup: 'compulsion-popup' },
   { spell: 'Aura of Vitality', level: 3, range: 'Self', handler: 'handleAuraOfVitalityConfirm', arg: ['Goblin A'], apply: automation.applyAuraOfVitalityEffect, popup: 'auraOfVitality-popup' },
   // confirm-service lanes
-  { spell: 'Remove Curse', level: 3, range: 'Touch', handler: 'handleRemoveCurseConfirm', arg: ['Goblin A'], apply: confirmRemoveCurse, popup: 'removeCurse-popup' },
+  { spell: 'Remove Curse', level: 3, range: 'Touch', handler: 'handleRemoveCurseConfirm', arg: { targetName: 'Goblin A' }, apply: confirmRemoveCurse, popup: 'removeCurse-popup' },
   { spell: 'Foresight', level: 9, range: 'Touch', handler: 'handleForesightConfirm', arg: ['Goblin A'], apply: triggerForesight, popup: 'foresight-popup' },
   { spell: 'Regenerate', level: 7, range: 'Touch', handler: 'handleRegenerateConfirm', arg: { targetName: 'Goblin A' }, apply: confirmRegenerate, popup: 'regenerate-popup' },
-  // object-target lane behind the SP-100 dead-target gate (and its rollback guard)
+  // object-target lane behind the SP-100 dead-target gate (refusal/rollback
+  // leg pinned in useSpellMetamagicFlow.revivifyRefusal.test.js)
   { spell: 'Revivify', level: 3, range: 'Touch', handler: 'handleRevivifyConfirm', arg: { targetName: 'Goblin C' }, apply: triggerRevivify, popup: 'revivify-popup' },
   // polymorph lane
   { spell: 'Polymorph', level: 4, range: '60 feet', handler: 'handlePolymorphConfirm', arg: ['Goblin A'], apply: applyPolymorph, popup: 'polymorph-popup' },
   // custom-handler lanes (pay-at-confirm chooser family)
   { spell: 'Protection from Poison', level: 2, range: 'Touch', handler: 'handleProtectionFromPoisonConfirm', arg: ['Goblin A'], apply: automation.applyProtectionFromPoisonHandler, popup: 'protectionFromPoison-popup' },
   { spell: 'Barkskin', level: 2, range: 'Touch', handler: 'handleBarkskinConfirm', arg: ['Goblin A'], apply: automation.applyBarkskinEffect, popup: 'barkskin-popup' },
-  { spell: 'Stone Skin', level: 4, range: 'Touch', handler: 'handleStoneSkinConfirm', arg: ['Goblin A'], apply: automation.applyStoneSkinHandler, popup: 'stoneSkin-popup' },
-  // string-target lane
-  { spell: 'Sanctuary', level: 1, range: '30 feet', handler: 'handleSanctuaryConfirm', arg: ['Goblin A'], apply: automation.handleSanctuary, popup: 'sanctuary-popup' },
+  { spell: 'Stone Skin', level: 4, range: 'Touch', handler: 'handleStoneSkinConfirm', arg: 'Goblin A', apply: automation.applyStoneSkinHandler, popup: 'stoneSkin-popup' },
+  // string-target lane (bare onTargetSelected picker)
+  { spell: 'Sanctuary', level: 1, range: '30 feet', handler: 'handleSanctuaryConfirm', arg: 'Goblin A', apply: automation.handleSanctuary, popup: 'sanctuary-popup' },
   // executeHandler lanes (runConfusion shows; the globe/antimagic twins route
   // through their own area-handler callbacks which also surface the payload;
   // Forcecage rides the #1365 rule-branched service — bug-5e-forcecage-stamps-

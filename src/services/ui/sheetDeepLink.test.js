@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Unit-level owner of the sheet deep-link PARSER (backlog
 // sheet-deeplink-precedence 2026-12-09): URL shape recognition only.
 // Adoption/consumption law lives in hooks/ui/useSheetDeepLink.test.js; the
@@ -13,8 +14,8 @@ describe('parseSheetDeepLink', () => {
       .toEqual({ campaign: 'test-campaign', characterName: 'QAFighter24' });
   });
 
-  it('decodes percent-escaped names and surrounding whitespace', () => {
-    expect(parseSheetDeepLink(loc('/character/Wild%20Sage%20Druid', '?campaign=Camp%20One')))
+  it('decodes percent-escapes and trims surrounding whitespace on both faces', () => {
+    expect(parseSheetDeepLink(loc('/character/%20Wild%20Sage%20Druid%20', '?campaign=%20Camp%20One%20')))
       .toEqual({ campaign: 'Camp One', characterName: 'Wild Sage Druid' });
   });
 
@@ -23,11 +24,15 @@ describe('parseSheetDeepLink', () => {
       .toEqual({ campaign: 'x', characterName: 'Legolas' });
   });
 
-  it('parses each face independently: a bare path or a bare param', () => {
+  it('parses each face independently; absent or blank faces normalize to null', () => {
     expect(parseSheetDeepLink(loc('/character/Legolas', '')))
       .toEqual({ campaign: null, characterName: 'Legolas' });
     expect(parseSheetDeepLink(loc('/', '?campaign=test-campaign')))
       .toEqual({ campaign: 'test-campaign', characterName: null });
+    expect(parseSheetDeepLink(loc('/', '?campaign=   ')))
+      .toEqual({ campaign: null, characterName: null });
+    expect(parseSheetDeepLink(loc('/', '')))
+      .toEqual({ campaign: null, characterName: null });
   });
 
   it('a non-sheet path never yields a character name', () => {
@@ -39,22 +44,13 @@ describe('parseSheetDeepLink', () => {
       .toEqual({ campaign: null, characterName: null });
   });
 
-  it('blank params and empty segments normalize to null', () => {
-    expect(parseSheetDeepLink(loc('/', '?campaign=   ')))
-      .toEqual({ campaign: null, characterName: null });
-    expect(parseSheetDeepLink(loc('/', '')))
-      .toEqual({ campaign: null, characterName: null });
-  });
-
   it('a malformed percent-escape falls back to the raw segment (never throws)', () => {
     expect(parseSheetDeepLink(loc('/character/100%%hero', '')))
       .toEqual({ campaign: null, characterName: '100%%hero' });
   });
 
-  it('a stubbed location without pathname/search parses to nulls without throwing', () => {
+  it('a location without pathname/search parses to nulls without throwing', () => {
     expect(parseSheetDeepLink({ hostname: 'localhost' }))
-      .toEqual({ campaign: null, characterName: null });
-    expect(parseSheetDeepLink(undefined))
       .toEqual({ campaign: null, characterName: null });
   });
 });

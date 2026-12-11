@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-10
 // Unit-level owner of the sheet deep-link ADOPTION lane (backlog
 // sheet-deeplink-precedence 2026-12-09): one-shot auto-select retirement,
 // the enter-seam target precedence rules, and the post-rollback precedence.
@@ -34,17 +35,12 @@ describe('useSheetDeepLink', () => {
     });
   });
 
-  it('a sheet deep link auto-selects the URL campaign and hands the named sheet to the enter seam', () => {
+  it('a sheet deep link auto-selects the URL campaign and hands the named sheet to the enter seam exactly once', () => {
     const { result } = renderHook(() => useSheetDeepLink(null));
 
     expect(result.current.autoSelectCampaign).toBe('test-campaign');
     expect(result.current.takeDeepLinkedCharacter('test-campaign', ROSTER)).toBe(ROSTER[1]);
-  });
-
-  it('the character target is one-shot: a second entry into the same campaign restores normally', () => {
-    const { result } = renderHook(() => useSheetDeepLink(null));
-
-    expect(result.current.takeDeepLinkedCharacter('test-campaign', ROSTER)).toBe(ROSTER[1]);
+    // One-shot law: a second entry into the same campaign restores normally.
     expect(result.current.takeDeepLinkedCharacter('test-campaign', ROSTER)).toBeNull();
   });
 

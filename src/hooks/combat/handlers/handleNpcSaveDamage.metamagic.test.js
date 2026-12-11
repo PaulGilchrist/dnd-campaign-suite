@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-10
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -194,15 +194,6 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         });
 
-        it('grants twin save advantage from against_spell saveModifiers', async () => {
-            rollSaveForCreature.mockReturnValue(failSave);
-
-            const fn = createFn({ characters: orcWithSpellAdvantage });
-            await callHandler(fn, { metamagicTwinTarget: 'Orc' });
-
-            expect(rollSaveForCreature.mock.calls[1][4]).toBe(true); // twin advantage
-        });
-
         it('short-circuits all aura checks when metamagicHeighten forces disadvantage', async () => {
             const fn = createFn();
             await callHandler(fn, { metamagicTwinTarget: 'Orc', metamagicHeighten: true });
@@ -211,33 +202,19 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(getCoronaSaveDisadvantage).not.toHaveBeenCalled();
             expect(getElderChampionSaveDisadvantage).not.toHaveBeenCalled();
         });
-
-        it('halves twin damage with potent cantrip on save success', async () => {
-            hasPotentCantrip.mockReturnValue(true);
-            rollSaveForCreature.mockReturnValueOnce(failSave).mockReturnValueOnce(successSave);
-
-            const fn = createFn();
-            await callHandler(fn, {
-                metamagicTwinTarget: 'Orc',
-                isCantrip: true,
-                playerStats: { automation: { passives: [{ type: 'potent_cantrip' }] } },
-            });
-
-            // Potent cantrip on success: floor(adjustedTotal / 2) = 5
-            expect(applyDamageToTarget.mock.calls[1][2]).toBe(5);
-        });
     });
 
     describe('multi target', () => {
-        it('applies save-based damage, logs a (Words of Creation) entry, and patches the popup', async () => {
+        it('applies save-based damage, logs a (Words of Creation) isCrit entry, and patches the popup', async () => {
             const fn = createFn();
-            await callHandler(fn, { multiTarget: 'Orc' });
+            await callHandler(fn, { multiTarget: 'Orc', isAutoCrit: true });
 
             expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
             expect(applyDamageToTarget.mock.calls[1][2]).toBe(10); // failed save deals full damage
             expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
                 name: expect.stringContaining('(Words of Creation)'),
                 targetName: 'Orc',
+                isCrit: true,
             }));
             expect(deps.setPopupHtml).toHaveBeenCalledTimes(2);
             expect(deps.setPopupHtml.mock.calls[1][0](undefined)).toEqual(expect.objectContaining(twinPopupPatch));
@@ -251,16 +228,7 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
         });
 
-        it('falls back to plain damage without saveDC/saveType and skips the multi save roll', async () => {
-            const fn = createFn();
-            await callHandler(fn, { multiTarget: 'Orc', saveDc: undefined, saveType: undefined });
-
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
-            expect(applyDamageToTarget.mock.calls[1][2]).toBe(10); // adjustedTotal, undivided
-            expect(rollSaveForCreature).toHaveBeenCalledTimes(1); // primary only
-        });
-
-        it('passes ignoreResistance through the plain multi-target apply options', async () => {
+        it('falls back to plain damage without saveDC/saveType, skips the multi save roll, and passes ignoreResistance through', async () => {
             hasIgnoreResistance.mockReturnValue(true);
 
             const fn = createFn();
@@ -271,29 +239,10 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
                 playerStats: { name: 'TestWizard' },
             });
 
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
+            // adjustedTotal, undivided — and the plain leg's apply options carry ignoreResistance.
             expect(applyDamageToTarget).toHaveBeenNthCalledWith(2, expect.anything(), 'Orc', 10, expect.any(Array), { campaignName: 'test-campaign', characters: null, ignoreResistance: true, attackerName: 'TestWizard' });
-        });
-
-        it('grants multi target save advantage from against_spell saveModifiers', async () => {
-            const fn = createFn({ characters: orcWithSpellAdvantage });
-            await callHandler(fn, { multiTarget: 'Orc' });
-
-            expect(rollSaveForCreature.mock.calls[1][4]).toBe(true); // multi advantage
-        });
-
-        it('halves multi target damage with potent cantrip on save success', async () => {
-            hasPotentCantrip.mockReturnValue(true);
-            rollSaveForCreature.mockReturnValueOnce(failSave).mockReturnValueOnce(successSave);
-
-            const fn = createFn();
-            await callHandler(fn, {
-                multiTarget: 'Orc',
-                isCantrip: true,
-                playerStats: { automation: { passives: [{ type: 'potent_cantrip' }] } },
-            });
-
-            // Potent cantrip on success: floor(adjustedTotal / 2) = 5
-            expect(applyDamageToTarget.mock.calls[1][2]).toBe(5);
+            expect(rollSaveForCreature).toHaveBeenCalledTimes(1); // primary only
         });
 
         it('applies zero damage to multi target on successful save', async () => {
@@ -304,13 +253,39 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
 
             expect(applyDamageToTarget.mock.calls[1][2]).toBe(0);
         });
+    });
 
-        it('flags isCrit on the multi target log entry', async () => {
+    // The twin and multi legs are parallel call sites of the same second-target
+    // wiring (saveModifiers advantage, potent-cantrip halving); one call carrying
+    // both legs covers each leg's wiring without near-duplicate tests.
+    describe('twin and multi legs together', () => {
+        it('grants both second-target legs save advantage from against_spell saveModifiers', async () => {
+            const fn = createFn({ characters: orcWithSpellAdvantage });
+            await callHandler(fn, { metamagicTwinTarget: 'Orc', multiTarget: 'Orc' });
+
+            // Roll order: primary, twin, multi.
+            expect(rollSaveForCreature.mock.calls[1][4]).toBe(true); // twin advantage
+            expect(rollSaveForCreature.mock.calls[2][4]).toBe(true); // multi advantage
+        });
+
+        it('halves both second-target legs damage with potent cantrip on save success', async () => {
+            hasPotentCantrip.mockReturnValue(true);
+            rollSaveForCreature
+                .mockReturnValueOnce(failSave)      // primary: failed save → full damage
+                .mockReturnValueOnce(successSave)   // twin: success → halved
+                .mockReturnValueOnce(successSave);  // multi: success → halved
+
             const fn = createFn();
-            await callHandler(fn, { multiTarget: 'Orc', isAutoCrit: true });
+            await callHandler(fn, {
+                metamagicTwinTarget: 'Orc',
+                multiTarget: 'Orc',
+                isCantrip: true,
+                playerStats: { automation: { passives: [{ type: 'potent_cantrip' }] } },
+            });
 
-            const multiLogCall = deps.logEntry.mock.calls.find((call) => call[0].targetName === 'Orc');
-            expect(multiLogCall[0].isCrit).toBe(true);
+            // Potent cantrip on success: floor(adjustedTotal / 2) = 5 on both legs
+            expect(applyDamageToTarget.mock.calls[1][2]).toBe(5); // twin
+            expect(applyDamageToTarget.mock.calls[2][2]).toBe(5); // multi
         });
     });
 
@@ -330,19 +305,6 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             // Secondary, then primary, then twin
             expect(applyDamageToTarget.mock.calls.map(c => c[1])).toEqual(['Goblin', 'Goblin', 'Orc']);
             expect(applyDamageToTarget.mock.calls[0][4]).toEqual(expect.objectContaining({ skipConcentration: true }));
-        });
-
-        it('applies secondary damage to the primary before primary and multi legs', async () => {
-            rollExpression.mockReturnValueOnce({ total: 4, rolls: [3, 1], modifier: 0 });
-
-            const fn = createFn();
-            await callHandler(fn, {
-                multiTarget: 'Orc',
-                autoDamageSecondaryFormula: '1d6',
-                autoDamageSecondaryDamageType: 'fire',
-            });
-
-            expect(applyDamageToTarget.mock.calls.map(c => c[1])).toEqual(['Goblin', 'Goblin', 'Orc']);
         });
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-10
 // Wiring lane for CharActionModals secondary-target modals: verifies that each
 // modalState key routes to the correct handler prop with the correct payload (and
 // correct skip behavior) when mounted deep through CharActionModals → SecondaryModals.
@@ -11,6 +11,8 @@
 // - Destructive Stride async confirm/skip popups: CharActionModals.async-confirm-handlers.test.jsx
 // - AttackRiderManeuverPrompt component behavior: modals/AttackRiderManeuverPrompt.test.jsx
 //   (this file is the canonical home for its wiring through CharActionModals).
+// - BastionOfLawModal popup-HTML payload path: CharActionModals.inline-modals.test.jsx
+//   (this file owns the apply-argument construction and the close-without-apply path).
 //
 // Single-target modals (Trickster Blessing, Bardic Inspiration, Inspiring Movement) skip
 // by delegating to the confirm handler with null; selection modals (Rally, Bulwark,
@@ -23,6 +25,11 @@ import CharActionModals from './CharActionModals.jsx';
 import { createBaseProps } from './CharActionModals.test-utils.jsx';
 
 // ── Mocks ──
+// Minimal surface: the runtime store the mounted tree touches, the Bastion
+// handler exports the module graph links against, and interactive stubs for the
+// modals whose confirm/skip wiring is asserted below. Every other modal
+// CharActionModals can mount is conditional on a modalState key this file never
+// sets, so it never renders and needs no stub.
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getStore: vi.fn(() => new Map()),
@@ -31,55 +38,15 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
 }));
-vi.mock('../../services/automation/common/healingRoll.js', () => ({
-  logHealingToSSE: vi.fn(),
-}));
-vi.mock('../../services/rules/combat/damageUtils.js', () => ({
-  getCombatContext: vi.fn().mockResolvedValue(null),
-}));
-vi.mock('../../services/ui/logService.js', () => ({
-  addEntry: vi.fn().mockResolvedValue(undefined),
-}));
 vi.mock('../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js', () => ({
+  // handle/handleSpendDice: services/automation/index.js links against them;
+  // handleApply: the export CharActionModals wires into BastionOfLawModal.
   handle: vi.fn().mockResolvedValue(undefined),
-  handleClearWard: vi.fn().mockResolvedValue(undefined),
   handleSpendDice: vi.fn().mockResolvedValue(undefined),
   handleApply: vi.fn().mockResolvedValue(undefined),
 }));
 
-// Modals whose confirm/skip callbacks are asserted here get interactive stubs below;
-// everything else mounted by CharActionModals is an inert div (factories must not
-// reference outer bindings — vi.mock hoists above the module body).
-vi.mock('./modals/shared/SaveAttackHealModal.jsx', () => ({ default: () => <div data-testid="save-attack-heal-modal" /> }));
-vi.mock('./modals/divine/DivineSparkModal.jsx', () => ({ default: () => <div data-testid="divine-spark-modal" /> }));
-vi.mock('./modals/divine/DivineInterventionModal.jsx', () => ({ default: () => <div data-testid="divine-intervention-modal" /> }));
-vi.mock('./modals/arcane/ArcaneChargeModal.jsx', () => ({ default: () => <div data-testid="arcane-charge-modal" /> }));
-vi.mock('./modals/WarMagicCantripModal.jsx', () => ({ default: () => <div data-testid="war-magic-cantrip-modal" /> }));
-vi.mock('./modals/WarMagicSpellModal.jsx', () => ({ default: () => <div data-testid="war-magic-spell-modal" /> }));
-vi.mock('./modals/divine/SacredWeaponModal.jsx', () => ({ default: () => <div data-testid="sacred-weapon-modal" /> }));
-vi.mock('./modals/PrimalCompanionBonusActionModal.jsx', () => ({ default: () => <div data-testid="primal-companion-bonus-action-modal" /> }));
-vi.mock('./modals/MistyWandererModal.jsx', () => ({ default: () => <div data-testid="misty-wanderer-modal" /> }));
-vi.mock('./modals/shared/BonusActionChoiceModal.jsx', () => ({ default: () => <div data-testid="bonus-action-choice-modal" /> }));
-vi.mock('./modals/CelestialRevelationModal.jsx', () => ({ default: () => <div data-testid="celestial-revelation-modal" /> }));
-vi.mock('./modals/RevelationInFleshModal.jsx', () => ({ default: () => <div data-testid="revelation-in-flesh-modal" /> }));
-vi.mock('./modals/ElementalAffinityModal.jsx', () => ({ default: () => <div data-testid="elemental-affinity-modal" /> }));
-vi.mock('./modals/SingleResistanceSelectionModal.jsx', () => ({ default: () => <div data-testid="single-resistance-selection-modal" /> }));
-vi.mock('./modals/shared/ChoiceListModal.jsx', () => ({ ChoiceListModal: () => <div data-testid="choice-list-modal" /> }));
-vi.mock('./modals/DragonCompanionModal.jsx', () => ({ default: () => <div data-testid="dragon-companion-modal" /> }));
-vi.mock('./modals/WildMagicDoubleRollModal.jsx', () => ({ default: () => <div data-testid="wild-magic-double-roll-modal" /> }));
-vi.mock('./modals/WildMagicTamedModal.jsx', () => ({ default: () => <div data-testid="wild-magic-tamed-modal" /> }));
-vi.mock('./modals/arcane/ThirdEyeModal.jsx', () => ({ default: () => <div data-testid="third-eye-modal" /> }));
-vi.mock('./modals/arcane/SoulstitchSpellsModal.jsx', () => ({ default: () => <div data-testid="soulstitch-spells-modal" /> }));
-vi.mock('./modals/arcane/IllusoryRealityModal.jsx', () => ({ default: () => <div data-testid="illusory-reality-modal" /> }));
-vi.mock('./modals/FiendishLegacyModal.jsx', () => ({ default: () => <div data-testid="fiendish-legacy-modal" /> }));
-vi.mock('./modals/racial/BreathWeaponShapeModal.jsx', () => ({ default: () => <div data-testid="breath-weapon-shape-modal" /> }));
-vi.mock('./modals/shared/HypnoticPatternShakeModal.jsx', () => ({ default: () => <div data-testid="hypnotic-pattern-shake-modal" /> }));
-vi.mock('./modals/shared/SleepShakeModal.jsx', () => ({ default: function TestModal({ onClose }) {
-  return <div data-testid="sleep-shake-modal"><button data-testid="sleep-shake-close" onClick={onClose}>Close</button></div>;
-} }));
-vi.mock('./modals/MoonlightStepResourceModal.jsx', () => ({ default: () => <div data-testid="moonlight-step-resource-modal" /> }));
-vi.mock('./modals/ConstellationSelectionModal.jsx', () => ({ default: () => <div data-testid="constellation-selection-modal" /> }));
-
+// Interactive stubs — the assertion surface for the wiring under test.
 vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
   default: function TestModal({ targets, onTargetSelected, onSkip }) {
     return (
@@ -98,9 +65,9 @@ vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
   },
 }));
 vi.mock('./modals/BulwarkOfForceModal.jsx', () => ({
-  default: function TestModal({ onSkip, onConfirm }) {
+  default: function TestModal({ onSkip, onConfirm, maxTargets }) {
     return (
-      <div data-testid="bulwark-of-force-modal">
+      <div data-testid="bulwark-of-force-modal" data-max-targets={maxTargets}>
         <button data-testid="bulwark-skip" onClick={onSkip}>Skip</button>
         <button data-testid="bulwark-confirm" onClick={() => onConfirm(['Goblin'])}>Confirm</button>
       </div>
@@ -108,9 +75,9 @@ vi.mock('./modals/BulwarkOfForceModal.jsx', () => ({
   },
 }));
 vi.mock('./modals/CoronaEnemySelectionModal.jsx', () => ({
-  default: function TestModal({ onSkip, onConfirm }) {
+  default: function TestModal({ onSkip, onConfirm, creatureTargets }) {
     return (
-      <div data-testid="corona-enemy-selection-modal">
+      <div data-testid="corona-enemy-selection-modal" data-target-count={creatureTargets?.length ?? 0}>
         <button data-testid="corona-skip" onClick={onSkip}>Skip</button>
         <button data-testid="corona-confirm" onClick={() => onConfirm('Dragon')}>Confirm</button>
       </div>
@@ -118,9 +85,9 @@ vi.mock('./modals/CoronaEnemySelectionModal.jsx', () => ({
   },
 }));
 vi.mock('./modals/RadianceOfDawnModal.jsx', () => ({
-  default: function TestModal({ onSkip, onConfirm }) {
+  default: function TestModal({ onSkip, onConfirm, saveDc }) {
     return (
-      <div data-testid="radiance-of-dawn-modal">
+      <div data-testid="radiance-of-dawn-modal" data-save-dc={saveDc}>
         <button data-testid="radiance-skip" onClick={onSkip}>Skip</button>
         <button data-testid="radiance-confirm" onClick={() => onConfirm(['Goblin'])}>Confirm</button>
       </div>
@@ -128,9 +95,9 @@ vi.mock('./modals/RadianceOfDawnModal.jsx', () => ({
   },
 }));
 vi.mock('./modals/MantleOfInspirationModal.jsx', () => ({
-  default: function TestModal({ onSkip, onConfirm }) {
+  default: function TestModal({ onSkip, onConfirm, tempHp }) {
     return (
-      <div data-testid="mantle-of-inspiration-modal">
+      <div data-testid="mantle-of-inspiration-modal" data-temp-hp={tempHp}>
         <button data-testid="mantle-skip" onClick={onSkip}>Skip</button>
         <button data-testid="mantle-confirm" onClick={() => onConfirm(['Ally1'])}>Confirm</button>
       </div>
@@ -163,6 +130,15 @@ vi.mock('./modals/divine/BastionOfLawModal.jsx', () => ({
       <div data-testid="bastion-of-law-modal">
         <button data-testid="bastion-close" onClick={onClose}>Close</button>
         {onConfirm && <button data-testid="bastion-apply" onClick={() => onConfirm(5, 'target')}>Apply</button>}
+      </div>
+    );
+  },
+}));
+vi.mock('./modals/shared/SleepShakeModal.jsx', () => ({
+  default: function TestModal({ onClose }) {
+    return (
+      <div data-testid="sleep-shake-modal">
+        <button data-testid="sleep-shake-close" onClick={onClose}>Close</button>
       </div>
     );
   },
@@ -213,6 +189,7 @@ describe('CharActionModals — single-target SecondaryTargetModal wiring', () =>
 
       fireEvent.click(screen.getByTestId('secondary-skip'));
       expect(handler).toHaveBeenNthCalledWith(2, null);
+      expect(handler).toHaveBeenCalledTimes(2);
       expect(setModalState).not.toHaveBeenCalled();
     });
   }
@@ -225,6 +202,8 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
 
   // Confirm routes to the feature handler with the modal payload;
   // skip closes the modal via setModalState without invoking the handler.
+  // passThrough (when set) pins that the feature-critical modalState field
+  // reaches the modal component — the other half of the wiring contract.
   const cases = [
     {
       name: 'Rally',
@@ -234,6 +213,7 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
       confirmTestId: 'secondary-target-Ally1',
       skipTestId: 'secondary-skip',
       expectedConfirmArgs: ['Ally1', expect.objectContaining({ allyOptions: [{ name: 'Ally1' }], description: 'Test' })],
+      // Rally's payload pass-through is asserted by expectedConfirmArgs above.
     },
     {
       name: 'Bulwark of Force',
@@ -243,6 +223,7 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
       confirmTestId: 'bulwark-confirm',
       skipTestId: 'bulwark-skip',
       expectedConfirmArgs: [['Goblin']],
+      passThrough: ['bulwark-of-force-modal', 'data-max-targets', '3'],
     },
     {
       name: 'Corona of Enemies',
@@ -252,6 +233,7 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
       confirmTestId: 'corona-confirm',
       skipTestId: 'corona-skip',
       expectedConfirmArgs: ['Dragon'],
+      passThrough: ['corona-enemy-selection-modal', 'data-target-count', '1'],
     },
     {
       name: 'Radiance of Dawn',
@@ -261,6 +243,7 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
       confirmTestId: 'radiance-confirm',
       skipTestId: 'radiance-skip',
       expectedConfirmArgs: [['Goblin']],
+      passThrough: ['radiance-of-dawn-modal', 'data-save-dc', '15'],
     },
     {
       name: 'Mantle of Inspiration',
@@ -270,10 +253,11 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
       confirmTestId: 'mantle-confirm',
       skipTestId: 'mantle-skip',
       expectedConfirmArgs: [['Ally1']],
+      passThrough: ['mantle-of-inspiration-modal', 'data-temp-hp', '5'],
     },
   ];
 
-  for (const { name, modalKey, handlerKey, modalData, confirmTestId, skipTestId, expectedConfirmArgs } of cases) {
+  for (const { name, modalKey, handlerKey, modalData, confirmTestId, skipTestId, expectedConfirmArgs, passThrough } of cases) {
     it(`${name}: confirm invokes ${handlerKey} with the payload; skip closes without invoking it`, () => {
       const handler = vi.fn();
       const setModalState = vi.fn();
@@ -282,6 +266,11 @@ describe('CharActionModals — selection modal confirm and skip wiring', () => {
         modalState={{ [modalKey]: modalData }}
         setModalState={setModalState}
       />);
+
+      if (passThrough) {
+        const [modalTestId, attr, value] = passThrough;
+        expect(screen.getByTestId(modalTestId)).toHaveAttribute(attr, value);
+      }
 
       fireEvent.click(screen.getByTestId(confirmTestId));
       expect(handler).toHaveBeenCalledWith(...expectedConfirmArgs);
@@ -342,15 +331,16 @@ describe('CharActionModals — Bastion of Law routing', () => {
   it('apply routes to handleApply then dismisses; close dismisses without applying', async () => {
     const setModalState = vi.fn();
     render(<CharActionModals
-      {...createBaseProps({ setModalState })}
+      {...createBaseProps()}
       modalState={{ bastionOfLawModal: { featureName: 'Bastion of Law', auto: {} } }}
       setModalState={setModalState}
     />);
 
     fireEvent.click(screen.getByTestId('bastion-apply'));
     const { handleApply } = await import('../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js');
+    // The action is CONSTRUCTED from the payload: { name: featureName, automation: auto }.
     expect(handleApply).toHaveBeenCalledWith(
-      expect.objectContaining({ automation: {}, name: 'Bastion of Law' }),
+      { name: 'Bastion of Law', automation: {} },
       expect.objectContaining({ name: 'Test Character' }),
       'test-campaign',
       5,
@@ -382,7 +372,7 @@ describe('CharActionModals — Sleep shake door mount (Q5-C, 2026-11-29)', () =>
       featureName: 'Shake Awake',
     };
     render(<CharActionModals
-      {...createBaseProps({ setModalState })}
+      {...createBaseProps()}
       modalState={{ sleepShakeModal: payload }}
       setModalState={setModalState}
     />);
