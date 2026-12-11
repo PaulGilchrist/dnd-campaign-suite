@@ -1170,7 +1170,7 @@
       },
       {
         "name": "Frightful Presence",
-        "description": "The dragon uses Spellcasting to cast <em>Fear</em>. Each creature of the dragon's choice within 60 feet of it that can see and hear the dragon must succeed on a DC 17 Wisdom saving throw or become Frightened. 60-ft selection advisory — single armed target resolves; GM picks targets. The dragon can't take this action again until the start of its next turn.",
+        "description": "The dragon uses Spellcasting to cast <em>Fear</em>. Each creature of the dragon's choice within 60 feet of it that can see and hear the dragon must succeed on a DC 17 Wisdom saving throw or become Frightened. GM picks targets. The dragon can't take this action again until the start of its next turn.",
         "save_dc": 17,
         "save_type": "Wisdom",
         "save_effect": "The target becomes Frightened. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
@@ -1178,7 +1178,7 @@
       {
         "name": "Pounce",
         "delegates_to": "Rend",
-        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance producer), and it makes one Rend attack."
+        "description": "The dragon moves up to half its Speed (movement advisory — GM moves the token), and it makes one Rend attack."
       }
     ],
     "lair_actions": [
@@ -1554,7 +1554,7 @@
         "damage_dice_primary": "3d8",
         "damage_type_primary": "Thunder",
         "save_effect": "3d8 Thunder damage. Success: Half damage.",
-        "description": "The dragon uses Spellcasting to cast <em>Shatter</em> (spell save DC 18, Charisma). 10-ft-radius sphere selection advisory — single armed target resolves; GM picks targets. The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Shatter</em> (spell save DC 18, Charisma). GM picks targets. The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Tail Swipe",
@@ -2625,7 +2625,7 @@
         "save_dc": 20,
         "save_type": "Wisdom",
         "dc_success": "none",
-        "save_effect": "The target is charmed by the dragon and obeys its one-word command on its next turn — command word, movement, and compliance are GM-enforced (charmed is the mechanical marker). Command 1-round duration is advisory (GM clears the charmed marker after the target's next turn)."
+        "save_effect": "The target is charmed by the dragon and obeys its one-word command on its next turn — command word, movement, and compliance are GM-enforced. Command 1-round duration is advisory (GM clears the charmed marker after the target's next turn)."
       },
       {
         "name": "Fiery Rays",
@@ -2807,7 +2807,7 @@
         "save_dc": 19,
         "save_type": "Wisdom",
         "dc_success": "none",
-        "save_effect": "The target is paralyzed while the effect lasts — concentration and duration are GM-enforced for monsters (paralyzed is the mechanical marker)."
+        "save_effect": "The target is paralyzed while the effect lasts — concentration and duration are GM-enforced for monsters."
       },
       {
         "name": "Cold Gale",
@@ -4571,7 +4571,7 @@
         "save_dc": 23,
         "save_type": "Wisdom",
         "dc_success": "none",
-        "save_effect": "The target is charmed by the dragon and obeys its one-word command on its next turn — command word, movement, and compliance are GM-enforced (charmed is the mechanical marker). Command 1-round duration is advisory (GM clears the charmed marker after the target's next turn)."
+        "save_effect": "The target is charmed by the dragon and obeys its one-word command on its next turn — command word, movement, and compliance are GM-enforced. Command 1-round duration is advisory (GM clears the charmed marker after the target's next turn)."
       },
       {
         "name": "Fiery Rays",
@@ -62833,7 +62833,7 @@
         "description": "The succubus casts Dominate Person (level 8 version), requiring no spell components and using Charisma as the spellcasting ability (spell save DC 15).",
         "save_dc": 15,
         "save_type": "Charisma",
-        "save_effect": "The target is charmed until the spell ends. The charmed target regards the succubus as a trusted ally; domination and command-control are GM-enforced (charmed is the mechanical marker; no automatic-control subsystem)."
+        "save_effect": "The target is charmed until the spell ends. The charmed target regards the succubus as a trusted ally; domination and command-control are GM-enforced."
       },
       {
         "name": "Draining Kiss",
