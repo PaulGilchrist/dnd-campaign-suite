@@ -344,7 +344,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(writes).toHaveLength(0);
     });
 
-    it('isSleepImmune consults NOTHING that a short-circuit can answer: disk-driven type gate (real mixed-case rows Zombie "Undead"/Dracolich "undead"/Iron Golem "Construct" — the TYPE gate implements the 5e text), cs-level Exhaustion/Magical-Sleep immunity pre-gate, exact-match monsterType (the real "humanoid (any race)" variant is NOT gated), and the exhaustion oracle answered from disk on the canonical condition_immunities key (no-legacy sweep 2026-11-16 retired the mixed-`immunities` fallback)', async () => {
+    it('isSleepImmune consults NOTHING that a short-circuit can answer: disk-driven type gate (real mixed-case rows Zombie "Undead"/Dracolich "undead"/Iron Golem "Construct" — the TYPE gate implements the 5e text), cs-level Exhaustion/Magical-Sleep immunity pre-gate, exact-match monsterType (the real "Humanoid" Bard row is NOT gated), and the exhaustion oracle answered from disk on the canonical condition_immunities key (no-legacy sweep 2026-11-16 retired the mixed-`immunities` fallback)', async () => {
         // Disk canaries — invented nothing (#1362).
         const zombieRow = monsterRow('Zombie');
         expect(zombieRow.type).toBe('Undead');
@@ -377,10 +377,12 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(await isSleepImmune(campaignName, { name: 'Guard', type: 'npc', immunities: ['Magical Sleep'] })).toBe(true);
         expect(consulted).toEqual([]); // six rows short-circuit before any lookup
 
-        // Exact-match gate: real disk type "humanoid (any race)" (the Bard row)
-        // is NOT in ['undead','construct'] → falls through to the consult.
-        expect(monsterRow('Bard').type).toBe('humanoid (any race)');
-        expect(await isSleepImmune(campaignName, { name: 'Bard', type: 'npc', monsterType: 'humanoid (any race)' })).toBe(ciHas(monsterRow('Bard'), 'exhaustion'));
+        // Exact-match gate: real disk type "Humanoid" (the Bard row — normalized
+        // from "humanoid (any race)" 2026-12-11 per dnd-tools QA
+        // bug-monster-type-filter-vocabulary) is NOT in ['undead','construct']
+        // → falls through to the consult.
+        expect(monsterRow('Bard').type).toBe('Humanoid');
+        expect(await isSleepImmune(campaignName, { name: 'Bard', type: 'npc', monsterType: 'Humanoid' })).toBe(ciHas(monsterRow('Bard'), 'exhaustion'));
 
         // Consult path answers from disk: exhaustion-immune true, Thug false,
         // unknown name null-row false.
