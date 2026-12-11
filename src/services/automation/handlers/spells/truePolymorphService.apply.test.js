@@ -1,60 +1,65 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
- * truePolymorph HEXAD lane #1983 — .apply (FOURTH lane). Subject: truePolymorphService.js.
- * Seam map: truePolymorphHandleModes.test.js header (#1980–#1986); also read
- * handler-main #1981 (truePolymorphHandler.test.js) + #1982 (truePolymorphResolveMaxCR.test.js).
+ * truePolymorph HEXAD lane #1983 — .apply. Subject: truePolymorphService.js.
+ * Seam map: truePolymorphHandleModes.test.js header (#1980–#1986); handler-main
+ * #1981 (truePolymorphHandler.test.js) + #1982 (truePolymorphResolveMaxCR.test.js).
  *
  * Owns (application lane):
- * - applyTruePolymorph (:42) — spell-name gate, strict action payload-builder contract,
- *   DC precedence chain, slotLevel fallback, throw-catch. LIVE via
- *   useComplexSpellHandlers.js:143/:163 (arity 5/5 verified at both call sites).
- * - confirmTruePolymorphTransform (:139) APPLICATION SEMANTICS — form-stat MERGE-vs-replace
- *   (truePolymorph merges stat blocks RAW; this engine replaces maxHp/ac/speed +
- *   polymorph* bookkeeping in place, carries currentHp/name/initiative/size/senses/
- *   equipment untouched), polymorphOriginal snapshot shape, tempHp policy + recast THP
- *   re-anchor, concentration DC math (:88), targetEffects stamp (:122), owner-law
- *   finite-clock pendingExpirations (:171: 1 hour ⇒ 600 rounds + until:'rest', lane D ladder flip). LIVE via CharSheet.jsx:268.
+ * - applyTruePolymorph (:45) — spell-name gate, strict action payload-builder
+ *   contract, DC precedence chain, slotLevel fallback, throw-catch. LIVE via
+ *   useComplexSpellHandlers.js (arity 5 at both call sites).
+ * - confirmTruePolymorphTransform (:142) APPLICATION SEMANTICS — form-stat
+ *   MERGE-vs-replace (truePolymorph merges stat blocks RAW; this engine
+ *   replaces maxHp/ac/speed + polymorph* bookkeeping in place, carries
+ *   currentHp/name/initiative/size/senses/equipment untouched), tempHp FULL-form
+ *   anchor, concentration DC math (:91), targetEffects stamp (:125), owner-law
+ *   finite-clock pendingExpirations (:189: 1 hour ⇒ 600 rounds + until:'rest').
+ *   LIVE via CharSheet.jsx. #1986 (.transforms) sheds ALL of these here — see
+ *   its SHED LEDGER; #1985 (.summon-revert) owns summon + revert lanes.
  *
- * Differentiated vs #1986 (.transforms), which already pins basic transform writes
- * (first-transform stat swap, te add/replace-by-source, any(Number) conc DC, capacity
- * icon table). Byte-twin overlap there (first-snapshot swap + basic te/tempHp stamp)
- * is FINAL-REPORT consolidation fodder — no cross-file edits from this lane.
+ * The armed pendingExpirations entry's ENGINE behavior (maturity at exactly
+ * appliedRound+600, rest-seam sweep, sweepClassForRounds ladder) is owned by
+ * rules/effects/expirationQueue.test.js — this lane pins only the ARMED SHAPE
+ * ('pendingExpirations: owner-law FINITE clock...').
  *
  * CARRIED FLAGS (verified against source + prod data):
- * 1. FIXED (2026-11-28) abilities-ARRAY (:88) — was `playerStats.abilities?.CON?.bonus ?? 0`,
+ * 1. FIXED (2026-11-28) abilities-ARRAY (:91) — was `playerStats.abilities?.CON?.bonus ?? 0`,
  *    an object-property access on the PROD ABILITIES ARRAY (verified test-campaign/*.json:
  *    [{ name: 'Constitution', baseScore: ... }], same defect class as polymorphService
  *    .js:60 twin, holdMonster #1924). `.CON` was always undefined → CON modifier NEVER
  *    counted toward the concentration DC (manifest docs/automations-manifest.json:7026
  *    "conc-DC cosmetic divergence 14v19"). Now reads the array via
- *    getAbilityModifier(abilities, 'CON'); pins below assert the FIXED math
- *    (array shape + CON bonus 2 → 8+prof+2 = 14).
- * 2. FLAG recast-snapshot-clobber (:98) — applyCreatureForm clobbers polymorphOriginal
+ *    getAbilityModifier(abilities, 'CON'); the it.each below pins the FIXED math
+ *    (array shape + CON bonus 2 → 8+prof+2 = 14; missing CON entry → +0).
+ * 2. FLAG recast-snapshot-clobber (:101) — applyCreatureForm clobbers polymorphOriginal
  *    UNCONDITIONALLY (no isFirstTransform guard; canonical sibling animalShapesService
  *    .js:66-73 guards, polymorphService.js:78-82 same bug class, #1937). The handler's
  *    already-transformed gate (truePolymorphHandler.js:77-99) does NOT protect this lane:
- *    CharSheet.jsx:268 calls confirmTruePolymorphTransform directly. Pinned honest 'PIN:'
+ *    CharSheet.jsx calls confirmTruePolymorphTransform directly. Pinned honest 'PIN:'
  *    recast-overwrites-first-snapshot; revert after recast restores beast-form, not the
  *    true original.
  *
  * RAW gaps noted, not fixed (shipped-as-is): ability scores / size / senses are NOT
  * swapped onto the combat-summary creature (only recorded inside polymorphBeast); gear
- * is neither absorbed nor stripped — it simply carries through untouched.
- * Seam note (#1986/final report): CharSheet passes spellLevel; confirm reads spell.level —
- * the spellLevel key is ignored outside the summon branch's slotLevel fallback.
+ * is neither absorbed nor stripped — it simply carries through untouched. The log
+ * entry's saveDc 0 / success:false are hardcoded cosmetic values, pinned honest.
  *
  * Turn-based only: no timers here or in the source lane; expiry is the owner-law
  * FINITE 600-round backstop (authored "Concentration, up to 1 hour" at 1 round =
- * 6 seconds) + the sweepClassForRounds-derived until:'rest' marker, whichever seam hits first — no
- * wall-clock, per the 2026-11-29 duration policy.
- * Arity note (#1980 map): getRuntimeValue is really 2-arg; the prod 3rd campaignName arg
- * is silently ignored — mock implementations here depend on (key, subKey) only.
+ * 6 seconds) + the sweepClassForRounds-derived until:'rest' marker — no wall-clock,
+ * per the 2026-11-29 duration policy. Arity note (#1980 map): getRuntimeValue is
+ * really 2-arg; the prod 3rd campaignName arg is silently ignored — mock
+ * implementations here depend on (key, subKey) only. te writes go through the REAL
+ * writeTargetEffectsBucket (drain-to-evict producer law) onto the mocked
+ * setRuntimeValue; the evict branch is unreachable in these lanes (the pushed row
+ * always keeps the bucket ≥1).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../encounters/combatData.js', () => ({
@@ -147,46 +152,39 @@ function lastCall(mock, key, subKey) {
 describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1983)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('returns null for non-true-polymorph spells', async () => {
-    const result = await applyTruePolymorph({ name: 'Fireball' }, {}, makePlayerStats(), campaignName, null);
-
-    expect(result).toBeNull();
-    expect(runTruePolymorphHandler).not.toHaveBeenCalled();
-  });
-
-  it('SP-124: guards missing spell (no TypeError) when confirm wiring passes undefined', async () => {
+  it('spell-name gate: case-insensitive exact match only — undefined spell logs, siblings and other spells refuse with zero side effects', async () => {
+    runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const result = await applyTruePolymorph(undefined, {}, makePlayerStats(), campaignName, null);
-
-    expect(result).toBeNull();
-    expect(runTruePolymorphHandler).not.toHaveBeenCalled();
+    // undefined spell (confirm wiring broken): guarded + logged, never dispatched
+    expect(await applyTruePolymorph(undefined, {}, makePlayerStats(), campaignName, null)).toBeNull();
     expect(errorSpy).toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
+    expect(runTruePolymorphHandler).not.toHaveBeenCalled();
 
-  it('gate strictness: case-insensitive exact match, and sibling spell "Polymorph" is a zero-side-effect refusal', async () => {
-    runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
-
+    // case-insensitive exact match passes the gate
     expect(await applyTruePolymorph({ name: 'TRUE POLYMORPH' }, {}, makePlayerStats(), campaignName, null)).not.toBeNull();
     expect(runTruePolymorphHandler).toHaveBeenCalledTimes(1);
 
     vi.clearAllMocks();
-    const result = await applyTruePolymorph({ name: 'Polymorph' }, {}, makePlayerStats(), campaignName, null);
-
-    expect(result).toBeNull();
-    // no-side-effect guard: gate bails before any runtime/log/concentration touch
+    // sibling spell 'Polymorph' and an unrelated spell: zero-side-effect refusal —
+    // the gate bails before any runtime/log/concentration/storage touch
+    for (const spell of [{ name: 'Polymorph' }, { name: 'Fireball' }]) {
+      expect(await applyTruePolymorph(spell, {}, makePlayerStats(), campaignName, null)).toBeNull();
+    }
     expect(runTruePolymorphHandler).not.toHaveBeenCalled();
     expect(getRuntimeValue).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
     expect(storage.set).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
-  it('dispatches the exact payload-builder contract and returns the handler result', async () => {
+  it('dispatches the exact payload-builder contract — mode + mapName passthrough — and returns the handler result', async () => {
     const popup = { type: 'popup', payload: { type: 'true_polymorph_select', targetName } };
-    runTruePolymorphHandler.mockResolvedValue(popup);
+    runTruePolymorphHandler.mockResolvedValueOnce(popup);
+    runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
 
+    // bare metaCtx: mode undefined, mapName null passthrough
     const playerStats = makePlayerStats();
     const metaCtx = { truePolymorphTarget: targetName, spellSaveDc: 16, slotLevel: 9 };
     const result = await applyTruePolymorph(SPELL, metaCtx, playerStats, campaignName, null);
@@ -206,17 +204,12 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(sent.mapName).toBeUndefined();
     // remaining handler args: playerStats identity, campaignName, mapName
     expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent, playerStats, campaignName, null);
-  });
 
-  it('passes the mode from metaCtx.truePolymorphPath through automation.mode', async () => {
-    runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
-
-    await applyTruePolymorph({ name: 'True Polymorph' }, { truePolymorphPath: 'object_into_creature' }, makePlayerStats(), campaignName, 'map-1');
-
-    const sent = vi.mocked(runTruePolymorphHandler).mock.calls[0][0];
-    expect(sent.automation.mode).toBe('object_into_creature');
-    // mapName passthrough (5th arg → handler 4th arg), non-null verified here
-    expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent, expect.anything(), campaignName, 'map-1');
+    // metaCtx.truePolymorphPath drives automation.mode; 5th arg lands as handler 4th arg
+    await applyTruePolymorph({ name: 'True Polymorph' }, { truePolymorphPath: 'object_into_creature' }, playerStats, campaignName, 'map-1');
+    const sent2 = vi.mocked(runTruePolymorphHandler).mock.calls[1][0];
+    expect(sent2.automation.mode).toBe('object_into_creature');
+    expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent2, playerStats, campaignName, 'map-1');
   });
 
   it('DC precedence strict table: metaCtx.spellSaveDc > spellAbilities.saveDc > 8+(proficiency||2)', async () => {
@@ -238,15 +231,17 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(runTruePolymorphHandler).toHaveBeenCalledTimes(cases.length);
   });
 
-  it('slotLevel: metaCtx.slotLevel overrides spell.level, default 9 when neither present', async () => {
+  it('slotLevel: metaCtx.slotLevel wins, then spell.level, then the 9 default', async () => {
     runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
 
     await applyTruePolymorph(SPELL, { slotLevel: 7 }, makePlayerStats(), campaignName, null);
     expect(vi.mocked(runTruePolymorphHandler).mock.calls[0][0].spellSlotLevel).toBe(7);
 
-    await applyTruePolymorph(SPELL, {}, makePlayerStats(), campaignName, null);
-    expect(vi.mocked(runTruePolymorphHandler).mock.calls[1][0].spellSlotLevel).toBe(9);
+    // spell.level read on its own — 5, not the 9 default (a level-9 spell could not prove it)
+    await applyTruePolymorph({ name: 'True Polymorph', level: 5 }, {}, makePlayerStats(), campaignName, null);
+    expect(vi.mocked(runTruePolymorphHandler).mock.calls[1][0].spellSlotLevel).toBe(5);
 
+    // neither present → 9
     await applyTruePolymorph({ name: 'True Polymorph' }, {}, makePlayerStats(), campaignName, null);
     expect(vi.mocked(runTruePolymorphHandler).mock.calls[2][0].spellSlotLevel).toBe(9);
   });
@@ -301,7 +296,7 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     });
   });
 
-  it('in-place MERGE, not replace: form overwrites maxHp/ac/speed + polymorph bookkeeping only; currentHp/name/initiative/size/senses/equipment carry through', async () => {
+  it('in-place MERGE, not replace: form overwrites maxHp/ac/speed + polymorph bookkeeping only; tempHp anchored to FULL form HP; currentHp/name/initiative/size/senses/equipment carry through', async () => {
     const result = await confirm();
 
     expect(result).toEqual({ ok: true });
@@ -317,6 +312,9 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
       name: 'Bear', index: 'bear', size: 'Large',
       hitPoints: 34, armorClass: 11, speed: '40 ft.', challengeRating: '1',
     });
+    // tempHp anchored to FULL form HP (34) — not the wounded currentHp (5) nor a delta
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 34, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 34, campaignName);
     // carried untouched (RAW full-stat-block replacement is NOT modeled on the
     // combat-summary creature: abilities/size/senses are only recorded in polymorphBeast)
     expect(creature.currentHp).toBe(5);
@@ -328,20 +326,13 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(creature.abilities).toBeUndefined();
   });
 
-  it('tempHp policy: THP anchored to FULL form HP regardless of wounded currentHp', async () => {
-    await confirm();
-
-    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 34, campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 34, campaignName);
-  });
-
   it('PIN: recast-overwrites-first-snapshot — polymorphOriginal is clobbered with beast-form values (no isFirstTransform guard)', async () => {
-    // FLAG FOR FINAL REPORT (:98) — applyCreatureForm clobbers polymorphOriginal
+    // FLAG FOR FINAL REPORT (:101) — applyCreatureForm clobbers polymorphOriginal
     // unconditionally. Canonical sibling animalShapesService.js:66-73 guards with
     // isFirstTransform; polymorphService.js:78-82 is the same bug class (#1937).
-    // The handler's already-transformed gate does NOT cover this lane: CharSheet.jsx:268
-    // calls confirmTruePolymorphTransform directly. Consequence: revert after recast
-    // restores the FIRST FORM, not the true original.
+    // The handler's already-transformed gate does NOT cover this lane: CharSheet
+    // calls confirmTruePolymorphTransform directly. Consequence: revert after
+    // recast restores the FIRST FORM, not the true original.
     await confirm(); // goblin 15/13/30 → bear 34/11/40
     expect(cs.creatures[0].polymorphOriginal).toEqual({ maxHp: 15, ac: 13, speed: '30 ft.' });
 
@@ -357,29 +348,19 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(lastCall(setRuntimeValue, targetName, 'polymorphTempHp')[2]).toBe(22);
   });
 
-  it('FIXED abilities-ARRAY (:88) — concentration DC counts the CON modifier via name-based array lookup on prod array-shaped abilities', async () => {
+  it.each([
+    { label: 'CON bonus 2 counts via name-based array lookup (prod array shape)', abilities: [{ name: 'Constitution', bonus: 2 }, { name: 'Strength', bonus: 0 }], dc: 14 },
+    { label: 'array abilities WITHOUT a Constitution entry fall back to +0 (getAbilityModifier ?? 0)', abilities: [{ name: 'Strength', bonus: 5 }], dc: 12 },
+  ])('concentration DC: 8 + proficiency(4) + CON modifier — $label', async ({ abilities, dc }) => {
     // Pre-fix this lane silently dropped CON (object `.CON` access on the prod
-    // ARRAY → undefined → 0, DC 12). Fixed to getAbilityModifier(abilities, 'CON'):
-    // array find by full name → bonus 2. Exact DC: 8 + proficiency(4) + 2 = 14.
-    const arrayAbilitiesStats = makePlayerStats({
-      abilities: [{ name: 'Constitution', bonus: 2 }, { name: 'Strength', bonus: 0 }],
-    });
+    // ARRAY → undefined → 0). Fixed to getAbilityModifier(abilities, 'CON'):
+    // array find by full name → bonus. Exact DC: 8 + 4 + 2 = 14 / 8 + 4 + 0 = 12.
+    await confirm({ playerStats: makePlayerStats({ abilities }) });
 
-    await confirm({ playerStats: arrayAbilitiesStats });
-
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', dc);
   });
 
-  it('concentration DC contrast: array abilities WITHOUT a Constitution entry fall back to +0 (getAbilityModifier ?? 0)', async () => {
-    await confirm({ playerStats: makePlayerStats({ abilities: [{ name: 'Strength', bonus: 5 }] }) });
-
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 12);
-    // addCasterConcentration persists cs after the conc write, by identity
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
-    expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
-  });
-
-  it('caster absent from combat: transform still applies, concentration silently skipped', async () => {
+  it('caster absent from combat: transform still applies, concentration silently skipped, cs persist + cache land by identity', async () => {
     const csNoCaster = { round: 7, creatures: [makeTarget()] };
     getCombatContext.mockResolvedValue(csNoCaster);
     getCombatSummary.mockReturnValue(csNoCaster);
@@ -389,8 +370,9 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(result).toEqual({ ok: true });
     expect(csNoCaster.creatures[0].maxHp).toBe(34);
     expect(addConcentration).not.toHaveBeenCalled();
-    // main-flow cs persist (:161) still lands
+    // main-flow cs persist (:164) + cache still land, by identity
     expect(storage.set).toHaveBeenCalledWith('combatSummary', csNoCaster, campaignName);
+    expect(setCombatSummaryCache).toHaveBeenCalledWith(csNoCaster, campaignName);
   });
 
   it('targetEffects stamp: exact strict table — array-target entries cleaned by first-element match, unrelated effects kept, new te last, skipSync=true', async () => {
@@ -473,59 +455,5 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
       success: false,
       description: "Goblin is transformed into Bear (CR 1) by TestCaster's True Polymorph.",
     });
-  });
-
-  // OWNER DURATION LAW (2026-11-29; lane D ladder flip): the authored
-  // "Concentration, up to 1 hour" backstop is a FINITE 600-round count
-  // (1 round = 6 seconds) + the class DERIVED via the canonical
-  // sweepClassForRounds (600 ⇒ 'rest') — whichever seam hits first wins. The
-  // concentration break machinery is the real ender and stays untouched; the
-  // clock/sweep only drains THIS expiration entry. Legs drive the REAL queue.
-  it('owner-law FINITE clock legs: SILENT through appliedRound+599, matures at appliedRound+600, and the until:rest marker sweeps EARLY at the REST seams only', async () => {
-    const { processExpirationList, sweepCombatScopedExpirations } =
-      await vi.importActual('../../../rules/effects/expirationQueue.js');
-    getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === 'campaign' && subKey === 'targetEffects') return [];
-      if (key === casterName && subKey === 'pendingExpirations') return [];
-      return undefined;
-    });
-    await confirm();
-
-    const armed = lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2];
-    expect(armed).toEqual([
-      { target: targetName, effects: [{ type: 'true_polymorph' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
-    ]);
-
-    // appliedRound 7 ⇒ maturity round 607. Silent + retained through 606.
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(processExpirationList(armed, 606, casterName, campaignName, 'Nobody'))
-      .toEqual({ processed: armed, expiredCount: 0, changed: false });
-    expect(spy).not.toHaveBeenCalled();
-
-    // Maturity seam (anchor left unmatched — the COUNT alone expires it).
-    getRuntimeValue.mockImplementation((key, subKey) =>
-      (key === casterName && subKey === 'pendingExpirations' ? armed : undefined));
-    getCombatSummary.mockReturnValue(undefined);
-    expect(processExpirationList(armed, 607, casterName, campaignName, 'Nobody'))
-      .toEqual({ processed: [], expiredCount: 1, changed: true });
-    spy.mockRestore();
-
-    // Sweep leg (universal-ladder drain matrix): the 'rest' marker SURVIVES
-    // the initiative seam (zero writes) and drains a freshly-armed clock at
-    // the shortRest/longRest seams long before the 600 count matures.
-    const { entryDrainsAtSweepSeam } =
-      await vi.importActual('../../../rules/effects/expirationQueue.js');
-    await confirm();
-    const armed2 = lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2];
-    expect(entryDrainsAtSweepSeam(armed2[0], 'newCombat')).toBe(false);
-    expect(entryDrainsAtSweepSeam(armed2[0], 'shortRest')).toBe(true);
-    expect(entryDrainsAtSweepSeam(armed2[0], 'longRest')).toBe(true);
-    getRuntimeValue.mockImplementation((key, subKey) =>
-      (key === casterName && subKey === 'pendingExpirations' ? armed2 : undefined));
-    setRuntimeValue.mockClear();
-    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(1);
-    expect(lastCall(setRuntimeValue, casterName, 'pendingExpirations')[2]).toEqual([]);
   });
 });

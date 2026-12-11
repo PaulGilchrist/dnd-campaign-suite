@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // prismaticSpray SEXTET (#1940-#1944) — lane #1942 .rays: the PRISMATIC_RAYS table itself.
 //
 // SEAM MAP lives in prismaticSprayHandler.damage-regression.test.js — READ FIRST.
@@ -220,20 +220,11 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
     });
   });
 
-  describe('row-type branching — immunity filters damage rows only', () => {
-    // Plumbing/summary of immunity is .save-results; this pins only the table
-    // contract: rows 1-5 types pass through the DAMAGE_RAY_TYPES immunity gate,
-    // rows 6-7 types ('restrained'/'banished') never consult the immunity list.
-    it('fire-immune target on row 1 queues no prompt and rolls no dice', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(makeContext(['fire']));
-      forceRoll(1);
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
+  describe('status rows ignore immunity (table contract)', () => {
+    // The damage-row immunity gate lives in .save-results (it pins roll 1 +
+    // fire immunity, case-insensitively); this pins the OTHER half of the
+    // table contract: rows 6-7 types ('restrained'/'banished') never consult
+    // the immunity list — DAMAGE_RAY_TYPES gates rows 1-5 alone.
     it.each([
       { roll: 6, name: 'Indigo' },
       { roll: 7, name: 'Violet' },
@@ -326,22 +317,6 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
       );
     });
 
-    it('registers NO expiration clock (INSTANTANEOUS — tracking lane owns the end)', async () => {
-      // LANE G1 (owner ruling D4 batch, 2026-11-29): the ghost
-      // addExpiration (no rounds/no until) was DEAD RESIDUE and is DELETED —
-      // the spell authors 'Instantaneous', so there is no clock to arm. The
-      // tracking lane clears exactly what this producer writes: the
-      // recurring-save handlers strip the `restrained` condition + the
-      // prismatic_spray_indigo te + the `_prismaticSprayIndigo_*` key
-      // (saveResultHandlers.js:139-151 success, :192-196 petrify leg), and
-      // the rest/initiative purge repeats the strip
-      // (clearAllExpirationEffects.js:157-196). Flip lawfully cited — the
-      // old pin protected a queue entry no seam could ever drain.
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
     it('logs the full Restrained condition entry (turn-based wording, no clock)', async () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -401,18 +376,6 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
       );
     });
 
-    it('registers NO expiration clock (INSTANTANEOUS — tracking lane owns the end)', async () => {
-      // LANE G1 (owner ruling D4 batch, 2026-11-29): Violet ghost entry
-      // DELETED with the Indigo twin — the WIS-save lane strips `blinded` +
-      // the prismatic_spray_violet te + the `_prismaticSprayViolet_*` key
-      // (saveResultHandlers.js:259-269 success, :293-299 banish leg) and the
-      // rest/initiative purge mirrors it (clearAllExpirationEffects.js:
-      // 157-196). No authored duration ⇒ no clock, ever.
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
     it('logs the full Blinded condition entry (WIS-save note, no clock)', async () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -425,6 +388,27 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
         note: 'Goblin is Blinded by Prismatic Spray. At start of TestWizard\'s next turn, make WIS save (DC 15). Success = blinded ends. Failure = banished to another plane.',
         timestamp: expect.any(Number),
       });
+    });
+  });
+
+  describe('Instantaneous rows register no expiration clock (LANE G1)', () => {
+    // Owner ruling D4 batch, 2026-11-29: the ghost addExpiration (no rounds/
+    // no until) in applyIndigoEffect/applyVioletEffect was DEAD RESIDUE and
+    // is DELETED — the spell authors 'Instantaneous', so there is no clock to
+    // arm. The tracking lane clears exactly what these producers write:
+    // saveResultHandlers.js:139-151/:192-196 (Indigo: `restrained` + te +
+    // `_prismaticSprayIndigo_*` key) and :259-269/:293-299 (Violet: `blinded`
+    // + te + `_prismaticSprayViolet_*` key), and the rest/initiative purge
+    // repeats the strip (clearAllExpirationEffects.js:157-196). This pin fails
+    // only if a clock is ever re-introduced into either producer.
+    it.each([
+      { roll: 6, name: 'Indigo' },
+      { roll: 7, name: 'Violet' },
+    ])('$name row (roll $roll) queues no addExpiration clock', async ({ roll }) => {
+      forceRoll(roll);
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
   });
 });

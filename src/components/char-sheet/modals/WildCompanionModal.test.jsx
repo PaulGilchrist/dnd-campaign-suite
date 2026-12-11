@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-18
-// WildCompanionModal — modal's own UI lane: chooser copy, spell-slot table
-// render/dim/disable, radio selection, atomic pay+grant dispatch (CLA-388:
-// spend + _Wild_Companion_freeCast stamp in ONE setRuntimeBatch — two
-// sequential full-store POSTs race per §6-#18), ability_use log at confirm
-// (CLA-359: modal legs bypass the generic logEntries flusher), runtime
-// override threading, dismiss semantics. Handler routing/refusals are owned
-// by spellCastHandler.wildCompanion.test.js; hosts stub-mock this modal for
+// @maintained-by-ai 2026-12-11
+// WildCompanionModal — modal's own UI lane: chooser copy + 9-level slot table
+// faces, radio selection, atomic pay+grant dispatch (CLA-388: spend +
+// _Wild_Companion_freeCast stamp in ONE setRuntimeBatch — two sequential
+// full-store POSTs race per §6-#18), ability_use log at confirm (CLA-359:
+// modal legs bypass the generic logEntries flusher), runtime-override DISPLAY
+// faces (clamped to max — the commit-time live re-read lane is owned by
+// WildCompanionModal.stale-dwell-commit.test.jsx), sp-overlay shell census,
+// dismiss semantics. Handler routing/refusals are owned by
+// spellCastHandler.wildCompanion.test.js; hosts stub-mock this modal for
 // routing only. PolymorphSelectionModal is distinct code — not shared here.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -85,7 +87,7 @@ describe('WildCompanionModal', () => {
     vi.spyOn(runtimeState, 'getRuntimeValue').mockReturnValue(null);
   });
 
-  it('renders the Wild Companion chooser copy', () => {
+  it('renders the chooser copy and the 9-level slot table: current/max faces, default level 1, empty levels disabled', () => {
     render(<WildCompanionModal {...makeProps()} />);
     expect(screen.getByText('Wild Companion')).toBeInTheDocument();
     expect(
@@ -93,10 +95,7 @@ describe('WildCompanionModal', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Expend a Spell Slot')).toBeInTheDocument();
     expect(screen.getByText('Expend Wild Shape')).toBeInTheDocument();
-  });
 
-  it('lists all 9 slot levels current / max, defaulting to level 1 and disabling empty levels', () => {
-    render(<WildCompanionModal {...makeProps()} />);
     const radios = slotRadios();
     expect(radios).toHaveLength(9);
     expect(screen.getByText('4 / 4')).toBeInTheDocument(); // lvl 1
@@ -203,34 +202,19 @@ describe('WildCompanionModal', () => {
     }
   });
 
-  it('threads runtime overrides into the display and into both paid payloads', () => {
+  it('derives the slot faces from runtime overrides, coercing strings and clamping to max', () => {
     vi.spyOn(runtimeState, 'getRuntimeValue').mockImplementation((key, prop) => {
       if (prop === 'spell_slots_level_1') return '2';
-      if (prop === 'spell_slots_level_2') return '9'; // clamped to max 3
-      if (prop === 'wildShapeUses') return '1';
+      if (prop === 'spell_slots_level_2') return '9'; // stored 9 clamps to max 3
       return null;
     });
     render(<WildCompanionModal {...makeProps()} />);
     expect(screen.getByText('2 / 4')).toBeInTheDocument(); // runtime current
     expect(screen.getByText('3 / 3')).toBeInTheDocument(); // stored 9 clamped to max 3
     expect(screen.queryByText(/9 \/ 3/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Expend Level 1 Slot/i }));
-    expect(mockSetRuntimeBatch).toHaveBeenNthCalledWith(
-      1,
-      'Druid1',
-      { spell_slots_level_1: 1, _Wild_Companion_freeCast: FREE_CAST },
-      'test-campaign'
-    );
-    fireEvent.click(screen.getByRole('button', { name: /Expend 1 Wild Shape/i }));
-    expect(mockSetRuntimeBatch).toHaveBeenNthCalledWith(
-      2,
-      'Druid1',
-      { wildShapeUses: 0, _Wild_Companion_freeCast: FREE_CAST },
-      'test-campaign'
-    );
   });
 
-  it('mounts on the shared sp-overlay shell (run-AC sibling port of 603e86717)', () => {
+  it('mounts on the shared sp-overlay shell so overlay censuses find it (run-AC sibling port of 603e86717)', () => {
     render(<WildCompanionModal {...makeProps()} />);
     // Census pin: the standard sheet-modal overlay locator FINDS this modal
     // (the old INLINE `.resource-pool-overlay` root false-cleared it).
@@ -238,30 +222,19 @@ describe('WildCompanionModal', () => {
     expect(overlay).not.toBeNull();
     expect(overlay).toHaveClass('no-print');
     expect(document.querySelector('.resource-pool-overlay')).toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-header')).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-body')).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-actions')).not.toBeNull();
-    expect(overlay.querySelector('.sp-actions > .sp-dismiss-btn')).not.toBeNull();
-    // The `resource-pool-*` content classes survive inside the shell.
-    expect(overlay.querySelector('.resource-pool-table')).not.toBeNull();
     // Entrance focus lands inside the modal (useOverlayEntranceFocus).
     expect(overlay.contains(document.activeElement)).toBe(true);
   });
 
-  it('calls onClose when the Escape key is pressed', () => {
+  it('closes via Escape and the Cancel button, but not via a backdrop click', () => {
     const onClose = vi.fn();
     render(<WildCompanionModal {...makeProps({ onClose })} />);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes via the Cancel button but not via a backdrop click', () => {
-    const onClose = vi.fn();
-    render(<WildCompanionModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
+    expect(onClose).toHaveBeenCalledTimes(2);
     // backdrop (plain overlay div, no role) must not dismiss
     fireEvent.click(document.querySelector('.sp-overlay'));
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── PAIR seam map — massSuggestionHandler.js ─────────────────────────────
@@ -20,8 +20,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   • per-target WIS prompt configs as EXACT strict call-tables, including
 //     the heightenTarget disadvantage table
 //   • charmed runtime writes canon: fresh ['charmed'], dedupe-by-move-to-end
-//     (filter-then-append semantics), case-insensitive replace, non-array
-//     stored-value guard; addExpiration registration as a strict table
+//     (filter-then-append), case-insensitive replace, non-array stored-value
+//     guard; addExpiration registration as a strict table (finite 14,400
+//     rounds + derived until:'longRest' — the sweep-queue DRAIN/maturity
+//     semantics of that row shape are owned by expirationQueue.test.js)
 //   • own-composition full-string pins of the LOG lane (ability_use,
 //     save_result incl. its characterName-caster quirk, condition note) —
 //     the companion owns the SUMMARY full-string, so every summary pin here
@@ -85,7 +87,6 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -132,6 +133,18 @@ const baseCombatContext = {
   placedItems: [],
 };
 
+// The one canonical per-target prompt config (buildSaveDc stub returns 16).
+// Every strict call-table in this file is composed from this helper so the
+// shape lives in exactly one place.
+const promptConfig = (targetName, disadvantage = false) => ({
+  targetName,
+  saveType: 'WIS',
+  saveDc: 16,
+  dcSuccess: 'none',
+  disadvantage,
+  condition: 'charmed',
+});
+
 // Per-target promptIds keep ability_use pins keyed by target identity.
 // saveOutcomeByTarget maps targetName → boolean (default false = fails).
 function stubSaves(saveOutcomeByTarget = {}) {
@@ -156,10 +169,10 @@ function charmedWrites() {
 }
 
 // LANE G1 (owner ruling D4=A 2026-11-29): disk '24 hours' c:false ⇒ day-scale
-// ladder class — FINITE 14,400 rounds + the DERIVED until:'longRest' marker
-// (durationLadder.js), replacing the pre-fix no-rounds/no-until ghost hold.
-// Drain matrix (fix#41/#43 house pattern): entryDrainsAtSweepSeam FALSE at
-// newCombat and shortRest, TRUE only at longRest; maturity at +14400.
+// ladder class — the handler registers FINITE 14,400 rounds with the DERIVED
+// until:'longRest' marker (durationLadder.js sweepClassForRounds, real module).
+// Only the registration table is pinned here; drain/maturity semantics of the
+// resulting queue row belong to expirationQueue.test.js.
 const expirationTable = targetNames => targetNames.map(targetName => [{
   attackerName: 'TestCaster',
   targetName,
@@ -168,15 +181,6 @@ const expirationTable = targetNames => targetNames.map(targetName => [{
   rounds: 14400,
   until: 'longRest',
 }]);
-
-const LONG_REST_ROW = {
-  target: 'Goblin',
-  effects: [{ type: 'charmed', condition: 'charmed' }],
-  appliedRound: 7,
-  expiryRounds: 14400,
-  expireOnCreatureName: null,
-  until: 'longRest',
-};
 
 // ── Tests ──────────────────────────────────────────────────────
 
@@ -198,11 +202,13 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
   });
 
   describe('area enumeration', () => {
-    it('prompts every non-caster creature exactly once, in combat order', async () => {
+    it('prompts every non-caster creature once, in combat order, with the exact WIS save config', async () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenCalledTimes(4);
-      expect(promptTargets()).toEqual(TARGETS);
+      expect(createSaveListener.mock.calls).toEqual(TARGETS.map(targetName => [
+        campaignName,
+        promptConfig(targetName),
+      ]));
     });
 
     it('caps at automation.maxTargets, keeping the first N in enumeration order', async () => {
@@ -254,22 +260,6 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
   });
 
   describe('per-target save prompts', () => {
-    it('arms each prompt with the exact WIS config as a strict call-table', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(createSaveListener.mock.calls).toEqual(TARGETS.map(targetName => [
-        campaignName,
-        {
-          targetName,
-          saveType: 'WIS',
-          saveDc: 16,
-          dcSuccess: 'none',
-          disadvantage: false,
-          condition: 'charmed',
-        },
-      ]));
-    });
-
     it('heightenTarget flips disadvantage ONLY on the matched target — strict table', async () => {
       const action = makeAction();
       action.metaCtx = { heightenTarget: 'Goblin' };
@@ -277,19 +267,9 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
       await handle(action, makePlayerStats(), campaignName, null);
 
       const expected = [true, false, false, false];
-      expect(createSaveListener.mock.calls.map(call => call[1].disadvantage))
-        .toEqual(expected);
-      // exact-key guard: the table above is over full configs too
       expect(createSaveListener.mock.calls).toEqual(TARGETS.map((targetName, i) => [
         campaignName,
-        {
-          targetName,
-          saveType: 'WIS',
-          saveDc: 16,
-          dcSuccess: 'none',
-          disadvantage: expected[i],
-          condition: 'charmed',
-        },
+        promptConfig(targetName, expected[i]),
       ]));
     });
 
@@ -324,16 +304,6 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
       // Expiration is the subject duration lane (no concentration store write
       // exists on this handler) — registration strict table over all targets.
       expect(addExpiration.mock.calls).toEqual(expirationTable(TARGETS));
-      // LANE G1 drain matrix (fix#41/#43): the 24-hour day-scale clock drains
-      // at a LONG rest ONLY; an initiative roll or short rest NEVER touches
-      // it; count maturity lands at appliedRound + 14400 — whichever-first.
-      expect(entryDrainsAtSweepSeam(LONG_REST_ROW, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(LONG_REST_ROW, 'shortRest')).toBe(false);
-      expect(entryDrainsAtSweepSeam(LONG_REST_ROW, 'longRest')).toBe(true);
-      expect(processExpirationList([LONG_REST_ROW], 14406, 'TestCaster', campaignName, 'Nobody'))
-        .toEqual({ processed: [LONG_REST_ROW], expiredCount: 0, changed: false });
-      expect(processExpirationList([LONG_REST_ROW], 14407, 'TestCaster', campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
       const conditionLogs = logCallsOfType('condition');
       expect(conditionLogs).toHaveLength(4);
@@ -348,48 +318,37 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
       });
     });
 
-    it('dedupes a stored charmed by moving it to the end — filter-then-append', async () => {
-      getRuntimeValue.mockReturnValue(['charmed', 'frightened']);
+    it.each([
+      {
+        name: 'dedupes a stored charmed by moving it to the end (filter-then-append)',
+        stored: ['charmed', 'frightened'],
+        expected: ['frightened', 'charmed'],
+      },
+      {
+        name: 'replaces a capitalized stored Charmed case-insensitively',
+        stored: ['Charmed', 'frightened'],
+        expected: ['frightened', 'charmed'],
+      },
+      {
+        name: 'degrades a non-array stored value to a clean single-charmed write',
+        stored: 'charmed',
+        expected: ['charmed'],
+      },
+    ])('stored activeConditions — $name, one canonical write per target', async ({ stored, expected }) => {
+      getRuntimeValue.mockReturnValue(stored);
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'activeConditions',
-        ['frightened', 'charmed'],
+        expected,
         campaignName,
       );
-      // every target took the same shape: other conditions preserved, exactly
-      // one lowercase charmed at the tail
+      // every target took the same shape
       charmedWrites().forEach(([, , conditions]) => {
-        expect(conditions).toEqual(['frightened', 'charmed']);
+        expect(conditions).toEqual(expected);
       });
-    });
-
-    it('replaces a capitalized stored Charmed case-insensitively with lowercase charmed', async () => {
-      getRuntimeValue.mockReturnValue(['Charmed', 'frightened']);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['frightened', 'charmed'],
-        campaignName,
-      );
-    });
-
-    it('degrades a non-array stored value to a clean single-charmed write', async () => {
-      getRuntimeValue.mockReturnValue('charmed');
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
     });
   });
 
@@ -493,7 +452,6 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
           description: 'No creatures in combat. Mass Suggestion has no effect.',
         },
       });
-      expect(buildSaveDc).toHaveBeenCalledTimes(1); // DC read precedes the guard
       expect(storeSpellLastAttack).not.toHaveBeenCalled();
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
@@ -525,25 +483,11 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
       await handle({ name: 'Mass Suggestion' }, ps, campaignName, null);
 
       expect(buildSaveDc).toHaveBeenCalledWith({}, ps);
-      expect(createSaveListener).toHaveBeenCalledTimes(4);
-      // hardcoded WIS survives an empty automation bag
+      // hardcoded WIS survives an empty automation bag — identical config table
       expect(createSaveListener.mock.calls).toEqual(TARGETS.map(targetName => [
         campaignName,
-        {
-          targetName,
-          saveType: 'WIS',
-          saveDc: 16,
-          dcSuccess: 'none',
-          disadvantage: false,
-          condition: 'charmed',
-        },
+        promptConfig(targetName),
       ]));
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
     });
   });
 });

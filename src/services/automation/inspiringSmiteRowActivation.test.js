@@ -1,34 +1,25 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // CLA-200 regression — row-activation modal flow at the service level.
-// A clickable Special Actions "Inspiring Smite:" row dispatches through the
-// REAL executeHandler dispatcher (CharSpecialActions.handleAutomationClick's
-// call site) into the REAL inspiringSmiteHandler, which must open the
-// InspiringSmiteModal via the 'inspiring-smite-pending' window event when the
-// lastAttack gate (Divine Smite by the caster) is live — and show a friendly
-// popup otherwise. Previously the row was inert (type missing from
-// INTERACTIVE_HANDLER_TYPES) and the auto post-cast trigger was unreachable.
+// A clickable Special Actions "Inspiring Smite:" row (verbatim disk shape from
+// public/data/2024/classes.json, Oath of Glory lv3) dispatches through the REAL
+// executeHandler → HANDLER_MAP lane (type 'post_cast_inspiring_smite' resolves
+// directly, no fingerprint needed) into the REAL inspiringSmiteHandler, which
+// opens the InspiringSmiteModal via the 'inspiring-smite-pending' window event
+// when the Divine Smite gate is live — friendly popup otherwise. The row was
+// previously inert: the type was missing from INTERACTIVE_HANDLER_TYPES (the
+// regression test 1 below pins).
 //
-// ── RowActivation PAIR seam map (with sacredWeaponRowActivation.test.js #2001) ──
-// Shared spine (both files): verbatim-disk feature row → REAL executeHandler
-// (index.js:702) → REAL handler → modal-event-or-popup assertions; mocked
-// useRuntimeState/rangeCheck/mapsService; campaign test-campaign; CD spent only
-// at modal confirm (never at row click).
-// This file (inspiring smite): UNIQUE-TYPE routing lane — auto.type
-// 'post_cast_inspiring_smite' resolves straight through HANDLER_MAP
-// (index.js:408), no fingerprint needed (the save_attack+ sorcery_points
-// fingerprint at index.js:692 is sacredWeapon-family adjacent, not this row).
-// Row from public/data/2024/classes.json (Oath of Glory lv3), builder shape
-// canon core-handlers.js:185, gate INTERACTIVE_HANDLER_TYPES
-// (automationService.js:58). Modal opens via window CustomEvent.
-// #2001 (sacred weapon): FINGERPRINT-delegation lane — generic type
-// 'temp_buff' + effect 'sacred_weapon' must beat the generic temp_buff path
-// via buffHandler's effect-delegation branch; modal is a damage-type picker
-// ('sacredWeaponDamageType'), and it pins downstream confirm legs
-// (applyDamageTypeChoice/cancelSacredWeapon, expirations, ability_use log).
-// Non-overlap honored: bucket-table mechanics stay canonical in
-// automationService.interactive.test.js + automationCollector.types.test.js +
-// automationRouter.js lane; handler internals in inspiringSmiteHandler.test.js
-// and once-per-cast token latch in inspiringSmiteLatch.test.js.
+// ── Seam map (pair: sacredWeaponRowActivation.test.js #2001, which pins the
+// fingerprint-delegation lane for 'temp_buff' + 'sacred_weapon' instead) ──
+// Shared spine with the pair: mocked runtime-state/range/maps/log services;
+// campaign test-campaign; Channel Divinity is spent only at modal confirm,
+// never at row click (here: zero writes on the refusal path).
+// Non-overlap honored:
+//   • Handler gate/roll/target internals → inspiringSmiteHandler.test.js
+//   • Once-per-cast token latch          → inspiringSmiteLatch.test.js
+//   • Interactive bucket table           → automationService.interactive.test.js
+//   • Modal consumer side                → CharActions.events.test.jsx,
+//                                           InspiringSmiteModal.test.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -129,8 +120,10 @@ describe('Inspiring Smite row activation → modal dispatch (CLA-200)', () => {
         expect(result).toBeNull();
         const event = dispatchedEvents['inspiring-smite-pending'];
         expect(event).toBeDefined();
-        expect(event.detail.tempHp).toBeGreaterThan(0); // 2d8 + 20 at lv20
+        // Authored pool is 2d8 + paladin level (lv20) → rolled total ∈ [22, 36]
         expect(event.detail.roll).toBe('2d8 + 20');
+        expect(event.detail.tempHp).toBeGreaterThanOrEqual(22);
+        expect(event.detail.tempHp).toBeLessThanOrEqual(36);
         expect(event.detail.channelDivinityCharges).toBe(3);
         const names = event.detail.creatureTargets.map(t => t.name);
         expect(names).toContain(playerName);
@@ -138,7 +131,10 @@ describe('Inspiring Smite row activation → modal dispatch (CLA-200)', () => {
         expect(names).toContain('AllyTwo');
     });
 
-    it('row click without a Divine Smite cast shows a friendly popup and opens no modal', async () => {
+    it('row click after a non-Divine-Smite cast shows a friendly popup and opens no modal', async () => {
+        // Gate sub-condition: the last attack exists and is by this player, but
+        // it is a different spell. (The sibling handler test pins the
+        // no-lastAttack and wrong-attacker variants of the same gate.)
         useRuntimeState.getRuntimeValue.mockImplementation((key, prop) => {
             if (key === 'campaign' && prop === 'lastAttack') {
                 return { attackName: 'Fire Bolt', attackerName: playerName };
@@ -149,13 +145,12 @@ describe('Inspiring Smite row activation → modal dispatch (CLA-200)', () => {
 
         const result = await executeHandler(makeRowEntry(), makePlayerStats(), campaignName, null);
 
-        expect(result).not.toBeNull();
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Divine Smite');
         expect(dispatchedEvents['inspiring-smite-pending']).toBeUndefined();
     });
 
-    it('row click with zero Channel Divinity charges shows a popup and opens no modal', async () => {
+    it('row click with zero Channel Divinity charges refuses: popup, one W13=A log row, zero writes', async () => {
         useRuntimeState.getRuntimeValue.mockImplementation((key, prop) => {
             if (key === 'campaign' && prop === 'lastAttack') {
                 return { attackName: 'Divine Smite', attackerName: playerName };
@@ -166,16 +161,20 @@ describe('Inspiring Smite row activation → modal dispatch (CLA-200)', () => {
 
         const result = await executeHandler(makeRowEntry(), makePlayerStats(), campaignName, null);
 
-        expect(result).not.toBeNull();
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Channel Divinity');
         expect(dispatchedEvents['inspiring-smite-pending']).toBeUndefined();
-        // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+        // Zero spend: the refusal path writes nothing to the runtime store.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row — exactly
+        // one line naming character + reason, nothing spent.
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'automation',
             automationType: 'inspiring_smite_refused',
             reason: 'no_channel_divinity_charges',
             characterName: playerName,
+            abilityName: 'Inspiring Smite',
             description: 'Inspiring Smite refused: no Channel Divinity charges remaining. Nothing spent.',
         }));
     });

@@ -1,43 +1,45 @@
-// @maintained-by-ai 2026-10-17
-// CLA-301 regression — fingerprint-delegation lane at the service level (row-activation pair #2001).
-// The production row is public/data/2024/classes.json → Paladin → Oath of Devotion lv3
-// "Sacred Weapon" with automation {type:'temp_buff', effect:'sacred_weapon'} (verified on disk —
-// the pairing note guessed "Cleric"; it is Paladin). A row click (CharActions.jsx
-// renderFeatureActionRow:88-95 → handleAutomationAction → useCharActionsAutomation.js:448)
-// dispatches through the REAL executeHandler (index.js:704): resolveHandler falls through to
-// HANDLER_MAP.temp_buff (index.js:309) and buffHandler's EFFECT_DELEGATES fingerprint
-// (buffHandler.js:59-72, sacred_weapon at :65, applied at handle():159-162 BEFORE any generic
-// write) hands off to the dedicated sacredWeaponHandler — NOT the generic free-activation
-// temp_buff path. The dedicated handler spends Channel Divinity and opens the
-// 'sacredWeaponDamageType' picker (live: useCharActionsAutomation.js:316 → SacredWeaponModal,
-// confirm :15 applyDamageTypeChoice; cancel: CharActionModals.SecondaryModals.jsx:745
-// cancelSacredWeapon). The picker is an adjudication prompt — it waits indefinitely; no timers.
+// @maintained-by-ai 2026-12-11
+// CLA-301 regression — fingerprint-delegation row-activation lane at the service level
+// (row-activation pair #2001, paired with inspiringSmiteRowActivation.test.js #2000).
 //
-// ── RowActivation PAIR seam map (with inspiringSmiteRowActivation.test.js #2000) — PAIR CLOSED ──
-// Shared spine (both files): verbatim-disk feature row → REAL executeHandler (index.js:704) →
-// REAL handler → modal-event-or-popup assertions; mocked useRuntimeState/expirations/logService;
-// campaign test-campaign. CD-spend semantics differ by RAW: inspiring smite spends at modal
-// confirm; sacred weapon spends at row click and REFUNDS on picker cancel (CLA-301 refund pair).
+// Production row: public/data/2024/classes.json → Paladin (the pairing note guessed
+// "Cleric"; it is Paladin) → Oath of Devotion lv3 "Sacred Weapon" with automation
+// {type:'temp_buff', effect:'sacred_weapon'}. A row click (CharActions feature row →
+// handleAutomationAction → useCharActionsAutomation) dispatches through the REAL
+// executeHandler: resolveHandler maps type 'temp_buff' to the generic buffHandler, whose
+// EFFECT_DELEGATES fingerprint (effect 'sacred_weapon', checked in handle() BEFORE any
+// generic write) hands off to the dedicated sacredWeaponHandler — NOT the generic
+// free-activation temp_buff path. The dedicated handler spends Channel Divinity at row
+// click and opens the 'sacredWeaponDamageType' picker (SacredWeaponModal; confirm
+// applyDamageTypeChoice, cancel cancelSacredWeapon). The picker is an adjudication prompt —
+// it waits indefinitely; no timers.
+//
+// ── RowActivation PAIR seam map (PAIR CLOSED) ──
+// Shared spine (both files): verbatim-disk feature row → REAL executeHandler → REAL handler →
+// modal-or-popup assertions; mocked useRuntimeState/expirations/logService; campaign
+// test-campaign. CD-spend semantics differ by RAW: inspiring smite spends at modal confirm;
+// sacred weapon spends at row click and REFUNDS on picker cancel (CLA-301 refund pair).
 // #2000 (inspiring smite): UNIQUE-TYPE routing lane — auto.type resolves straight through
 // HANDLER_MAP, no fingerprint needed.
 // This file (#2001, sacred weapon): FINGERPRINT-delegation lane — generic type 'temp_buff' +
-// effect 'sacred_weapon' must beat the generic temp_buff path via buffHandler's
-// effect-delegation branch; modal is the damage-type picker ('sacredWeaponDamageType'), plus
-// the downstream confirm/cancel legs (applyDamageTypeChoice/cancelSacredWeapon, expirations,
-// ability_use log). Row is pinned VERBATIM from disk and built through the REAL builder +
-// wrapper: buildAttackInfo dispatches type 'temp_buff' to tempHandlers.temp_buff, whose
-// options passthrough (automationInfoBuilder.js:50, temp.js CLA-301 comment) is what keeps
-// the picker's Normal/Radiant choices alive.
-// Cited, not re-pinned (non-overlap): handler internals (handle toggle-off / zero-charge /
-// class_specific fallback / replace-without-duplicate) in sacredWeaponHandler.test.js; builder
-// key units in automationInfoBuilder/temp.test.js; passive-marker collection in
-// automationCollector.sacredWeapon.test.js (fallThrough, automationCollector.js:79); bucket
-// tables in automationService.interactive.test.js + automationRouter lanes (temp_buff →
-// specialActions, automationRouter.js:243); modal UI in SacredWeaponModal.test.jsx;
-// attack-bonus consumption display in CharActions.sacredWeapon2024.test.jsx and
-// combat/steps/features/sacredWeapon.test.js. NOTE: 'temp_buff' is NOT in
-// INTERACTIVE_HANDLER_TYPES — this row's live click lane is the CharActions feature row
-// (hasAutomation gate), not the CharSpecialActions isInteractiveAutomation gate.
+// effect 'sacred_weapon' must beat the generic temp_buff path via the effect-delegation
+// branch; plus the picker's confirm/cancel legs (typed buff + 100-round expiry, CD refund on
+// cancel) and the W13=A zero-charge refusal row. The row is pinned VERBATIM from disk and
+// built through the REAL builder + wrapper exactly as production renders it: buildAttackInfo
+// dispatches type 'temp_buff' to tempHandlers.temp_buff, whose options passthrough is what
+// keeps the picker's Normal/Radiant choices alive, then mergeAutomationSpecialActions wraps
+// it as { name, description, automation: info, hasAutomation }.
+// Cited, not re-pinned (non-overlap): handler internals (toggle-off / class_specific
+// fallback / no-options instant activation / replace-without-duplicate / duration-byte
+// handling / log prose) in sacredWeaponHandler.test.js; refusal-helper units in
+// common/refusalLog.test.js (the zero-charge test below pins the handler→helper wiring);
+// builder units in automationInfoBuilder/temp.test.js; passive-marker collection in
+// automationCollector.sacredWeapon.test.js; bucket tables in automationService.interactive
+// .test.js; modal UI in SacredWeaponModal.test.jsx; attack-bonus consumption display in
+// CharActions.sacredWeapon2024.test.jsx and combat/steps/features/sacredWeapon.test.js.
+// NOTE: 'temp_buff' is NOT in INTERACTIVE_HANDLER_TYPES — this row's live click lane is the
+// CharActions feature row (hasAutomation gate), not the CharSpecialActions
+// isInteractiveAutomation gate.
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -127,27 +129,25 @@ beforeEach(() => {
 });
 
 describe('Sacred Weapon row activation → fingerprint delegation (CLA-301, pair #2001)', () => {
-    it('disk row through the real builder opens the damage-type picker with both disk options and spends CD 3→2 before returning', async () => {
+    it('disk row through the real builder opens the damage-type picker with the disk options and spends CD 3→2 before returning', async () => {
         mockRuntime({ activeBuffs: [], channelDivinityCharges: 3 });
         const playerStats = makePlayerStats();
         const row = makeRowEntry(playerStats);
 
-        // Builder truth (CLA-301): the generic temp_buff builder must preserve the disk
-        // Normal/Radiant options or the picker has nothing to offer.
+        // Builder truth (CLA-301): the generic temp_buff builder must pass the disk
+        // options through verbatim or the picker has nothing to offer. Asserted against
+        // the disk source (data authority) rather than re-pinned bytes.
         expect(row.automation.type).toBe('temp_buff');
         expect(row.automation.effect).toBe('sacred_weapon');
-        expect(row.automation.options).toEqual([
-            { name: 'Normal Damage Type', damageType: 'normal' },
-            { name: 'Radiant Damage', damageType: 'Radiant' },
-        ]);
+        expect(row.automation.options).toEqual(findDiskFeature('Paladin', 'Sacred Weapon').automation.options);
 
         const result = await executeHandler(row, playerStats, campaignName, null);
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('sacredWeaponDamageType');
+        // The picker receives the very row — its options feed the Normal/Radiant choices.
         expect(result.payload.action).toBe(row);
         expect(result.payload.campaignName).toBe(campaignName);
-        expect(result.payload.action.automation.options).toHaveLength(2);
         // CD spent BEFORE the picker returns (CLA-301 refund pairs with this write)
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'channelDivinityCharges', 2, campaignName);
         // Generic temp_buff path never grants the buff un-typed while the picker is open

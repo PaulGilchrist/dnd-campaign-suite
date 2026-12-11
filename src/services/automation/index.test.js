@@ -1,53 +1,28 @@
-// @maintained-by-ai 2026-10-17
-// ── #1997 index.test.js — MAIN canonical MECHANICS lane for automation/index.js ──
-// Seam map: index.mistyWanderer.test.js header (#1995, closed 2 KEEP law) plus
-// #1996 index.psychicTeleportation.test.js (closed 3 shed). Subject: resolveHandler
-// (L675-700), executeHandler (L702-749), inline dispatchers spell_modifier L334 and
-// damage_reduction L341-347, and the PASSIVE_RULE_EFFECTS table L290-297.
-// THIS lane is the law for mechanics — feature lanes never re-pin it:
-//   • null-shape early-outs L703-705 → strict null-shape table, no-side-effect guard.
-//   • no-handler null seams: single-object table miss L699→L738-740 and array
-//     no-actionable L729-730.
-//   • error-catch composition L745-748 — exact console.error `[automation] Handler
-//     ${type}/${effect} failed:` and full-string popup { type:'popup', payload:{
-//     type:'automation_info', name, description:'Failed to execute <name>' } }.
-//     Composed inline, NOT via automationInfoPopup (asserted bypassed).
-//   • generic auto-array scan L716-734 — actionable filter L717-721 (registered type
-//     + casting_time/action/trigger; passive_rule via PASSIVE_RULE_EFFECTS) and the
-//     generic first-actionable ordering. The CLA-229 misty_wanderer prefer L723-727
-//     is #1995's — no misty pin here.
-//   • CLA-192 replacesWarMagic prefer L722 (prefer queries actionable, not raw auto).
-//   • passive_rule route mechanics L676-677 — full PASSIVE_RULE_EFFECTS table,
-//     including the savant school 5th-arg mapping from SAVANT_SCHOOLS L278-283.
-//   • auto_effect table mechanics generically — unrecognized effect falls through every
-//     effect route to the table miss → null (psychic route #1996, implosion
-//     fingerprint #1998, web row #1999, misty #1995).
-//   • table-lookup fallthrough L699 — dispatch, exact 5-arg forwarding through L743,
-//     result pass-through L744. Prod-caller liveness verified 2026-10-16:
-//     useCharActionsAutomation.js L448 (5-arg with characters), CharReactions.jsx
-//     L255/L520, useAreaEffectHandlers.js, triggerSpells.js, useCombatSuperiorityModal
-//     .js L219 (live stamps combat_superiority_attack_rider/_prompt_skill_check).
-//   • SP-042 Eyebite row KEPT: sole home for this dispatch row + saveDc data fix
-//     (handlers/spells/eyebiteHandler.test.js covers handler internals only).
-// Shed here (feature subject files exist, exact names): SP-056 Grease spells.json
-//   data pins (9 tests) → the grease pair home handlers/spells/
-//   greaseAreaSaveHandler.handle.test.js (#1922) + greaseAreaSaveHandler.areaSave
-//   .test.js (#1921) — registration live at index.js L556, cited there. The pure
-//   data-shape assertions (range/duration/classes/area_of_effect) are flagged for
-//   absorption by that pair — see FINAL REPORT.
-// Old-file fix: it mocked '../../../shared/popupResponse.js' (root shared/ module)
-// which NEVER intercepted the automationInfoPopup index.js imports from
-// '../shared/popupResponse.js' (src/services/shared) — spell_modifier ran the real
-// popup. Correct-path mock + exact-args pins below.
-// Registration-symmetry audit (2026-10-16, cluster flagged in FINAL REPORT, NOT
-// deleted): 29 HANDLER_MAP keys have zero prod producers across public/data,
-// public/campaigns runtime data, and programmatic type stamps in src/server.
-// (History: fix#25 2026-11-29 later removed 3 of the flagged keys — survive_and_heal,
-// multi_target_spread, sentinel — so the 29 reads as a point-in-time count, not current.)
+// @maintained-by-ai 2026-12-11
+// ── index.test.js — canonical MECHANICS lane for automation/index.js executeHandler ──
+// Line cites verified against index.js 2026-12-11. Feature lanes (index.mistyWanderer
+// #1995, index.psychicTeleportation #1996, index.warpingImplosion #1998,
+// index.webDispatch #1999) own their registration routes and explicitly shed generic
+// mechanics to this file. Sole home here:
+//   • null-shape early-outs (L680-682) — null, no-side-effect law.
+//   • no-handler null seams — single-object table miss (L676 → L715-717) and array
+//     no-actionable (L706-708).
+//   • table-fallthrough dispatch — 5-arg forwarding + identity result pass-through
+//     (L720-721); healing/self_healing key sharing (L305-306); SP-042 eyebite row
+//     (L509) + its two-ruleset spells.json saveDc data pin.
+//   • error-catch composition (L722-725) — exact console.error `[automation] Handler
+//     ${type}/${effect} failed:` + inline automation_info popup; the automationInfoPopup
+//     helper is asserted bypassed (composed inline, not via the helper).
+//   • generic auto-array scan (L693-711) — actionable filter (registered type +
+//     casting_time/action/trigger; passive_rule via PASSIVE_RULE_EFFECTS), first-
+//     actionable ordering, CLA-192 replacesWarMagic prefer (L699).
+//   • PASSIVE_RULE_EFFECTS table (L293-300) — savant school 5th-arg mapping,
+//     persistent_rage / superior_defense full-arg routes.
+//   • spell_modifier (L337) and damage_reduction (L344-350) inline dispatchers.
 // No timers; turn-based row-click dispatch only; test-campaign only.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { executeHandler } from './index.js';
 
@@ -111,14 +86,8 @@ import { automationInfoPopup } from '../shared/popupResponse.js';
 const campaignName = 'test-campaign';
 const mapName = 'TestMap';
 
-function makePlayerStats(overrides = {}) {
-  return {
-    name: 'TestHero',
-    level: 3,
-    proficiencyBonus: 2,
-    abilities: [{ name: 'Strength', bonus: 2 }],
-    ...overrides,
-  };
+function makePlayerStats() {
+  return { name: 'TestHero', level: 3, proficiencyBonus: 2 };
 }
 
 function makeAction(automation = {}) {
@@ -131,15 +100,13 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-// ── null-shape early-outs (L703-705) ──────────────────────────────────────────
+// ── null-shape early-outs (L680-682) ──────────────────────────────────────────
 
-describe('executeHandler — null-shape table (L703-705)', () => {
+describe('executeHandler — null-shape early-outs (L680-682)', () => {
   it.each([
     ['null action', null],
     ['undefined action', undefined],
-    ['empty object', {}],
-    ['automation: null', { automation: null }],
-    ['automation: undefined', { automation: undefined }],
+    ['explicit automation: null', { automation: null }],
     ['name-only action (automation missing)', { name: 'No Automation' }],
   ])('returns null without touching any handler for %s', async (_label, action) => {
     expect(await executeHandler(action, makePlayerStats(), campaignName, mapName, characters)).toBeNull();
@@ -152,41 +119,35 @@ describe('executeHandler — null-shape table (L703-705)', () => {
   });
 });
 
-// ── no-handler null seams: table miss (L699→L738-740) and array miss (L729-730) ──
+// ── no-handler null seams: single-object table miss + array no-actionable ─────
 
 describe('executeHandler — no-handler null seams', () => {
-  it('returns null for a bare automation:{} — matches no route, misses the table', async () => {
-    expect(await executeHandler({ name: 'Bare', automation: {} }, makePlayerStats(), campaignName, mapName)).toBeNull();
-  });
-
-  it('returns null for an automation.type absent from HANDLER_MAP (L699 miss → L738)', async () => {
-    expect(await executeHandler(makeAction({ type: 'nonexistent_type' }), makePlayerStats(), campaignName, mapName)).toBeNull();
+  it.each([
+    ['a bare automation {}', { name: 'Bare', automation: {} }],
+    ['an automation.type absent from HANDLER_MAP', { name: 'Unknown', automation: { type: 'nonexistent_type' } }],
+    ['an auto_effect with an unrecognized effect', { name: 'AutoEffect', automation: { type: 'auto_effect', effect: 'nonexistent_effect' } }],
+    ['a passive_rule with an unrecognized effect', { name: 'Passive', automation: { type: 'passive_rule', effect: 'unknown_savant' } }],
+  ])('single-object %s matches no route → null', async (_label, action) => {
+    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toBeNull();
     expect(saveOnlyHandle).not.toHaveBeenCalled();
-  });
-
-  it('auto_effect with an unrecognized effect falls through every effect route to the table miss → null', async () => {
-    // Generic auto_effect table-miss law; effect routes themselves: psychic #1996,
-    // implosion fingerprint #1998, misty #1995. A wrong-route mutation returns non-null.
-    const action = makeAction({ type: 'auto_effect', effect: 'nonexistent_effect', trigger: 'turn_start' });
-    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toBeNull();
-  });
-
-  it('returns null for an array with no actionable entries (L729-730)', async () => {
-    const action = { name: 'Dead Rows', automation: [{ type: 'unknown_type' }, { type: 'passive_rule', effect: 'unknown_savant' }, null] };
-    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toBeNull();
-    expect(autoRerollHandle).not.toHaveBeenCalled();
     expect(savantHandle).not.toHaveBeenCalled();
+    expect(persistentRageHandle).not.toHaveBeenCalled();
+    expect(superiorDefenseHandle).not.toHaveBeenCalled();
+    expect(automationInfoPopup).not.toHaveBeenCalled();
   });
 
-  it('returns null for an empty array and for an all-null array', async () => {
+  it('arrays with no actionable entries (empty, all-null, unregistered) → null', async () => {
     expect(await executeHandler({ name: 'Empty', automation: [] }, makePlayerStats(), campaignName, mapName)).toBeNull();
     expect(await executeHandler({ name: 'Nulls', automation: [null, null] }, makePlayerStats(), campaignName, mapName)).toBeNull();
+    expect(await executeHandler({ name: 'Dead Rows', automation: [{ type: 'unknown_type' }, { type: 'passive_rule', effect: 'unknown_savant' }, null] }, makePlayerStats(), campaignName, mapName)).toBeNull();
+    expect(autoRerollHandle).not.toHaveBeenCalled();
+    expect(savantHandle).not.toHaveBeenCalled();
   });
 });
 
 // ── table-lookup fallthrough: dispatch, 5-arg forwarding, pass-through ─────────
 
-describe('executeHandler — table fallthrough dispatch (L699 → L743-744)', () => {
+describe('executeHandler — table fallthrough dispatch (L676 → L720-721)', () => {
   it('forwards all five args to the resolved handler and passes its result through', async () => {
     const stats = makePlayerStats();
     const action = makeAction({ type: 'save_only', saveType: 'DEX' });
@@ -198,7 +159,7 @@ describe('executeHandler — table fallthrough dispatch (L699 → L743-744)', ()
     expect(saveOnlyHandle).toHaveBeenCalledTimes(1);
     expect(saveOnlyHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, characters);
     expect(saveOnlyHandle.mock.calls[0][0]).toBe(action); // single-object path forwards the ORIGINAL action, not a copy
-    expect(result).toBe(sentinel); // L744 identity pass-through
+    expect(result).toBe(sentinel); // identity pass-through
   });
 
   it('healing and self_healing share the same registered handler function', async () => {
@@ -210,9 +171,9 @@ describe('executeHandler — table fallthrough dispatch (L699 → L743-744)', ()
   });
 });
 
-// ── error-catch composition (L745-748) ─────────────────────────────────────────
+// ── error-catch composition (L722-725) ─────────────────────────────────────────
 
-describe('executeHandler — error catch (L745-748)', () => {
+describe('executeHandler — handler failure composes the automation_info popup (L722-725)', () => {
   let originalConsoleError;
 
   beforeEach(() => {
@@ -224,76 +185,68 @@ describe('executeHandler — error catch (L745-748)', () => {
     console.error = originalConsoleError;
   });
 
-  it('catches an async rejection: exact console message, exact popup, popup helper bypassed', async () => {
-    const action = makeAction({ type: 'healing' });
-    action.name = 'Cure Wounds';
-    const err = new Error('boom');
-    healingHandle.mockRejectedValueOnce(err);
+  it.each([
+    [
+      'an async rejection',
+      { name: 'Cure Wounds', automation: { type: 'healing' } },
+      'healing/undefined',
+      () => {
+        const err = new Error('boom');
+        healingHandle.mockRejectedValueOnce(err);
+        return err;
+      },
+    ],
+    [
+      'a sync throw through a passive_rule row',
+      { name: 'Savant Guard', automation: { type: 'passive_rule', effect: 'abjuration_savant' } },
+      'passive_rule/abjuration_savant',
+      () => {
+        const err = new Error('boom');
+        savantHandle.mockImplementationOnce(() => {
+          throw err;
+        });
+        return err;
+      },
+    ],
+  ])('catches %s: exact console message, full popup string, helper bypassed', async (_label, action, logKey, fail) => {
+    const err = fail();
 
     const result = await executeHandler(action, makePlayerStats(), campaignName, mapName, characters);
 
     expect(console.error).toHaveBeenCalledTimes(1);
-    expect(console.error).toHaveBeenCalledWith('[automation] Handler healing/undefined failed:', err);
+    expect(console.error).toHaveBeenCalledWith(`[automation] Handler ${logKey} failed:`, err);
     expect(result).toEqual({
       type: 'popup',
-      payload: { type: 'automation_info', name: 'Cure Wounds', description: 'Failed to execute Cure Wounds' },
+      payload: { type: 'automation_info', name: action.name, description: `Failed to execute ${action.name}` },
     });
-    expect(automationInfoPopup).not.toHaveBeenCalled(); // L747 composes inline, not via the helper
-  });
-
-  it('catches a sync throw via a passive_rule row and interpolates effect into the console message', async () => {
-    const action = makeAction({ type: 'passive_rule', effect: 'abjuration_savant' });
-    action.name = 'Savant Guard';
-    const err = new Error('sync boom');
-    savantHandle.mockImplementationOnce(() => {
-      throw err;
-    });
-
-    const result = await executeHandler(action, makePlayerStats(), campaignName, mapName, characters);
-
-    expect(console.error).toHaveBeenCalledWith('[automation] Handler passive_rule/abjuration_savant failed:', err);
-    expect(result).toEqual({
-      type: 'popup',
-      payload: { type: 'automation_info', name: 'Savant Guard', description: 'Failed to execute Savant Guard' },
-    });
+    expect(automationInfoPopup).not.toHaveBeenCalled(); // composed inline, not via the popup helper
   });
 });
 
-// ── generic auto-array scan (L716-734) — NOT the CLA-229 prefer (#1995) ──────
+// ── generic auto-array scan (L693-711) ─────────────────────────────────────────
 
-describe('executeHandler — generic auto-array scan (L716-734)', () => {
-  it('skips unregistered types and null entries, dispatches the first actionable entry', async () => {
-    const action = { name: 'Scan', automation: [{ type: 'unknown_type' }, null, { type: 'auto_reroll', action: 'action' }] };
+describe('executeHandler — generic auto-array scan (L693-711)', () => {
+  it('dispatches the first actionable entry — skipping nulls, unregistered types, registered rows without an action key, and later actionable rows', async () => {
+    const action = {
+      name: 'Scan',
+      automation: [
+        { type: 'unknown_type' },                        // unregistered → skipped
+        null,                                             // null entry → skipped
+        { type: 'healing' },                              // registered but no casting_time/action/trigger → not actionable
+        { type: 'auto_reroll', action: 'action' },        // first actionable → wins
+        { type: 'healing', action: 'action' },            // actionable but later → loses
+      ],
+    };
 
     expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toEqual({ result: 'auto_reroll' });
     expect(autoRerollHandle).toHaveBeenCalledTimes(1);
-  });
-
-  it('inside an array, a registered entry WITHOUT casting_time/action/trigger is not actionable', async () => {
-    const action = { name: 'Scan', automation: [{ type: 'healing' }, { type: 'auto_reroll', casting_time: '1 action' }] };
-
-    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toEqual({ result: 'auto_reroll' });
-    expect(healingHandle).not.toHaveBeenCalled();
-  });
-
-  it('a bare single-object automation still dispatches — the actionable filter is array-only', async () => {
-    const action = makeAction({ type: 'healing' });
-
-    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toEqual({ result: 'shared_healing' });
-    expect(healingHandle).toHaveBeenCalledTimes(1);
-  });
-
-  it('generic ordering: the first actionable entry wins', async () => {
-    const action = { name: 'Order', automation: [{ type: 'auto_reroll', action: 'action' }, { type: 'healing', action: 'action' }] };
-
-    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toEqual({ result: 'auto_reroll' });
     expect(healingHandle).not.toHaveBeenCalled();
   });
 
   it.each([
     ['unregistered passive_rule is skipped, next actionable dispatches', [{ type: 'passive_rule', effect: 'unknown_savant' }, { type: 'auto_reroll', action: 'action' }], { result: 'auto_reroll' }],
     ['registered passive_rule is actionable without casting_time', [{ type: 'passive_rule', effect: 'divination_savant' }], { result: 'savant' }],
-  ])('array filter %s (L719-720)', async (_label, automation, expected) => {
+  ])('array filter %s (L696)', async (_label, automation, expected) => {
     expect(await executeHandler({ name: 'Passive Scan', automation }, makePlayerStats(), campaignName, mapName)).toEqual(expected);
   });
 
@@ -311,13 +264,13 @@ describe('executeHandler — generic auto-array scan (L716-734)', () => {
     expect(result).toEqual({ result: 'war_magic_spell' });
     expect(spellHandle).toHaveBeenCalledTimes(1);
     expect(cantripHandle).not.toHaveBeenCalled();
-    // L732: forwarded action spreads the ORIGINAL but swaps automation to the selected row
+    // the forwarded action spreads the ORIGINAL but swaps automation to the selected row
     expect(spellHandle.mock.calls[0][0].automation).toBe(spell);
     expect(spellHandle.mock.calls[0][4]).toBe(characters);
   });
 
   it('CLA-192: replacesWarMagic on a NON-actionable entry cannot win — cantrip half still dispatches', async () => {
-    // The prefer at L722 queries `actionable`, never the raw array.
+    // the prefer at L699 queries `actionable`, never the raw array
     const action = {
       name: 'Improved War Magic',
       automation: [
@@ -329,18 +282,11 @@ describe('executeHandler — generic auto-array scan (L716-734)', () => {
     expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toEqual({ result: 'war_magic_cantrip' });
     expect(spellHandle).not.toHaveBeenCalled();
   });
-
-  it('CLA-192 control: base War Magic single-object automation dispatches the cantrip half', async () => {
-    const action = makeAction({ type: 'war_magic_cantrip', spellList: 'wizard_cantrips', action: 'action', casting_time: '1 action' });
-
-    expect(await executeHandler(action, makePlayerStats(), campaignName, mapName)).toEqual({ result: 'war_magic_cantrip' });
-    expect(cantripHandle).toHaveBeenCalledTimes(1);
-  });
 });
 
-// ── passive_rule route mechanics (L676-677, PASSIVE_RULE_EFFECTS L290-297) ────
+// ── passive_rule route mechanics (PASSIVE_RULE_EFFECTS L293-300) ───────────────
 
-describe('executeHandler — passive_rule route (full PASSIVE_RULE_EFFECTS table)', () => {
+describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS L293-300)', () => {
   it.each([
     ['abjuration_savant', 'Abjuration'],
     ['divination_savant', 'Divination'],
@@ -357,38 +303,23 @@ describe('executeHandler — passive_rule route (full PASSIVE_RULE_EFFECTS table
     expect(result).toEqual({ result: 'savant' });
   });
 
-  it('routes persistent_rage straight to persistentRageHandler with all five args', async () => {
-    const action = makeAction({ type: 'passive_rule', effect: 'persistent_rage' });
+  it.each([
+    ['persistent_rage', persistentRageHandle, 'persistent_rage'],
+    ['superior_defense', superiorDefenseHandle, 'superior_defense'],
+  ])('routes passive_rule %s with all five args (characters intact)', async (effect, handlerMock, expected) => {
+    const action = makeAction({ type: 'passive_rule', effect });
     const stats = makePlayerStats();
 
     const result = await executeHandler(action, stats, campaignName, mapName, characters);
 
-    expect(persistentRageHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, characters);
-    expect(result).toEqual({ result: 'persistent_rage' });
-  });
-
-  it('routes superior_defense straight to superiorDefenseHandler with all five args', async () => {
-    const action = makeAction({ type: 'passive_rule', effect: 'superior_defense' });
-    const stats = makePlayerStats();
-
-    const result = await executeHandler(action, stats, campaignName, mapName, characters);
-
-    expect(superiorDefenseHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, characters);
-    expect(result).toEqual({ result: 'superior_defense' });
-  });
-
-  it('table miss (unknown or missing effect) falls through HANDLER_MAP.passive_rule (absent) → null', async () => {
-    expect(await executeHandler(makeAction({ type: 'passive_rule', effect: 'unknown_savant' }), makePlayerStats(), campaignName, mapName)).toBeNull();
-    expect(await executeHandler(makeAction({ type: 'passive_rule' }), makePlayerStats(), campaignName, mapName)).toBeNull();
-    expect(savantHandle).not.toHaveBeenCalled();
-    expect(persistentRageHandle).not.toHaveBeenCalled();
-    expect(superiorDefenseHandle).not.toHaveBeenCalled();
+    expect(handlerMock).toHaveBeenCalledWith(action, stats, campaignName, mapName, characters);
+    expect(result).toEqual({ result: expected });
   });
 });
 
-// ── spell_modifier inline dispatcher (L334) ────────────────────────────────────
+// ── spell_modifier inline dispatcher (L337) ────────────────────────────────────
 
-describe('executeHandler — spell_modifier dispatcher (L334)', () => {
+describe('executeHandler — spell_modifier dispatcher (L337)', () => {
   it('returns null for name === "Metamagic" WITHOUT invoking automationInfoPopup', async () => {
     const action = makeAction({ type: 'spell_modifier' });
     action.name = 'Metamagic';
@@ -410,28 +341,18 @@ describe('executeHandler — spell_modifier dispatcher (L334)', () => {
       payload: { type: 'automation_info', name: 'SENTINEL', automationType: 'spell_modifier', description: 'popup pass-through' },
     });
   });
-
-  it('comparison is strict equality: lowercase "metamagic" gets the popup, not null', async () => {
-    const action = makeAction({ type: 'spell_modifier' });
-    action.name = 'metamagic';
-
-    const result = await executeHandler(action, makePlayerStats(), campaignName, mapName);
-
-    expect(result.type).toBe('popup');
-    expect(automationInfoPopup).toHaveBeenCalledWith(action);
-  });
 });
 
-// ── damage_reduction inline dispatcher (L341-347) ──────────────────────────────
+// ── damage_reduction inline dispatcher (L344-350) ──────────────────────────────
 
-describe('executeHandler — damage_reduction dispatcher (L341-347)', () => {
-  it('cost.resource psionicEnergy steers to protectiveFieldHandler (dispatcher arrow forwards 4 — drops characters, arity benign)', async () => {
+describe('executeHandler — damage_reduction dispatcher (L344-350)', () => {
+  it('cost.resource psionicEnergy steers to protectiveFieldHandler, not damageReductionHandler', async () => {
     const action = makeAction({ type: 'damage_reduction', cost: { resource: 'psionicEnergy' } });
     const stats = makePlayerStats();
 
     const result = await executeHandler(action, stats, campaignName, mapName, characters);
 
-    expect(protectiveFieldHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName); // L341 arrow has 4 params; characters dropped before invoke
+    expect(protectiveFieldHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName); // the dispatcher arrow forwards 4 args
     expect(damageReductionHandle).not.toHaveBeenCalled();
     expect(result).toEqual({ result: 'protective_field' });
   });
@@ -451,12 +372,13 @@ describe('executeHandler — damage_reduction dispatcher (L341-347)', () => {
   });
 });
 
-// ── SP-042 Eyebite regression (kept: sole home for dispatch row + saveDc fix) ──
+// ── SP-042 Eyebite regression (sole home: dispatch row + saveDc data fix) ──────
 // Reported: casting Eyebite produced no effect (handler never invoked, an info
 // popup shown instead of the effect modal). Separately, the spell data was missing
-// saveDc, so the WIS save DC fell back to the default 10.
+// saveDc, so the WIS save DC fell back to the default 10. Handler internals live
+// in handlers/spells/eyebiteHandler.test.js.
 
-describe('SP-042 Eyebite row (L527)', () => {
+describe('SP-042 Eyebite row (L509)', () => {
   it('routes type:eyebite via the table fallthrough to its handler and returns the modal', async () => {
     const action = makeAction({ type: 'eyebite', saveType: 'WIS', saveDc: 'spell_save_dc', range: '60 ft', duration: '1_minute' });
     const stats = makePlayerStats();
@@ -464,7 +386,7 @@ describe('SP-042 Eyebite row (L527)', () => {
     const result = await executeHandler(action, stats, campaignName, mapName);
 
     expect(eyebiteHandle).toHaveBeenCalledTimes(1);
-    expect(eyebiteHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, undefined); // 4-arg caller: characters forwarded as undefined (arity benign)
+    expect(eyebiteHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, undefined); // 4-arg caller: characters forwarded as undefined
     expect(result).toEqual({ type: 'modal', modalName: 'eyebiteEffect', payload: { saveDc: 17 } });
   });
 

@@ -1,17 +1,17 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // LANE: sseHandlers-overlay — createOverlayHandler BODY: setOverlays semantics for
-// spell-overlay SSE events (sseHandlers.js:10-45), behind the app's ONE shared SSE
+// spell-overlay SSE events (sseHandlers.js:12-47), behind the app's ONE shared SSE
 // connection (#app mandate). Owned elsewhere: delegate/routing byte + excluded-keys
 // tick (sseHandlers-main.test.jsx #872); Subscriber registration, mount fetch, and
 // overlay UI (initiative.overlays.test.jsx / container #865).
 //
 // Event → behavior (this file's contract):
-//   null event / no key / non-overlay prefix → zero writes (:12)
-//   spell-overlay-<foreign campaign>         → zero writes; own campaign writes (:13)
-//   add    → dedupe by id, append exact payload objects; updater returns prev when nothing new (:16-24)
-//   update → replace by id with the exact payload object, untouched otherwise (:25-32)
-//   remove → drop EVERY overlay with id === overlayId (:33-37)
-//   clear  → setOverlays([]) literal (:38-40)
+//   null event / no key / non-overlay prefix → zero writes (:14)
+//   spell-overlay-<foreign campaign>         → zero writes; own campaign writes (:15)
+//   add    → dedupe by id, append exact payload objects; updater returns prev when nothing new (:18-25)
+//   update → replace by id with the exact payload object, untouched otherwise (:27-33)
+//   remove → drop EVERY overlay with id === overlayId (:35-38)
+//   clear  → state becomes [] regardless of prev (:40-41)
 //   empty/missing overlays, missing overlayId, unknown/missing/null action → zero writes
 //
 // Old→new map (16→7): null-event + no-key + wrong-prefix→T1 · foreign-campaign→T2(+own-campaign
@@ -112,12 +112,13 @@ describe('createOverlayHandler', () => {
         expect(state).toEqual([{ id: 'a' }, { id: 'c' }]);
     });
 
-    it('clears to a literal empty array regardless of existing state', () => {
+    it('clears all overlays regardless of existing state', () => {
         state = [{ id: 'a' }, { id: 'b' }];
 
         handler(event({ action: 'clear' }), setOverlays);
-        expect(setOverlays).toHaveBeenCalledTimes(1);
-        expect(setOverlays).toHaveBeenCalledWith([]);
+        // Observable behavior only: a seeded non-empty state can become [] ONLY via a
+        // setOverlays call, so this proves the write without pinning literal-vs-updater
+        // call shape (behaviorally identical in React).
         expect(state).toEqual([]);
     });
 

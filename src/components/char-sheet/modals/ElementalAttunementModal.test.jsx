@@ -1,38 +1,42 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
- * ElementalAttunementModal — MAIN lane: mount contract, open/close basics, props pass-through.
+ * ElementalAttunementModal — MAIN lane: mount contract (+ mount purity), element-phase
+ * backdrop inertness, and the Cancel/Skip onClose contracts.
  *
  * Ownership map (siblings, do not duplicate here):
  * - .elemental-data.test.jsx — ELEMENT_DATA/ELEMENT_DESCRIPTIONS as RENDERED: exact picker
  *                              labels/icons/order, verbatim selection description/note per
- *                              element, picker inertness. Subsumes this file's retired
- *                              "renders all four elemental buttons with their descriptions"
- *                              regex fragments (flagged there at :40-42).
+ *                              element, picker inertness.
  * - .phase-flow.test.jsx     — element→targets→processing→summary transitions, DC math,
  *                              map-overlay loading, processing overlay click-to-close guard,
  *                              stranding pins, commit-seam UI.
  * - .npc-save.test.jsx       — NPC save resolution, runtime condition writes, log content,
  *                              persistAndNotify.
  * - .player-save.test.jsx    — save prompts, save-result event handling, listener lifecycle.
+ * - .save-dismissed.test.jsx — save-dismissed listener, neutral row, drain-to-summary.
  * - .summary.test.jsx        — onClose invocation on Close, expiration log DESCRIPTION variants.
  * - .deactivation.test.jsx   — handleResultsClose commit payloads, §39 single-clock order,
- *                              double-commit defect pin, inertness on cancel/skip/overlay/unmount.
+ *                              double-commit defect pin, summary-face backdrop inertness.
+ * - .duration-clock.test.jsx — disk-anchored duration parsing and the release-clock drain matrix.
  * - .error-handling.test.jsx — addEntry/loadMapData/addExpiration rejection survival.
  *
- * DELETED (subsumed by siblings, per family ownership): "renders all four elemental buttons
- * with their descriptions" (regex fragments → .elemental-data exact full-line pins); the
- * standalone "renders the Cancel button" (folded into the mount-contract test); processing
- * overlay guard lives only in .phase-flow (element-phase click guard stays here).
+ * TRIMMED (this pass, 2026-12-11, 6→4 tests): the mount DOM contract and the mount purity
+ * census became ONE mount test (one render answers "what shows" and "what fires" together);
+ * the overlay/modal-content inertness it.each collapsed to one test (the element-phase
+ * .sp-modal has no stopPropagation, so both clicks ride the same absent-handler path); the
+ * Skip test's vacuous `mock.results[0].value === fixture` identity check (the mock returns
+ * what the test armed — it proves nothing) was REPLACED by the rendered target count, which
+ * proves the selection seam actually consumed the seeded fixture.
  *
  * FLAG (component, cross-note — also .deactivation.test.jsx:25, .elemental-data.test.jsx:31):
- * - ElementalAttunementModal.jsx:579-603,653 — inline styles in the element picker and the
+ * - ElementalAttunementModal.jsx:652-670,728 — inline styles in the element picker and the
  *   "All targets resolved" note violate the no-inline-styles house rule.
  *
- * Anti-vacuity: frozen fixtures handed back BY IDENTITY at the selection seam (the skip test
- * proves the component consumed the seeded summary, not a mock default); exact full-line text;
- * role-scoped queries; fresh vi.fn onClose per render (props pass-through asserted on THAT
- * function's identity); mount purity proven with an addEventListener spy plus zero-call
- * assertions on every service; mockReset + re-arm per test; findBy idiom; no bare setTimeout.
+ * Anti-vacuity: exact full-line text and role-scoped queries; fresh vi.fn onClose per render
+ * (props pass-through asserted on THAT function's identity); mount purity proven with an
+ * addEventListener spy plus zero-call assertions on every service; the Skip test proves the
+ * selection view is real via the RENDERED target count (not a mock echo of its own fixture);
+ * mockReset + re-arm per test; findBy idiom; no bare setTimeout.
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -187,7 +191,8 @@ afterEach(() => {
 
 describe('ElementalAttunementModal mount contract and open/close', () => {
 
-    it('mounts on the element phase — exact header, instruction and Cancel; no later phase renders without a choice', () => {
+    it('mounts on the element phase — exact header, instruction and Cancel, nothing else; zero service calls and no save-result listener armed', () => {
+        const addSpy = vi.spyOn(window, 'addEventListener');
         renderModal();
         expect(screen.getByText('Elemental Attunement')).toBeInTheDocument();
         expect(screen.getByText('Choose the element for your manifestation:')).toBeInTheDocument();
@@ -196,11 +201,7 @@ describe('ElementalAttunementModal mount contract and open/close', () => {
         expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
         expect(screen.queryByText('Resolving DEX saving throws (DC 12)...')).not.toBeInTheDocument();
         expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
-    });
-
-    it('mount is pure — zero service calls and zero save-result listeners armed before any choice', () => {
-        const addSpy = vi.spyOn(window, 'addEventListener');
-        renderModal();
+        // Mount is pure: no side effects and no listeners armed before any choice.
         expect(addSpy).not.toHaveBeenCalledWith('save-result', expect.any(Function));
         expect(combatData.getCombatSummary).not.toHaveBeenCalled();
         expect(mapsService.loadMapData).not.toHaveBeenCalled();
@@ -214,13 +215,11 @@ describe('ElementalAttunementModal mount contract and open/close', () => {
         expect(baseUtils.persistAndNotify).not.toHaveBeenCalled();
     });
 
-    it.each([
-        { target: 'overlay', selector: '.sp-overlay' },
-        { target: 'modal content', selector: '.sp-modal' },
-    ])('clicking the $target cannot dismiss the element phase', ({ selector }) => {
+    it('clicking the overlay or the modal content cannot dismiss the element phase', () => {
         const props = makeProps();
         render(<ElementalAttunementModal {...props} />);
-        fireEvent.click(document.querySelector(selector));
+        fireEvent.click(document.querySelector('.sp-overlay'));
+        fireEvent.click(document.querySelector('.sp-modal'));
         expect(props.onClose).not.toHaveBeenCalled();
         // Still exactly the element phase — nothing advanced, nothing closed.
         expect(screen.getByText('Choose the element for your manifestation:')).toBeInTheDocument();
@@ -248,10 +247,11 @@ describe('ElementalAttunementModal mount contract and open/close', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
         const skipBtn = await screen.findByTestId('cs-skip-btn');
 
-        // Props pass-through: enumeration ran against THIS campaign and consumed THIS frozen
-        // fixture by identity — the selection view is real, not a mock default.
+        // Props pass-through: enumeration ran against THIS campaign, and the RENDERED
+        // target count proves the selection view consumed THIS fixture's creature —
+        // the selection view is real, not a mock default or an empty list.
         expect(combatData.getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
-        expect(combatData.getCombatSummary.mock.results[0].value).toBe(selectionFixture);
+        expect(screen.getByTestId('cs-modal-target-count').textContent).toBe('1');
 
         fireEvent.click(skipBtn);
         expect(props.onClose).toHaveBeenCalledTimes(1);

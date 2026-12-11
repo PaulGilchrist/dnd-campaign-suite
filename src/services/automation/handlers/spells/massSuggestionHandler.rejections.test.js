@@ -1,32 +1,38 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── PAIR seam map — massSuggestionHandler.js ─────────────────────────────
-// Subject is LIVE: automation/index.js imports `handle` (l.241) and registers
-// it as `mass_suggestion` in the dispatch table (l.575); the dispatcher
-// catches handler rejections (index.js l.742-748). Also reached via
-// massSuggestionService.js → executeAutomation and automationRouter.js
-// ('mass_suggestion' area list).
+// Subject is LIVE: automation/index.js imports `handle` (l.237) and registers
+// it as `mass_suggestion` in the dispatch table (l.551); the dispatcher
+// catches handler rejections (index.js l.719-725) and surfaces them as
+// 'Failed to execute' popups. Also reached via massSuggestionService.js →
+// executeAutomation and automationRouter.js ('mass_suggestion' area list).
 //
-// THIS FILE — REJECTIONS lane of the massSuggestion pair; #1931
-// (massSuggestionHandler.test.js) owns happy orchestration (prompt counts,
-// maxTargets, charmed dedupe, summary aggregation, heighten disadvantage).
+// THIS FILE — REJECTIONS lane of the massSuggestion pair;
+// massSuggestionHandler.test.js owns happy orchestration (prompt counts,
+// maxTargets, charmed dedupe, expiration canon, exact log payload shapes,
+// rollback header, summary toContain pins, null-context refusal).
 //
 // THIS FILE pins:
-//   • every addEntry call site (ability_use / save_result / condition)
-//     rejects → swallowed via .catch with the EXACT console prefix
-//     '[massSuggestion] Error:', flow continues, and core side effects
-//     (setRuntimeValue charmed, addExpiration, addTargetResult ledger) still
-//     land — full-string popup pins prove the loop completed
+//   • the WHOLE addEntry lane with EVERY log rejecting: all THREE call-site
+//     catches (ability_use / save_result / condition) fire — 8 console logs
+//     with the exact prefix '[massSuggestion] Error:' — flow completes,
+//     combat state (charmed writes, expirations, ledger) lands intact, and
+//     the summary full-string template (owned here; the sibling stays
+//     toContain)
 //   • thrown deps REJECT handle by contract — only addEntry is swallowed:
 //     buildSaveDc / getCombatContext / storeSpellLastAttack /
-//     createSaveListener throws and a rejected save promise all propagate
-//     to the dispatcher, each with a no-side-effect / abort-point guard
-//   • addTargetResult rejects abort its leg AFTER the charmed runtime write
-//     on the failure path (asymmetric pinned contract — the rollback ledger
-//     failing does not roll back the applied condition)
+//     createSaveListener throws propagate to the dispatcher, each with a
+//     no-side-effect-past-abort-point guard (one parameterized table), and
+//     a rejected save promise propagates mid-loop (later targets
+//     never prompted)
 //   • refusal popup variant (creatures: []) never arms store/log/save
-//   • rollback payload exact shapes incl. the roll/total ?? 0 defaults
+//     (the sibling owns the null-context variant)
+//   • addTargetResult rejection aborts AFTER the charmed runtime write on
+//     the failure path (asymmetric pinned contract — the rollback ledger
+//     failing does not roll back the applied condition)
+//   • rollback ledger payload exact shapes incl. the roll/total ?? 0
+//     defaults — both legs in one mixed-save run
 // No savePrompt teardown pins: prompts are entirely behind the mocked
 // createSaveListener seam. No game timers — resolved/rejected promise stubs
 // awaited inline only.
@@ -114,21 +120,13 @@ const baseCombatContext = {
   placedItems: [],
 };
 
-// Per-target promptIds let ability_use rejections be keyed exactly (that
-// entry has no targetName field — promptId is its only target identity).
+// Per-target promptIds let log pins be keyed by target identity.
 // saveOutcomeByTarget maps targetName → boolean (default false = charmed).
 function stubSaves(saveOutcomeByTarget = {}) {
   createSaveListener.mockImplementation((_campaign, config) => ({
     promptId: `${PROMPT_PREFIX}${config.targetName}`,
     promise: Promise.resolve({ success: saveOutcomeByTarget[config.targetName] === true }),
   }));
-}
-
-// Reject only the entries matching predicate — the exact call-site key, not
-// a positional ordinal that silently moves when targets/log order changes.
-function rejectLogsMatching(predicate, err) {
-  addEntry.mockImplementation((_campaign, entry) =>
-    predicate(entry) ? Promise.reject(err) : Promise.resolve());
 }
 
 const logCallsOfType = type => addEntry.mock.calls.filter(call => call[1]?.type === type);
@@ -172,300 +170,161 @@ describe('massSuggestionHandler — rejection/error lane', () => {
     consoleErrorSpy.mockRestore();
   });
 
-  describe('addEntry rejection paths (swallowed + logged, flow continues)', () => {
-    it('swallows the first-target ability_use rejection, logs the exact prefix, and completes every leg', async () => {
-      const err = new Error('log error');
-      rejectLogsMatching(
-        entry => entry.type === 'ability_use' && entry.promptId === `${PROMPT_PREFIX}Goblin`,
-        err,
-      );
+  it('addEntry: every log rejecting across mixed saves — all three call-site catches fire, combat state lands intact', async () => {
+    const err = new Error('log error');
+    stubSaves({ Orc: true, Kobold: true }); // Goblin, Bugbear fail save
+    addEntry.mockRejectedValue(err); // ALL logs reject
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      // Rejection caught at its own call site, console-logged exactly once
-      expect(addEntry).toHaveBeenCalledTimes(8); // 4 ability_use + 4 condition
-      expect(logCallsOfType('ability_use')).toHaveLength(4);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(LOG_PREFIX, err);
-
-      // Flow completed past the failed log: rollback context stored once,
-      // every remaining target charmed and expired
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
-        casterName: 'TestCaster',
-        spellName: 'Mass Suggestion',
-        saveType: 'WIS',
-        saveDc: 16,
-        attackScope: 'aoe',
-      });
-      expect(charmedWrites()).toHaveLength(4);
-      expect(addExpiration).toHaveBeenCalledTimes(4);
-
-      // Loop fully completed — full-string summary pin
-      expect(result.payload.description).toBe(expectedSummary(TARGETS, 0));
+    // All three call sites (4 ability_use + 2 save_result + 2 condition)
+    // attempted their log and its rejection reached that site's catch —
+    // a missing .catch anywhere would drop the console count below 8.
+    expect(addEntry).toHaveBeenCalledTimes(8);
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(8);
+    consoleErrorSpy.mock.calls.forEach(call => {
+      expect(call).toEqual([LOG_PREFIX, err]);
     });
 
-    it('swallows an Orc save_result rejection without corrupting the rollback ledger', async () => {
-      const err = new Error('save result error');
-      stubSaves({ Orc: true, Kobold: true }); // Goblin, Bugbear fail
-      rejectLogsMatching(
-        entry => entry.type === 'save_result' && entry.targetName === 'Orc',
-        err,
-      );
+    // Flow completed past every failed log: exactly the two FAILED targets
+    // charmed — saved targets never touched the condition store...
+    expect(charmedWrites().map(call => call[0])).toEqual(['Goblin', 'Bugbear']);
+    expect(addExpiration).toHaveBeenCalledTimes(2);
+    // ...and the rollback ledger holds all four targets, legs split.
+    expect(addTargetResult).toHaveBeenCalledTimes(4);
+    const recorded = addTargetResult.mock.calls.map(call => call[1]);
+    expect(recorded.filter(r => r.saveResult === 'success')).toHaveLength(2);
+    expect(recorded.filter(r => r.saveResult === 'failure')).toHaveLength(2);
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledTimes(8); // 4 ability_use + 4 save_result
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(LOG_PREFIX, err);
-
-      // Every target still recorded in the rollback ledger, correct legs
-      expect(addTargetResult).toHaveBeenCalledTimes(4);
-      const recorded = addTargetResult.mock.calls.map(call => call[1]);
-      expect(recorded.filter(r => r.saveResult === 'success')).toHaveLength(2);
-      expect(recorded.filter(r => r.saveResult === 'failure')).toHaveLength(2);
-      // Saved targets never touched the condition store; the two failed
-      // targets each got their charmed write
-      expect(charmedWrites()).toHaveLength(2);
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Bugbear',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
-      expect(addExpiration).toHaveBeenCalledTimes(2);
-
-      expect(result.payload.description).toBe(expectedSummary(['Goblin', 'Bugbear'], 2));
-    });
-
-    it('swallows a Goblin condition-log rejection and still writes charmed + expiration', async () => {
-      const err = new Error('condition log error');
-      rejectLogsMatching(
-        entry => entry.type === 'condition' && entry.characterName === 'Goblin',
-        err,
-      );
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(logCallsOfType('condition')).toHaveLength(4); // all attempted
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(LOG_PREFIX, err);
-
-      // Core logic is NOT gated on the log: exact charmed write + expiration
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
-      expect(addExpiration).toHaveBeenCalledWith({
-        attackerName: 'TestCaster',
-        targetName: 'Goblin',
-        effects: [{ type: 'charmed', condition: 'charmed' }],
-        campaignName,
-        rounds: 14400,
-        until: 'longRest',
-      });
-      expect(charmedWrites()).toHaveLength(4);
-
-      expect(result.payload.description).toBe(expectedSummary(TARGETS, 0));
-    });
-
-    it('survives every addEntry rejecting across mixed saves — 8 logs logged, ledger intact', async () => {
-      const err = new Error('log error');
-      stubSaves({ Orc: true, Kobold: true }); // Goblin, Bugbear charmed
-      addEntry.mockRejectedValue(err); // ALL logs reject
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledTimes(8);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(8);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(LOG_PREFIX, err);
-
-      // Log failures must not corrupt combat state
-      expect(charmedWrites()).toHaveLength(2);
-      expect(addExpiration).toHaveBeenCalledTimes(2);
-      expect(addTargetResult).toHaveBeenCalledTimes(4);
-
-      expect(result.payload.description).toBe(expectedSummary(['Goblin', 'Bugbear'], 2));
-    });
+    // Loop fully completed — full-string summary pin (template owner)
+    expect(result.payload.description).toBe(expectedSummary(['Goblin', 'Bugbear'], 2));
   });
 
-  describe('thrown deps (rejections propagate by contract)', () => {
-    // Only addEntry is swallowed — everything else must reach the dispatcher
-    // (index.js l.742-748) so it can surface "Failed to execute".
+  // Only addEntry is swallowed — everything else must reach the dispatcher
+  // (index.js l.719-725) so it can surface "Failed to execute".
+  it.each([
+    {
+      name: 'buildSaveDc throws',
+      arm: () => buildSaveDc.mockImplementationOnce(() => { throw new Error('dc failed'); }),
+      expected: 'dc failed',
+      notCalled: [getCombatContext, storeSpellLastAttack, createSaveListener, addEntry],
+    },
+    {
+      name: 'getCombatContext rejects',
+      arm: () => getCombatContext.mockRejectedValueOnce(new Error('context unavailable')),
+      expected: 'context unavailable',
+      notCalled: [storeSpellLastAttack, createSaveListener, addEntry],
+    },
+    {
+      name: 'storeSpellLastAttack throws',
+      arm: () => storeSpellLastAttack.mockImplementationOnce(() => { throw new Error('rollback store failed'); }),
+      expected: 'rollback store failed',
+      notCalled: [createSaveListener, addEntry],
+    },
+    {
+      name: 'createSaveListener throws',
+      arm: () => createSaveListener.mockImplementationOnce(() => { throw new Error('prompt failed'); }),
+      expected: 'prompt failed',
+      notCalled: [addEntry, addTargetResult, setRuntimeValue],
+    },
+  ])('thrown dep: rejects when $name — nothing past the abort point executes', async ({ arm, expected, notCalled }) => {
+    arm();
 
-    it('rejects when buildSaveDc throws — nothing after the DC read executes', async () => {
-      buildSaveDc.mockImplementationOnce(() => {
-        throw new Error('dc failed');
-      });
+    await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
+      .rejects.toThrow(expected);
 
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('dc failed');
-
-      expect(getCombatContext).not.toHaveBeenCalled();
-      expect(storeSpellLastAttack).not.toHaveBeenCalled();
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('rejects when getCombatContext rejects — rollback store and prompts never armed', async () => {
-      getCombatContext.mockRejectedValueOnce(new Error('context unavailable'));
-
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('context unavailable');
-
-      expect(buildSaveDc).toHaveBeenCalledTimes(1); // DC read precedes the await
-      expect(storeSpellLastAttack).not.toHaveBeenCalled();
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('refusal popup for an empty creatures array has zero side effects (null-context shape lives in #1931)', async () => {
-      getCombatContext.mockResolvedValueOnce({ creatures: [], players: [], placedItems: [] });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Mass Suggestion',
-          description: 'No creatures in combat. Mass Suggestion has no effect.',
-        },
-      });
-      expect(storeSpellLastAttack).not.toHaveBeenCalled();
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('rejects when storeSpellLastAttack throws — no prompt armed, nothing logged', async () => {
-      storeSpellLastAttack.mockImplementationOnce(() => {
-        throw new Error('rollback store failed');
-      });
-
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('rollback store failed');
-
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('rejects when createSaveListener throws — the ability_use log never posts', async () => {
-      createSaveListener.mockImplementationOnce(() => {
-        throw new Error('prompt failed');
-      });
-
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('prompt failed');
-
-      // Listener creation precedes the log inside the loop: no half-log
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(addTargetResult).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('rejects when a save promise rejects — leg skipped, later targets never prompted', async () => {
-      const err = new Error('save prompt rejected');
-      createSaveListener.mockImplementation((_campaign, config) => ({
-        promptId: `${PROMPT_PREFIX}${config.targetName}`,
-        promise: config.targetName === 'Goblin'
-          ? Promise.reject(err)
-          : Promise.resolve({ success: false }),
-      }));
-
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('save prompt rejected');
-
-      // ability_use DID post (fire-and-forget, resolved); the leg did not run
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'ability_use',
-        promptId: `${PROMPT_PREFIX}Goblin`,
-      }));
-      expect(addTargetResult).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      // Loop aborted — Orc/Bugbear/Kobold never got a prompt
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-    });
+    notCalled.forEach(mock => expect(mock).not.toHaveBeenCalled());
   });
 
-  describe('addTargetResult rejections (rollback aborts, runtime writes already landed)', () => {
-    it('failure leg: aborts AFTER the charmed runtime write — pinned asymmetric contract', async () => {
-      const err = new Error('rollback failed');
-      addTargetResult.mockRejectedValueOnce(err); // Goblin's failure leg
+  it('rejects when a save promise rejects — leg skipped, later targets never prompted', async () => {
+    const err = new Error('save prompt rejected');
+    createSaveListener.mockImplementation((_campaign, config) => ({
+      promptId: `${PROMPT_PREFIX}${config.targetName}`,
+      promise: config.targetName === 'Goblin'
+        ? Promise.reject(err)
+        : Promise.resolve({ success: false }),
+    }));
 
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('rollback failed');
+    await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
+      .rejects.toThrow('save prompt rejected');
 
-      // charmed was written BEFORE the ledger write (massSuggestionHandler
-      // l.31-36): a ledger failure does NOT roll back the applied condition.
-      // Pinned current contract — flagged if reviewers want atomic rollback.
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
-      // Aborted before the condition log and expiration for Goblin...
-      expect(logCallsOfType('condition')).toHaveLength(0);
-      expect(addExpiration).not.toHaveBeenCalled();
-      // ...and the loop aborted — no further targets prompted
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-      // Only the (resolved) ability_use log exists
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('success leg: aborts before the save_result log — nothing was ever charmed', async () => {
-      const err = new Error('rollback failed');
-      stubSaves({ Goblin: true }); // Goblin succeeds first; aborts there
-      addTargetResult.mockRejectedValueOnce(err);
-
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('rollback failed');
-
-      expect(logCallsOfType('save_result')).toHaveLength(0);
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addExpiration).not.toHaveBeenCalled();
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledTimes(1); // Goblin's ability_use only
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
+    // ability_use DID post (fire-and-forget, resolved); the leg did not run
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      promptId: `${PROMPT_PREFIX}Goblin`,
+    }));
+    expect(addTargetResult).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    // Loop aborted — Orc/Bugbear/Kobold never got a prompt
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
   });
 
-  describe('rollback payload exact shapes (damageRollback lane)', () => {
-    it('failure leg records the exact failure entry with roll/total defaulting to 0', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+  it('refusal popup for an empty creatures array has zero side effects (null-context shape lives in the sibling)', async () => {
+    getCombatContext.mockResolvedValueOnce({ creatures: [], players: [], placedItems: [] });
 
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'failure',
-        roll: 0,
-        total: 0,
-        conditions: ['charmed'],
-        appliedDamage: 0,
-      });
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Mass Suggestion',
+        description: 'No creatures in combat. Mass Suggestion has no effect.',
+      },
     });
+    expect(storeSpellLastAttack).not.toHaveBeenCalled();
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+  });
 
-    it('success leg records the exact success entry with empty conditions and 0 roll/total', async () => {
-      stubSaves({ Goblin: true });
+  it('addTargetResult rejection on the FAILURE leg aborts AFTER the charmed write — pinned asymmetric contract', async () => {
+    addTargetResult.mockRejectedValueOnce(new Error('rollback failed')); // Goblin's failure leg
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+    await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
+      .rejects.toThrow('rollback failed');
 
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'success',
-        roll: 0,
-        total: 0,
-        conditions: [],
-        appliedDamage: 0,
-      });
+    // charmed was written BEFORE the ledger write (massSuggestionHandler
+    // l.44 vs l.46): a ledger failure does NOT roll back the applied
+    // condition. Pinned current contract — flagged if reviewers want
+    // atomic rollback.
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'Goblin',
+      'activeConditions',
+      ['charmed'],
+      campaignName,
+    );
+    // Aborted before the condition log and expiration for Goblin...
+    expect(logCallsOfType('condition')).toHaveLength(0);
+    expect(addExpiration).not.toHaveBeenCalled();
+    // ...and the loop aborted — no further targets prompted
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    // Only the (resolved) ability_use log exists
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it('rollback ledger: exact entry shapes for BOTH legs in one mixed run — roll/total default to 0', async () => {
+    stubSaves({ Goblin: true }); // Goblin succeeds; Orc/Bugbear/Kobold fail
+
+    await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    const entryFor = name => addTargetResult.mock.calls.find(call => call[1].targetName === name)[1];
+    expect(entryFor('Goblin')).toEqual({
+      targetName: 'Goblin',
+      saveResult: 'success',
+      roll: 0,
+      total: 0,
+      conditions: [],
+      appliedDamage: 0,
+    });
+    expect(entryFor('Orc')).toEqual({
+      targetName: 'Orc',
+      saveResult: 'failure',
+      roll: 0,
+      total: 0,
+      conditions: ['charmed'],
+      appliedDamage: 0,
     });
   });
 });

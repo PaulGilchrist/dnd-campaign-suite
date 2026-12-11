@@ -1,42 +1,27 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
- * mazeHandler edge-case lane — FIRST of the maze TRIO (spells/):
+ * mazeHandler EDGE lane — half of the maze pair (spells/):
  *
- *   #  mazeHandler.test.js — MAIN: core handle() validation + activation
- *      telemetry, removeMazeEffect + isMazeBlocked truth tables (the dead
- *      isCreatureTrappedInMaze export + its pins retired before this file was
- *      trimmed — W7=A sweep 2026-11-30).
- *   ✔ THIS FILE — handle() edge-case guards: addEntry rejection resilience
- *      (the .catch guards on the cast-lane logService calls), the vision-gate
- *      ALLOW branches (truesight/blindsight) and object-shaped invisible
- *      conditions, null casterCreature (concentration guard).
+ *   #  mazeHandler.test.js — MAIN: handle() refusals (incl. string-form
+ *      invisible DENY), full activation telemetry, removeMazeEffect +
+ *      isMazeBlocked truth tables.
+ *   ✔ THIS FILE — the edge guards main does not:
+ *      - addEntry rejection: the three cast-lane log calls carry .catch
+ *        guards — a failing log write must not break the banishment.
+ *      - vision-gate ALLOW (truesight / blindsight) + the object-shaped
+ *        invisible-condition parse ({ key: 'invisible' }).
+ *      - caster absent from the combat context: banishment still applies,
+ *        no concentration is logged (the `if (casterCreature)` guard).
  *
- * Q6 TRIM (owner ruling 2026-11-29): the dead action-chip escape twin
- * handleEscape (maze_escape dispatch key purged by fix#38) is DELETED; this
- * lane's three handleEscape describes (addEntry-rejection escape, the trio's
- * deterministic state-clearing pin, missing-shape/DC-default guards) retired
- * with it. The escape state-clearing and log-rejection LAWS migrated FIRST to
- * the sole live escape seam — see "Q6 escape-law migration legs" in
- * createRollConditionSaveHandler.test.jsx. The sp080 suite that pinned the
- * caster-concentration release retired in the same change; its canon lives in
- * that migration block too (SP-080: escape ENDS the spell — release, not
- * retention).
- *
- * Cross-file notes (verified 2026-11-29):
- *   - storeSpellLastAttack/addExpiration/addConcentration run real against the
- *     mocked runtime store (same posture as main).
- *   - Maze is a no-save automatic trap. Owner ruling W10 (2026-11-30): on its
- *     turn the creature uses its action to Study (DC 20 INT Investigation); the
- *     engine's badge reroll at the initiative seam is the opportunistic
- *     modeling of that choice, NOT the only ender — caster concentration loss
- *     and the 10-minute duration also end the maze. No game timers.
- *   - isCreatureTrappedInMaze was a dead export (no production callers ever:
- *     automation/index.js registers maze→handle only; isMazeBlocked is consumed
- *     by attackBlockers/blockChecks/attackRollHousekeeping; removeMazeEffect by
- *     createRollConditionSaveHandler). Confirmed dead twin of the
- *     banishment/forcecage/imprisonment trapped predicates — DELETED
- *     2026-11-30 under the owner ruling W7=A that closed the sign-off queue.
- *     Not covered in this lane.
+ * Posture mirrors main: fake in-memory runtime store; expirations and
+ * concentrationService are mocked (the mock is what lets this lane assert the
+ * concentration-skip); storeSpellLastAttack and clauseDurationClock run real.
+ * Escape-lane law — the DC 20 Study reroll at the initiative seam is
+ * opportunistic modelling of the on-turn Study action, NOT the only ender
+ * (concentration loss and the 10-minute duration also end the maze; owner
+ * rulings W10/Q6 2026-11-29/30) — is pinned in
+ * createRollConditionSaveHandler.test.jsx; the dead handleEscape and
+ * isCreatureTrappedInMaze twins were retired in that sweep. No game timers.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -46,6 +31,7 @@ import * as targetResolver from '../../common/targetResolver.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
+import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
@@ -69,6 +55,14 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn(),
 }));
 
+vi.mock('../../../rules/effects/expirations.js', () => ({
+  addExpiration: vi.fn(),
+}));
+
+vi.mock('../../../combat/concentration/concentrationService.js', () => ({
+  addConcentration: vi.fn(),
+}));
+
 const campaignName = 'test-campaign';
 
 function makePlayerStats(overrides = {}) {
@@ -89,147 +83,122 @@ function makeAction(automation = {}) {
   };
 }
 
-const baseCombatContext = {
-  creatures: [
-    { name: 'Goblin', type: 'monster', conditions: [], abilities: { INT: { bonus: 0 }, WIS: { bonus: 0 } }, proficiency: 0 },
-    { name: 'Orc', type: 'monster', conditions: [], abilities: { INT: { bonus: 1 }, WIS: { bonus: 0 } }, proficiency: 0 },
-    { name: 'TestCaster', type: 'player', conditions: [], abilities: { INT: { bonus: 4 }, CON: { bonus: 2 } }, proficiency: 6 },
-  ],
-  players: [{ name: 'TestCaster' }],
-  placedItems: [],
-};
+// Fake campaign store behind the mocked runtime store: maze rows land via
+// writeTargetEffectsBucket → setRuntimeValue('campaign', 'targetEffects', …);
+// per-creature conditions/meta land via their setRuntimeValue keys.
+function setupStore() {
+  const store = { targetEffects: [], conditions: {}, conditionMeta: {} };
+  runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
+    if (key === 'targetEffects') return store.targetEffects;
+    if (key === 'activeConditions') return store.conditions[creatureName] || [];
+    if (key === 'activeConditionMeta') return store.conditionMeta[creatureName] || {};
+    return null;
+  });
+  runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
+    if (key === 'targetEffects') store.targetEffects = value;
+    if (key === 'activeConditions') store.conditions[creatureName] = value;
+    if (key === 'activeConditionMeta') store.conditionMeta[creatureName] = value;
+  });
+  return store;
+}
 
-describe('mazeHandler.handle - addEntry error handling', () => {
+function mockCastableGoblinTarget(goblinOverrides = {}, casterOverrides = {}) {
+  damageUtils.getCombatContext.mockResolvedValue({
+    creatures: [
+      { name: 'Goblin', type: 'monster', conditions: [], abilities: { INT: { bonus: 0 } }, proficiency: 0, ...goblinOverrides },
+      { name: 'TestCaster', type: 'player', conditions: [], abilities: { INT: { bonus: 4 }, CON: { bonus: 2 } }, proficiency: 6, ...casterOverrides },
+    ],
+    players: [{ name: 'TestCaster' }],
+  });
+  targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
+  savePrompt.buildSaveDc.mockReturnValue(17);
+}
+
+describe('mazeHandler.handle - addEntry rejection resilience', () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
 
-  it('handles addEntry rejection gracefully during activation', async () => {
-    let currentTargetEffects = [];
-    let currentConditions = {};
-    let currentConditionMeta = {};
-
-    damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    savePrompt.buildSaveDc.mockReturnValue(17);
-    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
-      if (key === 'targetEffects') return currentTargetEffects;
-      if (key === 'activeConditions') return currentConditions[creatureName] || [];
-      if (key === 'activeConditionMeta') return currentConditionMeta[creatureName] || {};
-      return null;
-    });
-    runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
-      if (key === 'targetEffects') currentTargetEffects = value;
-      if (key === 'activeConditions') currentConditions[creatureName] = value;
-      if (key === 'activeConditionMeta') currentConditionMeta[creatureName] = value;
-    });
-    logService.addEntry.mockRejectedValue(new Error('Log service error'));
+  it('still banishes when the cast-lane log writes reject', async () => {
+    mockCastableGoblinTarget();
+    const store = setupStore();
+    logService.addEntry.mockRejectedValue(new Error('log service down'));
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+    // The .catch guards on all three log calls absorb the rejection — the
+    // banishment itself still completes in the store.
     expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
     expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
-    expect(currentTargetEffects).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20, concentration: true }),
-      ]),
-    );
-    expect(currentConditions['Goblin']).toContain('incapacitated');
+    expect(store.targetEffects).toEqual([
+      expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 }),
+    ]);
+    expect(store.conditions['Goblin']).toContain('incapacitated');
   });
 });
 
-describe('mazeHandler.handle - truesight/blindsight', () => {
+describe('mazeHandler.handle - vision gate', () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
 
   for (const sense of ['Truesight', 'Blindsight']) {
-    it(`allows maze when target is invisible but caster has ${sense.toLowerCase()}`, async () => {
-      let currentTargetEffects = [];
-      let currentConditions = {};
-      let currentConditionMeta = {};
-
-      const combatContext = {
-        creatures: [
-          { name: 'Goblin', type: 'monster', conditions: ['invisible'], abilities: { INT: { bonus: 0 } }, proficiency: 0 },
-          { name: 'TestCaster', type: 'player', conditions: [], abilities: { INT: { bonus: 4 }, CON: { bonus: 2 } }, senses: [{ name: sense }], proficiency: 6 },
-        ],
-        players: [{ name: 'TestCaster' }],
-      };
-      damageUtils.getCombatContext.mockResolvedValue(combatContext);
-      targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-      savePrompt.buildSaveDc.mockReturnValue(17);
-      runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
-        if (key === 'targetEffects') return currentTargetEffects;
-        if (key === 'activeConditions') return currentConditions[creatureName] || [];
-        if (key === 'activeConditionMeta') return currentConditionMeta[creatureName] || {};
-        return null;
-      });
-      runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
-        if (key === 'targetEffects') currentTargetEffects = value;
-        if (key === 'activeConditions') currentConditions[creatureName] = value;
-        if (key === 'activeConditionMeta') currentConditionMeta[creatureName] = value;
-      });
+    it(`banishes an invisible target when the caster has ${sense.toLowerCase()}`, async () => {
+      mockCastableGoblinTarget(
+        { conditions: ['invisible'] },
+        { senses: [{ name: sense }] },
+      );
+      const store = setupStore();
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
-      expect(currentConditions['Goblin']).toContain('incapacitated');
+      expect(store.targetEffects).toEqual([
+        expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster' }),
+      ]);
+      expect(store.conditions['Goblin']).toContain('incapacitated');
     });
   }
 
-  // Object-shaped condition entries: isTargetInvisibleButUnseen parses
-  // `typeof c === 'object' ? String(c.key || c)` — main covers string form.
-  it('refuses maze when target invisible condition is an object with key property', async () => {
-    const combatContext = {
-      creatures: [
-        { name: 'Goblin', type: 'monster', conditions: [{ key: 'invisible', duration: '1 turn' }], abilities: { INT: { bonus: 0 } }, proficiency: 0 },
-        { name: 'TestCaster', type: 'player', conditions: [], abilities: { INT: { bonus: 4 }, CON: { bonus: 2 } }, senses: [], proficiency: 6 },
-      ],
-      players: [{ name: 'TestCaster' }],
-    };
-    damageUtils.getCombatContext.mockResolvedValue(combatContext);
-    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    savePrompt.buildSaveDc.mockReturnValue(17);
-    runtimeState.getRuntimeValue.mockReturnValue([]);
+  // Object-shaped condition entries parse via `typeof c === 'object' ?
+  // String(c.key || c)` — main covers the string-form DENY.
+  it('refuses an invisible target whose condition is an object with a key property', async () => {
+    mockCastableGoblinTarget({ conditions: [{ key: 'invisible', duration: '1 turn' }] }, { senses: [] });
+    const store = setupStore();
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('can\'t see the target');
+    expect(result.payload.description).toBe("Goblin is invisible. You can't see the target. Maze has no effect.");
+    expect(store.targetEffects).toEqual([]);
+    expect(store.conditions['Goblin']).toBeUndefined();
+  });
+});
+
+describe('mazeHandler.handle - caster absent from combat context', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
   });
 
-  // casterCreature absent from combat → `if (casterCreature)` guard must skip
-  // addConcentration without throwing; banishment itself still applies.
-  it('returns popup when casterCreature is null (no concentration logged)', async () => {
-    let currentTargetEffects = [];
-    let currentConditions = {};
-
-    const combatContext = {
+  it('still banishes and applies incapacitated, but logs no concentration', async () => {
+    damageUtils.getCombatContext.mockResolvedValue({
       creatures: [
         { name: 'Goblin', type: 'monster', conditions: [], abilities: { INT: { bonus: 0 } }, proficiency: 0 },
       ],
       players: [{ name: 'TestCaster' }],
-    };
-    damageUtils.getCombatContext.mockResolvedValue(combatContext);
+    });
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
     savePrompt.buildSaveDc.mockReturnValue(17);
-    runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
-      if (key === 'targetEffects') return currentTargetEffects;
-      if (key === 'activeConditions') return currentConditions[creatureName] || [];
-      return null;
-    });
-    runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
-      if (key === 'targetEffects') currentTargetEffects = value;
-      if (key === 'activeConditions') currentConditions[creatureName] = value;
-    });
+    const store = setupStore();
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
-    expect(currentTargetEffects).toHaveLength(1);
+    expect(store.targetEffects).toEqual([
+      expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster' }),
+    ]);
+    expect(store.conditions['Goblin']).toContain('incapacitated');
+    // The `if (casterCreature)` guard: a caster the combat context does not
+    // know gets no concentration entry.
+    expect(concentrationService.addConcentration).not.toHaveBeenCalled();
   });
 });

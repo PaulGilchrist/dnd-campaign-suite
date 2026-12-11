@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // TashasLaughterModal NPC save-resolution lane (auto-roll at confirm): full failure
-// effect set, clean success with close, mixed-confirm seam, condition dedup,
-// targetEffects replacement, Heightened Spell disadvantage, and NPC-vs-player routing.
-// Player save resolution lives in TashasLaughterModal.player-saves.test.jsx;
-// rendering, selection, maxTargets, skip, and empty-state live in
-// TashasLaughterModal.test.jsx — not repeated here.
+// effect set, clean success with close, mixed-confirm seam, re-cast idempotency
+// (condition dedup + targetEffects replacement), and Heightened Spell disadvantage
+// on the NPC roll. NPC-vs-player routing lives in
+// TashasLaughterModal.player-saves.test.jsx (prompt payload + inertness until the
+// answer; mixed-cast drain beside a resolved NPC roll) — not repeated here.
+// Player save resolution lives there too; rendering, selection, maxTargets, skip,
+// and empty-state live in TashasLaughterModal.test.jsx — not repeated here.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TashasLaughterModal from './TashasLaughterModal.jsx';
@@ -40,7 +42,6 @@ vi.mock('./AreaEffectTargetModalBase.utils.jsx', () => ({
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
@@ -99,18 +100,27 @@ function routeRuntimeValues(valuesByCategory) {
     });
 }
 
-// Deterministic d20 draws consumed in target order (1 draw per NPC save without
-// disadvantage, 2 with; issuePlayerSavePrompt also draws once per prompt id).
-// The last seeded value repeats as a fallback so later draws never NaN.
+// Deterministic d20 draws consumed in target order (1 draw per NPC save
+// without disadvantage, 2 with). The last seeded value repeats as a fallback
+// so later draws never NaN.
 function seedRolls(draws) {
     const seq = [...draws];
     vi.spyOn(Math, 'random').mockImplementation(() => (seq.length > 1 ? seq.shift() : seq[0]));
 }
 
-async function selectRows(indices) {
-    for (const i of indices) {
+// Name-based row lookup (mirrors the sibling lanes) — index-based access
+// breaks on any row reorder; names are the fixture's stable identity.
+function targetRow(name) {
+    const rows = [...document.querySelectorAll('.secondary-target-row')];
+    const row = rows.find(r => r.textContent.includes(name));
+    if (!row) throw new Error(`target row for ${name} not found`);
+    return row;
+}
+
+async function selectRows(names) {
+    for (const name of names) {
         await act(async () => {
-            fireEvent.click(document.querySelectorAll('.secondary-target-row')[i]);
+            fireEvent.click(targetRow(name));
         });
     }
 }
@@ -137,7 +147,7 @@ describe('TashasLaughterModal NPC saves', () => {
         seedRolls([0.01]); // natural 1 + 0 = 1 < DC 14
         try {
             render(<TashasLaughterModal {...makeProps()} />);
-            await selectRows([0]);
+            await selectRows(['Goblin']);
             await clickConfirm();
 
             // Failure save_result is logged after every state write in the branch.
@@ -159,6 +169,7 @@ describe('TashasLaughterModal NPC saves', () => {
 
             const metaWrite = setRuntimeValue.mock.calls
                 .find(c => c[1] === 'activeConditionMeta' && c[0] === 'Goblin');
+            expect(metaWrite).toBeDefined();
             expect(metaWrite[2]).toEqual({
                 prone: { dc: 14, ability: 'wis' },
                 incapacitated: { dc: 14, ability: 'wis' },
@@ -230,7 +241,7 @@ describe('TashasLaughterModal NPC saves', () => {
         seedRolls([0.99]); // natural 20 + 0 >= DC 14
         try {
             render(<TashasLaughterModal {...makeProps({ onClose, setPopupHtml })} />);
-            await selectRows([0]);
+            await selectRows(['Goblin']);
             await clickConfirm();
 
             await waitFor(() => {
@@ -270,7 +281,7 @@ describe('TashasLaughterModal NPC saves', () => {
         seedRolls([0.01, 0.99]); // Goblin nat 1 + 0 fails; Orc nat 20 + 2 = 22 saves
         try {
             render(<TashasLaughterModal {...makeProps({ spellSlotLevel: 2, setPopupHtml })} />);
-            await selectRows([0, 1]);
+            await selectRows(['Goblin', 'Orc']);
             await clickConfirm();
 
             // Orc's log lands last (target order), so it confirms both saves resolved.
@@ -316,27 +327,10 @@ describe('TashasLaughterModal NPC saves', () => {
         }
     });
 
-    it('re-cast dedups prone/incapacitated case-insensitively while preserving other conditions', async () => {
-        routeRuntimeValues({ activeConditions: ['Prone', 'incapacitated', 'blinded', 'poisoned'] });
-        seedRolls([0.01]); // natural 1 + 0 < DC 14
-        try {
-            render(<TashasLaughterModal {...makeProps()} />);
-            await selectRows([0]);
-            await clickConfirm();
-
-            await waitFor(() => {
-                expect(conditionWritesFor('Goblin')).toHaveLength(1);
-            });
-            expect(conditionWritesFor('Goblin')[0][2])
-                .toEqual(['blinded', 'poisoned', 'prone', 'incapacitated']);
-        } finally {
-            Math.random.mockRestore();
-        }
-    });
-
-    it('re-cast replaces the existing laughter targetEffect in place, refreshing the DC and preserving unrelated effects', async () => {
+    it('re-cast on an already-laughed target dedups conditions case-insensitively and replaces the stale targetEffect in place', async () => {
         const unrelated = { target: 'Orc', effect: 'fear_end_on_los', source: 'Wizard1' };
         routeRuntimeValues({
+            activeConditions: ['Prone', 'incapacitated', 'blinded', 'poisoned'],
             targetEffects: [
                 {
                     target: 'Goblin',
@@ -352,18 +346,26 @@ describe('TashasLaughterModal NPC saves', () => {
         seedRolls([0.01]); // natural 1 + 0 < DC 14
         try {
             render(<TashasLaughterModal {...makeProps()} />);
-            await selectRows([0]);
+            await selectRows(['Goblin']);
             await clickConfirm();
 
             await waitFor(() => {
-                expect(targetEffectWrites()).toHaveLength(1);
+                expect(conditionWritesFor('Goblin')).toHaveLength(1);
             });
+            // Case-insensitive dedup: the seeded 'Prone'/'incapacitated' drop,
+            // unrelated conditions survive, the fresh pair appends.
+            expect(conditionWritesFor('Goblin')[0][2])
+                .toEqual(['blinded', 'poisoned', 'prone', 'incapacitated']);
+
+            // The stale laughter row (DC 10) is replaced IN PLACE by the fresh
+            // one (DC 14) — not appended beside it — unrelated row preserved.
+            expect(targetEffectWrites()).toHaveLength(1);
             expect(targetEffectWrites()[0]).toEqual([
                 {
                     target: 'Goblin',
                     effect: 'tashas_hideous_laughter',
                     source: 'Wizard1',
-                    dc: 14, // refreshed from stale DC 10 seed, not appended beside it
+                    dc: 14,
                     duration: 'concentration',
                     conditions: ['prone', 'incapacitated'],
                 },
@@ -374,43 +376,13 @@ describe('TashasLaughterModal NPC saves', () => {
         }
     });
 
-    it('routes NPC targets to local rolls and player targets to save prompts without touching player state', async () => {
-        seedRolls([0.01, 0.5]); // Goblin nat 1 fails; second draw feeds the player prompt id
-        try {
-            render(<TashasLaughterModal {...makeProps({ spellSlotLevel: 2 })} />);
-            await selectRows([0, 2]);
-            await clickConfirm();
-
-            await waitFor(() => {
-                expect(sendSavePrompt).toHaveBeenCalledTimes(1);
-            });
-
-            expect(conditionWritesFor('Goblin')).toHaveLength(1);
-            expect(conditionWritesFor('Goblin')[0][2]).toEqual(['prone', 'incapacitated']);
-            expect(conditionWritesFor('PlayerAlly')).toHaveLength(0);
-            expect(saveResultsFor('PlayerAlly')).toHaveLength(0);
-            expect(sendSavePrompt).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                targetName: 'PlayerAlly',
-                saveType: 'WIS',
-                saveDc: 14,
-                sourceName: 'Wizard1',
-                disadvantage: false,
-            }));
-        } finally {
-            Math.random.mockRestore();
-        }
-    });
-
     it('Heightened Spell target NPC rolls with disadvantage — min of two d20s fails where the first draw alone would have succeeded', async () => {
         seedRolls([0.95, 0.05]); // min(nat 20, nat 2) = 2 + 0 < DC 14
         try {
             render(<TashasLaughterModal {...makeProps({ metamagicHeighten: true })} />);
-            await selectRows([0]);
+            await selectRows(['Goblin']);
             await act(async () => {
-                fireEvent.click(
-                    document.querySelectorAll('.secondary-target-row')[0]
-                        .querySelector('input[name="heightenTarget"]')
-                );
+                fireEvent.click(targetRow('Goblin').querySelector('input[name="heightenTarget"]'));
             });
             await clickConfirm();
 

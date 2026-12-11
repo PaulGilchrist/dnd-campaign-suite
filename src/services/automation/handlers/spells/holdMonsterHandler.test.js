@@ -1,5 +1,19 @@
-// @maintained-by-ai 2026-10-17
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// @maintained-by-ai 2026-12-11
+/**
+ * Behavioral lane for holdMonsterHandler.handle (save execution / paralysis of
+ * the Hold Monster + Hold Person twins). Sibling coverage, NOT duplicated here:
+ *   • holdMonsterService.test.js — producer-side envelope builder (triggerHoldMonster);
+ *   • concentrationBackstopDrainMatrix.test.js — clauseDurationClock parsing of the
+ *     'Up to 1 minute' backstop duration (this file pins only that the handler ARMS
+ *     that clock with the right attacker/target/effects shape).
+ * 2026-12-11 pass: consolidated twins/conditions/meta/success/senses/immunity into
+ * parameterized rows; added the Heightened-Spell disadvantage mapping and the
+ * petrified-condition immunity branch; dropped the addConcentration per-target
+ * COUNT pin (addConcentration is an idempotent overwrite, concentrationService.js
+ * creature.concentration = {...} — counting calls pins no behavior) and the
+ * all-save multi-summary row (same summary branch as the single-target success test).
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
@@ -103,6 +117,10 @@ describe('holdMonsterHandler.handle', () => {
     addEntry.mockResolvedValue();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   describe('combat context validation', () => {
     it('returns popup when combat context has no creatures', async () => {
       getCombatContext.mockResolvedValue(null);
@@ -127,8 +145,7 @@ describe('holdMonsterHandler.handle', () => {
       await handle(makeAction({}, { holdMonsterTargets: [] }), makePlayerStats(), campaignName, null);
 
       expect(resolveTarget).toHaveBeenCalledTimes(2);
-      expect(resolveTarget).toHaveBeenNthCalledWith(1, campaignName, casterName);
-      expect(resolveTarget).toHaveBeenNthCalledWith(2, campaignName, casterName);
+      expect(resolveTarget).toHaveBeenCalledWith(campaignName, casterName);
     });
 
     it('returns popup when resolveTarget returns no target', async () => {
@@ -141,8 +158,14 @@ describe('holdMonsterHandler.handle', () => {
       expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('uses holdMonsterTargets from metaCtx without consulting resolveTarget', async () => {
-      await handle(makeAction({}, { holdMonsterTargets: [targetName] }), makePlayerStats(), campaignName, null);
+    // Both twin lanes share the hold_monster handler; the metamagic flow tells
+    // them apart ONLY via the metaCtx key. Row 2 pins SP-066: Hold Person lands
+    // the same WIS repeat-save meta as Hold Monster.
+    it.each([
+      { key: 'holdMonsterTargets' },
+      { key: 'holdPersonTargets' },
+    ])('uses metaCtx.$key without consulting resolveTarget', async ({ key }) => {
+      await handle(makeAction({}, { [key]: [targetName] }), makePlayerStats(), campaignName, null);
 
       expect(resolveTarget).not.toHaveBeenCalled();
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
@@ -152,19 +175,26 @@ describe('holdMonsterHandler.handle', () => {
         dcSuccess: 'none',
         disadvantage: false,
       });
+      expect(setRuntimeValue).toHaveBeenCalledWith(
+        targetName,
+        'activeConditionMeta',
+        { paralyzed: { dc: 15, ability: 'wis' } },
+        campaignName,
+      );
     });
 
-    it('uses holdPersonTargets from metaCtx without consulting resolveTarget', async () => {
-      await handle(makeAction({}, { holdPersonTargets: [targetName] }), makePlayerStats(), campaignName, null);
+    it('maps Heightened Spell (metamagicHeighten) to save disadvantage', async () => {
+      await handle(
+        makeAction({}, { holdMonsterTargets: [targetName], metamagicHeighten: true }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
 
-      expect(resolveTarget).not.toHaveBeenCalled();
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName,
-        saveType: 'WIS',
-        saveDc: 15,
-        dcSuccess: 'none',
-        disadvantage: false,
-      });
+      expect(createSaveListener).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({ targetName, disadvantage: true }),
+      );
     });
   });
 
@@ -173,49 +203,33 @@ describe('holdMonsterHandler.handle', () => {
       return handle(makeAction(automation, metaCtx), makePlayerStats(), campaignName, null);
     }
 
-    it('replaces any existing paralyzed with an exact [paralyzed] write and summarizes', async () => {
+    it.each([
+      // Disk-cased 'Paralyzed' proves the dedupe filter is case-insensitive.
+      { label: 'replacing an existing paralyzed', existing: ['Paralyzed', 'poisoned'], expected: ['poisoned', 'paralyzed'] },
+      { label: 'appending to other conditions', existing: ['Frightened'], expected: ['Frightened', 'paralyzed'] },
+      { label: 'starting from no conditions', existing: [], expected: ['paralyzed'] },
+    ])('writes activeConditions exactly once per application: $label', async ({ existing, expected }) => {
       getRuntimeValue.mockImplementation((_entity, key) =>
-        key === 'activeConditions' ? ['paralyzed', 'poisoned'] : {},
-      );
-
-      const result = await handleFailedSave();
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        targetName,
-        'activeConditions',
-        ['poisoned', 'paralyzed'],
-        campaignName,
-      );
-      expect(result.type).toBe('popup');
-      expect(result.payload).toEqual({
-        type: 'automation_info',
-        name: 'Hold Monster',
-        description: '1 creature(s) paralyzed: Goblin. 0 creature(s) saved: .',
-      });
-    });
-
-    it('appends paralyzed to existing non-paralyzed conditions', async () => {
-      getRuntimeValue.mockImplementation((_entity, key) =>
-        key === 'activeConditions' ? ['Frightened'] : {},
+        key === 'activeConditions' ? existing : {},
       );
 
       await handleFailedSave();
 
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        targetName,
-        'activeConditions',
-        ['Frightened', 'paralyzed'],
-        campaignName,
-      );
+      expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'activeConditions', expected, campaignName);
     });
 
-    it('merges repeat-save meta with exact DC and lowercased WIS ability', async () => {
-      await handleFailedSave();
+    // saveDc 17 (≠ the default 15) pins that the handler writes buildSaveDc's
+    // OUTPUT into the repeat-save meta, not a hardcoded constant (upcast DCs).
+    it.each([
+      { label: 'explicit saveType', automation: { saveDc: 17 } },
+      { label: 'missing saveType defaults to WIS', automation: { saveType: undefined, saveDc: 17 } },
+    ])('records repeat-save meta with exact DC and lowercased WIS ability ($label)', async ({ automation }) => {
+      await handleFailedSave(automation);
 
       expect(setRuntimeValue).toHaveBeenCalledWith(
         targetName,
         'activeConditionMeta',
-        { paralyzed: { dc: 15, ability: 'wis' } },
+        { paralyzed: { dc: 17, ability: 'wis' } },
         campaignName,
       );
     });
@@ -240,32 +254,6 @@ describe('holdMonsterHandler.handle', () => {
         },
         campaignName,
       );
-    });
-
-    it('Hold Person repeat-save meta uses WIS ability (SP-066)', async () => {
-      const action = {
-        name: 'Hold Person',
-        automation: { type: 'hold_monster', saveType: 'WIS', saveDc: 19 },
-        metaCtx: { holdPersonTargets: [targetName] },
-      };
-
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        targetName,
-        'activeConditionMeta',
-        { paralyzed: { dc: 19, ability: 'wis' } },
-        campaignName,
-      );
-    });
-
-    it('falls back to WIS when automation saveType is missing', async () => {
-      await handleFailedSave({ saveType: undefined });
-
-      const metaCall = setRuntimeValue.mock.calls.find(
-        c => c[0] === targetName && c[1] === 'activeConditionMeta',
-      );
-      expect(metaCall[2].paralyzed).toEqual({ dc: 15, ability: 'wis' });
     });
 
     it('registers concentration on the caster with computed DC', async () => {
@@ -293,6 +281,9 @@ describe('holdMonsterHandler.handle', () => {
         conditions: ['paralyzed'],
         appliedDamage: 0,
       });
+      // Concentration backstop clock: clauseDurationClock('Up to 1 minute')
+      // ⇒ {rounds: 10, until: 'combat'} (parser law pinned in
+      // concentrationBackstopDrainMatrix.test.js; this pins the handler's arm).
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: casterName,
         targetName,
@@ -301,6 +292,15 @@ describe('holdMonsterHandler.handle', () => {
         rounds: 10,
         until: 'combat',
       });
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Hold Monster',
+          promptId: 'hold-Goblin',
+        }),
+      );
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -327,38 +327,21 @@ describe('holdMonsterHandler.handle', () => {
   });
 
   describe('single target - successful save', () => {
-    function setupSuccessfulSave() {
+    it('paralyzes nothing on a success: summary, no condition writes, no concentration, success target result', async () => {
       resolveTarget.mockResolvedValue({ target: { name: targetName } });
       createSaveListener.mockReturnValue({
         promptId: 'hold-prompt-success',
         promise: Promise.resolve({ success: true }),
       });
-    }
-
-    it('returns no-paralysis summary and registers no concentration', async () => {
-      setupSuccessfulSave();
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toBe('No creatures paralyzed. 1 creature(s) saved: Goblin.');
-      expect(addConcentration).not.toHaveBeenCalled();
-    });
-
-    it('does not write conditions or condition meta on success', async () => {
-      setupSuccessfulSave();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(setRuntimeValue).not.toHaveBeenCalledWith(targetName, 'activeConditions', expect.anything(), campaignName);
       expect(setRuntimeValue).not.toHaveBeenCalledWith(targetName, 'activeConditionMeta', expect.anything(), campaignName);
-    });
-
-    it('records a success target result with empty conditions', async () => {
-      setupSuccessfulSave();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
         targetName,
         saveResult: 'success',
@@ -367,7 +350,6 @@ describe('holdMonsterHandler.handle', () => {
         conditions: [],
         appliedDamage: 0,
       });
-      expect(addExpiration).not.toHaveBeenCalled();
     });
   });
 
@@ -413,20 +395,6 @@ describe('holdMonsterHandler.handle', () => {
       expect(setRuntimeValue).not.toHaveBeenCalledWith(orcName, 'activeConditions', expect.anything(), campaignName);
     });
 
-    it('registers concentration once per paralyzed target', async () => {
-      setupMultiTarget(false, false);
-
-      await handle(
-        makeAction({}, { holdMonsterTargets: [targetName, orcName] }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(addConcentration).toHaveBeenCalledTimes(2);
-      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 14);
-    });
-
     it('counts unknown targets as saved (not found) without a save prompt', async () => {
       setupMultiTarget(false, false);
 
@@ -441,15 +409,31 @@ describe('holdMonsterHandler.handle', () => {
       expect(createSaveListener).toHaveBeenCalledTimes(1);
     });
 
-    it('skips targets immune to Paralyzed', async () => {
-      getCombatContext.mockResolvedValue({
-        ...baseCombatContext,
-        creatures: [
-          { name: targetName, type: 'monster', currentHp: 5, maxHp: 7, immunities: ['Paralyzed'] },
-          { name: orcName, type: 'monster', currentHp: 15, maxHp: 22 },
-          { name: casterName, gridX: 5, gridY: 10, senses: [] },
-        ],
-      });
+    it.each([
+      {
+        label: 'listed as immune to Paralyzed',
+        context: {
+          ...baseCombatContext,
+          creatures: [
+            { name: targetName, type: 'monster', currentHp: 5, maxHp: 7, immunities: ['Paralyzed'] },
+            ...baseCombatContext.creatures.slice(1),
+          ],
+        },
+      },
+      {
+        // A petrified creature is already paralysis-immune: the condition maps
+        // to the immunity check even with an empty immunities list.
+        label: 'petrified (paralysis-immune by condition)',
+        context: baseCombatContext,
+        conditions: ['petrified'],
+      },
+    ])('skips a target $label without a save prompt', async ({ context, conditions }) => {
+      getCombatContext.mockResolvedValue(context);
+      if (conditions) {
+        getRuntimeValue.mockImplementation((_entity, key) =>
+          key === 'activeConditions' ? (_entity === targetName ? conditions : []) : {},
+        );
+      }
 
       const result = await handle(
         makeAction({}, { holdMonsterTargets: [targetName, orcName] }),
@@ -481,13 +465,13 @@ describe('holdMonsterHandler.handle', () => {
       expect(createSaveListener).toHaveBeenCalledTimes(1);
     });
 
-    it('allows invisible target when caster has Truesight', async () => {
+    it.each(['Truesight', 'Blindsight'])('allows an invisible target when caster has %s', async (sense) => {
       getCombatContext.mockResolvedValue({
         ...baseCombatContext,
         creatures: [
           { name: targetName, type: 'monster', currentHp: 5, maxHp: 7 },
           { name: orcName, type: 'monster', currentHp: 15, maxHp: 22 },
-          { name: casterName, gridX: 5, gridY: 10, senses: [{ name: 'Truesight', value: '60 ft.' }] },
+          { name: casterName, gridX: 5, gridY: 10, senses: [{ name: sense, value: '60 ft.' }] },
         ],
       });
       resolveTarget.mockResolvedValue({ target: { name: targetName } });
@@ -499,40 +483,6 @@ describe('holdMonsterHandler.handle', () => {
 
       expect(result.payload.description).toBe('1 creature(s) paralyzed: Goblin. 0 creature(s) saved: .');
       expect(createSaveListener).toHaveBeenCalledTimes(1);
-    });
-
-    it('allows invisible target when caster has Blindsight', async () => {
-      getCombatContext.mockResolvedValue({
-        ...baseCombatContext,
-        creatures: [
-          { name: targetName, type: 'monster', currentHp: 5, maxHp: 7 },
-          { name: orcName, type: 'monster', currentHp: 15, maxHp: 22 },
-          { name: casterName, gridX: 5, gridY: 10, senses: [{ name: 'Blindsight', value: '30 ft' }] },
-        ],
-      });
-      resolveTarget.mockResolvedValue({ target: { name: targetName } });
-      getRuntimeValue.mockImplementation((_entity, key) =>
-        key === 'activeConditions' ? ['invisible'] : {},
-      );
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe('1 creature(s) paralyzed: Goblin. 0 creature(s) saved: .');
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-    });
-
-    it('reports no creatures paralyzed when every target saves', async () => {
-      setupMultiTarget(true, true);
-
-      const result = await handle(
-        makeAction({}, { holdMonsterTargets: [targetName, orcName] }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(result.payload.description).toBe('No creatures paralyzed. 2 creature(s) saved: Goblin, Orc.');
-      expect(addConcentration).not.toHaveBeenCalled();
     });
   });
 
@@ -552,7 +502,6 @@ describe('holdMonsterHandler.handle', () => {
       await vi.waitFor(() => {
         expect(errorSpy).toHaveBeenCalledWith('[holdMonster] Error:', expect.any(Error));
       });
-      errorSpy.mockRestore();
     });
   });
 });

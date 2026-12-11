@@ -1,60 +1,56 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // ── slow LANE seam map (subject: slowHandler.js — handle() cast-time lane) ──
 // lane (this) — slowHandler.handle() end-to-end: DC → per-target WIS save
 //   prompt → slow condition + activeConditionMeta stamp → targetEffects rewrite
-//   → addExpiration → caster concentration → logs → summary popup.
-// LIVE-wired (grep-verified 2026-10-16): automation/index.js:609 HANDLER_MAP
-//   `slow: handleSlow` via executeHandler (index.js:702). Producers:
-//   (1) spellCast lane — spellCastService/execution/index.js:289 →
-//       triggerSpells.handleSlow:137 → rules/features/slowService.js:19
-//       builds action WITHOUT metaCtx → aoe branch + all non-caster targets;
-//   (2) metamagic target-confirm lane — useSimpleSpellHandlers.js:82 runSlow
-//       stamps metaCtx.targets = confirm result, which is creatureTargets:
-//       spellGateHelpers.js:15 `cs.creatures.map(c => c.name)` → STRINGS.
-//       (Fixed 2026-10-16: the selected-target pins below previously fed
-//       object targets and pinned targetName={name:'Goblin'} — a shape no
-//       prod producer emits; `[object Object]` would leak into prompts/logs.)
-//   automationRouter.js:192 'slow' is UI row routing only, NOT this handle().
-//   spellCastService execution's identically-named handleSlow (triggerSpells
-//   .js:137) is a DISTINCT module delegating here — not a dupe lane.
-// RAW check (verified vs public/data/spells.json + data/2024/spells.json rows):
+//   → addExpiration backstop clock → caster concentration → logs → summary
+//   popup. Sole owner of handle() internals: slowService.test.js covers the
+//   producer envelope (handler mocked), slowEffects.test.js the cleanup,
+//   damageRollback.test.js the lastAttack default shape.
+// LIVE-wired (grep-verified): automation/index.js HANDLER_MAP `slow:
+//   handleSlow` via executeHandler. Producers: (1) spellCast lane —
+//   spellCastService/execution → triggerSpells.handleSlow →
+//   rules/features/slowService.js builds the action WITHOUT metaCtx → aoe
+//   branch + all non-caster targets; (2) metamagic target-confirm lane —
+//   useSimpleSpellHandlers runSlow stamps metaCtx.targets = confirm result,
+//   which is creatureNames: STRINGS (the selected-target pins below feed
+//   STRING targets — `[object Object]` would leak into prompts/logs).
+//   automationRouter.js 'slow' is UI row routing only, NOT this handle().
+//   spellCastService's identically-named handleSlow is a DISTINCT module
+//   delegating here — not a dupe lane.
+// RAW check (verified vs public/data/spells.json + data/2024/spells.json):
 //   WIS save, dcSuccess none. Both repo rows: Speed halved, −2 AC penalty,
-//   DEX-save disadvantage, no reactions, action OR bonus action, 1 attack max.
-//   25% somatic failure = 2024 RAW ("25 percent chance the spell fails");
-//   the 5e row uses the d20≥11 delay-cast text instead — handler implements
-//   the 2024 chance model for both rulesets (house simplification, pinned).
-//   Official-PHB initiative disadvantage: not in the repo data rows and not
-//   implemented here (turn-order/speed consumers are processed lanes).
-//   Speed halving itself is CONDITION-driven: conditionEffects.js:251 case
-//   'slow' → speedHalved/acPenalty+2/slowNoReactions/slowActionLimit/
-//   slowSingleAttackLimit/slowSomaticFailure/saveDisadvantage[dex]; the tes
-//   written here are badge + cleanup-scope markers (savePromptUtils.js:20
-//   dex fallback; cleanup slowEffects.js removeSlowEffectsForTarget).
-// Policy (no-timers): awaited getCombatContext at :136 — the sleetStorm
-//   :286 un-awaited-await defect class is ABSENT here (grep-verified).
-//   addExpiration is called WITHOUT rounds (expirationQueue signature
-//   expirationQueue.js:14; undefined rounds = "don't set expiration" per
-//   durationParser.js:10) → concentration/combat-scoped, no rounds countdown,
-//   no expiryRounds:600-style legacy. Zero setTimeout/setInterval in module.
-//   Recurring end-of-turn save is consumed downstream at the initiative seam:
-//   createRollConditionSaveHandler.js:237 key 'slow' → handleSlowSuccess →
-//   removeSlowEffectsForTarget.
-// Flags (reported, not fixed — test-only lane):
+//   DEX-save disadvantage, no reactions, action OR bonus action, 1 attack
+//   max. 25% somatic failure = 2024 RAW; the 5e row's d20≥11 delay-cast
+//   text is simplified to the same chance model for both rulesets (house
+//   simplification, pinned). Speed halving itself is CONDITION-driven
+//   (conditionEffects case 'slow'); the tes written here are badge +
+//   cleanup-scope markers (savePromptUtils dex fallback; cleanup
+//   slowEffects.js removeSlowEffectsForTarget).
+// Duration policy (no-timers + owner duration law 2026-11-29): the slow
+//   condition's expiration arms the AUTHORED 1-minute backstop clock via
+//   clauseDurationClock ⇒ {rounds:10, until:'combat'} (G2 fix#32-Hex
+//   BACKSTOP). CONCENTRATION remains the primary ender; first seam wins.
+//   Zero setTimeout/setInterval in module. The recurring end-of-turn save is
+//   consumed downstream: createRollConditionSaveHandler key 'slow' →
+//   handleSlowSuccess → removeSlowEffectsForTarget.
+// targetEffects writes go through writeTargetEffectsBucket (canonical
+//   drain-to-evict bucket writer, owner ruling 2026-12-01).
+// damageRollback.js is REAL (unmocked): storeSpellLastAttack/addTargetResult
+//   run for real; the full lastAttack default-shape pin lives in
+//   damageRollback.test.js — the pins here cover the handler-owned stamp
+//   (attacker/attack/saveType/saveDc/attackScope) only. Guard early-returns
+//   while the mocked runtime store returns falsy for 'lastAttack'.
+// Flags (verified 2026-12-11, reported not fixed — test-only lane):
 //   • targetEffectDefinitions.js registry lacks 'action_limit',
 //     'single_attack_limit', 'somatic_failure_chance' (AGENTS.md registry
 //     rule); mechanics ride the condition, tes are markers. Consolidation
 //     candidate for the conditions lane.
-//   • slowHandler.js:13 re-export of SLOW_TE_EFFECTS/removeSlowEffectsForTarget
-//     has no prod importer (createRollConditionSaveHandler.js:6 imports
-//     combat/conditions/slowEffects.js directly) — dead convenience export.
-//   • heightenTarget save-disadvantage branch (:178) is prod-unreachable:
-//     neither producer ever stamps metaCtx.heightenTarget (grep: only
-//     handleAoeDamage/aoeService stamp it). The disadvantage:false pin below
-//     documents the prod-reachable shape.
-// damageRollback.js is REAL (unmocked): storeSpellLastAttack/addTargetResult
-//   run for real; lastAttack stamp shape pinned below, targetResults-append
-//   aggregation lives in the damageRollback lane (guard early-returns while
-//   the mocked runtime store returns falsy for 'lastAttack').
+//   • slowHandler.js re-export of SLOW_TE_EFFECTS/removeSlowEffectsForTarget
+//     has no prod importer (consumers import combat/conditions/slowEffects.js
+//     directly) — dead convenience export.
+//   • heightenTarget save-disadvantage branch is prod-unreachable: neither
+//     producer ever stamps metaCtx.heightenTarget. The disadvantage:false
+//     pin documents the prod-reachable shape.
 // ──────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -133,7 +129,8 @@ const baseCombatContext = {
   placedItems: [],
 };
 
-// Effect list written on every fail (source order; SP-109: no ac_penalty te).
+// Effect list written on every fail (source order; SP-109: no ac_penalty te —
+// the CONDITION carries -2 AC, a te would double-count).
 function ownSlowTes(target) {
   const base = { source: casterName, duration: 'concentration', condition: 'slow' };
   return [
@@ -157,6 +154,9 @@ function resolveSave(success, promptId = 'prompt') {
 describe('slowHandler.handle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks keeps implementations — restore the resolving default so
+    // a rejecting seam set by one test never leaks into the next.
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
   describe('cast-time setup', () => {
@@ -169,30 +169,22 @@ describe('slowHandler.handle', () => {
       expect(result.payload.description).toBe('No creatures in combat. Slow has no effect.');
     });
 
-    it('defaults the automation argument to {} and forwards stats to buildSaveDc', async () => {
+    it('defaults automation to {} and forwards the payload + caster stats to buildSaveDc', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(saveDc);
       resolveSave(true);
       await handle({ name: 'Slow' }, makePlayerStats(), campaignName, null);
-      expect(buildSaveDc).toHaveBeenCalledOnce();
-      const [auto] = buildSaveDc.mock.calls[0];
-      expect(auto).toEqual({});
-    });
-
-    it('forwards automation.saveDc (prod cast lane stamps the real DC) through buildSaveDc', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(16);
-      resolveSave(true);
+      expect(buildSaveDc).toHaveBeenCalledWith({}, expect.objectContaining({ name: casterName }));
       await handle(makeAction({ saveDc: 16 }), makePlayerStats(), campaignName, null);
-      const [auto, stats] = buildSaveDc.mock.calls[0];
-      expect(auto.type).toBe('slow');
-      expect(auto.saveDc).toBe(16);
-      expect(stats.name).toBe(casterName);
+      expect(buildSaveDc).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'slow', saveDc: 16 }),
+        expect.objectContaining({ name: casterName }),
+      );
     });
   });
 
   describe('target selection and save prompts', () => {
-    it('prompts once per non-caster creature when untargeted', async () => {
+    it('prompts once per non-caster creature when untargeted and stamps an aoe-scoped lastAttack', async () => {
       getCombatContext.mockResolvedValue({
         creatures: [
           { name: casterName, type: 'player', gridX: 5, gridY: 10 },
@@ -207,46 +199,8 @@ describe('slowHandler.handle', () => {
       resolveSave(true);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(createSaveListener).toHaveBeenCalledTimes(3);
-    });
-
-    it('opens the WIS prompt with the exact prod config', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(17);
-      resolveSave(true, 'prompt-config');
-      await handle(makeAction({ saveDc: 17 }), makePlayerStats(), campaignName, null);
-      // disadvantage:false is the prod shape — metaCtx.heightenTarget is never
-      // stamped for slow by either producer (see seam map; prod-unreachable branch).
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName,
-        saveType: 'WIS',
-        saveDc: 17,
-        dcSuccess: 'none',
-        disadvantage: false,
-      });
-    });
-
-    it('logs ability_use with the full cast composition', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(saveDc);
-      resolveSave(true, 'prompt-ability');
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: casterName,
-          abilityName: 'Slow',
-          description: 'Wizard1 casts Slow! Goblin must make a WIS save (DC 15) or be slowed.',
-          promptId: 'prompt-ability',
-        }),
-      );
-    });
-
-    it('stamps lastAttack aoe scope when untargeted', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(saveDc);
-      resolveSave(true);
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      // Handler-owned stamp only; the default-shape pin (damage fields,
+      // spellSchool, targetResults) lives in damageRollback.test.js.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'campaign', 'lastAttack',
         expect.objectContaining({
@@ -254,15 +208,36 @@ describe('slowHandler.handle', () => {
           attackName: 'Slow',
           rollType: 'spell-save',
           saveType: 'WIS',
-          saveDc: saveDc,
+          saveDc,
           attackScope: 'aoe',
-          damageFormula: null,
-          damageType: null,
-          damageOnSuccess: 0,
-          damageOnFailure: 0,
-          targetResults: [],
         }),
         campaignName,
+      );
+    });
+
+    it('opens the per-target WIS prompt with the prod RAW config and logs ability_use', async () => {
+      getCombatContext.mockResolvedValue(baseCombatContext);
+      buildSaveDc.mockReturnValue(saveDc);
+      resolveSave(true, 'prompt-config');
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      // disadvantage:false is the prod shape — metaCtx.heightenTarget is never
+      // stamped for slow by either producer (see seam map; prod-unreachable branch).
+      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+        targetName,
+        saveType: 'WIS',
+        saveDc,
+        dcSuccess: 'none',
+        disadvantage: false,
+      });
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Slow',
+          description: `${casterName} casts Slow! ${targetName} must make a WIS save (DC ${saveDc}) or be slowed.`,
+          promptId: 'prompt-config',
+        }),
       );
     });
 
@@ -307,20 +282,6 @@ describe('slowHandler.handle', () => {
       resolveSave(false, 'prompt-fail');
     }
 
-    it('returns the full composed summary popup', async () => {
-      setupFailedSave();
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Slow');
-      expect(result.payload.description).toBe(
-        'Slow affects 1 creature(s). Goblin is slowed. 0 creature(s) saved. ' +
-        'Affected creatures have Speed halved, -2 AC penalty, disadvantage on ' +
-        'DEX saves, no reactions, action or bonus action (not both), one attack ' +
-        'max, and 25% somatic spell failure chance.'
-      );
-    });
-
     it('writes slow exactly once, preserving existing conditions (lowercase dedup)', async () => {
       setupFailedSave(['poisoned', 'Slow']);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -329,7 +290,7 @@ describe('slowHandler.handle', () => {
       );
     });
 
-    it('registers condition expiration WITHOUT rounds — concentration-scoped, no rounds countdown (no-timers policy)', async () => {
+    it('arms the authored 1-minute concentration BACKSTOP clock as {rounds:10, until:"combat"} — concentration remains the primary ender (no-timers: round-seam sweep, never wall-clock)', async () => {
       setupFailedSave();
       await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(addExpiration).toHaveBeenCalledWith({
@@ -386,30 +347,16 @@ describe('slowHandler.handle', () => {
   });
 
   describe('failed save - runtime store coercion guards', () => {
-    function setupFailingWithStores(activeConditions, targetEffects) {
+    it('coerces null conditions and non-array effects stores to arrays', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(saveDc);
       getRuntimeValue.mockImplementation((_entity, keyOrProp, _camp) => {
-        if (keyOrProp === 'activeConditions') return activeConditions;
+        if (keyOrProp === 'activeConditions') return null; // `|| []` guard
         if (keyOrProp === 'activeConditionMeta') return null;
-        if (keyOrProp === 'targetEffects') return targetEffects;
+        if (keyOrProp === 'targetEffects') return 'not-an-array'; // Array.isArray guard
         return null;
       });
       resolveSave(false, 'prompt-coerce');
-    }
-
-    it('coerces null stores to arrays', async () => {
-      setupFailingWithStores(null, null);
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['slow'], campaignName,
-      );
-      const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
-      expect(teWrite[2]).toEqual(ownSlowTes(targetName));
-    });
-
-    it('coerces non-array stores to arrays', async () => {
-      setupFailingWithStores('not-an-array', 'not-an-array');
       await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(setRuntimeValue).toHaveBeenCalledWith(
         targetName, 'activeConditions', ['slow'], campaignName,
@@ -426,9 +373,10 @@ describe('slowHandler.handle', () => {
       resolveSave(true, 'prompt-success');
     }
 
-    it('returns the saved popup and applies zero slow state', async () => {
+    it('returns the saved popup, applies zero slow state, and logs the successful save', async () => {
       setupSuccessfulSave();
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      expect(result.type).toBe('popup');
       expect(result.payload.description).toBe('No creatures affected by Slow. 1 creature(s) saved.');
       expect(setRuntimeValue).not.toHaveBeenCalledWith(
         targetName, 'activeConditions', expect.anything(), campaignName,
@@ -439,11 +387,6 @@ describe('slowHandler.handle', () => {
       expect(addExpiration).not.toHaveBeenCalled();
       expect(addConcentration).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();
-    });
-
-    it('logs the successful save_result against the real DC', async () => {
-      setupSuccessfulSave();
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -488,12 +431,15 @@ describe('slowHandler.handle', () => {
       );
     });
 
-    it('joins every affected name when all fail', async () => {
+    it('joins every affected name when all fail, with the popup envelope and counts', async () => {
       getCombatContext.mockResolvedValue(multiContext);
       buildSaveDc.mockReturnValue(saveDc);
       getRuntimeValue.mockReturnValue(null);
       resolveSave(false, 'prompt-all-fail');
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Slow');
       expect(result.payload.description).toBe(
         'Slow affects 2 creature(s). Goblin is slowed. Orc is slowed. ' +
         '0 creature(s) saved. Affected creatures have Speed halved, -2 AC penalty, ' +
@@ -520,12 +466,9 @@ describe('slowHandler.handle', () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(saveDc);
       getRuntimeValue.mockReturnValue(null);
-      addEntry.mockImplementation((_camp, entry) => {
-        if (entry.type === 'condition' || entry.type === 'save_result') {
-          return Promise.reject(new Error('log error'));
-        }
-        return Promise.resolve();
-      });
+      // Reject EVERY seam (ability_use, condition, both save_result sites) so
+      // a dropped .catch surfaces as an unhandled rejection in either run.
+      addEntry.mockRejectedValue(new Error('log error'));
 
       resolveSave(true, 'prompt-catch-success');
       await expect(

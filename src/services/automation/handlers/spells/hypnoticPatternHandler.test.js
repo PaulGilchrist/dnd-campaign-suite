@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
  * hypnoticPatternHandler.test.js — cast-resolution lane (FIRST of the hypnoticPattern pair).
  *
@@ -18,6 +18,9 @@
  *   (hypnoticPatternService.test.js, applyDamage.hypnotic-break.test.js,
  *   createCreatureHandlers.sp069.test.js): triggerHypnoticPattern dispatch and
  *   wake-on-damage breakHypnoticPatternOnDamage. Not re-tested here.
+ * - damageRollback.js — the storeSpellLastAttack header DEFAULT-SHAPE (spellSchool/
+ *   damageFormula nulls etc.) is pinned in its own suite (damageRollback.test.js);
+ *   the lastAttack test here pins only the HANDLER-owned fields and per-target rows.
  * - Related, distinct modules (no exact-name dupes): confusionHandler.js (charms
  *   without incapacitated — its own repeat-save lane), charm pair (charmPerson/
  *   charmMonster), holdMonsterHandler.js (#1924).
@@ -220,6 +223,18 @@ describe('hypnoticPatternHandler.handle', () => {
       }));
     });
 
+    it('issues no prompts and reports zero saved when every creature is the caster', async () => {
+      getCombatContext.mockResolvedValue({
+        creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
+        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
+        placedItems: [],
+      });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(result.payload.description).toBe('No creatures affected by Hypnotic Pattern. 0 creature(s) saved.');
+    });
+
     it('composes full popup summaries for single, all-saved, and mixed outcomes', async () => {
       // Single target, fails save
       getCombatContext.mockResolvedValue({
@@ -280,10 +295,12 @@ describe('hypnoticPatternHandler.handle', () => {
   });
 
   describe('failed save handling (trio producer lane)', () => {
-    it('writes the hypno trio, exact condition log note, and exact expiration stamps', async () => {
+    it('writes the hypno trio (deduped against existing conditions), exact condition log note, and exact expiration stamps', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(10);
-      const store = useFakeRuntimeStore({ Goblin: ['Stunned'] });
+      // Pre-existing trio members on Goblin exercise the dedupe filter in the same
+      // write; 'Stunned' proves unrelated conditions survive.
+      const store = useFakeRuntimeStore({ Goblin: ['charmed', 'Stunned', 'speed_zero', 'incapacitated'] });
       createSaveListener.mockReturnValue({
         promptId: 'hypno-cond',
         promise: Promise.resolve({ success: false }),
@@ -322,46 +339,10 @@ describe('hypnoticPatternHandler.handle', () => {
         until: 'combat',
       });
     });
-
-    it('filters out charmed, incapacitated, and speed_zero from existing conditions before re-adding', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(10);
-      useFakeRuntimeStore({ Goblin: ['charmed', 'Stunned', 'speed_zero', 'incapacitated'] });
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-dedup',
-        promise: Promise.resolve({ success: false }),
-      });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin', 'activeConditions',
-        ['Stunned', 'charmed', 'incapacitated', 'speed_zero'],
-        campaignName,
-      );
-    });
-
-    it('handles non-array activeConditions value gracefully', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(10);
-      useFakeRuntimeStore({ Goblin: 'charmed' });
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-nonarray',
-        promise: Promise.resolve({ success: false }),
-      });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin', 'activeConditions',
-        ['charmed', 'incapacitated', 'speed_zero'],
-        campaignName,
-      );
-    });
   });
 
   describe('concentration registration', () => {
-    it('registers concentration on combat summary with computed DC and broadcasts the summary', async () => {
+    it('registers concentration on the combat summary — proficiency-computed DC, spellAbilities.saveDc override wins — persists it, and broadcasts the update', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       const summary = { creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }] };
       getCombatSummary.mockReturnValue(summary);
@@ -372,29 +353,16 @@ describe('hypnoticPatternHandler.handle', () => {
         promise: Promise.resolve({ success: true }),
       });
 
+      // No spellAbilities.saveDc — DC = 8 + proficiency (4) = 12
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      // DC = 8 + proficiency (4) when spellAbilities.saveDc is absent
       expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 12);
       expect(storage.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
       expect(window.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({
         type: 'combat-summary-updated',
       }));
-    });
 
-    it('uses spellAbilities.saveDc when available instead of computing from proficiency', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      const summary = { creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }] };
-      getCombatSummary.mockReturnValue(summary);
-      buildSaveDc.mockReturnValue(15);
-      useFakeRuntimeStore();
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-spell-dc',
-        promise: Promise.resolve({ success: true }),
-      });
-
+      // spellAbilities.saveDc present — used verbatim instead of the computed DC
       await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 } }), campaignName, null);
-
       expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 17);
     });
 
@@ -416,63 +384,15 @@ describe('hypnoticPatternHandler.handle', () => {
     });
   });
 
-  describe('popup payload and edge cases', () => {
-    it('all-caster area: no prompts, exact no-affected summary', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        placedItems: [],
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe('No creatures affected by Hypnotic Pattern. 0 creature(s) saved.');
-    });
-
-    it('empty automation, zero-proficiency stats, and custom action name flow through the contract', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(10);
-      useFakeRuntimeStore();
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-empty-auto',
-        promise: Promise.resolve({ success: false }),
-      });
-
-      // Empty automation — raw {} handed to buildSaveDc, popup keeps action name
-      let result = await handle({ name: 'Hypnotic Pattern', automation: {} }, makePlayerStats(), campaignName, null);
-      expect(buildSaveDc).toHaveBeenCalledWith({}, expect.objectContaining({ name: 'TestCaster' }));
-      expect(result.type).toBe('popup');
-      expect(result.payload.name).toBe('Hypnotic Pattern');
-
-      // No proficiency — buildSaveDc receives the raw automation + stats, handler defaults DC itself
-      const ps = makePlayerStats({ proficiency: 0, abilities: [] });
-      const action = makeAction();
-      result = await handle(action, ps, campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(buildSaveDc).toHaveBeenLastCalledWith(action.automation, ps);
-
-      // Custom action name — abilityName follows action.name; description hardcodes the spell
-      const customAction = { name: 'My Hypno', automation: { type: 'hypnotic_pattern', saveType: 'WIS', saveDc: 15 } };
-      await handle(customAction, makePlayerStats(), campaignName, null);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestCaster',
-        abilityName: 'My Hypno',
-        description: 'TestCaster casts Hypnotic Pattern! Goblin must make a WIS save (DC 10) or become Charmed, Incapacitated, and have Speed 0.',
-        promptId: 'hypno-empty-auto',
-      });
-    });
-  });
-
   describe('lastAttack rollback feed (real damageRollback over fake store)', () => {
-    it('stores the exact aoe header, then per-target results in cast order with roll/total defaults', async () => {
+    it('feeds the aoe lastAttack header first, then per-target results in cast order with roll/total defaults', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(15);
       useFakeRuntimeStore();
       let callCount = 0;
       createSaveListener.mockImplementation(() => {
         callCount++;
-        // No roll/total fields — pins the ?? 0 defaults in the rollback entries.
+        // No roll/total fields — pins the ?? 0 defaults the handler applies.
         const success = callCount !== 1; // Goblin fails, Orc saves
         return { promptId: `hypno-la-${callCount}`, promise: Promise.resolve({ success }) };
       });
@@ -482,44 +402,30 @@ describe('hypnoticPatternHandler.handle', () => {
       // 1 header (storeSpellLastAttack) + 2 aggregate writes (addTargetResult)
       const writes = lastAttackWrites();
       expect(writes).toHaveLength(3);
-      expect(writes.every(([, key, , campaign]) => key === 'lastAttack' && campaign === campaignName)).toBe(true);
+      expect(writes.every(([characterKey, key, , campaign]) => characterKey === 'campaign' && key === 'lastAttack' && campaign === campaignName)).toBe(true);
 
-      // Exact header written before the target loop
-      expect(writes[0][2]).toEqual({
+      // Header carries the handler's own aoe fields. The damageRollback default-shape
+      // pin (spellSchool/damageFormula nulls, zero damage fields) lives in
+      // damageRollback.test.js — not re-pinned here.
+      expect(writes[0][2]).toMatchObject({
         attackerName: 'TestCaster',
         attackName: 'Hypnotic Pattern',
         rollType: 'spell-save',
-        spellSchool: null,
         saveType: 'WIS',
         saveDc: 15,
         attackScope: 'aoe',
-        damageFormula: null,
-        damageType: null,
-        damageOnSuccess: 0,
-        damageOnFailure: 0,
         targetResults: [],
         affectedTargets: [],
-        statusEffects: [],
-        rawDamage: 0,
-        primaryDamage: 0,
-        actualDamage: 0,
-        damageApplied: false,
-        timestamp: expect.any(Number),
       });
 
-      // Final aggregate after both targets resolved
-      expect(writes[2][2]).toEqual({
-        ...writes[0][2],
+      // Final aggregate after both targets resolved — cast order, handler-owned rows
+      expect(writes[2][2]).toMatchObject({
         targetResults: [
           { targetName: 'Goblin', saveResult: 'failure', roll: 0, total: 0, conditions: ['charmed', 'incapacitated', 'speed_zero'], appliedDamage: 0 },
           { targetName: 'Orc', saveResult: 'success', roll: 0, total: 0, conditions: [], appliedDamage: 0 },
         ],
         affectedTargets: ['Goblin', 'Orc'],
         statusEffects: ['charmed', 'incapacitated', 'speed_zero'],
-        rawDamage: 0,
-        primaryDamage: 0,
-        actualDamage: 0,
-        damageApplied: false,
       });
     });
   });

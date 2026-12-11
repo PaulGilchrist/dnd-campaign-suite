@@ -1,46 +1,60 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
  * ElementalAttunementModal — ELEMENTAL DATA presentation lane.
  *
  * Ownership map (siblings, do not duplicate here):
  * - (this file)            — ELEMENT_DATA/ELEMENT_DESCRIPTIONS as RENDERED: exact picker labels,
- *                           descriptions, icons, fixed picker order, verbatim propagation of
+ *                           descriptions, icons, fixed picker order, and verbatim propagation of
  *                           saveType/damage/damageType/half-on-save copy into the creature-selection
- *                           seam, and behavioral non-mutation of the picker across a full cycle.
+ *                           seam.
  * - .test.jsx (main)       — element-phase header/instruction text, Cancel button + cancel/skip.
  * - .phase-flow.test.jsx   — element→targets→processing→summary transitions, DC math,
- *                            map-overlay loading, processing overlay click-to-close guard.
+ *                           map-overlay loading, processing overlay click-to-close guard.
  * - .npc-save.test.jsx     — NPC save resolution, runtime condition writes, log content, persistAndNotify.
  * - .player-save.test.jsx  — save prompts, save-result event handling, listener lifecycle.
  * - .summary.test.jsx      — onClose invocation, expiration log DESCRIPTION text variants.
  * - .error-handling.test.jsx — addEntry/loadMapData/addExpiration rejection survival.
  * - .deactivation.test.jsx — handleResultsClose commit payloads, §39 single-clock order,
- *                            double-commit defect pin, inertness.
+ *                           double-commit defect pin, inertness.
  *
  * Anti-vacuity: every value below is asserted against the DOM as exact full-line text —
- * nothing here can pass on a count, a `toContain` fragment, or a mock echoing its own fixture.
- * getCombatSummary hands back ONE frozen fixture by identity; the rendered target count proves
- * the component actually consumed it. This lane never rolls dice (picker→selection only), so no
+ * nothing here can pass on a `toContain` fragment or a mock echoing its own fixture. The
+ * picker test counts REAL DOM buttons (a fifth ELEMENT_DATA entry would render a fifth
+ * picker), locates each by its exact ACCESSIBLE NAME (getByRole throws on any label/
+ * description drift) and byte-compares the ordered text + icon arrays. getCombatSummary
+ * hands back ONE frozen fixture by identity; the rendered target count proves the seam
+ * actually consumed it. This lane never rolls dice (picker→selection only), so no
  * Math.random seam is involved and no timers are permitted or needed.
  *
- * DELETED (subsumed here): the two prior tests — "exports exactly 4 elements" (text list +
- * .sp-roll-btn count) is subsumed by the exact ordered-label+icon test; "element data is not
- * mutated by rendering" (bare setTimeout + count-equality, vacuous even when the module mutated)
- * is replaced by a byte-compare of the picker text across a full selection cycle.
+ * TRIMMED (this pass, 2026-12-11, 10→5 tests): the per-element picker it.each was
+ * consolidated into the ordered-picker test — its role-name lookups, textContent and icon
+ * assertions are the same ones the order test already makes for all four elements, and its
+ * "toHaveLength(4)" was tautological (pickerButtons() maps the 4-row table, never the DOM);
+ * the replacement counts real DOM buttons. The "Fire selection cycle" inertness test was
+ * REMOVED: the component never writes ELEMENT_DATA/ELEMENT_DESCRIPTIONS (reads only at
+ * jsx:353/:653/:671), its picker-gone assertion belongs to .phase-flow, its icon array is
+ * redundant here, and module-state contamination across tests would already fail the exact
+ * assertions below. Sibling headers still citing "non-mutation" ownership of this file are
+ * stale (report-only, not edited here).
  *
  * FLAG (component, not fixed here):
- * - ElementalAttunementModal.jsx:579-603,653 — inline styles in the element picker and the
- *   "All targets resolved" note violate the no-inline-styles house rule (deactivation lane flags
- *   the same lines).
- * - ElementalAttunementModal.jsx:14-59 — ELEMENT_DESCRIPTIONS restates structured ELEMENT_DATA
+ * - ElementalAttunementModal.jsx:652-667,728 — inline styles in the element picker and the
+ *   "All targets resolved" note violate the no-inline-styles house rule (deactivation lane
+ *   flags the same family).
+ * - ElementalAttunementModal.jsx:58-63 — ELEMENT_DESCRIPTIONS restates structured ELEMENT_DATA
  *   fields (radius, save type, die, damage type) as prose; the two can silently drift.
  *   Product fix: generate descriptions from ELEMENT_DATA.
- * - ElementalAttunementModal.jsx:55-58 vs :124/:301 — Cold prose hardcodes "speed reduced by
- *   15 ft."/"Speed reduced by 15 ft." duplicating effectValue:'15'; Thunder prose hardcodes
- *   "pushed 10 ft." duplicating effectValue:'10'. Same drift risk.
- * - Cross-file: .test.jsx "renders all four elemental buttons with their descriptions" (regex
- *   fragments) and .phase-flow "passes correct save type..." / "shows element-specific notes..."
- *   (toContain) are now exact-supersetted by this lane and can be trimmed there.
+ * - ElementalAttunementModal.jsx:59/:128/:718 — "15 ft." hardcoded in the Cold prose, the
+ *   effect log copy and the processing result line, duplicating effectValue:'15' (:25);
+ *   Thunder prose (:62) hardcodes "pushed 10 ft." duplicating effectValue:'10' (:53).
+ *   Same drift risk.
+ * - ElementalAttunementModal.jsx:400-405,517-521 — the damage branch shadows the effect
+ *   branch, so Thunder's picker-promised "pushed 10 ft." is never applied and the push
+ *   machinery (:148-223) is unreachable dead code; the selection note (:334-336) omits push
+ *   too. The npc-save lane pins the same loss on its side.
+ *
+ * Cross-file: the fragment-style picker/note tests previously flagged in .test.jsx and
+ * .phase-flow have already been retired there — nothing left to trim.
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -234,28 +248,23 @@ beforeEach(() => {
 
 describe('ElementalAttunementModal ELEMENT_DATA presentation', () => {
 
-    it.each(ELEMENT_TABLE)('renders the $name picker button with exact icon and full description', ({ name, icon, description }) => {
+    it('renders exactly four element pickers in fixed Cold→Fire→Lightning→Thunder order with exact icons, labels and descriptions', () => {
         renderModal();
-        // Role-scoped exact accessible name proves label + description render TOGETHER in one button.
-        const btn = screen.getByRole('button', { name: `${name} ${description}` });
-        expect(btn).toBeInTheDocument();
-        // Exact icon identity on the button's own <i> — the only element-data icon inside it.
-        expect(btn.querySelector('i').getAttribute('class')).toBe(`fa-solid ${icon}`);
-        // Full-line anti-vacuity: the button body carries label + description byte-exact.
-        expect(btn.textContent).toBe(`${name}${description}`);
-    });
-
-    it('renders exactly the four elements in fixed Cold→Fire→Lightning→Thunder order with exact icons', () => {
-        renderModal();
-        expect(pickerButtons()).toHaveLength(4);
+        // REAL DOM count — a fifth ELEMENT_DATA entry would render a fifth picker button here
+        // (the role lookups below only ever find the four known elements).
+        expect(document.querySelectorAll('button.sp-roll-btn')).toHaveLength(4);
+        // Role-scoped exact accessible name per element: getByRole throws on any label/
+        // description drift and proves name + description render TOGETHER in one button.
+        const buttons = pickerButtons();
+        // Byte-exact full-line bodies in fixed order — wording, order or count drift fails.
+        // Order is Object.entries(ELEMENT_DATA) insertion order — a reorder is a UI change.
         expect(pickerTexts()).toEqual([
             'Cold5-ft radius area of extreme cold. Dexterity save or speed reduced by 15 ft.',
             'Fire5-ft radius flames. Dexterity save or 1d10 fire damage (half on save).',
             'Lightning60-ft line of lightning. Dexterity save or 1d8 lightning damage (half on save).',
             'Thunder5-ft radius burst of sonic energy. Constitution save or 1d6 thunder damage (half on save) and pushed 10 ft.',
         ]);
-        // Order is Object.entries(ELEMENT_DATA) insertion order — a reorder is a UI change.
-        expect(pickerButtons().map(btn => btn.querySelector('i').getAttribute('class'))).toEqual([
+        expect(buttons.map(btn => btn.querySelector('i').getAttribute('class'))).toEqual([
             'fa-solid fa-snowflake',
             'fa-solid fa-fire',
             'fa-solid fa-bolt',
@@ -280,24 +289,5 @@ describe('ElementalAttunementModal ELEMENT_DATA presentation', () => {
         expect(screen.getByTestId('cs-modal-target-count').textContent).toBe('2');
         expect(combatData.getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
         expect(combatData.getCombatSummary.mock.results[0].value).toBe(combatFixture);
-    });
-
-    it('picker data survives a full Fire selection cycle byte-identical — module ELEMENT_DATA is inert under render', () => {
-        renderModal();
-        const before = pickerTexts();
-        fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
-        expect(screen.getByTestId('creature-selection-modal')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /^Cold/ })).not.toBeInTheDocument();
-
-        cleanup();
-        renderModal();
-        // Byte-compare of the full picker body: prose, icon order or count drift fails here.
-        expect(pickerTexts()).toEqual(before);
-        expect(pickerButtons().map(btn => btn.querySelector('i').getAttribute('class'))).toEqual([
-            'fa-solid fa-snowflake',
-            'fa-solid fa-fire',
-            'fa-solid fa-bolt',
-            'fa-solid fa-volume-high',
-        ]);
     });
 });
